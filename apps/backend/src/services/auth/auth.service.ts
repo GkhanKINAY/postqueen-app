@@ -22,6 +22,8 @@ import { OtpService } from '@gitroom/nestjs-libraries/database/prisma/otp/otp.se
 import { AbuseGuardService } from '@gitroom/nestjs-libraries/services/abuse-guard.service';
 import { isEmailActivationRequired } from '@gitroom/helpers/utils/activation.required';
 import { isWalletLoginEnabled } from '@gitroom/helpers/utils/wallet.login';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
+import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import {
   existingAccountForEmail,
   findExistingOauthUser,
@@ -335,6 +337,18 @@ export class AuthService {
       return { addedOrg, jwt: await this.jwt(loginUser) };
     }
 
+    // A provider sign-in finishes on /auth/oauth/:provider/exists, which also
+    // opens the account for Google and Apple. All that is left for these
+    // routes is the company form the other providers come back to, and that
+    // form registers: a provider on the login form, or Google or Apple on the
+    // register form, is never one of our own clients.
+    if (
+      !(body instanceof CreateOrgUserDto) ||
+      shouldCompleteOauthWithoutOrgForm(provider)
+    ) {
+      throw new Error('Invalid provider token');
+    }
+
     const user = await this.loginOrRegisterProvider(
       provider,
       body as CreateOrgUserDto,
@@ -450,7 +464,11 @@ export class AuthService {
     userAgent: string,
   ) {
     const providerInstance = this._providerManager.getProvider(provider);
-    const providerUser = await providerInstance.getUser(body.providerToken);
+    const providerToken = await this.loadProviderToken(
+      provider,
+      body.providerToken,
+    );
+    const providerUser = await providerInstance.getUser(providerToken);
 
     if (!providerUser) {
       throw new Error('Invalid provider token');
@@ -467,6 +485,7 @@ export class AuthService {
         provider,
         providerUser.id,
       );
+      await this.spendProviderToken(provider, body.providerToken);
       return user;
     }
 
@@ -487,6 +506,10 @@ export class AuthService {
       userAgent,
     );
 
+    // Spent once the account exists, not before: a request that fails on the
+    // way there leaves the form to be sent again with the same handle.
+    await this.spendProviderToken(provider, body.providerToken);
+
     this._track('register', providerUser.email, body.datafast_visitor_id).catch(
       (err) => {},
     );
@@ -496,13 +519,48 @@ export class AuthService {
 
     try {
       if (providerInstance?.postRegistration) {
-        await providerInstance.postRegistration(body.providerToken, create.id);
+        await providerInstance.postRegistration(providerToken, create.id);
       }
     } catch (err) {
       // Don't fail registration if postRegistration fails
     }
 
     return create.users[0].user;
+  }
+
+  // When the account still needs the company form, `checkExists` gives the
+  // client a random handle for the provider token instead of the token, and
+  // the form posts the handle back. So the only provider token that ever
+  // signs anyone in is one this server got from its own code exchange. The
+  // provider is part of the key, so a handle works for its own provider only.
+  private providerTokenKey(provider: string, handle: string) {
+    return `providerToken:${provider.toUpperCase()}:${handle}`;
+  }
+
+  private async storeProviderToken(provider: string, token: string) {
+    const handle = makeId(64);
+    await ioRedis.set(
+      this.providerTokenKey(provider, handle),
+      token,
+      'EX',
+      3600,
+    );
+    return handle;
+  }
+
+  private async loadProviderToken(provider: string, handle: string) {
+    const token = await ioRedis.get(this.providerTokenKey(provider, handle));
+    if (!token) {
+      throw new Error('Invalid provider token');
+    }
+
+    return token;
+  }
+
+  // Single use: deleted once the sign-in or the registration it was issued
+  // for has gone through.
+  private async spendProviderToken(provider: string, handle: string) {
+    await ioRedis.del(this.providerTokenKey(provider, handle));
   }
 
   private async _track(
@@ -882,7 +940,14 @@ export class AuthService {
       };
     }
 
-    return { token };
+    // No handle for an empty token, which the controller already answered
+    // with "Invalid user", nor for Google or Apple without an address: the
+    // register route takes neither, so the company form could only fail.
+    if (!token || shouldCompleteOauthWithoutOrgForm(provider.toUpperCase())) {
+      throw new Error('Invalid user');
+    }
+
+    return { token: await this.storeProviderToken(provider, token) };
   }
 
   // The link used to be the session token itself, so the email carried a
