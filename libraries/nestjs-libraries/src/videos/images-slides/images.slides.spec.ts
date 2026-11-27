@@ -1,7 +1,30 @@
+import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { describe, it } from 'node:test';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import * as nodeModule from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, afterEach, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { zodResponseFormat } from 'openai/helpers/zod';
+
+// Same loader hook as oauth.hubspot.spec.ts: the generator's upload helpers
+// import `file-type`, which tsx would otherwise resolve to its .d.ts.
+const canLoadService = typeof nodeModule.registerHooks === 'function';
+if (canLoadService) {
+  nodeModule.registerHooks({
+    resolve: (specifier, context, next) =>
+      specifier === 'file-type'
+        ? {
+            url: new URL(
+              '../../../../../node_modules/file-type/source/index.js',
+              import.meta.url
+            ).href,
+            shortCircuit: true,
+          }
+        : next(specifier, context),
+  });
+}
 
 const read = (rel: string) =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
@@ -62,5 +85,83 @@ describe('Image Text Slides without Transloadit', () => {
   it('puts ffmpeg and a subtitle font on the image', () => {
     assert.match(dockerfile, /^\s+ffmpeg \\$/m);
     assert.match(dockerfile, /^\s+fonts-dejavu-core \\$/m);
+  });
+});
+
+describe('Image Text Slides: how many slides a video gets', { skip: !canLoadService }, () => {
+  let ImagesSlides: any;
+  let SlidesPrompt: any;
+  const realFetch = globalThis.fetch;
+  const realTmp = process.env.UPLOAD_TMP_DIR;
+  let spool: string;
+  before(async () => {
+    ({ ImagesSlides } = await import('./images.slides.ts'));
+    ({ SlidesPrompt } = await import('../../openai/openai.service.ts'));
+    spool = mkdtempSync(join(tmpdir(), 'pq-slides-spec-'));
+    process.env.UPLOAD_TMP_DIR = spool;
+  });
+  after(() => {
+    rmSync(spool, { recursive: true, force: true });
+    if (realTmp === undefined) {
+      delete process.env.UPLOAD_TMP_DIR;
+    } else {
+      process.env.UPLOAD_TMP_DIR = realTmp;
+    }
+  });
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  // The slides the model answers with, and how many images the job asked
+  // for before the first refused one stopped it.
+  const run = async (answer: { imagePrompt: string; voiceText: string }[]) => {
+    let images = 0;
+    globalThis.fetch = (async () => {
+      throw new Error('stop');
+    }) as any;
+    const slides = new ImagesSlides(
+      { generateSlidesFromText: async () => answer } as any,
+      {
+        generateImageFromText: async () => {
+          images++;
+          throw new Error('stop');
+        },
+      } as any,
+      {} as any
+    );
+    const result = slides.process('vertical', {
+      prompt: 'Three facts about tides',
+      voice: 'voice-1',
+    });
+    return { result, images: () => images };
+  };
+  const slide = (n: number) => ({
+    imagePrompt: `picture ${n}`,
+    voiceText: `line ${n}`,
+  });
+
+  it('asks the model for three to five slides', () => {
+    const schema: any = zodResponseFormat(SlidesPrompt, 'slides').json_schema
+      .schema;
+    assert.equal(schema.properties.slides.minItems, 3);
+    assert.equal(schema.properties.slides.maxItems, 5);
+  });
+
+  it('fails with a clear error when the model answers with no slides', async () => {
+    const { result, images } = await run([]);
+    await assert.rejects(result, /No slides could be generated from the prompt/);
+    assert.equal(images(), 0);
+    // Nothing was started: no job directory was made.
+    assert.deepEqual(readdirSync(spool), []);
+  });
+
+  it('makes five slides at most, whatever the model answers', async () => {
+    const { result, images } = await run(
+      Array.from({ length: 8 }, (_, n) => slide(n))
+    );
+    await assert.rejects(result, /stop/);
+    assert.equal(images(), 5);
+    // The failed job's directory is gone.
+    assert.deepEqual(readdirSync(spool), []);
   });
 });

@@ -50,6 +50,8 @@ export const SlidesPrompt = z.object({
         voiceText: z.string(),
       })
     )
+    .min(3)
+    .max(5)
     .describe('an array of slides'),
 });
 
