@@ -203,11 +203,14 @@ export class IntegrationRepository {
     ) {
       // Same catch as createOrUpdateIntegration: a YouTube thumbnail that
       // fails the SSRF/mime check used to 500 the whole Save, leaving the
-      // row stuck in inBetweenSteps with no message on the picker.
+      // row stuck in inBetweenSteps with no message on the picker. The
+      // channel keeps the stored picture it has: the platform's address
+      // expires, and the stored copy would be removed below for it.
       try {
         params.picture = await this.storage.uploadSimple(params.picture);
       } catch (err) {
         console.log('Failed to upload profile picture:', params.picture, err);
+        params.picture = undefined;
       }
     }
 

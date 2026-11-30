@@ -671,6 +671,44 @@ describe('a page pick', { skip: !canLoad }, () => {
     assert.equal(byId(picked.id).internalId, 'user-2');
   });
 
+  it('keeps the stored picture when the page picture cannot be stored', async () => {
+    const stored = 'https://uploads.test/own/avatar.png';
+    const picked = channel({
+      organizationId: 'org-a',
+      providerIdentifier: 'facebook',
+      internalId: 'user-1',
+      rootInternalId: 'user-1',
+      inBetweenSteps: true,
+      token: 'user-token',
+      picture: stored,
+    });
+    const removed: string[] = [];
+    const repo = repository();
+    repo.storage = {
+      uploadSimple: async () => {
+        throw new Error('refused by the storage');
+      },
+      isOwnFile: (url: string) => url === stored,
+      removeFile: async (url: string) => {
+        removed.push(url);
+      },
+    };
+    repo._media = { model: { media: { findFirst: async () => null } } };
+
+    const result = await repo.updateIntegration(
+      picked.id,
+      { ...params, picture: 'https://cdn.platform.test/page.jpg?expires=1' },
+      { providerIdentifier: 'facebook', internalId: 'user-1' }
+    );
+
+    // The save goes through, with the picture the channel had: the
+    // platform's address expires, and the stored copy is not removed for it.
+    assert.deepEqual(result, { id: picked.id });
+    assert.equal(byId(picked.id).token, 'page-token');
+    assert.equal(byId(picked.id).picture, stored);
+    assert.deepEqual(removed, []);
+  });
+
   it("does not turn another provider's channel into an extra page", async () => {
     const otherProvider = channel({
       organizationId: 'org-a',
