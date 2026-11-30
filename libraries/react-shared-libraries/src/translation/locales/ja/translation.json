@@ -984,5 +984,6 @@
   "youtube_made_with_ai": "AIで作成（リアルな改変または合成コンテンツ）",
   "post_unconfirmed_check_first": "まず投稿先のサービスで確認してください。投稿が見当たらない場合は、もう一度予約するか、今すぐ投稿してください。",
   "oauth_consent_workspace": "このワークスペースへのアクセスが許可されます",
-  "oauth_consent_workspace_switch": "別のワークスペースを接続するには、PostQueen でそのワークスペースに切り替えてから、このページを開き直してください。"
+  "oauth_consent_workspace_switch": "別のワークスペースを接続するには、PostQueen でそのワークスペースに切り替えてから、このページを開き直してください。",
+  "user_id": "ユーザーID"
 }

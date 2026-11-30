@@ -984,5 +984,6 @@
   "youtube_made_with_ai": "Được tạo bằng AI (nội dung chỉnh sửa hoặc tổng hợp trông như thật)",
   "post_unconfirmed_check_first": "Hãy kiểm tra trên mạng xã hội trước. Nếu bài đăng không có ở đó, hãy lên lịch lại hoặc đăng ngay.",
   "oauth_consent_workspace": "Quyền truy cập sẽ được cấp cho không gian làm việc này",
-  "oauth_consent_workspace_switch": "Để kết nối một không gian làm việc khác, hãy chuyển sang không gian đó trong PostQueen rồi mở lại trang này."
+  "oauth_consent_workspace_switch": "Để kết nối một không gian làm việc khác, hãy chuyển sang không gian đó trong PostQueen rồi mở lại trang này.",
+  "user_id": "Mã định danh người dùng"
 }

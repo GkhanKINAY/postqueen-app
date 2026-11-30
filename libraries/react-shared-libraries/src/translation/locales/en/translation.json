@@ -1463,5 +1463,6 @@
   "youtube_made_with_ai": "Made with AI (realistic altered or synthetic content)",
   "post_unconfirmed_check_first": "Check the network first. If the post isn't there, schedule it again or post it now.",
   "oauth_consent_workspace": "Access will be granted to this workspace",
-  "oauth_consent_workspace_switch": "To connect another workspace, switch to it in PostQueen and open this page again."
+  "oauth_consent_workspace_switch": "To connect another workspace, switch to it in PostQueen and open this page again.",
+  "user_id": "User ID"
 }

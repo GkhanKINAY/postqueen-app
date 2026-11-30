@@ -45,6 +45,8 @@ const PencilIcon = () => (
   </svg>
 );
 
+const SIGN_INS_WITHOUT_EMAIL = ['FARCASTER', 'WALLET', 'GENERIC'];
+
 type IdentityProvider = {
   provider: string;
   enabled: boolean;
@@ -478,6 +480,11 @@ export const UserAccountComponent = () => {
   }
 
   const nameDirty = name.trim() !== (user?.name || '').trim();
+  // Farcaster, Wallet and single sign-on accounts may have no real email, so
+  // they get their user ID to give support when they need their account found.
+  const signsInWithoutEmail = SIGN_INS_WITHOUT_EMAIL.includes(
+    user?.providerName || ''
+  );
 
   return (
     <div data-pq="account-settings" className="mt-[18px] flex flex-col gap-[10px]">
@@ -612,6 +619,20 @@ export const UserAccountComponent = () => {
             </div>
           )}
         </div>
+
+        {signsInWithoutEmail && (
+          <div
+            data-pq="account-user-id"
+            className="mt-[16px] border-t border-pqLine pt-[16px]"
+          >
+            <div className="text-[13px] font-[500] text-pqMuted">
+              {t('user_id', 'User ID')}
+            </div>
+            <div className="mt-[4px] select-all break-all font-mono text-[13px] text-pqText">
+              {user?.id}
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="rounded-pqMd bg-pqPop p-[15px_16px] shadow-[inset_0_0_0_1px_var(--border)]">
