@@ -301,6 +301,7 @@ export const PlugItem: FC<{
               value={activated ? 'on' : 'off'}
               onChange={changeActivated}
               fill={true}
+              label={plug.title}
             />
           </div>
         )}

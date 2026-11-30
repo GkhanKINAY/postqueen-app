@@ -54,6 +54,7 @@ export const ThreadFinisher = () => {
           {t('add_a_thread_finisher', 'Add a thread finisher')}
         </div>
         <Slider
+          label={t('add_a_thread_finisher', 'Add a thread finisher')}
           value={slider ? 'on' : 'off'}
           onChange={(p) => {
             const on = p === 'on';

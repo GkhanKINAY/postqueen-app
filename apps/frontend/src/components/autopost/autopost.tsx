@@ -298,6 +298,7 @@ export const Autopost: FC = () => {
                 value={p.active ? 'on' : 'off'}
                 onChange={changeActive(p)}
                 fill={true}
+                label={p.title}
               />
               {/* Labelled pill, not a bare icon — same shape as the Signatures
                   row action. A refresh glyph on its own reads as "reload". */}
