@@ -427,3 +427,19 @@ describe('Facebook page picker', () => {
     assert.equal(saved.access_token, 'page-token');
   });
 });
+
+describe('Facebook Login dialog', () => {
+  // Meta only asks again for a permission someone unticked once when the
+  // dialog says so, or every reconnect fails the scope check.
+  it('asks again for permissions declined before, for both Facebook Login tiles', async () => {
+    const { InstagramProvider } = await import('./instagram.provider.ts');
+    for (const provider of [new FacebookProvider(), new InstagramProvider()]) {
+      const { url } = await provider.generateAuthUrl();
+      const query = new URL(url).searchParams;
+      assert.equal(query.get('auth_type'), 'rerequest', provider.identifier);
+      // The scopes and the rest of the dialog are what they were.
+      assert.equal(query.get('scope'), provider.scopes.join(','), provider.identifier);
+      assert.ok(query.get('state'), provider.identifier);
+    }
+  });
+});
