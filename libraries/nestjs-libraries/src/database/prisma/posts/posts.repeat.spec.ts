@@ -174,3 +174,39 @@ describe('posts in a calendar window', () => {
     assert.equal(repeating.publishDate, undefined);
   });
 });
+
+describe('a confirmed publish', () => {
+  it('stores when the platform confirmed it, next to the release, and lets the run go', async () => {
+    const writes: any[] = [];
+    const repository = new PostsRepository(
+      {
+        model: {
+          post: {
+            update: async (args: any) => {
+              writes.push(args);
+              return { id: args.where.id };
+            },
+          },
+        },
+      } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any
+    );
+    const before = Date.now();
+    await repository.updatePost('post-1', 'x-100', 'https://x.com/a/status/x-100');
+    const [{ where, data }] = writes;
+    assert.deepEqual(where, { id: 'post-1' });
+    assert.equal(data.state, 'PUBLISHED');
+    assert.equal(data.releaseId, 'x-100');
+    assert.equal(data.releaseURL, 'https://x.com/a/status/x-100');
+    assert.equal(data.publishClaim, null);
+    assert.ok(data.publishedAt instanceof Date);
+    assert.ok(data.publishedAt.getTime() >= before);
+    assert.ok(data.publishedAt.getTime() <= Date.now());
+    // The time it was due is not touched: a repeat post keeps its anchor.
+    assert.equal('publishDate' in data, false);
+  });
+});

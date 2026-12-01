@@ -676,6 +676,10 @@ model Post {
   parentPostId               String?
   releaseId                  String?
   releaseURL                 String?
+  /// When the platform confirmed the publish (PostsRepository.updatePost).
+  /// A repeat post holds its latest occurrence; posts published before the
+  /// column existed stay null.
+  publishedAt                DateTime?
   settings                   String?
   image                      String?
   submittedForOrderId        String?
