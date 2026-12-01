@@ -213,3 +213,79 @@ describe('what the OAuth routes answer', { skip: !canLoad }, () => {
     });
   });
 });
+
+describe('the OAuth token route', { skip: !canLoad }, () => {
+  // What reached the service, or the status the route answered
+  const token = async (
+    body: Record<string, unknown>,
+    authorization?: string
+  ) => {
+    const calls: unknown[][] = [];
+    const controller = new OAuthController({
+      refreshAccessToken: async (...args: unknown[]) => {
+        calls.push(['refresh', ...args]);
+        return { access_token: 'pos_x' };
+      },
+      exchangeCodeForToken: async (...args: unknown[]) => {
+        calls.push(['code', ...args]);
+        return { access_token: 'pos_y' };
+      },
+    });
+    try {
+      await controller.token(body, authorization);
+      return calls;
+    } catch (err: any) {
+      return `${err.getStatus()} ${err.getResponse()?.error}`;
+    }
+  };
+
+  it('hands the refresh grant to the service with the client and its secret', async () => {
+    assert.deepEqual(
+      await token({
+        grant_type: 'refresh_token',
+        client_id: 'pca_app',
+        client_secret: 'pcs_secret',
+        refresh_token: 'pos_x',
+      }),
+      [['refresh', 'pca_app', 'pos_x', 'pcs_secret']]
+    );
+    const basic = `Basic ${Buffer.from('pca_app:pcs_secret').toString('base64')}`;
+    assert.deepEqual(
+      await token({ grant_type: 'refresh_token', refresh_token: 'pos_x' }, basic),
+      [['refresh', 'pca_app', 'pos_x', 'pcs_secret']]
+    );
+  });
+
+  it('refuses a refresh without a client before the service is asked', async () => {
+    assert.equal(
+      await token({ grant_type: 'refresh_token', refresh_token: 'pos_x' }),
+      '401 invalid_client'
+    );
+  });
+
+  it('takes a refresh grant without a code, and a code grant only with one', async () => {
+    const { TokenExchangeDto } = await import(
+      '../../../../../libraries/nestjs-libraries/src/dtos/oauth/token-exchange.dto.ts'
+    );
+    const { plainToInstance } = await import('class-transformer');
+    const { validate } = await import('class-validator');
+    const errors = async (body: Record<string, unknown>) =>
+      (await validate(plainToInstance(TokenExchangeDto, body))).map(
+        (error) => error.property
+      );
+    assert.deepEqual(
+      await errors({ grant_type: 'refresh_token', refresh_token: 'pos_x' }),
+      []
+    );
+    assert.deepEqual(await errors({ grant_type: 'authorization_code' }), [
+      'code',
+    ]);
+  });
+
+  it('still refuses any other grant', async () => {
+    assert.equal(
+      await token({ grant_type: 'client_credentials', client_id: 'pca_app' }),
+      '400 unsupported_grant_type'
+    );
+  });
+});

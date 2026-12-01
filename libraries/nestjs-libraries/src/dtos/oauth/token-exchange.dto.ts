@@ -1,17 +1,14 @@
 import { IsDefined, IsOptional, IsString, ValidateIf } from 'class-validator';
-import { hubspotOAuthClientId } from '@gitroom/nestjs-libraries/chat/oauth-types';
 
 export class TokenExchangeDto {
   @IsString()
   @IsDefined()
   grant_type: string;
 
-  // The refresh_token grant (HubSpot's app only) sends refresh_token instead.
-  // Without that app configured a request with no code is refused here, as
-  // it always was
+  // The refresh_token grant (static apps) sends refresh_token instead
   @IsString()
   @IsDefined()
-  @ValidateIf((o) => o.grant_type !== 'refresh_token' || !hubspotOAuthClientId())
+  @ValidateIf((o) => o.grant_type !== 'refresh_token')
   code: string;
 
   @IsString()
