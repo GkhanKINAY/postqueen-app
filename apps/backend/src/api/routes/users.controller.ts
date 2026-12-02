@@ -49,7 +49,6 @@ import { ClientIp } from '@gitroom/nestjs-libraries/user/client.ip';
 import { UserAgent } from '@gitroom/nestjs-libraries/user/user.agent';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import { TrackService } from '@gitroom/nestjs-libraries/track/track.service';
-import { applyTrackCookies } from '@gitroom/nestjs-libraries/track/track.cookies';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import {
   AuthorizationActions,
@@ -669,20 +668,29 @@ export class UsersController {
     @ClientIp() ip: string,
     @UserAgent() userAgent: string,
     @Body()
-    body: { tt: TrackEnum; fbclid: string; additional: Record<string, any> }
+    body: {
+      tt: TrackEnum;
+      fbclid?: string;
+      twclid?: string;
+      additional: Record<string, any>;
+    }
   ) {
-    const { uniqueId, fbc, fbp } = applyTrackCookies(req, res, body.fbclid);
+    const { uniqueId, identifiers } = this._trackService.identify(
+      req,
+      res,
+      body
+    );
     this._trackService
-      .trackBrowserEvent(
-        uniqueId,
+      .trackBrowserEvent({
+        eventId: uniqueId,
+        event: body?.tt,
         ip,
         userAgent,
-        body.tt,
-        body.additional,
-        fbc,
         user,
-        fbp
-      )
+        value: body?.additional?.value,
+        currency: body?.additional?.currency,
+        identifiers,
+      })
       .catch(() => {});
 
     res.status(200).json({

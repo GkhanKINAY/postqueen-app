@@ -13,6 +13,7 @@ import UtmSaver from '@gitroom/helpers/utils/utm.saver';
 import { fontClassName } from '../fonts';
 import { DubAnalytics } from '@gitroom/frontend/components/layout/dubAnalytics';
 import { FacebookComponent } from '@gitroom/frontend/components/layout/facebook.component';
+import { XPixelComponent } from '@gitroom/frontend/components/layout/x.pixel.component';
 import { GoogleTagManagerComponent } from '@gitroom/frontend/components/layout/gtm.component';
 import { cookies } from 'next/headers';
 import {
@@ -182,6 +183,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           overrideBackendUrl={process.env.NEXT_PUBLIC_OVERRIDE_BACKEND_URL}
           dub={!!process.env.DUB_PUBLISHABLE_KEY}
           facebookPixel={process.env.NEXT_PUBLIC_FACEBOOK_PIXEL!}
+          xPixel={process.env.NEXT_PUBLIC_X_PIXEL || ''}
+          xPixelEvents={process.env.NEXT_PUBLIC_X_PIXEL_EVENTS || ''}
           telegramBotName={process.env.TELEGRAM_BOT_NAME!}
           neynarClientId={process.env.NEYNAR_CLIENT_ID!}
           appleClientId={process.env.APPLE_CLIENT_ID!}
@@ -199,6 +202,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             <HtmlComponent />
             <DubAnalytics />
             <FacebookComponent />
+            <XPixelComponent />
             <GoogleTagManagerComponent gtmId={process.env.NEXT_PUBLIC_GTM_ID} />
             <LayoutContext>
               <UtmSaver />

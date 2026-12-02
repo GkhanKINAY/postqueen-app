@@ -32,6 +32,9 @@ import { ClippingRepository } from '@gitroom/nestjs-libraries/database/prisma/cl
 import { AgenciesService } from '@gitroom/nestjs-libraries/database/prisma/agencies/agencies.service';
 import { AgenciesRepository } from '@gitroom/nestjs-libraries/database/prisma/agencies/agencies.repository';
 import { TrackService } from '@gitroom/nestjs-libraries/track/track.service';
+import { PixelProviderManager } from '@gitroom/nestjs-libraries/track/pixel.provider.manager';
+import { FacebookPixelProvider } from '@gitroom/nestjs-libraries/track/providers/facebook.pixel.provider';
+import { XPixelProvider } from '@gitroom/nestjs-libraries/track/providers/x.pixel.provider';
 import { SalesNotificationService } from '@gitroom/nestjs-libraries/track/sales.notification.service';
 import { OpsAlertService } from '@gitroom/nestjs-libraries/track/ops.alert.service';
 import { ShortLinkService } from '@gitroom/nestjs-libraries/short-linking/short.link.service';
@@ -114,6 +117,9 @@ import { NoticesService } from '@gitroom/nestjs-libraries/database/prisma/notice
     FalService,
     EmailService,
     TrackService,
+    PixelProviderManager,
+    FacebookPixelProvider,
+    XPixelProvider,
     SalesNotificationService,
     OpsAlertService,
     ShortLinkService,
