@@ -1421,6 +1421,7 @@ describe('an invoice of a cancelled subscription paid late', () => {
         fbc: 'fb.1.1.abc',
         fbp: 'fb.1.2.def',
         twclid: 'tw1',
+        li_fat_id: 'li1',
       },
       items: { data: [{ price: pro, quantity: 1 }] } as any,
       discounts: [],
@@ -3517,6 +3518,7 @@ describe('the ads pixel conversion', () => {
         fbc: 'fb.1.1.abc',
         fbp: 'fb.1.2.def',
         twclid: 'tw1',
+        li_fat_id: 'li1',
       }),
     );
 
@@ -3531,6 +3533,7 @@ describe('the ads pixel conversion', () => {
     assert.equal(event.identifiers.fbc, 'fb.1.1.abc');
     assert.equal(event.identifiers.fbp, 'fb.1.2.def');
     assert.equal(event.identifiers.twclid, 'tw1');
+    assert.equal(event.identifiers.li_fat_id, 'li1');
   });
 
   it('is not sent for a renewal, a $0 invoice or another service', async () => {

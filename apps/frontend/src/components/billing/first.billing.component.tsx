@@ -41,6 +41,7 @@ import {
 } from '@gitroom/frontend/components/layout/user.context';
 import { useDubClickId } from '@gitroom/frontend/components/layout/dubAnalytics';
 import { useXClickId } from '@gitroom/frontend/components/layout/x.pixel.component';
+import { useLinkedInClickId } from '@gitroom/frontend/components/layout/linkedin.pixel.component';
 import { readAttribution } from '@gitroom/helpers/utils/utm.saver';
 import { PlatformMark } from '@gitroom/frontend/components/new-launch/channel.avatar';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
@@ -807,6 +808,7 @@ export const FirstBillingComponent = () => {
   const [fbc] = useCookie('_fbc', '');
   const [fbp] = useCookie('_fbp', '');
   const twclid = useXClickId();
+  const li_fat_id = useLinkedInClickId();
 
   useEffect(() => {
     if (stripeClient) {
@@ -861,6 +863,7 @@ export const FirstBillingComponent = () => {
         ...(fbc ? { fbc } : {}),
         ...(fbp ? { fbp } : {}),
         ...(twclid ? { twclid } : {}),
+        ...(li_fat_id ? { li_fat_id } : {}),
       }),
     });
     const json = await res.json().catch(() => ({}));
@@ -883,6 +886,7 @@ export const FirstBillingComponent = () => {
     fbc,
     fbp,
     twclid,
+    li_fat_id,
     fetch,
   ]);
 

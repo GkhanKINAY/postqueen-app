@@ -178,6 +178,7 @@ export class PublicController {
     body: {
       fbclid?: string;
       twclid?: string;
+      li_fat_id?: string;
       tt: TrackEnum;
       additional: Record<string, any>;
     }

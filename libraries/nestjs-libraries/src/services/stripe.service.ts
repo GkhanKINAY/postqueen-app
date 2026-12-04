@@ -3845,6 +3845,7 @@ export class StripeService extends PaymentProviderAbstract {
               'fbc',
               'fbp',
               'twclid',
+              'li_fat_id',
             ]),
             [LATE_PAYMENT_INVOICE]: invoice.id!,
           },
@@ -3974,7 +3975,7 @@ export class StripeService extends PaymentProviderAbstract {
     }
   }
 
-  // An ads pixel event (Meta, X, ...) for the user who checked the
+  // An ads pixel event (Meta, X, LinkedIn) for the user who checked the
   // subscription out, with the ad click and browser ids the checkout saved on
   // it. Never throws: tracking must not affect billing.
   private async trackSubscription(
@@ -4005,7 +4006,8 @@ export class StripeService extends PaymentProviderAbstract {
         user,
         value: additional.value,
         currency: additional.currency,
-        // the checkout saved the ad click / browser ids (fbc, fbp, twclid, ...)
+        // the checkout saved the ad click / browser ids (fbc, fbp, twclid,
+        // li_fat_id)
         identifiers: metadata,
       });
     } catch (err: any) {

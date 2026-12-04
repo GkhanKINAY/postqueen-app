@@ -7,6 +7,7 @@ import { TrackService } from './track.service.ts';
 import { PixelProviderManager } from './pixel.provider.manager.ts';
 import './providers/facebook.pixel.provider.ts';
 import './providers/x.pixel.provider.ts';
+import './providers/linkedin.pixel.provider.ts';
 import { TrackEnum } from '../user/track.enum.ts';
 
 const realFetch = globalThis.fetch;
@@ -28,6 +29,9 @@ const PIXEL_ENV = [
   'X_PIXEL_ACCESS_TOKEN',
   'NEXT_PUBLIC_X_PIXEL',
   'NEXT_PUBLIC_X_PIXEL_EVENTS',
+  'LINKEDIN_PIXEL_ACCESS_TOKEN',
+  'NEXT_PUBLIC_LINKEDIN_PIXEL',
+  'LINKEDIN_PIXEL_API_EVENTS',
 ];
 
 beforeEach(() => {
@@ -67,6 +71,13 @@ const x = () => {
     'CompleteRegistration:o1, StartTrial:tw-px1-o2,Purchase:o3,InitiateCheckout:o4';
 };
 
+const linkedin = () => {
+  process.env.LINKEDIN_PIXEL_ACCESS_TOKEN = 'li-token';
+  process.env.NEXT_PUBLIC_LINKEDIN_PIXEL = '777';
+  process.env.LINKEDIN_PIXEL_API_EVENTS =
+    'CompleteRegistration:11,InitiateCheckout:12,StartTrial:13,Purchase:14';
+};
+
 const user = {
   id: 'u1',
   email: ' A@B.co ',
@@ -92,7 +103,7 @@ describe('ads pixels with no id set', () => {
         userAgent: 'UA',
         user,
         value: 49,
-        identifiers: { fbc: 'abc', twclid: 'tw' },
+        identifiers: { fbc: 'abc', twclid: 'tw', li_fat_id: 'li' },
       });
     }
     assert.equal(sent.length, 0);
@@ -102,6 +113,8 @@ describe('ads pixels with no id set', () => {
     process.env.NEXT_PUBLIC_FACEBOOK_PIXEL = '123';
     process.env.NEXT_PUBLIC_X_PIXEL = 'px1';
     process.env.NEXT_PUBLIC_X_PIXEL_EVENTS = 'Purchase:o3';
+    process.env.NEXT_PUBLIC_LINKEDIN_PIXEL = '777';
+    process.env.LINKEDIN_PIXEL_API_EVENTS = 'Purchase:14';
     assert.equal(service().isEnabled(), false);
     await service().track({
       eventId: 'e1',
@@ -117,6 +130,7 @@ describe('the /t allow-list', () => {
   it('takes only the events a browser sees, on every platform', async () => {
     meta();
     x();
+    linkedin();
     const track = service();
     for (const event of [TrackEnum.StartTrial, TrackEnum.Purchase]) {
       // a browser sends the number, or the number as a string
@@ -127,7 +141,8 @@ describe('the /t allow-list', () => {
           ip: '203.0.113.1',
           userAgent: 'UA',
           value: 999,
-          identifiers: { twclid: 'tw' },
+          user,
+          identifiers: { twclid: 'tw', li_fat_id: 'li' },
         });
       }
     }
@@ -138,10 +153,11 @@ describe('the /t allow-list', () => {
       event: String(TrackEnum.InitiateCheckout) as any,
       ip: '203.0.113.1',
       userAgent: 'UA',
-      identifiers: { twclid: 'tw' },
+      identifiers: { twclid: 'tw', li_fat_id: 'li' },
     });
     assert.deepEqual(sent.map((s) => new URL(s.url).hostname).sort(), [
       'ads-api.x.com',
+      'api.linkedin.com',
       'graph.facebook.com',
     ]);
     const toMeta = sent.find((s) => s.url.includes('graph.facebook.com'))!;
@@ -325,5 +341,81 @@ describe('the X Conversions API', () => {
     assert.match(warned[0], /X refused Purchase: 400 \["INVALID_PARAMETER"\]/);
     assert.match(warned[1], /X did not process Purchase: debug_id dbg1/);
     assert.doesNotMatch(warned.join('\n'), /tw1|a@b\.co|x-token/);
+  });
+});
+
+describe('the LinkedIn Conversions API', () => {
+  it('sends the conversion with the hashed email and the ad click', async () => {
+    linkedin();
+    await service().track({
+      eventId: 'visitor1',
+      event: TrackEnum.Purchase,
+      ip: '203.0.113.9',
+      userAgent: 'UA',
+      user,
+      value: 49,
+      currency: 'usd',
+      identifiers: { li_fat_id: 'li1', twclid: 'not-for-linkedin' },
+    });
+
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].url, 'https://api.linkedin.com/rest/conversionEvents');
+    assert.equal(sent[0].headers.Authorization, 'Bearer li-token');
+    assert.match(sent[0].headers['LinkedIn-Version'], /^\d{6}$/);
+    assert.equal(sent[0].headers['X-Restli-Protocol-Version'], '2.0.0');
+    const body = sent[0].body;
+    assert.equal(body.conversion, 'urn:lla:llaPartnerConversion:14');
+    // the visitor id is shared by all their events, the type tells them apart
+    assert.equal(body.eventId, 'visitor1-Purchase');
+    assert.deepEqual(body.user.userIds, [
+      { idType: 'SHA256_EMAIL', idValue: HASHED },
+      { idType: 'LINKEDIN_FIRST_PARTY_ADS_TRACKING_UUID', idValue: 'li1' },
+    ]);
+    assert.deepEqual(body.conversionValue, { currencyCode: 'USD', amount: '49.00' });
+    // no ip, user agent or other platform's ids go to LinkedIn
+    assert.doesNotMatch(JSON.stringify(body), /203\.0\.113|UA|not-for-linkedin|a@b\.co/i);
+  });
+
+  it('skips an unmapped event and one without an email or ad click', async () => {
+    linkedin();
+    process.env.LINKEDIN_PIXEL_API_EVENTS = 'Purchase:14';
+    await service().track({
+      eventId: 'v1',
+      event: TrackEnum.StartTrial,
+      user,
+      identifiers: { li_fat_id: 'li1' },
+    });
+    await service().track({
+      eventId: 'v1',
+      event: TrackEnum.Purchase,
+      ip: '203.0.113.9',
+      userAgent: 'UA',
+      identifiers: {},
+    });
+    assert.equal(sent.length, 0);
+  });
+
+  it('logs LinkedIn codes, never its message', async () => {
+    linkedin();
+    answer = () =>
+      new Response(
+        JSON.stringify({
+          status: 422,
+          code: 'UNPROCESSABLE_ENTITY',
+          serviceErrorCode: 100,
+          message: 'idValue li1 for a@b.co is invalid',
+        }),
+        { status: 422 }
+      );
+    await service().track({
+      eventId: 'v1',
+      event: TrackEnum.Purchase,
+      user,
+      identifiers: { li_fat_id: 'li1' },
+    });
+    assert.equal(warned.length, 1);
+    assert.match(warned[0], /LinkedIn refused Purchase: 422/);
+    assert.match(warned[0], /UNPROCESSABLE_ENTITY/);
+    assert.doesNotMatch(warned[0], /li1|a@b\.co|li-token/);
   });
 });

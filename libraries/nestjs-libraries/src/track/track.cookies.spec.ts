@@ -5,6 +5,7 @@ import { TrackService } from './track.service.ts';
 import { PixelProviderManager } from './pixel.provider.manager.ts';
 import { XPixelProvider } from './providers/x.pixel.provider.ts';
 import './providers/facebook.pixel.provider.ts';
+import './providers/linkedin.pixel.provider.ts';
 
 const env = { ...process.env };
 let set: Record<string, { value: string; options: any }>;
@@ -26,6 +27,8 @@ beforeEach(() => {
     'NEXT_PUBLIC_FACEBOOK_PIXEL',
     'X_PIXEL_ACCESS_TOKEN',
     'NEXT_PUBLIC_X_PIXEL',
+    'LINKEDIN_PIXEL_ACCESS_TOKEN',
+    'NEXT_PUBLIC_LINKEDIN_PIXEL',
     'NOT_SECURED',
   ]) {
     delete process.env[key];
@@ -50,6 +53,7 @@ describe('the visitor cookies of /t', () => {
     const ids = service().identify(req(), res, {
       fbclid: 'abc',
       twclid: 'tw',
+      li_fat_id: 'li',
     });
     assert.deepEqual(Object.keys(set), ['track']);
     assert.deepEqual(ids.identifiers, {});
@@ -120,6 +124,27 @@ describe('the visitor cookies of /t', () => {
 
     // a value that does not fit the Stripe metadata is not a click
     service().identify(req({ track: 't1' }), res, { twclid: 'a'.repeat(501) });
+    assert.deepEqual(set, {});
+  });
+
+  it("writes LinkedIn's ad click cookie once LinkedIn is on", () => {
+    process.env.LINKEDIN_PIXEL_ACCESS_TOKEN = 'li-token';
+    process.env.NEXT_PUBLIC_LINKEDIN_PIXEL = '777';
+    const { identifiers } = service().identify(req({ track: 't1' }), res, {
+      li_fat_id: 'li1',
+    });
+    assert.deepEqual(Object.keys(set), ['li_fat_id']);
+    assert.equal(set.li_fat_id.value, 'li1');
+    assert.equal(set.li_fat_id.options.httpOnly, false);
+    assert.equal(set.li_fat_id.options.domain, '.example.com');
+    assert.equal(identifiers.li_fat_id, 'li1');
+
+    set = {};
+    assert.equal(
+      service().identify(req({ track: 't1', li_fat_id: 'li1' }), res, {})
+        .identifiers.li_fat_id,
+      'li1'
+    );
     assert.deepEqual(set, {});
   });
 
