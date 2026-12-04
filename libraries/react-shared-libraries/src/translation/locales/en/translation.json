@@ -1470,5 +1470,6 @@
   "post_unconfirmed_check_first": "Check the network first. If the post isn't there, schedule it again or post it now.",
   "oauth_consent_workspace": "Access will be granted to this workspace",
   "oauth_consent_workspace_switch": "To connect another workspace, switch to it in PostQueen and open this page again.",
-  "user_id": "User ID"
+  "user_id": "User ID",
+  "invitation_email_failed_link_copied": "The invitation email could not be sent. The link was copied to your clipboard"
 }

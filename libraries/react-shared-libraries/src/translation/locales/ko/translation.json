@@ -991,5 +991,6 @@
   "post_unconfirmed_check_first": "먼저 해당 네트워크에서 확인하세요. 게시물이 없다면 다시 예약하거나 지금 게시하세요.",
   "oauth_consent_workspace": "이 워크스페이스에 대한 액세스 권한이 부여됩니다",
   "oauth_consent_workspace_switch": "다른 워크스페이스를 연결하려면 PostQueen에서 해당 워크스페이스로 전환한 뒤 이 페이지를 다시 여세요.",
-  "user_id": "사용자 ID"
+  "user_id": "사용자 ID",
+  "invitation_email_failed_link_copied": "초대 이메일을 보내지 못했습니다. 초대 링크가 클립보드에 복사되었습니다."
 }

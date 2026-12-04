@@ -991,5 +991,6 @@
   "post_unconfirmed_check_first": "Verifique primeiro na rede. Se a publicação não estiver lá, agende-a novamente ou publique-a agora.",
   "oauth_consent_workspace": "O acesso será concedido a este espaço de trabalho",
   "oauth_consent_workspace_switch": "Para conectar outro espaço de trabalho, mude para ele no PostQueen e abra esta página novamente.",
-  "user_id": "ID do usuário"
+  "user_id": "ID do usuário",
+  "invitation_email_failed_link_copied": "Não foi possível enviar o e-mail de convite. O link foi copiado para a área de transferência"
 }
