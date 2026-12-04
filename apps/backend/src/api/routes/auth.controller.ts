@@ -34,6 +34,7 @@ import { isEmailActivationRequired } from '@gitroom/helpers/utils/activation.req
 import { AbuseGuardService } from '@gitroom/nestjs-libraries/services/abuse-guard.service';
 import { isWalletLoginEnabled } from '@gitroom/helpers/utils/wallet.login';
 import { FarcasterProvider } from '@gitroom/nestjs-libraries/integrations/social/farcaster.provider';
+import { TrackService } from '@gitroom/nestjs-libraries/track/track.service';
 
 @ApiTags('Auth')
 @Controller('/auth')
@@ -42,6 +43,7 @@ export class AuthController {
     private _authService: AuthService,
     private _emailService: EmailService,
     private _abuseGuardService: AbuseGuardService,
+    private _trackService: TrackService,
   ) {}
 
   /**
@@ -98,12 +100,20 @@ export class AuthController {
         req?.cookies?.org,
       );
 
+      // the web app runs the ads pixels: the visitor and ad click ids of the
+      // sign-up, its event id goes back to the browser pixels
+      const pixel = body.trackSignup
+        ? this._trackService.identify(req, response, body)
+        : undefined;
+      const track = pixel ? { track: pixel.uniqueId } : {};
+
       const { jwt, addedOrg } = await this._authService.routeAuth(
         body.provider,
         body,
         ip,
         userAgent,
         getOrgFromCookie,
+        pixel,
       );
 
       // A provider round-trip already proves the address, so only LOCAL
@@ -117,7 +127,7 @@ export class AuthController {
       if (activationRequired) {
         this.setInvitedOrg(req, response, addedOrg);
         response.header('activate', 'true');
-        response.status(200).json({ activate: true });
+        response.status(200).json({ activate: true, ...track });
         return;
       }
 
@@ -143,6 +153,7 @@ export class AuthController {
       response.header('onboarding', 'true');
       response.status(200).json({
         register: true,
+        ...track,
       });
     } catch (e: any) {
       response.status(400).type('text/plain').send(e.message);
