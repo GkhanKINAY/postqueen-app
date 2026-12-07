@@ -991,5 +991,10 @@
   "oauth_consent_workspace": "এই ওয়ার্কস্পেসে অ্যাক্সেস দেওয়া হবে",
   "oauth_consent_workspace_switch": "অন্য একটি ওয়ার্কস্পেস যুক্ত করতে, PostQueen-এ সেটিতে যান এবং এই পৃষ্ঠাটি আবার খুলুন।",
   "user_id": "ব্যবহারকারীর আইডি",
-  "invitation_email_failed_link_copied": "আমন্ত্রণের ইমেলটি পাঠানো যায়নি। লিঙ্কটি আপনার ক্লিপবোর্ডে কপি করা হয়েছে।"
+  "invitation_email_failed_link_copied": "আমন্ত্রণের ইমেলটি পাঠানো যায়নি। লিঙ্কটি আপনার ক্লিপবোর্ডে কপি করা হয়েছে।",
+  "play": "চালান",
+  "stop": "বন্ধ করুন",
+  "tiktok_music_library_only": "এখানে শুধু TikTok-এর বাণিজ্যিক সংগীত লাইব্রেরির ট্রেন্ডিং ট্র্যাকগুলো যোগ করা যাবে। TikTok-এর অন্যান্য সাউন্ড এখানে পাওয়া যায় না।",
+  "tiktok_music_preview_unavailable": "প্রিভিউ উপলভ্য নয়",
+  "instagram_audio_preview_unavailable": "প্রিভিউ উপলভ্য নয়"
 }

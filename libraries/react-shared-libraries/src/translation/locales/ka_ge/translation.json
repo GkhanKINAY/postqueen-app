@@ -698,5 +698,10 @@
   "oauth_consent_workspace": "წვდომა მიენიჭება ამ სამუშაო სივრცეს",
   "oauth_consent_workspace_switch": "სხვა სამუშაო სივრცის დასაკავშირებლად გადადით მასზე PostQueen-ში და ხელახლა გახსენით ეს გვერდი.",
   "user_id": "მომხმარებლის ID",
-  "invitation_email_failed_link_copied": "მოწვევის ელფოსტა ვერ გაიგზავნა. ბმული ბუფერში დაკოპირდა"
+  "invitation_email_failed_link_copied": "მოწვევის ელფოსტა ვერ გაიგზავნა. ბმული ბუფერში დაკოპირდა",
+  "play": "დაკვრა",
+  "stop": "გაჩერება",
+  "tiktok_music_library_only": "აქ შეიძლება დაემატოს მხოლოდ TikTok-ის კომერციული მუსიკის ბიბლიოთეკის პოპულარული ტრეკები. TikTok-ის სხვა ხმები მიუწვდომელია.",
+  "tiktok_music_preview_unavailable": "წინასწარი მოსმენა მიუწვდომელია",
+  "instagram_audio_preview_unavailable": "წინასწარი მოსმენა მიუწვდომელია"
 }

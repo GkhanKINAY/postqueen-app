@@ -992,5 +992,10 @@
   "oauth_consent_workspace": "سيتم منح الوصول إلى مساحة العمل هذه",
   "oauth_consent_workspace_switch": "لربط مساحة عمل أخرى، انتقل إليها في PostQueen ثم افتح هذه الصفحة مرة أخرى.",
   "user_id": "معرّف المستخدم",
-  "invitation_email_failed_link_copied": "تعذّر إرسال رسالة الدعوة عبر البريد الإلكتروني. تم نسخ الرابط إلى الحافظة."
+  "invitation_email_failed_link_copied": "تعذّر إرسال رسالة الدعوة عبر البريد الإلكتروني. تم نسخ الرابط إلى الحافظة.",
+  "play": "تشغيل",
+  "stop": "إيقاف",
+  "tiktok_music_library_only": "لا يمكن إرفاق سوى المقاطع الموسيقية الرائجة من مكتبة الموسيقى التجارية على تيك توك هنا. الأصوات الأخرى على تيك توك غير متاحة.",
+  "tiktok_music_preview_unavailable": "المعاينة غير متاحة",
+  "instagram_audio_preview_unavailable": "المعاينة غير متاحة"
 }

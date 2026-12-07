@@ -825,3 +825,8 @@ checksums:
     analytics_change_down: cbca78a14cbfe8c85e5850f281f44465
     user_id: 37f5ba37f71cb50607af32a6a203b1d4
     invitation_email_failed_link_copied: 24d076222b934697d820430c1b3c5d66
+    play: 027e225503c43b6e9cc9698e70c2736a
+    stop: 4c4b4d44708ba05fe8726cbc80122228
+    tiktok_music_library_only: 579057f214606ce46f6687a390e08b58
+    tiktok_music_preview_unavailable: 5a96edd920b6cde71032b178decdc71b
+    instagram_audio_preview_unavailable: 5a96edd920b6cde71032b178decdc71b

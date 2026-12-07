@@ -992,5 +992,10 @@
   "oauth_consent_workspace": "将授予对此工作区的访问权限",
   "oauth_consent_workspace_switch": "要连接其他工作区，请先在 PostQueen 中切换到该工作区，然后重新打开此页面。",
   "user_id": "用户 ID",
-  "invitation_email_failed_link_copied": "邀请邮件未能发送。邀请链接已复制到剪贴板。"
+  "invitation_email_failed_link_copied": "邀请邮件未能发送。邀请链接已复制到剪贴板。",
+  "play": "播放",
+  "stop": "停止",
+  "tiktok_music_library_only": "此处仅可添加 TikTok 商用音乐库中的热门曲目，无法使用 TikTok 上的其他音频。",
+  "tiktok_music_preview_unavailable": "无法试听",
+  "instagram_audio_preview_unavailable": "无法试听"
 }

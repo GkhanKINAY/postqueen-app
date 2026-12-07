@@ -992,5 +992,10 @@
   "oauth_consent_workspace": "L’accès sera accordé à cet espace de travail",
   "oauth_consent_workspace_switch": "Pour connecter un autre espace de travail, passez-y dans PostQueen puis rouvrez cette page.",
   "user_id": "Identifiant utilisateur",
-  "invitation_email_failed_link_copied": "Impossible d’envoyer le courriel d’invitation. Le lien a été copié dans votre presse-papiers"
+  "invitation_email_failed_link_copied": "Impossible d’envoyer le courriel d’invitation. Le lien a été copié dans votre presse-papiers",
+  "play": "Lire",
+  "stop": "Arrêter",
+  "tiktok_music_library_only": "Seuls les titres tendance de la bibliothèque musicale commerciale de TikTok peuvent être ajoutés ici. Les autres sons de TikTok ne sont pas disponibles.",
+  "tiktok_music_preview_unavailable": "Aperçu indisponible",
+  "instagram_audio_preview_unavailable": "Aperçu indisponible"
 }

@@ -4,7 +4,15 @@ import { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSettings } from '@gitroom/frontend/components/launches/helpers/use.values';
 import { useCustomProviderFunction } from '@gitroom/frontend/components/launches/helpers/use.custom.provider.function';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { Input } from '@gitroom/react/form/input';
+import { Spinner } from '@gitroom/react/ui/spinner';
 import clsx from 'clsx';
+import {
+  CloseIcon,
+  PlayIcon,
+  PlusIcon,
+  StopIcon,
+} from '@gitroom/frontend/components/ui/icons';
 
 interface MusicResult {
   id: string;
@@ -32,6 +40,9 @@ const formatDuration = (ms: number) => {
   )}`;
 };
 
+const iconButton =
+  'grid size-[30px] shrink-0 cursor-pointer place-items-center rounded-[8px] text-pqSoft transition-colors hover:bg-pqHover hover:text-pqText';
+
 export const TikTokMusicSelector: FC<{
   name: string;
   label: string;
@@ -53,6 +64,12 @@ export const TikTokMusicSelector: FC<{
   const [results, setResults] = useState<MusicResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [playingId, setPlayingId] = useState<string>('');
+  // The attached track's preview: the stored track has no preview link, so
+  // it is looked up again when its play button is pressed.
+  const [selectedPreview, setSelectedPreview] = useState<
+    '' | 'loading' | 'unavailable'
+  >('');
+  const unmounted = useRef(false);
   const player = useRef<HTMLAudioElement | undefined>(undefined);
 
   useEffect(() => {
@@ -68,7 +85,13 @@ export const TikTokMusicSelector: FC<{
     setPlayingId('');
   }, []);
 
-  useEffect(() => stopPreview, []);
+  useEffect(() => {
+    unmounted.current = false;
+    return () => {
+      unmounted.current = true;
+      stopPreview();
+    };
+  }, []);
 
   const emit = useCallback(
     (newValue: SelectedMusic | undefined) => {
@@ -151,9 +174,43 @@ export const TikTokMusicSelector: FC<{
     [playingId, stopPreview]
   );
 
+  const playSelected = useCallback(async () => {
+    if (!value?.id) {
+      return;
+    }
+    if (playingId === value.id) {
+      stopPreview();
+      return;
+    }
+    setSelectedPreview('loading');
+    let list = results;
+    if (!list.length) {
+      try {
+        const loaded = await customFunc.get('musicSearch');
+        list = Array.isArray(loaded) ? loaded : [];
+      } catch (err) {
+        list = [];
+      }
+    }
+    if (unmounted.current) {
+      return;
+    }
+    if (list.length) {
+      setResults(list);
+    }
+    const track = list.find((f) => f.id === value.id);
+    if (!track?.previewUrl) {
+      setSelectedPreview('unavailable');
+      return;
+    }
+    setSelectedPreview('');
+    togglePreview(track);
+  }, [value, playingId, results, customFunc, stopPreview, togglePreview]);
+
   const selectMusic = useCallback(
     (track: MusicResult) => {
       stopPreview();
+      setSelectedPreview('');
       setOpen(false);
       emit({
         id: track.id,
@@ -168,8 +225,10 @@ export const TikTokMusicSelector: FC<{
   );
 
   const removeMusic = useCallback(() => {
+    stopPreview();
+    setSelectedPreview('');
     emit(undefined);
-  }, [emit]);
+  }, [emit, stopPreview]);
 
   const changeVolume = useCallback(
     (key: 'audio_volume' | 'video_volume', volume: number) => {
@@ -186,33 +245,95 @@ export const TikTokMusicSelector: FC<{
 
   return (
     <div className="flex flex-col gap-[6px]">
-      <div className="text-[14px]">{label}</div>
+      <div className="flex items-center gap-[6px] text-[14px] font-[500] text-pqMuted">
+        {label}
+        <svg
+          data-tooltip-id="tooltip"
+          data-tooltip-class-name="!max-w-[400px] break-words"
+          data-tooltip-content={t(
+            'tiktok_music_library_only',
+            "Only trending tracks from TikTok's commercial music library can be attached here. Other TikTok sounds are not available."
+          )}
+          className="shrink-0 cursor-help text-pqSoft"
+          xmlns="http://www.w3.org/2000/svg"
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="10" />
+          <path d="M12 16v-4" />
+          <path d="M12 8h.01" />
+        </svg>
+      </div>
       {value?.id ? (
-        <div className="flex flex-col gap-[12px] bg-newBgColorInner border-newTableBorder border rounded-[8px] p-[12px]">
+        <div className="flex flex-col gap-[12px] rounded-[10px] bg-pqInner p-[12px] shadow-[inset_0_0_0_1px_var(--border)]">
           <div className="flex items-center gap-[12px]">
             {!!value.image && (
               <img
                 src={value.image}
-                className="w-[42px] h-[42px] rounded-[8px] object-cover"
+                alt=""
+                className="h-[42px] w-[42px] shrink-0 rounded-[8px] object-cover"
               />
             )}
-            <div className="flex-1 flex flex-col">
-              <div className="text-[14px]">{value.title}</div>
+            <div className="flex min-w-0 flex-1 flex-col">
+              <div className="truncate text-[14px] text-pqText">
+                {value.title}
+              </div>
               {!!value.artist && (
-                <div className="text-[12px] opacity-70">{value.artist}</div>
+                <div className="truncate text-[12px] text-pqSoft">
+                  {value.artist}
+                </div>
               )}
             </div>
-            <div
-              className="cursor-pointer text-[14px] opacity-70 hover:opacity-100"
+            {selectedPreview === 'unavailable' ? (
+              <div className="shrink-0 text-[12px] text-pqSoft">
+                {t('tiktok_music_preview_unavailable', 'Preview unavailable')}
+              </div>
+            ) : (
+              <button
+                type="button"
+                className={clsx(
+                  iconButton,
+                  playingId === value.id && 'text-pqText'
+                )}
+                disabled={selectedPreview === 'loading'}
+                title={
+                  playingId === value.id ? t('stop', 'Stop') : t('play', 'Play')
+                }
+                aria-label={
+                  playingId === value.id ? t('stop', 'Stop') : t('play', 'Play')
+                }
+                onClick={playSelected}
+              >
+                {selectedPreview === 'loading' ? (
+                  <Spinner width={14} height={14} />
+                ) : playingId === value.id ? (
+                  <StopIcon size={14} />
+                ) : (
+                  <PlayIcon size={14} />
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              className={iconButton}
+              title={t('remove', 'Remove')}
+              aria-label={t('remove', 'Remove')}
               onClick={removeMusic}
             >
-              X
-            </div>
+              <CloseIcon size={16} />
+            </button>
           </div>
           {showVolumes && (
             <div className="flex gap-[18px]">
-              <div className="flex-1 flex flex-col gap-[6px]">
-                <div className="text-[12px]">
+              <div className="flex flex-1 flex-col gap-[6px]">
+                <div className="text-[12px] text-pqMuted">
                   {t('tiktok_music_volume', 'Music volume')} (
                   {value.audio_volume ?? 50})
                 </div>
@@ -226,8 +347,8 @@ export const TikTokMusicSelector: FC<{
                   }
                 />
               </div>
-              <div className="flex-1 flex flex-col gap-[6px]">
-                <div className="text-[12px]">
+              <div className="flex flex-1 flex-col gap-[6px]">
+                <div className="text-[12px] text-pqMuted">
                   {t('tiktok_video_volume', 'Original video volume')} (
                   {value.video_volume ?? 50})
                 </div>
@@ -246,19 +367,24 @@ export const TikTokMusicSelector: FC<{
         </div>
       ) : !open ? (
         <div>
-          <div
-            className="h-[42px] px-[16px] inline-flex items-center cursor-pointer bg-newBgColorInner border-newTableBorder border rounded-[8px] text-[14px]"
+          <button
+            type="button"
+            className="inline-flex h-[40px] cursor-pointer items-center gap-[8px] rounded-[10px] bg-pqBtnSimple px-[14px] text-[13.5px] font-[600] text-pqText transition-shadow hover:shadow-[inset_0_0_0_999px_var(--hover)]"
             onClick={() => setOpen(true)}
           >
+            <PlusIcon size={14} />
             {t('tiktok_add_music', 'Add music')}
-          </div>
+          </button>
         </div>
       ) : (
         <div className="flex flex-col gap-[6px]">
-          <div className="flex gap-[6px]">
-            <div className="flex-1 h-[42px] bg-newBgColorInner border-newTableBorder border rounded-[8px] flex items-center">
-              <input
-                className="h-full w-full bg-transparent outline-none px-[16px] text-[14px] text-textColor placeholder-textColor"
+          <div className="flex items-center gap-[6px]">
+            <div className="min-w-0 flex-1">
+              <Input
+                label=""
+                name="tiktok_music_filter"
+                disableForm={true}
+                removeError={true}
                 placeholder={t(
                   'tiktok_search_music',
                   'Filter trending tracks by name or artist'
@@ -267,62 +393,87 @@ export const TikTokMusicSelector: FC<{
                 onChange={(e) => setQuery(e.target.value)}
               />
             </div>
-            <div
-              className="h-[42px] px-[16px] flex items-center cursor-pointer bg-newBgColorInner border-newTableBorder border rounded-[8px] text-[14px]"
+            <button
+              type="button"
+              className="h-[40px] shrink-0 cursor-pointer rounded-[10px] px-[14px] text-[13.5px] font-[600] text-pqMuted transition-colors hover:bg-pqHover hover:text-pqText"
               onClick={() => {
                 stopPreview();
                 setOpen(false);
               }}
             >
               {t('cancel', 'Cancel')}
-            </div>
+            </button>
           </div>
-          <div className="max-h-[250px] overflow-y-auto flex flex-col bg-newBgColorInner border-newTableBorder border rounded-[8px]">
+          <div className="flex max-h-[250px] flex-col overflow-y-auto rounded-[10px] bg-pqInner shadow-[inset_0_0_0_1px_var(--border)]">
             {loading ? (
-              <div className="p-[12px] text-[14px] opacity-70">
-                {t('loading', 'Loading...')}
+              <div className="flex justify-center p-[12px] text-pqSoft">
+                <Spinner width={18} height={18} label={t('loading', 'Loading...')} />
               </div>
             ) : !filteredResults.length ? (
-              <div className="p-[12px] text-[14px] opacity-70">
+              <div className="p-[12px] text-[14px] text-pqSoft">
                 {t('tiktok_no_music_found', 'No music found')}
               </div>
             ) : (
               filteredResults.map((track) => (
                 <div
                   key={track.id}
-                  className="flex items-center gap-[12px] p-[8px] hover:bg-newTableBorder cursor-pointer"
-                  onClick={() => selectMusic(track)}
+                  className="flex items-center gap-[12px] px-[10px] py-[8px]"
                 >
                   {!!track.image && (
                     <img
                       src={track.image}
-                      className="w-[36px] h-[36px] rounded-[8px] object-cover"
+                      alt=""
+                      className="h-[36px] w-[36px] shrink-0 rounded-[8px] object-cover"
                     />
                   )}
-                  <div className="flex-1 flex flex-col">
-                    <div className="text-[14px]">{track.title}</div>
-                    <div className="text-[12px] opacity-70">
-                      {[track.artist, track.duration ? formatDuration(track.duration) : '']
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    <div className="truncate text-[14px] text-pqText">
+                      {track.title}
+                    </div>
+                    <div className="truncate text-[12px] text-pqSoft">
+                      {[
+                        track.artist,
+                        track.duration ? formatDuration(track.duration) : '',
+                      ]
                         .filter((f) => f)
                         .join(' · ')}
                     </div>
                   </div>
                   {!!track.previewUrl && (
-                    <div
+                    <button
+                      type="button"
                       className={clsx(
-                        'px-[12px] text-[12px] opacity-70 hover:opacity-100',
-                        playingId === track.id && 'opacity-100'
+                        iconButton,
+                        playingId === track.id && 'text-pqText'
                       )}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        togglePreview(track);
-                      }}
+                      title={
+                        playingId === track.id
+                          ? t('stop', 'Stop')
+                          : t('play', 'Play')
+                      }
+                      aria-label={
+                        playingId === track.id
+                          ? t('stop', 'Stop')
+                          : t('play', 'Play')
+                      }
+                      onClick={() => togglePreview(track)}
                     >
-                      {playingId === track.id
-                        ? t('stop', 'Stop')
-                        : t('play', 'Play')}
-                    </div>
+                      {playingId === track.id ? (
+                        <StopIcon size={14} />
+                      ) : (
+                        <PlayIcon size={14} />
+                      )}
+                    </button>
                   )}
+                  <button
+                    type="button"
+                    className={iconButton}
+                    title={t('add', 'Add')}
+                    aria-label={t('add', 'Add')}
+                    onClick={() => selectMusic(track)}
+                  >
+                    <PlusIcon size={16} />
+                  </button>
                 </div>
               ))
             )}

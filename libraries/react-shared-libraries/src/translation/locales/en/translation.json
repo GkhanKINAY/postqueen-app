@@ -1471,5 +1471,8 @@
   "oauth_consent_workspace": "Access will be granted to this workspace",
   "oauth_consent_workspace_switch": "To connect another workspace, switch to it in PostQueen and open this page again.",
   "user_id": "User ID",
-  "invitation_email_failed_link_copied": "The invitation email could not be sent. The link was copied to your clipboard"
+  "invitation_email_failed_link_copied": "The invitation email could not be sent. The link was copied to your clipboard",
+  "tiktok_music_library_only": "Only trending tracks from TikTok's commercial music library can be attached here. Other TikTok sounds are not available.",
+  "tiktok_music_preview_unavailable": "Preview unavailable",
+  "instagram_audio_preview_unavailable": "Preview unavailable"
 }

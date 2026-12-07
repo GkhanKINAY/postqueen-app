@@ -992,5 +992,10 @@
   "oauth_consent_workspace": "이 워크스페이스에 대한 액세스 권한이 부여됩니다",
   "oauth_consent_workspace_switch": "다른 워크스페이스를 연결하려면 PostQueen에서 해당 워크스페이스로 전환한 뒤 이 페이지를 다시 여세요.",
   "user_id": "사용자 ID",
-  "invitation_email_failed_link_copied": "초대 이메일을 보내지 못했습니다. 초대 링크가 클립보드에 복사되었습니다."
+  "invitation_email_failed_link_copied": "초대 이메일을 보내지 못했습니다. 초대 링크가 클립보드에 복사되었습니다.",
+  "play": "재생",
+  "stop": "정지",
+  "tiktok_music_library_only": "여기에는 TikTok 상업용 음악 라이브러리의 인기곡만 첨부할 수 있습니다. 다른 TikTok 사운드는 사용할 수 없습니다.",
+  "tiktok_music_preview_unavailable": "미리 듣기 불가",
+  "instagram_audio_preview_unavailable": "미리 듣기 불가"
 }

@@ -992,5 +992,10 @@
   "oauth_consent_workspace": "このワークスペースへのアクセスが許可されます",
   "oauth_consent_workspace_switch": "別のワークスペースを接続するには、PostQueen でそのワークスペースに切り替えてから、このページを開き直してください。",
   "user_id": "ユーザーID",
-  "invitation_email_failed_link_copied": "招待メールを送信できませんでした。リンクはクリップボードにコピーされました。"
+  "invitation_email_failed_link_copied": "招待メールを送信できませんでした。リンクはクリップボードにコピーされました。",
+  "play": "再生",
+  "stop": "停止",
+  "tiktok_music_library_only": "ここで追加できるのは、TikTokの商用楽曲ライブラリでトレンドになっている楽曲のみです。その他のTikTokの音源は利用できません。",
+  "tiktok_music_preview_unavailable": "プレビューできません",
+  "instagram_audio_preview_unavailable": "プレビューできません"
 }

@@ -1010,5 +1010,10 @@
   "oauth_consent_workspace": "Erişim bu çalışma alanına verilecek",
   "oauth_consent_workspace_switch": "Başka bir çalışma alanını bağlamak için PostQueen'de o çalışma alanına geçin ve bu sayfayı yeniden açın.",
   "user_id": "Kullanıcı Kimliği",
-  "invitation_email_failed_link_copied": "Davet e-postası gönderilemedi. Bağlantı panonuza kopyalandı"
+  "invitation_email_failed_link_copied": "Davet e-postası gönderilemedi. Bağlantı panonuza kopyalandı",
+  "play": "Oynat",
+  "stop": "Durdur",
+  "tiktok_music_library_only": "Buraya yalnızca TikTok’un ticari müzik kitaplığındaki popüler parçalar eklenebilir. Diğer TikTok sesleri kullanılamaz.",
+  "tiktok_music_preview_unavailable": "Önizleme kullanılamıyor",
+  "instagram_audio_preview_unavailable": "Önizleme kullanılamıyor"
 }

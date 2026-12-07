@@ -4,8 +4,16 @@ import { FC, useCallback, useEffect, useRef, useState } from 'react';
 import { useSettings } from '@gitroom/frontend/components/launches/helpers/use.values';
 import { useCustomProviderFunction } from '@gitroom/frontend/components/launches/helpers/use.custom.provider.function';
 import { Select } from '@gitroom/react/form/select';
+import { Input } from '@gitroom/react/form/input';
+import { Spinner } from '@gitroom/react/ui/spinner';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import clsx from 'clsx';
+import {
+  CloseIcon,
+  PlayIcon,
+  PlusIcon,
+  StopIcon,
+} from '@gitroom/frontend/components/ui/icons';
 
 interface AudioResult {
   id: string;
@@ -33,6 +41,12 @@ const formatDuration = (ms: number) => {
   )}`;
 };
 
+const iconButton =
+  'grid size-[30px] shrink-0 cursor-pointer place-items-center rounded-[8px] text-pqSoft transition-colors hover:bg-pqHover hover:text-pqText';
+
+const addButton =
+  'inline-flex h-[40px] items-center gap-[8px] rounded-[10px] bg-pqBtnSimple px-[14px] text-[13.5px] font-[600] text-pqText';
+
 export const InstagramAudioSelector: FC<{
   name: string;
   label: string;
@@ -57,6 +71,12 @@ export const InstagramAudioSelector: FC<{
   const [results, setResults] = useState<AudioResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [playingId, setPlayingId] = useState<string>('');
+  // The attached track's preview: the stored track has no preview link, so
+  // it is looked up again when its play button is pressed.
+  const [selectedPreview, setSelectedPreview] = useState<
+    '' | 'loading' | 'unavailable'
+  >('');
+  const unmounted = useRef(false);
   const player = useRef<HTMLAudioElement | undefined>(undefined);
 
   useEffect(() => {
@@ -72,7 +92,13 @@ export const InstagramAudioSelector: FC<{
     setPlayingId('');
   }, []);
 
-  useEffect(() => stopPreview, []);
+  useEffect(() => {
+    unmounted.current = false;
+    return () => {
+      unmounted.current = true;
+      stopPreview();
+    };
+  }, []);
 
   const emit = useCallback(
     (newValue: SelectedAudio | undefined) => {
@@ -130,16 +156,66 @@ export const InstagramAudioSelector: FC<{
       }
       const newPlayer = new Audio(audio.previewUrl);
       newPlayer.onended = () => setPlayingId('');
-      newPlayer.play();
+      // A failing preview URL rejects the play() promise. Uncaught, it
+      // opened the crash dialog; now the row stops showing "Stop".
+      newPlayer.play().catch(() => {
+        if (player.current === newPlayer) {
+          player.current = undefined;
+          setPlayingId('');
+        }
+      });
       player.current = newPlayer;
       setPlayingId(audio.id);
     },
     [playingId, stopPreview]
   );
 
+  const playSelected = useCallback(async () => {
+    if (!value?.id) {
+      return;
+    }
+    if (playingId === value.id) {
+      stopPreview();
+      return;
+    }
+    setSelectedPreview('loading');
+    let audio: AudioResult | undefined = results.find((f) => f.id === value.id);
+    // audioSearch cannot look up by id, and a title with brackets finds nothing.
+    const queries = [
+      [(value.title || '').replace(/\(.*?\)/g, ' '), value.artist || '']
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim(),
+      '',
+    ];
+    for (const type of ['music', 'original_sound']) {
+      for (const q of queries) {
+        if (audio) {
+          break;
+        }
+        try {
+          const list = await customFunc.get('audioSearch', { q, type });
+          audio = (Array.isArray(list) ? list : []).find(
+            (f: AudioResult) => f.id === value.id
+          );
+        } catch (err) {}
+      }
+    }
+    if (unmounted.current) {
+      return;
+    }
+    if (!audio?.previewUrl) {
+      setSelectedPreview('unavailable');
+      return;
+    }
+    setSelectedPreview('');
+    togglePreview(audio);
+  }, [value, playingId, results, customFunc, stopPreview, togglePreview]);
+
   const selectAudio = useCallback(
     (audio: AudioResult) => {
       stopPreview();
+      setSelectedPreview('');
       setOpen(false);
       emit({
         id: audio.id,
@@ -154,8 +230,10 @@ export const InstagramAudioSelector: FC<{
   );
 
   const removeAudio = useCallback(() => {
+    stopPreview();
+    setSelectedPreview('');
     emit(undefined);
-  }, [emit]);
+  }, [emit, stopPreview]);
 
   const changeVolume = useCallback(
     (key: 'audio_volume' | 'video_volume', volume: number) => {
@@ -173,7 +251,7 @@ export const InstagramAudioSelector: FC<{
   if (disabled) {
     return (
       <div className="flex flex-col gap-[6px]">
-        <div className="text-[14px] text-pqMuted">{label}</div>
+        <div className="text-[14px] font-[500] text-pqMuted">{label}</div>
         <div>
           <div
             data-tooltip-id="tooltip"
@@ -181,8 +259,9 @@ export const InstagramAudioSelector: FC<{
               'instagram_audio_facebook_login_only',
               'Only available on Instagram with Facebook Login'
             )}
-            className="h-[42px] px-[16px] inline-flex items-center cursor-not-allowed opacity-50 bg-pqInner border-pqBorder border rounded-[8px] text-[14px] text-pqText"
+            className={clsx(addButton, 'cursor-not-allowed opacity-50')}
           >
+            <PlusIcon size={14} />
             {t('instagram_add_audio', 'Add audio')}
           </div>
         </div>
@@ -192,7 +271,7 @@ export const InstagramAudioSelector: FC<{
 
   return (
     <div className="flex flex-col gap-[6px]">
-      <div className="flex items-center gap-[6px] text-[14px] text-pqMuted">
+      <div className="flex items-center gap-[6px] text-[14px] font-[500] text-pqMuted">
         {label}
         <svg
           data-tooltip-id="tooltip"
@@ -219,30 +298,67 @@ export const InstagramAudioSelector: FC<{
         </svg>
       </div>
       {value?.id ? (
-        <div className="flex flex-col gap-[12px] bg-pqInner border-pqBorder border rounded-[8px] p-[12px]">
+        <div className="flex flex-col gap-[12px] rounded-[10px] bg-pqInner p-[12px] shadow-[inset_0_0_0_1px_var(--border)]">
           <div className="flex items-center gap-[12px]">
             {!!value.image && (
               <img
                 src={value.image}
-                className="w-[42px] h-[42px] rounded-[8px] object-cover"
+                alt=""
+                className="h-[42px] w-[42px] shrink-0 rounded-[8px] object-cover"
               />
             )}
-            <div className="flex-1 flex flex-col">
-              <div className="text-[14px] text-pqText">{value.title}</div>
+            <div className="flex min-w-0 flex-1 flex-col">
+              <div className="truncate text-[14px] text-pqText">
+                {value.title}
+              </div>
               {!!value.artist && (
-                <div className="text-[12px] text-pqSoft">{value.artist}</div>
+                <div className="truncate text-[12px] text-pqSoft">
+                  {value.artist}
+                </div>
               )}
             </div>
-            <div
-              className="cursor-pointer text-[14px] text-pqSoft hover:text-pqText"
+            {selectedPreview === 'unavailable' ? (
+              <div className="shrink-0 text-[12px] text-pqSoft">
+                {t('instagram_audio_preview_unavailable', 'Preview unavailable')}
+              </div>
+            ) : (
+              <button
+                type="button"
+                className={clsx(
+                  iconButton,
+                  playingId === value.id && 'text-pqText'
+                )}
+                disabled={selectedPreview === 'loading'}
+                title={
+                  playingId === value.id ? t('stop', 'Stop') : t('play', 'Play')
+                }
+                aria-label={
+                  playingId === value.id ? t('stop', 'Stop') : t('play', 'Play')
+                }
+                onClick={playSelected}
+              >
+                {selectedPreview === 'loading' ? (
+                  <Spinner width={14} height={14} />
+                ) : playingId === value.id ? (
+                  <StopIcon size={14} />
+                ) : (
+                  <PlayIcon size={14} />
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              className={iconButton}
+              title={t('remove', 'Remove')}
+              aria-label={t('remove', 'Remove')}
               onClick={removeAudio}
             >
-              X
-            </div>
+              <CloseIcon size={16} />
+            </button>
           </div>
           <div className="flex gap-[18px]">
-            <div className="flex-1 flex flex-col gap-[6px]">
-              <div className="text-[12px]">
+            <div className="flex flex-1 flex-col gap-[6px]">
+              <div className="text-[12px] text-pqMuted">
                 {t('instagram_audio_volume', 'Audio volume')} (
                 {value.audio_volume ?? 100})
               </div>
@@ -256,8 +372,8 @@ export const InstagramAudioSelector: FC<{
                 }
               />
             </div>
-            <div className="flex-1 flex flex-col gap-[6px]">
-              <div className="text-[12px]">
+            <div className="flex flex-1 flex-col gap-[6px]">
+              <div className="text-[12px] text-pqMuted">
                 {t('instagram_video_volume', 'Original video volume')} (
                 {value.video_volume ?? 100})
               </div>
@@ -275,16 +391,21 @@ export const InstagramAudioSelector: FC<{
         </div>
       ) : !open ? (
         <div>
-          <div
-            className="h-[42px] px-[16px] inline-flex items-center cursor-pointer bg-newBgColorInner border-newTableBorder border rounded-[8px] text-[14px]"
+          <button
+            type="button"
+            className={clsx(
+              addButton,
+              'cursor-pointer transition-shadow hover:shadow-[inset_0_0_0_999px_var(--hover)]'
+            )}
             onClick={() => setOpen(true)}
           >
+            <PlusIcon size={14} />
             {t('instagram_add_audio', 'Add audio')}
-          </div>
+          </button>
         </div>
       ) : (
         <div className="flex flex-col gap-[6px]">
-          <div className="flex gap-[6px]">
+          <div className="flex items-center gap-[6px]">
             <Select
               label=""
               name="instagram_audio_type"
@@ -300,9 +421,12 @@ export const InstagramAudioSelector: FC<{
                 {t('instagram_original_sound', 'Original sound')}
               </option>
             </Select>
-            <div className="flex-1 h-[42px] bg-newBgColorInner border-newTableBorder border rounded-[8px] flex items-center">
-              <input
-                className="h-full w-full bg-transparent outline-none px-[16px] text-[14px] text-pqText placeholder:text-pqSoft"
+            <div className="min-w-0 flex-1">
+              <Input
+                label=""
+                name="instagram_audio_search"
+                disableForm={true}
+                removeError={true}
                 placeholder={t(
                   'instagram_search_audio',
                   'Search audio (empty shows trending)'
@@ -311,62 +435,84 @@ export const InstagramAudioSelector: FC<{
                 onChange={(e) => setQuery(e.target.value)}
               />
             </div>
-            <div
-              className="h-[42px] px-[16px] flex items-center cursor-pointer bg-newBgColorInner border-newTableBorder border rounded-[8px] text-[14px]"
+            <button
+              type="button"
+              className="h-[40px] shrink-0 cursor-pointer rounded-[10px] px-[14px] text-[13.5px] font-[600] text-pqMuted transition-colors hover:bg-pqHover hover:text-pqText"
               onClick={() => {
                 stopPreview();
                 setOpen(false);
               }}
             >
               {t('cancel', 'Cancel')}
-            </div>
+            </button>
           </div>
-          <div className="max-h-[250px] overflow-y-auto flex flex-col bg-newBgColorInner border-newTableBorder border rounded-[8px]">
+          <div className="flex max-h-[250px] flex-col overflow-y-auto rounded-[10px] bg-pqInner shadow-[inset_0_0_0_1px_var(--border)]">
             {loading ? (
-              <div className="p-[12px] text-[14px] opacity-70">
-                {t('loading', 'Loading...')}
+              <div className="flex justify-center p-[12px] text-pqSoft">
+                <Spinner width={18} height={18} label={t('loading', 'Loading...')} />
               </div>
             ) : !results.length ? (
-              <div className="p-[12px] text-[14px] opacity-70">
+              <div className="p-[12px] text-[14px] text-pqSoft">
                 {t('instagram_no_audio_found', 'No audio found')}
               </div>
             ) : (
               results.map((audio) => (
                 <div
                   key={audio.id}
-                  className="flex items-center gap-[12px] p-[8px] hover:bg-newTableBorder cursor-pointer"
-                  onClick={() => selectAudio(audio)}
+                  className="flex items-center gap-[12px] px-[10px] py-[8px]"
                 >
                   {!!audio.image && (
                     <img
                       src={audio.image}
-                      className="w-[36px] h-[36px] rounded-[8px] object-cover"
+                      alt=""
+                      className="h-[36px] w-[36px] shrink-0 rounded-[8px] object-cover"
                     />
                   )}
-                  <div className="flex-1 flex flex-col">
-                    <div className="text-[14px]">{audio.title}</div>
-                    <div className="text-[12px] opacity-70">
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    <div className="truncate text-[14px] text-pqText">
+                      {audio.title}
+                    </div>
+                    <div className="truncate text-[12px] text-pqSoft">
                       {[audio.artist, formatDuration(audio.duration)]
                         .filter((f) => f)
                         .join(' · ')}
                     </div>
                   </div>
                   {!!audio.previewUrl && (
-                    <div
+                    <button
+                      type="button"
                       className={clsx(
-                        'px-[12px] text-[12px] opacity-70 hover:opacity-100',
-                        playingId === audio.id && 'opacity-100'
+                        iconButton,
+                        playingId === audio.id && 'text-pqText'
                       )}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        togglePreview(audio);
-                      }}
+                      title={
+                        playingId === audio.id
+                          ? t('stop', 'Stop')
+                          : t('play', 'Play')
+                      }
+                      aria-label={
+                        playingId === audio.id
+                          ? t('stop', 'Stop')
+                          : t('play', 'Play')
+                      }
+                      onClick={() => togglePreview(audio)}
                     >
-                      {playingId === audio.id
-                        ? t('stop', 'Stop')
-                        : t('play', 'Play')}
-                    </div>
+                      {playingId === audio.id ? (
+                        <StopIcon size={14} />
+                      ) : (
+                        <PlayIcon size={14} />
+                      )}
+                    </button>
                   )}
+                  <button
+                    type="button"
+                    className={iconButton}
+                    title={t('add', 'Add')}
+                    aria-label={t('add', 'Add')}
+                    onClick={() => selectAudio(audio)}
+                  >
+                    <PlusIcon size={16} />
+                  </button>
                 </div>
               ))
             )}

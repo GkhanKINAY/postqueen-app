@@ -992,5 +992,10 @@
   "oauth_consent_workspace": "הגישה תינתן לסביבת העבודה הזו",
   "oauth_consent_workspace_switch": "כדי לחבר סביבת עבודה אחרת, עברו אליה ב-PostQueen ופתחו את הדף הזה שוב.",
   "user_id": "מזהה משתמש",
-  "invitation_email_failed_link_copied": "לא ניתן היה לשלוח את ההזמנה בדוא״ל. הקישור הועתק ללוח ההעתקה שלך"
+  "invitation_email_failed_link_copied": "לא ניתן היה לשלוח את ההזמנה בדוא״ל. הקישור הועתק ללוח ההעתקה שלך",
+  "play": "נגן",
+  "stop": "עצור",
+  "tiktok_music_library_only": "כאן אפשר לצרף רק רצועות פופולריות מספריית המוזיקה המסחרית של TikTok. צלילים אחרים מ-TikTok אינם זמינים.",
+  "tiktok_music_preview_unavailable": "תצוגה מקדימה אינה זמינה",
+  "instagram_audio_preview_unavailable": "תצוגה מקדימה אינה זמינה"
 }
