@@ -63,7 +63,10 @@ export class AuthMiddleware implements NestMiddleware {
     private _userService: UsersService
   ) {}
   async use(req: Request, res: Response, next: NextFunction) {
-    const auth = req.headers.auth || req.cookies.auth;
+    // The browser's own (httpOnly) session first: a page can set the header,
+    // so it never replaces the visitor's account. Clients without cookies
+    // (server-side fetches, the /provider/ pages' ?loggedAuth=) send the header.
+    const auth = req.cookies.auth || req.headers.auth;
     if (!auth) {
       throw new HttpForbiddenException();
     }
@@ -103,10 +106,7 @@ export class AuthMiddleware implements NestMiddleware {
       // Signed before the password last changed. A reset ends every session
       // that existed, including one somebody else was holding. `iat` is in
       // seconds; `sessionsNotBefore` is stored rounded down to one.
-      if (
-        user.sessionsNotBefore &&
-        (payload.iat ?? 0) * 1000 < new Date(user.sessionsNotBefore).getTime()
-      ) {
+      if (AuthService.issuedBefore(payload, user.sessionsNotBefore)) {
         throw new HttpForbiddenException();
       }
 

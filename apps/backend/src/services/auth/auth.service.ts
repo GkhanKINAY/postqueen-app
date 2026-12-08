@@ -634,8 +634,13 @@ export class AuthService {
     );
   }
 
-  forgotReturn(body: ForgotReturnPasswordDto) {
-    let user: { id?: string; expires?: string; purpose?: string };
+  async forgotReturn(body: ForgotReturnPasswordDto) {
+    let user: {
+      id?: string;
+      expires?: string;
+      purpose?: string;
+      iat?: number;
+    };
     try {
       user = AuthChecker.verifyJWT(body.token) as typeof user;
     } catch {
@@ -666,6 +671,14 @@ export class AuthService {
     }
 
     if (dayjs(user.expires).isBefore(dayjs())) {
+      return false;
+    }
+
+    // A link works once. The reset it makes moves `sessionsNotBefore` to now,
+    // which ends this link and every other one sent before it, the same way
+    // it ends the sessions signed before it.
+    const account = await this._userService.getUserById(user.id);
+    if (!account || AuthChecker.issuedBefore(user, account.sessionsNotBefore)) {
       return false;
     }
 

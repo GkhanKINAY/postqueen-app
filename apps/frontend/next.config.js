@@ -32,6 +32,23 @@ const nextConfig = {
           },
         ],
       },
+      // No other site can frame the app: a hidden frame would let it trick a
+      // signed-in person into a click (approving an OAuth app, inviting a
+      // member). Nothing of ours frames it from another origin; the payload
+      // wizard opens in a tab of its own.
+      {
+        source: '/:path*',
+        headers: [
+          {
+            key: 'Content-Security-Policy',
+            value: "frame-ancestors 'self'",
+          },
+          {
+            key: 'X-Frame-Options',
+            value: 'SAMEORIGIN',
+          },
+        ],
+      },
     ];
   },
   reactStrictMode: false,
