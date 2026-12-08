@@ -6,7 +6,12 @@ import { Agent } from '@mastra/core/agent';
 import { RequestContext } from '@mastra/core/di';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
-import { CopilotCreditsService } from './copilot.credits.service.ts';
+import { Memory } from '@mastra/memory';
+import { InMemoryStore } from '@mastra/core/storage';
+import {
+  COPILOT_MESSAGE_MAX_CHARS,
+  CopilotCreditsService,
+} from './copilot.credits.service.ts';
 import { runWithContext } from './async.storage.ts';
 import { insufficientCredits } from '../database/prisma/credits/credits.repository.ts';
 import {
@@ -418,4 +423,139 @@ describe('Copilot runs are charged by the tokens of each model call', () => {
       );
     }
   });
+});
+
+// A turn is charged by its tokens once the model has answered, so a message
+// of any size would be read in full, and paid for past the balance, before
+// anything refused it.
+describe('Copilot messages have a length limit', () => {
+  const run = (...messages: unknown[]) => ({
+    method: 'agent/run',
+    body: { messages },
+  });
+  const assertRun = (body: unknown) =>
+    new CopilotCreditsService(credits() as any).assertRun('org-1', body);
+
+  it('refuses a message over the limit before the balance is read', async () => {
+    await assert.rejects(
+      assertRun(
+        run({ role: 'user', content: 'x'.repeat(COPILOT_MESSAGE_MAX_CHARS + 1) })
+      ),
+      (err: any) =>
+        err instanceof HttpException &&
+        err.getStatus() === 413 &&
+        /under 20,000 characters/.test(err.message)
+    );
+    assert.deepEqual(checks, []);
+  });
+
+  it('counts the text parts of a message, and every message of the person', async () => {
+    const half = 'x'.repeat(COPILOT_MESSAGE_MAX_CHARS / 2 + 1);
+    await assert.rejects(
+      assertRun(
+        run({
+          role: 'user',
+          content: [
+            { type: 'text', text: half },
+            { type: 'text', text: half },
+          ],
+        })
+      ),
+      (err: any) => err.getStatus() === 413
+    );
+    await assert.rejects(
+      assertRun(
+        run(
+          { role: 'user', content: 'x'.repeat(COPILOT_MESSAGE_MAX_CHARS + 1) },
+          { role: 'assistant', content: 'Sure.' },
+          { role: 'user', content: 'Shorter.' }
+        )
+      ),
+      (err: any) => err.getStatus() === 413
+    );
+  });
+
+  it('runs a message at the limit, and leaves the assistant and tools alone', async () => {
+    await assertRun(
+      run(
+        { role: 'user', content: 'x'.repeat(COPILOT_MESSAGE_MAX_CHARS) },
+        { role: 'assistant', content: 'y'.repeat(COPILOT_MESSAGE_MAX_CHARS * 3) },
+        { role: 'tool', content: 'z'.repeat(COPILOT_MESSAGE_MAX_CHARS * 3) }
+      )
+    );
+    assert.deepEqual(checks, ['org-1']);
+    // A thread's history replayed runs no model and is not read.
+    await new CopilotCreditsService(credits() as any).assertRun('org-1', {
+      method: 'agent/connect',
+      body: {
+        messages: [{ role: 'user', content: 'x'.repeat(COPILOT_MESSAGE_MAX_CHARS * 2) }],
+      },
+    });
+  });
+});
+
+// A thread's title is one more model call, after the first reply, that no
+// charge covers. The Copilot page lists chats by title; nothing shows a
+// composer thread's, so the composer makes none.
+describe('Composer threads get no generated title', () => {
+  const titled = (surface: 'composer' | 'agent') => {
+    const context = appContext({ id: 'org-1' });
+    context.set('surface', surface);
+    return context;
+  };
+  const agentWithMemory = (steps: unknown[][]) =>
+    new Agent({
+      id: 'postqueen',
+      name: 'postqueen',
+      instructions: 'spec',
+      model: fakeModel(steps),
+      defaultOptions: ({ requestContext }) =>
+        new CopilotCreditsService(credits() as any).runOptions(requestContext),
+      memory: new Memory({
+        storage: new InMemoryStore(),
+        options: { generateTitle: true },
+      }),
+    });
+  const reply = (id: string) => turn(id, id)[1];
+  const title = (id: string) => [
+    { type: 'stream-start', warnings: [] },
+    {
+      type: 'response-metadata',
+      id,
+      modelId: 'gpt-5.2-2025-12-11',
+      timestamp: new Date(),
+    },
+    { type: 'text-start', id: 't1' },
+    { type: 'text-delta', id: 't1', delta: 'A title' },
+    { type: 'text-end', id: 't1' },
+    {
+      type: 'finish',
+      usage: usage(50, 5),
+      finishReason: { unified: 'stop', raw: 'stop' },
+    },
+  ];
+
+  it('asks the model for no title in the composer', async () => {
+    const options = await new CopilotCreditsService(credits() as any).runOptions(
+      titled('composer')
+    );
+    assert.deepEqual(options.memory, { options: { generateTitle: false } });
+    const agentOptions = await new CopilotCreditsService(
+      credits() as any
+    ).runOptions(titled('agent'));
+    assert.equal('memory' in agentOptions, false);
+  });
+
+  for (const surface of ['composer', 'agent'] as const) {
+    it(`${surface === 'composer' ? 'makes no' : 'still makes the'} title call on the ${surface} surface`, async () => {
+      const agent = agentWithMemory([reply('resp_1'), title('resp_t')]);
+      const output = await agent.stream('Write a post', {
+        requestContext: titled(surface),
+        memory: { thread: `thread-${surface}`, resource: 'org-1' },
+      });
+      await output.consumeStream();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.equal(modelOptions.length, surface === 'composer' ? 1 : 2);
+    });
+  }
 });
