@@ -847,12 +847,19 @@ Everything else is in v3.6.182:
   the bottom of the hourly digest email (migration
   `20261208180000_user_review_ask`, additive).
 
-Taken in a follow-up: `d3eff9ce8` (reset, activation and session tokens told
-apart) and `6ffa0bbbd` (the public API key accepted with a `Bearer` prefix;
-written in August, landed upstream on 2026-12-08), on the branch
-`sync/upstream-2026-12-token-types`, for v3.6.183.
+Taken in a follow-up, #456 for v3.6.183: `d3eff9ce8` (reset, activation
+and session tokens told apart) and `6ffa0bbbd` (the public API key accepted
+with a `Bearer` prefix; written in August, landed upstream on 2026-12-08).
 
 Where ours differs from upstream's, on purpose (keep these in later syncs):
+
+- **Token types (#456).** Reset links keep our `purpose: 'reset'` instead of
+  upstream's `type: 'forgot'`, so links sent just before a deploy keep
+  working; `forgotReturn` requires that purpose. The middleware refuses a
+  token with `activated: false` only when it also has no `exp`: every session
+  signed since v3.6.0 has `exp`, so only activation links from before v3.6.0
+  match. Do not widen it to upstream's "any `activated: false`", and do not
+  re-add `type: 'forgot'`.
 
 - **Sanitizer and previews (#441).** The sanitizer keeps the six attributes
   TipTap 3's mention writes and reads back (`MENTION_ATTR`). Upstream keeps
