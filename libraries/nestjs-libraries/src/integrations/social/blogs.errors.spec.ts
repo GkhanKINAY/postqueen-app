@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { afterEach, describe, it } from 'node:test';
 import { AxiosError } from 'axios';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { WordpressProvider } from './wordpress.provider.ts';
+import { WordpressDto } from '../../dtos/posts/providers-settings/wordpress.dto.ts';
 import { DribbbleProvider } from './dribbble.provider.ts';
 import { DevToProvider } from './dev.to.provider.ts';
 import { BadBody, RefreshToken } from '../social.abstract.ts';
@@ -25,6 +28,16 @@ const PHP_NOTICE =
 const wordpressToken = Buffer.from(
   JSON.stringify({ domain: 'https://blog.test', username: 'ada', password: 'pw' })
 ).toString('base64');
+
+// The site's /wp-json/wp/v2/types answer, which publishing reads first.
+const TYPES = JSON.stringify({
+  post: { name: 'Posts', slug: 'post', rest_base: 'posts' },
+  page: { name: 'Pages', slug: 'page', rest_base: 'pages' },
+  attachment: { name: 'Media', slug: 'attachment', rest_base: 'media' },
+  wp_block: { name: 'Patterns', slug: 'wp_block', rest_base: 'blocks' },
+  nav_menu_item: { name: 'Menu Items', slug: 'nav_menu_item', rest_base: 'menu-items' },
+  book: { name: 'Books', slug: 'book', rest_base: 'books' },
+});
 
 const wordpressPost = (settings: Record<string, any> = {}) =>
   [
@@ -68,6 +81,7 @@ class ScriptedWordpress extends WordpressProvider {
 describe('WordPress reads its answer tolerantly', () => {
   it('returns the post when a PHP notice is printed before the JSON', async () => {
     const provider = new ScriptedWordpress([
+      TYPES,
       `${PHP_NOTICE}{"id":42,"link":"https://blog.test/hello-world/"}`,
     ]);
     const [result] = await provider.post('id', wordpressToken, wordpressPost(), {} as any);
@@ -78,6 +92,7 @@ describe('WordPress reads its answer tolerantly', () => {
 
   it('also reads output printed after the JSON', async () => {
     const provider = new ScriptedWordpress([
+      TYPES,
       '{"id":7,"link":"https://blog.test/?p=7"}\n<!-- cached by a plugin -->',
     ]);
     const [result] = await provider.post('id', wordpressToken, wordpressPost(), {} as any);
@@ -86,7 +101,7 @@ describe('WordPress reads its answer tolerantly', () => {
 
   it('fails as BadBody, never a plain error, when the answer has no post id', async () => {
     for (const answer of ['<html>Maintenance</html>', '{"id":', '']) {
-      const provider = new ScriptedWordpress([answer]);
+      const provider = new ScriptedWordpress([TYPES, answer]);
       await assert.rejects(
         provider.post('id', wordpressToken, wordpressPost(), {} as any),
         (err: any) => {
@@ -103,6 +118,7 @@ describe('WordPress reads its answer tolerantly', () => {
 
   it('reads the cover upload answer the same way and sends its id', async () => {
     const provider = new ScriptedWordpress([
+      TYPES,
       `${PHP_NOTICE}{"id":901}`,
       '{"id":42,"link":"https://blog.test/hello-world/"}',
     ]);
@@ -112,14 +128,14 @@ describe('WordPress reads its answer tolerantly', () => {
       wordpressPost({ main_image: { id: 'm', path: 'https://cdn.test/cover.png' } }),
       {} as any
     );
-    const [media, post] = provider.calls;
+    const [, media, post] = provider.calls;
     assert.equal(media.url, 'https://blog.test/wp-json/wp/v2/media');
     assert.equal((media.init.headers as any)['Content-Type'], 'image/png');
     assert.equal(JSON.parse(String(post.init.body)).featured_media, 901);
   });
 
   it('does not create the post when the cover upload answer cannot be read', async () => {
-    const provider = new ScriptedWordpress(['<html>Error</html>']);
+    const provider = new ScriptedWordpress([TYPES, '<html>Error</html>']);
     await assert.rejects(
       provider.post(
         'id',
@@ -129,7 +145,7 @@ describe('WordPress reads its answer tolerantly', () => {
       ),
       (err: any) => err instanceof BadBody && /cover image/.test(err.message)
     );
-    assert.equal(provider.calls.length, 1);
+    assert.equal(provider.calls.length, 2);
   });
 
   it('reads the cover with readOrFetch, so a media host 401 is not a WordPress reconnect', async () => {
@@ -146,7 +162,7 @@ describe('WordPress reads its answer tolerantly', () => {
       );
     };
     try {
-      const provider = new ScriptedWordpress([], null);
+      const provider = new ScriptedWordpress([TYPES], null);
       await assert.rejects(
         provider.post(
           'id',
@@ -159,9 +175,110 @@ describe('WordPress reads its answer tolerantly', () => {
           /could not read the media for this post/.test(err.message)
       );
       assert.deepEqual(provider.reads, ['https://cdn.test/cover.png']);
-      assert.equal(provider.calls.length, 0);
+      assert.deepEqual(
+        provider.calls.map((call) => call.url),
+        ['https://blog.test/wp-json/wp/v2/types']
+      );
     } finally {
       http.defaults.adapter = adapter;
+    }
+  });
+});
+
+// The post type is put into the address the post is created at. It is
+// checked against the site's own types at publish time, whatever made the
+// post, and the post settings take only a type name.
+describe('WordPress publishing only to the site\'s own post types', () => {
+  const refused = (message: RegExp) => (err: any) => {
+    assert.ok(err instanceof BadBody);
+    assert.match(err.message, message);
+    return true;
+  };
+
+  for (const type of ['users', 'blocks', 'media', 'menu-items', 'posts/1', '../users', 'posts?context=edit', '', undefined]) {
+    it(`refuses the type ${JSON.stringify(type)} and creates nothing`, async () => {
+      const provider = new ScriptedWordpress([TYPES, '{"id":1}']);
+      await assert.rejects(
+        provider.post('id', wordpressToken, wordpressPost({ type }), {} as any),
+        refused(/^The selected post type is not available on the connected WordPress site\./)
+      );
+      assert.deepEqual(
+        provider.calls.map((call) => call.url),
+        ['https://blog.test/wp-json/wp/v2/types']
+      );
+    });
+  }
+
+  it('checks the type before it uploads the cover', async () => {
+    const provider = new ScriptedWordpress([TYPES]);
+    await assert.rejects(
+      provider.post(
+        'id',
+        wordpressToken,
+        wordpressPost({ type: 'users', main_image: { id: 'm', path: 'https://cdn.test/cover.png' } }),
+        {} as any
+      ),
+      refused(/post type is not available/)
+    );
+    assert.deepEqual(provider.reads, []);
+  });
+
+  it('publishes to a type of the site, its own ones too, read past a PHP notice', async () => {
+    for (const type of ['posts', 'pages', 'books']) {
+      const provider = new ScriptedWordpress([
+        `${PHP_NOTICE}${TYPES}`,
+        '{"id":5,"link":"https://blog.test/?p=5"}',
+      ]);
+      const [result] = await provider.post('id', wordpressToken, wordpressPost({ type }), {} as any);
+      assert.equal(result.postId, '5');
+      const [types, post] = provider.calls;
+      assert.equal(types.url, 'https://blog.test/wp-json/wp/v2/types');
+      assert.equal((types.init.headers as any).Authorization, 'Basic YWRhOnB3');
+      assert.equal(post.url, `https://blog.test/wp-json/wp/v2/${type}`);
+    }
+  });
+
+  it('refuses when the site does not list its types', async () => {
+    for (const answer of ['<html>Maintenance</html>', '[]', '']) {
+      const provider = new ScriptedWordpress([answer, '{"id":1}']);
+      await assert.rejects(
+        provider.post('id', wordpressToken, wordpressPost(), {} as any),
+        refused(/^WordPress did not list its post types/)
+      );
+      assert.equal(provider.calls.length, 1);
+    }
+  });
+
+  it('lists only object entries of an object answer in the picker', async () => {
+    for (const [answer, expected] of [
+      [TYPES, ['posts', 'pages', 'books']],
+      [JSON.stringify({ post: { name: 'Posts', rest_base: 'posts' }, junk: 'x', other: null }), ['posts']],
+      ['[{"rest_base":"posts"}]', []],
+      ['"posts"', []],
+      ['null', []],
+    ] as const) {
+      globalThis.fetch = (async () => new Response(answer)) as typeof fetch;
+      const types = await new WordpressProvider().postTypes(wordpressToken);
+      assert.deepEqual(
+        types.map((type) => type.id),
+        expected,
+        answer
+      );
+    }
+  });
+
+  it('takes only a type name in the post settings', async () => {
+    const errors = async (type: unknown) =>
+      (
+        await validate(
+          plainToInstance(WordpressDto, { title: 'Hello', type }),
+          { skipMissingProperties: false }
+        )
+      ).filter((error) => error.property === 'type').length;
+    assert.equal(await errors('posts'), 0);
+    assert.equal(await errors('my_books-2'), 0);
+    for (const type of ['posts/1', '../users', 'posts?x=1', 'a b', '']) {
+      assert.ok((await errors(type)) > 0, type);
     }
   });
 });
@@ -220,20 +337,48 @@ describe('WordPress refusals', () => {
   });
 
   it('fails a 401 rest_cannot_create publish as BadBody, not as a reconnect', async () => {
-    globalThis.fetch = (async () =>
-      json(
-        {
-          code: 'rest_cannot_create',
-          message: 'Sorry, you are not allowed to create posts as this user.',
-          data: { status: 401 },
-        },
-        401
-      )) as typeof fetch;
+    const requested: string[] = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      requested.push(`${init?.method || 'GET'} ${url}`);
+      return /\/types$/.test(url)
+        ? new Response(TYPES)
+        : json(
+            {
+              code: 'rest_cannot_create',
+              message: 'Sorry, you are not allowed to create posts as this user.',
+              data: { status: 401 },
+            },
+            401
+          );
+    }) as typeof fetch;
     await assert.rejects(
       new WordpressProvider().post('id', wordpressToken, wordpressPost(), {} as any),
       (err: any) =>
         err instanceof BadBody && /did not see the login/.test(err.message)
     );
+    assert.deepEqual(requested, [
+      'GET https://blog.test/wp-json/wp/v2/types',
+      'POST https://blog.test/wp-json/wp/v2/posts',
+    ]);
+  });
+
+  it('publishes nothing when the post types read is refused', async () => {
+    for (const [answer, refused] of [
+      // the password was revoked: a reconnect, as on any other request
+      [{ code: 'incorrect_password', message: 'The password is wrong.' }, RefreshToken],
+      [{ code: 'rest_cannot_view', message: 'Sorry, you cannot view this.' }, BadBody],
+    ] as const) {
+      const requested: string[] = [];
+      globalThis.fetch = (async (url: string, init?: RequestInit) => {
+        requested.push(`${init?.method || 'GET'} ${url}`);
+        return json(answer, 401);
+      }) as typeof fetch;
+      await assert.rejects(
+        new WordpressProvider().post('id', wordpressToken, wordpressPost(), {} as any),
+        (err: any) => err instanceof refused
+      );
+      assert.deepEqual(requested, ['GET https://blog.test/wp-json/wp/v2/types']);
+    }
   });
 });
 
