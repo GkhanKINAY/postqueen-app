@@ -611,7 +611,7 @@ export const MainBillingComponent: FC<{
   paymentFailed?: boolean;
 }> = (props) => {
   const { sub, discount, paymentFailed } = props;
-  const { isGeneral } = useVariables();
+  const { isGeneral, supportEmail } = useVariables();
   const { mutate } = useSWRConfig();
   const fetch = useFetch();
   const toast = useToaster();
@@ -816,7 +816,7 @@ export const MainBillingComponent: FC<{
       return t(
         'plan_meta_set_by_team',
         'PostQueen {{tier}} · set up by our team. To change or cancel it, write to {{email}}',
-        { tier: tierName, email: 'support@postqueen.ai' }
+        { tier: tierName, email: supportEmail }
       );
     }
     if (subscription.cancelAt) {
@@ -855,7 +855,7 @@ export const MainBillingComponent: FC<{
       });
     }
     return t('plan_meta_current', 'PostQueen {{tier}}', { tier: tierName });
-  }, [subscription, user, t, renewsOn, renewal, setByHand]);
+  }, [subscription, user, t, renewsOn, renewal, setByHand, supportEmail]);
   // Prototype `pagesVals().plans` CTA matrix (~L8056): Current plan · Switch
   // to yearly/monthly · Upgrade/Downgrade to {label} · trial/Purchase for FREE.
   // Handlers stay on `moveToCheckout`; this only picks the visible label.

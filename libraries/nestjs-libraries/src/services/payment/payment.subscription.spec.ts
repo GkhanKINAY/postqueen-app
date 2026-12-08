@@ -5,12 +5,12 @@ import { PaymentService } from './payment.service.ts';
 
 // Two registered providers, one per platform, and a subscription row whose
 // provider is whatever the test says.
-const read = async (rowProvider: string | null) => {
+const serviceFor = (rowProvider: string | null) => {
   const providers = [
     { name: 'stripe', provider: { platform: 'web' } },
     { name: 'revenuecat', provider: { platform: 'mobile' } },
   ];
-  const service = new PaymentService(
+  return new PaymentService(
     {
       getProviders: () => providers,
       getProvider: (name: string) => {
@@ -26,8 +26,9 @@ const read = async (rowProvider: string | null) => {
         rowProvider ? { id: 'sub-1', provider: rowProvider } : null,
     } as any
   );
-  return service.getSubscription('org-1');
 };
+const read = (rowProvider: string | null) =>
+  serviceFor(rowProvider).getSubscription('org-1');
 
 describe('reading the subscription for Billing', () => {
   it('says which platform sells it', async () => {
@@ -41,6 +42,14 @@ describe('reading the subscription for Billing', () => {
       provider: 'manual',
       platform: null,
     });
+  });
+
+  it('still opens the payment portal for a plan our team set up', async () => {
+    await assert.doesNotReject(serviceFor('manual').assertWebPortal('org-1'));
+  });
+
+  it('keeps a plan sold in the app out of the payment portal', async () => {
+    await assert.rejects(serviceFor('revenuecat').assertWebPortal('org-1'));
   });
 
   it('has nothing to say without a subscription', async () => {

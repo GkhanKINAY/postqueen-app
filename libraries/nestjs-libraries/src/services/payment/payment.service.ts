@@ -48,10 +48,9 @@ export class PaymentService {
 
     // A dangling provider name (provider removed from the build) must not
     // break reading the subscription. `null`, not left out, for a plan no
-    // registered provider sells (a "manual" row set by our team): the Billing
-    // page tells that apart from a plan it has only just created itself,
-    // which has no platform yet, and points the customer to us instead of to
-    // buttons that cannot change it.
+    // registered provider sells (a "manual" row set by our team): it says "no
+    // provider" in the JSON, as /billing/renewal does, and Billing points the
+    // customer to us instead of to buttons that cannot change it.
     let platform: PaymentPlatform | null;
     try {
       platform = this._paymentProviderManager.getProvider(
