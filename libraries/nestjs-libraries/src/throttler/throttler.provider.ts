@@ -54,14 +54,8 @@ const uploadLimit = () => {
   return Number.isInteger(limit) && limit > 0 ? limit : 300;
 };
 
-/**
- * Hourly allowance of POST /public/v1/posts per organization, the module's
- * one throttler (app.module.ts): 90 unless API_LIMIT is set.
- */
-export const apiLimit = () =>
-  process.env.API_LIMIT ? Number(process.env.API_LIMIT) : 90;
-
-// The window of every counter here.
+// The window of every counter here, an hour as the module's throttler has
+// it (app.module.ts).
 export const THROTTLER_TTL = 3600000;
 
 // A counter a request was counted in, kept on it as `req.throttlerHits`.
@@ -219,29 +213,44 @@ export class ThrottlerRealIpGuard extends ThrottlerGuard {
 }
 
 /**
- * The public API counters the MCP tools count in as well, so an agent gets
- * no more through MCP in an hour than the same calls on the REST API:
- * scheduling as POST /public/v1/posts (API_LIMIT), an upload from a URL as
- * POST /public/v1/upload-from-url (UPLOAD_LIMIT, an upload route by its
- * prefix). Keyed the way the global guard keys those routes,
- * @nestjs/throttler's own generateKey: controller, handler, throttler name
- * and the tracker above (`<organization>_<bucket>`).
- * public.integrations.controller.spec.ts checks the names against the
- * controller.
+ * Hourly allowance of posts the MCP schedule tool creates per organization,
+ * apart from the REST API's: an agent planning a month at once makes many
+ * in one go. 300 unless MCP_POST_LIMIT is set; 0 means no cap.
  */
-export const PUBLIC_API_COUNTERS = {
+export const mcpPostLimit = () => {
+  const value = process.env.MCP_POST_LIMIT?.trim();
+  const limit = Number(value);
+  if (value === '0') {
+    return Infinity;
+  }
+  return value && Number.isInteger(limit) && limit > 0 ? limit : 300;
+};
+
+/**
+ * The hourly counters of the MCP tools, per organization. Scheduling has its
+ * own (MCP_POST_LIMIT). An upload from a URL is the server downloading a
+ * file, the same work as POST /public/v1/upload-from-url, so it counts in
+ * that route's counter (UPLOAD_LIMIT, an upload route by its prefix), keyed
+ * the way the global guard keys it, @nestjs/throttler's own generateKey:
+ * controller, handler, throttler name and the tracker above
+ * (`<organization>_<bucket>`). public.integrations.controller.spec.ts checks
+ * that `route` against the controller.
+ */
+export const MCP_COUNTERS = {
   posts: {
-    route: 'PublicIntegrationsController-createPost',
+    name: 'McpSchedulePost',
+    route: undefined,
     bucket: 'posts',
-    limit: apiLimit,
-    what: 'requests to create posts',
+    limit: mcpPostLimit,
+    what: 'posts through MCP',
     nothing: 'Nothing was created.',
   },
   uploads: {
+    name: 'PublicIntegrationsController-uploadsFromUrl',
     route: 'PublicIntegrationsController-uploadsFromUrl',
     bucket: 'uploads',
     limit: uploadLimit,
-    what: 'uploads',
+    what: 'uploads through the PostQueen API and MCP',
     nothing: 'Nothing was uploaded.',
   },
 } as const;
@@ -250,15 +259,14 @@ export const PUBLIC_API_COUNTERS = {
 const THROTTLER_NAME = 'default';
 
 @Injectable()
-export class PublicApiAllowance {
+export class McpAllowance {
   constructor(
     @InjectThrottlerStorage()
     private readonly _storage: RefundableThrottlerStorage
   ) {}
 
   /**
-   * Counts `hits` requests of an organization in a public API counter, as
-   * many as the REST API would have taken for the same work. Answers what
+   * Counts `hits` of an organization in one of these counters. Answers what
    * to tell the agent when they do not fit in what is left of the hour: the
    * tool then does nothing, and the hits are given back, so a call too big
    * for what is left neither spends it nor shuts the hour, and a smaller one
@@ -266,15 +274,18 @@ export class PublicApiAllowance {
    */
   async take(
     organizationId: string,
-    counter: keyof typeof PUBLIC_API_COUNTERS,
+    counter: keyof typeof MCP_COUNTERS,
     hits = 1
   ): Promise<string | undefined> {
-    const { route, bucket, limit, what, nothing } =
-      PUBLIC_API_COUNTERS[counter];
-    const key = createHash('sha256')
-      .update(`${route}-${THROTTLER_NAME}-${organizationId}_${bucket}`)
-      .digest('hex');
+    const { name, bucket, limit, what, nothing } =
+      MCP_COUNTERS[counter];
     const allowed = limit();
+    if (allowed === Infinity) {
+      return undefined;
+    }
+    const key = createHash('sha256')
+      .update(`${name}-${THROTTLER_NAME}-${organizationId}_${bucket}`)
+      .digest('hex');
 
     for (let counted = 1; counted <= hits; counted++) {
       // Counted, never refused by the storage: a refusal there would shut
@@ -303,8 +314,8 @@ export class PublicApiAllowance {
       );
       const later = `try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`;
       return left
-        ? `This workspace has ${left} of its ${allowed} ${what} left this hour through the PostQueen API and MCP, and this call needs ${hits} (posts for the same time count as one). ${nothing} Send fewer at a time, or ${later}`
-        : `This workspace has used its ${allowed} ${what} for this hour through the PostQueen API and MCP. ${nothing} Please ${later}`;
+        ? `This workspace has ${left} of its ${allowed} ${what} left this hour, and this call needs ${hits}. ${nothing} Send fewer at a time, or ${later}`
+        : `This workspace has used its ${allowed} ${what} for this hour. ${nothing} Please ${later}`;
     }
 
     return undefined;

@@ -12,7 +12,7 @@ import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { AllProvidersSettings } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/all.providers.settings';
 import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
-import { PublicApiAllowance } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
+import { McpAllowance } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
 import {
   ValidUrlExtension,
   ValidUrlPath,
@@ -74,7 +74,7 @@ export class IntegrationSchedulePostTool implements AgentToolInterface {
   constructor(
     private _postsService: PostsService,
     private _integrationService: IntegrationService,
-    private _publicApiAllowance: PublicApiAllowance
+    private _mcpAllowance: McpAllowance
   ) {}
   name = 'integrationSchedulePostTool';
 
@@ -374,17 +374,14 @@ If validation fails, the result contains output.errors describing what to fix; t
           throw err;
         }
 
-        // Counted in the hourly allowance of POST /public/v1/posts as the
-        // REST API would count the same posts: one request for every time,
-        // type and short-link choice, however many channels share it. The
-        // app's Copilot is not the API and is not counted.
+        // Every post counts in the hourly allowance MCP has of its own
+        // (MCP_POST_LIMIT), apart from the REST API's. The app's Copilot is
+        // not MCP and is not counted.
         if ((context?.requestContext as any)?.get('ui') !== 'true') {
-          const limited = await this._publicApiAllowance.take(
+          const limited = await this._mcpAllowance.take(
             organizationId,
             'posts',
-            new Set(
-              requests.map((r) => `${r.type} ${r.date} ${r.shortLink}`)
-            ).size
+            requests.length
           );
           if (limited) {
             return {

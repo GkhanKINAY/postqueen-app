@@ -446,11 +446,12 @@ describe('GET /public/v1/social/:integration', { skip: !canLoad }, () => {
   });
 });
 
-// The MCP tools count in the counters of these routes, which the guard keys
-// by controller and handler name: a rename here would split them silently
+// An MCP tool that counts in the counter of one of these routes names it,
+// and the guard keys it by controller and handler name: a rename here would
+// split them silently
 describe('the public API counters the MCP tools share', { skip: !canLoad }, () => {
   it('name routes this controller has, in the buckets the guard counts them in', async () => {
-    const { PUBLIC_API_COUNTERS, ThrottlerBehindProxyGuard } = await import(
+    const { MCP_COUNTERS, ThrottlerBehindProxyGuard } = await import(
       `${libraries}throttler/throttler.provider.ts`
     );
     const { PATH_METADATA, METHOD_METADATA } = await import(
@@ -460,7 +461,13 @@ describe('the public API counters the MCP tools share', { skip: !canLoad }, () =
     const guard = new ThrottlerBehindProxyGuard({} as any, {} as any, {} as any);
     const prefix = Reflect.getMetadata(PATH_METADATA, PublicIntegrationsController);
 
-    for (const { route, bucket } of Object.values(PUBLIC_API_COUNTERS) as any[]) {
+    const shared = (Object.values(MCP_COUNTERS) as any[]).filter((c) => c.route);
+    assert.deepEqual(
+      shared.map((c) => c.route),
+      ['PublicIntegrationsController-uploadsFromUrl']
+    );
+    for (const { route, name, bucket } of shared) {
+      assert.equal(name, route);
       const [className, handler] = route.split('-');
       assert.equal(PublicIntegrationsController.name, className);
       const method = PublicIntegrationsController.prototype[handler];

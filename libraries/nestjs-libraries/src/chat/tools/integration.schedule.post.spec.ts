@@ -254,10 +254,9 @@ describe('MCP scheduling to an unfinished channel', { skip: !canLoadService }, (
   });
 });
 
-// The posts count in the hourly allowance of POST /public/v1/posts
-// (API_LIMIT) as the REST API would count them, so MCP is held to what the
-// API allows.
-describe('MCP scheduling and the public API allowance', () => {
+// The posts count in the hourly allowance MCP has of its own
+// (MCP_POST_LIMIT), one for each post.
+describe('MCP scheduling and its hourly allowance', () => {
   const schedule = async (
     allowance: string | undefined,
     ui?: string,
@@ -299,30 +298,21 @@ describe('MCP scheduling and the public API allowance', () => {
     return { result, created, taken };
   };
 
-  it('counts a request for each time it posts at, as the REST API would', async () => {
-    const { result, created, taken } = await schedule(undefined);
-    assert.deepEqual(taken, [['org-1', 'posts', 2]]);
-    assert.equal(created.length, 2);
-    assert.equal(result.output.length, 2);
-  });
-
-  // One REST request takes every channel of a post at one time
-  it('counts channels posting at the same time as one request', async () => {
-    const { created, taken } = await schedule(
-      undefined,
-      undefined,
-      '2026-11-01T10:00:00'
-    );
-    assert.deepEqual(taken, [['org-1', 'posts', 1]]);
-    assert.equal(created.length, 2);
+  it('counts each post it creates, whatever its time', async () => {
+    for (const date of ['2026-11-02T10:00:00', '2026-11-01T10:00:00']) {
+      const { result, created, taken } = await schedule(undefined, undefined, date);
+      assert.deepEqual(taken, [['org-1', 'posts', 2]]);
+      assert.equal(created.length, 2);
+      assert.equal(result.output.length, 2);
+    }
   });
 
   it('creates nothing once the hour is used up, and tells the agent', async () => {
     const { result, created } = await schedule(
-      'This workspace has used its hourly allowance of 30 posts through the PostQueen API and MCP. Nothing was created. Try again in 12 minutes.'
+      'This workspace has used its 300 posts through MCP for this hour. Nothing was created. Please try again in 12 minutes.'
     );
     assert.deepEqual(created, []);
-    assert.match(result.output.errors, /hourly allowance of 30 posts/);
+    assert.match(result.output.errors, /used its 300 posts through MCP/);
   });
 
   it("leaves the app's Copilot out of it", async () => {
