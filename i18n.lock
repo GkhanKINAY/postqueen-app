@@ -839,6 +839,23 @@ checksums:
     no_channels_left_for_page: a70cb4833378b4f4c3d08854596b3aea
     select_one_page_or_account: 21a7dd182bf52e2eed873bef1c9f072f
     no_channels_left_on_plan: 4f9c4ee220746178c4bf108f25088e7f
+    invitation_email_failed_link_copied: 24d076222b934697d820430c1b3c5d66
+    play: 027e225503c43b6e9cc9698e70c2736a
+    stop: 4c4b4d44708ba05fe8726cbc80122228
+    tiktok_music_library_only: 579057f214606ce46f6687a390e08b58
+    tiktok_music_preview_unavailable: 5a96edd920b6cde71032b178decdc71b
+    instagram_audio_preview_unavailable: 5a96edd920b6cde71032b178decdc71b
+    review_ask_title: 71608affa23db73497bb586d66c2da02
+    review_ask_description: 2938d365c1ee0c7ba1df332f0139ac83
+    review_ask_description_any: e235be51e015492b2642e88ddc3174fc
+    review_ask_button: 56c5c6244b49efbab1c3ab03abc78633
+    review_ask_button_any: 938e6f91e92957a546ccec21f15e1012
+    review_ask_stop_button: 910d48d31e7c7ce132cc521836e25aa5
+    review_ask_stop_title: 89d73a853ac2206d14ef4d18d88dfae9
+    review_ask_stop_body: 6f8f9642393edeb3ec7fdc7e93d157ec
+    review_ask_stop_done: 399dfd50e95009eef70d006a2094de14
+    review_ask_link_invalid: f31769adb05688016dd00958e2da02f9
+    review_ask_opening: ed12c965964cee8b512b7ea02d5d20ad
     comment_automation: b7037b7c1c16556c547c40acf8b2cf09
     comment_automation_add_keyword: b58c5cddd1c1325b071eee6cc5427b01
     comment_automation_add_variation: 686fbc6d9fe3da5efa7ddd4c19cb2626

@@ -336,6 +336,15 @@ const block = (env: EmailEnv, b: EmailBlock): string => {
         `<div class="pq-rule" style="height:1px;line-height:1px;font-size:0;background-color:${LIGHT.line};">&nbsp;</div>` +
         `<p class="pq-muted" style="margin:20px 0 0;font:400 13.5px/1.6 ${SANS};color:${LIGHT.muted};">${rich(b.text)}</p>`
       );
+    case 'ask':
+      return box(
+        `<div class="pq-ink" style="font:800 15px/1.4 ${SANS};color:${LIGHT.ink};">${esc(b.title)}</div>` +
+          `<div class="pq-text" style="margin-top:3px;font:400 14px/1.55 ${SANS};color:${LIGHT.text};">${esc(b.text)}</div>` +
+          `<div style="margin-top:10px;">${linkButton(env, { ...b.link, label: `${b.link.label}\u00a0\u00bb` })}` +
+          `<span class="pq-subtle" style="font:400 13px/1.4 ${SANS};color:${LIGHT.subtle};">&nbsp;&nbsp;·&nbsp;&nbsp;</span>` +
+          `<a class="pq-muted" href="${esc(href(env, b.stop.url))}" style="font:600 12.5px/1.4 ${SANS};color:${LIGHT.muted};text-decoration:underline;">${esc(b.stop.label)}</a></div>`,
+        'padding:16px 18px;',
+      );
   }
 };
 
@@ -550,6 +559,15 @@ const text = (env: EmailEnv, c: EmailContent, unsubscribeUrl?: string) => {
         out.push(
           '',
           ...b.items.map((item, i) => `${i + 1}. ${item.title}: ${item.text}`),
+        );
+        break;
+      case 'ask':
+        out.push(
+          '',
+          b.title,
+          b.text,
+          `${b.link.label}: ${href(env, b.link.url)}`,
+          `${b.stop.label}: ${href(env, b.stop.url)}`,
         );
         break;
     }

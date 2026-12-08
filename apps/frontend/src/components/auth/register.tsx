@@ -11,7 +11,10 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { LoadingComponent } from '@gitroom/frontend/components/layout/loading';
 import clsx from 'clsx';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
-import { useTrack } from '@gitroom/react/helpers/use.track';
+import {
+  usePixelEvent,
+  usePixelsEnabled,
+} from '@gitroom/react/helpers/use.track';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import dynamic from 'next/dynamic';
 import { WalletUiProvider } from '@gitroom/frontend/components/auth/providers/placeholder/wallet.ui.provider';
@@ -98,7 +101,8 @@ export function RegisterAfter({
   const { walletLogin, legalUrl, productNewsEnabled } = useVariables();
   const [loading, setLoading] = useState(false);
   const router = useRouter();
-  const track = useTrack();
+  const pixelsEnabled = usePixelsEnabled();
+  const pixelEvent = usePixelEvent();
   const [datafast_visitor_id] = useCookie('datafast_visitor_id');
   const isAfterProvider = useMemo(() => {
     return !!token && !!provider;
@@ -136,21 +140,28 @@ export function RegisterAfter({
       body: JSON.stringify({
         ...data,
         datafast_visitor_id,
+        ...(pixelsEnabled ? { trackSignup: true } : {}),
       }),
     })
       .then(async (response) => {
         setLoading(false);
         if (response.status === 200) {
-          return track(TrackEnum.CompleteRegistration).then(() => {
-            // Only the activation branch navigates from here. The other one
-            // carries `onboarding`, which the fetch wrapper has already acted
-            // on by the time this runs, so pushing a route on top of it raced
-            // the browser and could land a signed-in user back on the sign-in
-            // form holding a valid session.
-            if (response.headers.get('activate') === 'true') {
-              router.push('/auth/activate');
+          // the server sent the sign-up to the ads platforms, the browser
+          // pixels get the same event id
+          if (pixelsEnabled) {
+            const { track } = await response.json().catch(() => ({}));
+            if (track) {
+              pixelEvent(TrackEnum.CompleteRegistration, undefined, track);
             }
-          });
+          }
+          // Only the activation branch navigates from here. The other one
+          // carries `onboarding`, which the fetch wrapper has already acted
+          // on by the time this runs, so pushing a route on top of it raced
+          // the browser and could land a signed-in user back on the sign-in
+          // form holding a valid session.
+          if (response.headers.get('activate') === 'true') {
+            router.push('/auth/activate');
+          }
         } else {
           const message = await response.text();
           // The provider sign-in behind this form is older than an hour or

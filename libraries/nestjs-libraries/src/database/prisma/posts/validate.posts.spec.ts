@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { stripHtmlValidation } from '../../../../../helpers/src/utils/strip.html.validation.ts';
+import { publishedText } from '../../../../../helpers/src/utils/strip.html.validation.ts';
+import { sanitizePostContent } from '../../../../../helpers/src/utils/sanitize.post.content.ts';
 
 const read = (rel: string) =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
@@ -17,31 +18,54 @@ const contract = read(
 );
 
 describe('validatePosts hands each entry its text', () => {
-  it('strips every entry once for the empty and too-long checks, as before', () => {
+  it('measures every entry once, as it will be posted, for the empty and too-long checks', () => {
     // Every check runs on the thread as it will be saved, finisher included.
     assert.match(validate, /const value = this\.withThreadFinisher\(post\)\.value;/);
     assert.match(
       validate,
-      /const texts = value\.map\(\(p\) =>\s*stripHtmlValidation\('normal', p\.content \|\| '', true\)/
+      /const texts = value\.map\(\(p\) => publishedText\('normal', p\.content \|\| ''\)\);/
     );
     assert.match(validate, /const strip = texts\[index\];/);
     assert.match(validate, /const tooLong = texts\.some\(\(strip\) =>/);
   });
 
   it('gives the provider the message the publish activity will send', () => {
-    const call = (source: string) =>
-      source
-        .match(/stripHtmlValidation\(\s*([\s\S]*?)\s*\)/g)
-        ?.map((c) => c.replace(/\s+/g, ' '));
+    // Each publishedText(...) call, read up to its own closing parenthesis.
+    const calls = (source: string) => {
+      const found: string[] = [];
+      let at = source.indexOf('publishedText(');
+      while (at !== -1) {
+        let depth = 0;
+        let end = at + 'publishedText'.length;
+        do {
+          depth += source[end] === '(' ? 1 : source[end] === ')' ? -1 : 0;
+          end++;
+        } while (depth > 0);
+        found.push(source.slice(at, end).replace(/\s+/g, ' ').replace(/, \)$/, ' )'));
+        at = source.indexOf('publishedText(', end);
+      }
+      return found;
+    };
     const messages = validate.slice(validate.indexOf('const messages'));
-    const [inValidation] = call(messages) || [];
-    const inActivity = (call(activity) || []).find((c) => c.includes('editor'));
-    // Same arguments, only the variable names differ.
+    const [inValidation] = calls(messages);
+    // The post itself, the call that also passes inline images.
+    const inActivity = calls(activity).find((c) => c.includes('inlineImages'));
+    assert.ok(inValidation && inActivity);
+    // The comments go out the same way, without pictures inside.
+    assert.ok(
+      calls(activity).some(
+        (c) => c.replace(/\s+/g, '') === 'publishedText(getIntegration.editor,p.content,getIntegration.mentionFormat)'
+      )
+    );
+    // Same arguments, only the variable names differ: the activity reads
+    // the settings from the saved row.
     assert.equal(
       inValidation
         ?.replace(/provider\./g, 'X.')
         .replace(/p\.content \|\| ''/g, 'p.content'),
-      inActivity?.replace(/getIntegration\./g, 'X.')
+      inActivity
+        ?.replace(/getIntegration\./g, 'X.')
+        .replace("JSON.parse(p.settings || '{}')", 'settings')
     );
     assert.match(
       validate,
@@ -49,13 +73,13 @@ describe('validatePosts hands each entry its text', () => {
     );
   });
 
-  it('keeps plain API text as it came, where the length string escapes it', () => {
-    // No markup, as the public API and MCP send it.
-    assert.equal(
-      stripHtmlValidation('normal', 'a > b', true, false, true),
-      'a > b'
-    );
-    assert.equal(stripHtmlValidation('normal', 'a > b', true), 'a &gt; b');
+  it('reads plain API text as it was sent, for the length and for the provider', () => {
+    // No markup, as the public API and MCP send it; stored escaped once it
+    // holds a "<". "Tom & Jerry <3" used to count 22 characters, not 14.
+    const stored = sanitizePostContent('Tom & Jerry <3');
+    assert.equal(stored, 'Tom &amp; Jerry &lt;3');
+    assert.equal(publishedText('normal', stored), 'Tom & Jerry <3');
+    assert.equal(publishedText('normal', 'a > b'), 'a > b');
   });
 
   it('refuses a channel whose provider the build no longer has', () => {

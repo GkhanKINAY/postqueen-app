@@ -25,6 +25,8 @@ import { isWalletLoginEnabled } from '@gitroom/helpers/utils/wallet.login';
 import { areCookiesSecured } from '@gitroom/helpers/utils/cookies.secured';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
+import { TrackService } from '@gitroom/nestjs-libraries/track/track.service';
+import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import {
   existingAccountForEmail,
   findExistingOauthUser,
@@ -75,6 +77,7 @@ export class AuthService {
     private _providerManager: AuthProviderManager,
     private _otpService: OtpService,
     private _abuseGuardService: AbuseGuardService,
+    private _trackService: TrackService,
   ) {}
 
   // Passwordless email-code login (cloud). Kept behind PASSWORDLESS_LOGIN so
@@ -257,6 +260,7 @@ export class AuthService {
     ip: string,
     userAgent: string,
     addToOrg?: InviteToOrg,
+    pixel?: ReturnType<TrackService['identify']>,
   ) {
     if (provider === Provider.LOCAL) {
       if (process.env.DISALLOW_PLUS && body.email.includes('+')) {
@@ -289,6 +293,8 @@ export class AuthService {
           ip,
           userAgent,
         );
+
+        this.trackRegistration(create.users[0].user, ip, userAgent, pixel);
 
         const addedOrg = await this.joinInvitedOrg(
           create.users[0].user,
@@ -355,6 +361,7 @@ export class AuthService {
       body as CreateOrgUserDto,
       ip,
       userAgent,
+      pixel,
     );
 
     const addedOrg = await this.joinInvitedOrg(user, addToOrg);
@@ -463,6 +470,7 @@ export class AuthService {
     body: CreateOrgUserDto,
     ip: string,
     userAgent: string,
+    pixel?: ReturnType<TrackService['identify']>,
   ) {
     const providerInstance = this._providerManager.getProvider(provider);
     const providerToken = await this.loadProviderToken(
@@ -516,6 +524,8 @@ export class AuthService {
     this._track('register', providerUser.email, body.datafast_visitor_id).catch(
       (err) => {},
     );
+
+    this.trackRegistration(create.users[0].user, ip, userAgent, pixel);
 
     await NewsletterService.register(providerUser.email);
     await this.sendWelcome(providerUser.email);
@@ -571,6 +581,32 @@ export class AuthService {
   // for has gone through.
   private async spendProviderToken(provider: string, handle: string) {
     await ioRedis.del(this.providerTokenKey(provider, handle));
+  }
+
+  // The web app's sign-up goes to the ads platforms from here, where the user
+  // (and the email every platform matches with) exists, with the event id the
+  // browser pixels get in the response. Only when the app asked for it
+  // (trackSignup), which it does only while a pixel is on.
+  private trackRegistration(
+    user: User,
+    ip: string,
+    userAgent: string,
+    pixel?: ReturnType<TrackService['identify']>,
+  ) {
+    if (!pixel) {
+      return;
+    }
+
+    this._trackService
+      .track({
+        eventId: pixel.uniqueId,
+        event: TrackEnum.CompleteRegistration,
+        ip,
+        userAgent,
+        user,
+        identifiers: pixel.identifiers,
+      })
+      .catch(() => {});
   }
 
   private async _track(

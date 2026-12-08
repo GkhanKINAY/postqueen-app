@@ -143,6 +143,7 @@
 /posts/valid
 /public/emails/unsubscribe
 /public/posts/${previewId}/comments
+/public/review-ask/${action}
 /sets
 /sets/${data.id}
 /settings/github
@@ -190,6 +191,7 @@
 /user/password
 /user/personal
 /user/product-news
+/user/review-ask
 /user/self
 /user/subscription
 /user/switch

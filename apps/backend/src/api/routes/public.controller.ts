@@ -22,7 +22,6 @@ import { ClientIp } from '@gitroom/nestjs-libraries/user/client.ip';
 import { UserAgent } from '@gitroom/nestjs-libraries/user/user.agent';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import { Request, Response } from 'express';
-import { applyTrackCookies } from '@gitroom/nestjs-libraries/track/track.cookies';
 import { AgentGraphInsertService } from '@gitroom/nestjs-libraries/agent/agent.graph.insert.service';
 import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
@@ -41,6 +40,7 @@ import { CreatePublicCommentDto } from '@gitroom/nestjs-libraries/dtos/comments/
 import { AbuseGuardService } from '@gitroom/nestjs-libraries/services/abuse-guard.service';
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
 import { EmailUnsubscribeDto } from '@gitroom/nestjs-libraries/dtos/users/email.unsubscribe.dto';
+import { ReviewAskLinkDto } from '@gitroom/nestjs-libraries/dtos/users/review-ask.dto';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 import { AutomationService } from '@gitroom/nestjs-libraries/database/prisma/automations/automation.service';
 
@@ -206,6 +206,20 @@ export class PublicController {
     return this._usersService.emailUnsubscribe(query.token);
   }
 
+  // Sent by the page the links of the review ask email open: the review link
+  // (recorded, then on to REVIEW_ASK_URL) and "Don't ask me again". The
+  // signature in the link is the only credential. A 404 while the ask is off.
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 120, ttl: 3600000 } })
+  @HttpCode(200)
+  @Post('/review-ask/:action')
+  reviewAskLink(
+    @Param('action') action: string,
+    @Body() body: ReviewAskLinkDto
+  ) {
+    return this._usersService.reviewAskLinkOpened(action, body);
+  }
+
   @Get(`/posts/:id/comments`)
   async getComments(@Param('id') postId: string) {
     return this._postsService.getComments(postId);
@@ -234,6 +248,11 @@ export class PublicController {
     return this._postsService.createPublicComment(postId, body, null);
   }
 
+  // Called by the app at most a few times per visit, and only while an ads
+  // pixel is on; capped per client address so a flood cannot reach the ads
+  // platforms through it.
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 60, ttl: 3600000 } })
   @Post('/t')
   async trackEvent(
     @Res() res: Response,
@@ -241,20 +260,29 @@ export class PublicController {
     @ClientIp() ip: string,
     @UserAgent() userAgent: string,
     @Body()
-    body: { fbclid?: string; tt: TrackEnum; additional: Record<string, any> }
+    body: {
+      fbclid?: string;
+      twclid?: string;
+      li_fat_id?: string;
+      tt: TrackEnum;
+      additional: Record<string, any>;
+    }
   ) {
-    const { uniqueId, fbc, fbp } = applyTrackCookies(req, res, body.fbclid);
+    const { uniqueId, identifiers } = this._trackService.identify(
+      req,
+      res,
+      body
+    );
     this._trackService
-      .trackBrowserEvent(
-        uniqueId,
+      .trackBrowserEvent({
+        eventId: uniqueId,
+        event: body?.tt,
         ip,
         userAgent,
-        body.tt,
-        body.additional,
-        fbc,
-        undefined,
-        fbp
-      )
+        value: body?.additional?.value,
+        currency: body?.additional?.currency,
+        identifiers,
+      })
       .catch(() => {});
 
     res.status(200).json({

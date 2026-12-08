@@ -110,7 +110,45 @@ function tokenKey(secret: string) {
   return key;
 }
 
+/**
+ * Keys for signed links (`AuthService.signLink`), one per purpose, derived
+ * from JWT_SECRET so rotating it ends every link, as it ends every session.
+ */
+const linkKeys = new Map<string, Buffer>();
+
+function linkKey(secret: string, purpose: string) {
+  const id = `${purpose}\0${secret}`;
+  let key = linkKeys.get(id);
+  if (!key) {
+    key = Buffer.from(
+      crypto.hkdfSync('sha256', secret, '', `postqueen ${purpose} link`, 32)
+    );
+    linkKeys.set(id, key);
+  }
+  return key;
+}
+
 export class AuthService {
+  /**
+   * The signature an emailed link carries when it must work without a
+   * session: an HMAC of `value` under a key derived for `purpose` alone. It
+   * is not a JWT, so no session token can stand in for it, nor it for one,
+   * and a signature made for one purpose is no good for another.
+   */
+  static signLink(purpose: string, value: string) {
+    return crypto
+      .createHmac('sha256', linkKey(process.env.JWT_SECRET!, purpose))
+      .update(value)
+      .digest('base64url');
+  }
+
+  static verifyLink(purpose: string, value: string, signature: string) {
+    return AuthService.safeEqual(
+      AuthService.signLink(purpose, value),
+      signature
+    );
+  }
+
   static hashPassword(password: string) {
     return hashSync(password, 10);
   }

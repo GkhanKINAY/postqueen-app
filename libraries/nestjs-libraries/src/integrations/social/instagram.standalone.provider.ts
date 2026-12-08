@@ -230,12 +230,31 @@ export class InstagramStandaloneProvider
       this.checkScopes(this.scopes, getAccessToken.permissions);
     } catch (err) {
       const { access_token: shortLivedToken, ...exchange } = getAccessToken;
+      // Which account the long-lived token belongs to, or Instagram's error
+      // for it. Parsed, so withoutTokens below can hide a token whatever the
+      // answer holds. Bounded, since the person is waiting on this answer, and
+      // a failed call logs only the kind of error: a message can carry the
+      // address, and the address carries the token.
+      let me: unknown;
+      try {
+        me = !access_token
+          ? undefined
+          : await (
+              await fetch(
+                `https://graph.instagram.com/${META_GRAPH_API_VERSION}/me?fields=user_id,username&access_token=${access_token}`,
+                { signal: AbortSignal.timeout(10_000) }
+              )
+            ).json();
+      } catch (e) {
+        me = { failed: e instanceof Error ? e.name : 'Error' };
+      }
       console.error(
         'Instagram standalone scope check failed:',
         withoutTokens({
           ...exchange,
           hasShortLivedToken: !!shortLivedToken,
           longLived: { hasToken: !!access_token, expires_in, ...all },
+          me,
         })
       );
       throw err;

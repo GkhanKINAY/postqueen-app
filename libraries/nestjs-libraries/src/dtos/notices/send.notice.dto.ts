@@ -60,7 +60,8 @@ const BLOCK_TYPES = Object.keys({
   fallback: true,
   steps: true,
   note: true,
-} satisfies Record<EmailBlock['type'], true>);
+  // Not `ask`: the review ask is the digest's, signed for one person each time.
+} satisfies Record<Exclude<EmailBlock['type'], 'ask'>, true>);
 
 const is =
   (...types: EmailBlock['type'][]) =>

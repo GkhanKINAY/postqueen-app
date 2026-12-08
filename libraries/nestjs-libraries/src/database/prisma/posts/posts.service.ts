@@ -72,9 +72,8 @@ import { stripLinks } from '@gitroom/helpers/utils/strip.links';
 import { validate } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
 import {
-  hasHtmlTag,
+  publishedText,
   startsWithBlockTag,
-  stripHtmlValidation,
 } from '@gitroom/helpers/utils/strip.html.validation';
 import { countLength } from '@gitroom/helpers/utils/count.length';
 import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
@@ -1518,20 +1517,16 @@ export class PostsService {
         const settings = post.settings || {};
         const value = this.withThreadFinisher(post).value;
         const media = value.map((p) => p.image || []);
-        // One stripped text per entry for the empty / too-long checks below.
-        const texts = value.map((p) =>
-          stripHtmlValidation('normal', p.content || '', true)
-        );
+        // One text per entry for the empty / too-long checks below: what
+        // will be posted, so plain "Tom & Jerry" counts 11 characters, not
+        // the 15 of its stored "Tom &amp; Jerry".
+        const texts = value.map((p) => publishedText('normal', p.content || ''));
         // And, for the provider's own rules, each entry exactly as the
-        // publish activity will hand it over as `message`: stripped for the
-        // provider's editor, plain text passed through as it came.
+        // publish activity will hand it over as `message`.
         const messages = value.map((p) =>
-          stripHtmlValidation(
+          publishedText(
             provider.editor,
             p.content || '',
-            true,
-            false,
-            !hasHtmlTag(p.content || ''),
             provider.mentionFormat,
             !!provider.inlineImages?.(settings)
           )
@@ -2815,6 +2810,31 @@ export class PostsService {
       await this.assertSavedPublishCredits(orgId, id);
     }
 
+    // A scheduled post waits in a workflow that read its publish date when it
+    // started and never reads it again, so an `update` (what the route
+    // defaults to, and the calendar's "Just update the post details") used
+    // to move the card while the post still went out at the old time. A
+    // queued post is re-armed below for its new date instead. Only the first
+    // item of a thread has a run of its own, and a deleted post has none.
+    //
+    // An `update` must not publish anything at once, which re-arming at a
+    // date already past would do: that stays `schedule`'s to ask for. It
+    // needs no republish guard or credit check: the post is not published,
+    // and what it reserved when it was queued does not depend on the date.
+    const queued =
+      getPostById?.state === 'QUEUE' &&
+      !getPostById.deletedAt &&
+      !getPostById.parentPostId;
+    if (
+      queued &&
+      action !== 'schedule' &&
+      dayjs.utc(date).isBefore(dayjs.utc())
+    ) {
+      throw new BadRequestException(
+        "A scheduled post cannot be moved to a date that already passed. To publish it now, use action 'schedule'."
+      );
+    }
+
     // schedule: Set status to QUEUE and change date (reschedule the post)
     // update: Just change the date without changing the status
     const newDate = await this._postRepository.changeDate(
@@ -2826,9 +2846,19 @@ export class PostsService {
 
     if (action === 'schedule') {
       await this.syncAfterSave(orgId, id);
+    }
+
+    // Read on the updated row too: a post its run published, or that was
+    // deleted, while this request was on its way is not queued any more, and
+    // must not be restarted (a published one would lose its plugs and
+    // repeats).
+    if (
+      action === 'schedule' ||
+      (queued && newDate?.state === 'QUEUE' && !newDate.deletedAt)
+    ) {
       try {
-        // QUEUE / republish: the repository just set state to QUEUE.
-        // Hard-code QUEUE so startWorkflow is not skipped.
+        // QUEUE / republish: the repository just set state to QUEUE, or the
+        // post already was. Hard-code QUEUE so startWorkflow is not skipped.
         await this.startWorkflow(
           getPostById.integration.providerIdentifier
             .split('-')[0]

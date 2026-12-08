@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Activity, ActivityMethod } from 'nestjs-temporal-core';
 import { EmailService } from '@gitroom/nestjs-libraries/services/email.service';
 import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
+import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
 import { emailContent } from '@gitroom/nestjs-libraries/emails/email.content';
 import dayjs from 'dayjs';
 
@@ -10,7 +11,8 @@ import dayjs from 'dayjs';
 export class EmailActivity {
   constructor(
     private _emailService: EmailService,
-    private _organizationService: OrganizationService
+    private _organizationService: OrganizationService,
+    private _usersService: UsersService
   ) {}
 
   @ActivityMethod()
@@ -26,6 +28,16 @@ export class EmailActivity {
   @ActivityMethod()
   async getUserOrgs(id: string) {
     return this._organizationService.getTeam(id);
+  }
+
+  /**
+   * digestEmailWorkflowV3: the review ask block for the bottom of this
+   * person's digest, or null (the ask is off, or they are not due). Claimed
+   * here, so the ask follows its own schedule whatever the email holds.
+   */
+  @ActivityMethod()
+  async claimReviewAskEmail(userId: string) {
+    return this._usersService.claimReviewAskEmail(userId);
   }
 
   /**

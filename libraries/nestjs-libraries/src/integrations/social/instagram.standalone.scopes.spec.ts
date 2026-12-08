@@ -69,4 +69,53 @@ describe('Instagram (Standalone) scope check log', () => {
     assert.match(line, /"hasShortLivedToken":true/);
     assert.doesNotMatch(line, new RegExp(`${SHORT}|${LONG}`));
   });
+
+  it('adds whose token it is, from /me, through the same filter', async () => {
+    const urls: string[] = [];
+    const bodies: unknown[] = [
+      { access_token: SHORT, user_id: null, permissions: [] },
+      { access_token: LONG, token_type: 'bearer', expires_in: 5183944 },
+      // An answer that echoes a token is hidden like the others.
+      { user_id: '1784', username: 'queen', access_token: LONG },
+    ];
+    const signals: unknown[] = [];
+    mock.method(globalThis, 'fetch', async (url: string, init?: any) => {
+      urls.push(String(url));
+      signals.push(init?.signal);
+      return { json: async () => bodies.shift() };
+    });
+    let line = await logged();
+    assert.match(urls[2], /\/me\?fields=user_id,username&/);
+    // Bounded, as the person who is connecting waits on it.
+    assert.ok(signals[2] instanceof AbortSignal);
+    assert.match(line, /"me":\{"user_id":"1784","username":"queen"/);
+    assert.match(line, /"access_token":"\[hidden\]"/);
+    assert.doesNotMatch(line, new RegExp(`${SHORT}|${LONG}`));
+
+    // A /me call that fails logs the kind of error, never its message, which
+    // could hold the address with the token.
+    mock.restoreAll();
+    const exchange: unknown[] = [
+      { access_token: SHORT, user_id: null, permissions: [] },
+      { access_token: LONG, token_type: 'bearer', expires_in: 5183944 },
+    ];
+    mock.method(globalThis, 'fetch', async (url: string) => {
+      if (String(url).includes('/me?')) {
+        throw new TypeError(`fetch failed: ${url}`);
+      }
+      return { json: async () => exchange.shift() };
+    });
+    line = await logged();
+    assert.match(line, /"me":\{"failed":"TypeError"\}/);
+    assert.doesNotMatch(line, new RegExp(`${SHORT}|${LONG}`));
+
+    // No long-lived token: nothing to ask about.
+    mock.restoreAll();
+    answer(
+      { access_token: SHORT, user_id: null, permissions: [] },
+      { error: { message: 'bad' } }
+    );
+    line = await logged();
+    assert.doesNotMatch(line, /"me"/);
+  });
 });
