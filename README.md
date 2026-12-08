@@ -2,7 +2,7 @@
   <a href="https://app.postqueen.ai/auth?utm_source=github&utm_medium=readme&utm_campaign=postqueen-app&utm_content=hero-banner">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.png">
-      <img src=".github/assets/banner-light.png" width="100%" alt="PostQueen. Your AI agent posts for you. Plan, write and schedule posts to 30+ networks from the calendar, your AI agent or the API.">
+      <img src=".github/assets/banner-light.png" width="100%" alt="PostQueen. Your AI agent writes. PostQueen publishes. Plan, write and schedule posts to 30+ networks from the calendar, your AI agent or the API.">
     </picture>
   </a>
 </p>
