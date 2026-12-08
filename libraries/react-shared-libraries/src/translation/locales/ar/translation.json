@@ -1006,5 +1006,16 @@
   "channels_left_on_plan": "القنوات المتبقية في الخطة: {{count}}",
   "no_channels_left_for_page": "لم تتبقَّ في الخطة قنوات لصفحة أخرى. ألغِ تحديد صفحة لاختيار صفحة مختلفة.",
   "select_one_page_or_account": "اختر صفحة أو حساب {{provider}} الذي تريد ربطه.",
-  "no_channels_left_on_plan": "لم تتبقَّ في الخطة قنوات لصفحة جديدة."
+  "no_channels_left_on_plan": "لم تتبقَّ في الخطة قنوات لصفحة جديدة.",
+  "review_ask_title": "كيف تجد تجربتك مع PostQueen؟",
+  "review_ask_description": "يسعدنا أن تترك تقييمًا صادقًا على {{platform}}. يستغرق الأمر نحو دقيقتين.",
+  "review_ask_description_any": "يسعدنا أن تترك تقييمًا صادقًا. يستغرق الأمر نحو دقيقتين.",
+  "review_ask_button": "قيّمنا على {{platform}}",
+  "review_ask_button_any": "اكتب تقييمًا",
+  "review_ask_stop_button": "لا تسألني مرة أخرى",
+  "review_ask_stop_title": "هل تريد إيقاف طلب التقييم منك؟",
+  "review_ask_stop_body": "لن نطلب منك ذلك بعد الآن، لا في التطبيق ولا في رسائل البريد.",
+  "review_ask_stop_done": "تم. لن نطلب منك تقييمًا مرة أخرى.",
+  "review_ask_link_invalid": "هذا الرابط لم يعد يعمل.",
+  "review_ask_opening": "جارٍ فتح صفحة التقييم"
 }

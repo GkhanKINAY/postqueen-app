@@ -1006,5 +1006,16 @@
   "channels_left_on_plan": "Canais restantes no plano: {{count}}",
   "no_channels_left_for_page": "Não há mais canais no plano para outra página. Desmarque uma para escolher outra.",
   "select_one_page_or_account": "Selecione a página ou conta de {{provider}} que você quer conectar.",
-  "no_channels_left_on_plan": "Não há mais canais no plano para uma nova página."
+  "no_channels_left_on_plan": "Não há mais canais no plano para uma nova página.",
+  "review_ask_title": "Como o PostQueen está funcionando para você?",
+  "review_ask_description": "Adoraríamos uma avaliação sincera no {{platform}}. Leva cerca de 2 minutos.",
+  "review_ask_description_any": "Adoraríamos uma avaliação sincera. Leva cerca de 2 minutos.",
+  "review_ask_button": "Avalie-nos no {{platform}}",
+  "review_ask_button_any": "Escrever uma avaliação",
+  "review_ask_stop_button": "Não perguntar novamente",
+  "review_ask_stop_title": "Parar de me pedir uma avaliação?",
+  "review_ask_stop_body": "Vamos parar de pedir, no app e nos seus e-mails.",
+  "review_ask_stop_done": "Pronto. Não pediremos mais uma avaliação.",
+  "review_ask_link_invalid": "Este link não funciona mais.",
+  "review_ask_opening": "Abrindo a página de avaliação"
 }

@@ -1006,5 +1006,16 @@
   "channels_left_on_plan": "套餐剩余渠道：{{count}}",
   "no_channels_left_for_page": "套餐中已没有可用于其他页面的渠道。请取消选择一个页面，以选择其他页面。",
   "select_one_page_or_account": "请选择要连接的 {{provider}} 页面或账号。",
-  "no_channels_left_on_plan": "套餐中已没有可用于新页面的渠道。"
+  "no_channels_left_on_plan": "套餐中已没有可用于新页面的渠道。",
+  "review_ask_title": "PostQueen 用得怎么样？",
+  "review_ask_description": "欢迎在 {{platform}} 上留下您的真实评价，大约只需 2 分钟。",
+  "review_ask_description_any": "欢迎留下您的真实评价，大约只需 2 分钟。",
+  "review_ask_button": "在 {{platform}} 上评价我们",
+  "review_ask_button_any": "写评价",
+  "review_ask_stop_button": "不要再问我",
+  "review_ask_stop_title": "不再请我写评价？",
+  "review_ask_stop_body": "我们将不再在应用和邮件中请您评价。",
+  "review_ask_stop_done": "好的，我们不会再请您写评价了。",
+  "review_ask_link_invalid": "此链接已失效。",
+  "review_ask_opening": "正在打开评价页面"
 }

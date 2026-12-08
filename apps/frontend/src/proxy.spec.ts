@@ -45,3 +45,17 @@ describe('?loggedAuth= in the proxy', () => {
     assert.equal(res.headers.get('location'), null);
   });
 });
+
+describe('pages an email opens without a session', () => {
+  for (const path of [
+    '/unsubscribe?token=t',
+    '/review-ask/review?user=u&sig=s',
+    '/review-ask/stop?user=u&sig=s',
+  ]) {
+    it(`lets ${path.split('?')[0]} through`, async () => {
+      const res = await open(path);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('location'), null);
+    });
+  }
+});

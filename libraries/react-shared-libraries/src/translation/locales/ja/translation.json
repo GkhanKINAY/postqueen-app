@@ -1006,5 +1006,16 @@
   "channels_left_on_plan": "プランの残りチャネル数: {{count}}",
   "no_channels_left_for_page": "プランに別のページ用のチャネルが残っていません。別のページを選ぶには、選択中のページを1つ解除してください。",
   "select_one_page_or_account": "連携する{{provider}}のページまたはアカウントを選択してください。",
-  "no_channels_left_on_plan": "プランに新しいページ用のチャネルが残っていません。"
+  "no_channels_left_on_plan": "プランに新しいページ用のチャネルが残っていません。",
+  "review_ask_title": "PostQueen の使い心地はいかがですか？",
+  "review_ask_description": "{{platform}} で率直なレビューをいただけるとうれしいです。所要時間は約 2 分です。",
+  "review_ask_description_any": "率直なレビューをいただけるとうれしいです。所要時間は約 2 分です。",
+  "review_ask_button": "{{platform}} でレビューする",
+  "review_ask_button_any": "レビューを書く",
+  "review_ask_stop_button": "今後は表示しない",
+  "review_ask_stop_title": "レビューの依頼を停止しますか？",
+  "review_ask_stop_body": "アプリでもメールでも、今後はお願いしません。",
+  "review_ask_stop_done": "完了しました。今後レビューをお願いすることはありません。",
+  "review_ask_link_invalid": "このリンクは使用できなくなりました。",
+  "review_ask_opening": "レビューページを開いています"
 }

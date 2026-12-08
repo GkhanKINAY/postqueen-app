@@ -712,5 +712,16 @@
   "channels_left_on_plan": "გეგმაში დარჩენილი არხები: {{count}}",
   "no_channels_left_for_page": "გეგმაში სხვა გვერდისთვის არხი აღარ დარჩა. სხვა გვერდის ასარჩევად ერთ-ერთს მოხსენით მონიშვნა.",
   "select_one_page_or_account": "აირჩიეთ {{provider}}-ის გვერდი ან ანგარიში დასაკავშირებლად.",
-  "no_channels_left_on_plan": "გეგმაში ახალი გვერდისთვის არხი აღარ დარჩა."
+  "no_channels_left_on_plan": "გეგმაში ახალი გვერდისთვის არხი აღარ დარჩა.",
+  "review_ask_title": "როგორ მუშაობს PostQueen თქვენთვის?",
+  "review_ask_description": "მოხარული ვიქნებით, თუ {{platform}}-ზე გულწრფელ შეფასებას დაგვიტოვებთ. ამას დაახლოებით 2 წუთი სჭირდება.",
+  "review_ask_description_any": "მოხარული ვიქნებით, თუ გულწრფელ შეფასებას დაგვიტოვებთ. ამას დაახლოებით 2 წუთი სჭირდება.",
+  "review_ask_button": "შეგვაფასეთ {{platform}}-ზე",
+  "review_ask_button_any": "შეფასების დაწერა",
+  "review_ask_stop_button": "აღარ მკითხოთ",
+  "review_ask_stop_title": "აღარ გთხოვოთ შეფასება?",
+  "review_ask_stop_body": "აპლიკაციაში და ელფოსტით აღარ გკითხავთ.",
+  "review_ask_stop_done": "მზადაა. შეფასებას აღარ გთხოვთ.",
+  "review_ask_link_invalid": "ეს ბმული აღარ მუშაობს.",
+  "review_ask_opening": "იხსნება შეფასების გვერდი"
 }

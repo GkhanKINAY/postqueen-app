@@ -1006,5 +1006,16 @@
   "channels_left_on_plan": "ערוצים שנותרו בתוכנית: {{count}}",
   "no_channels_left_for_page": "לא נותרו בתוכנית ערוצים לדף נוסף. בטלו את הבחירה באחד הדפים כדי לבחור דף אחר.",
   "select_one_page_or_account": "בחרו את הדף או החשבון ב-{{provider}} שברצונכם לחבר.",
-  "no_channels_left_on_plan": "לא נותרו בתוכנית ערוצים לדף חדש."
+  "no_channels_left_on_plan": "לא נותרו בתוכנית ערוצים לדף חדש.",
+  "review_ask_title": "איך PostQueen עובד בשבילך?",
+  "review_ask_description": "נשמח לביקורת כנה ב-{{platform}}. זה לוקח בערך 2 דקות.",
+  "review_ask_description_any": "נשמח לביקורת כנה. זה לוקח בערך 2 דקות.",
+  "review_ask_button": "כתבו עלינו ביקורת ב-{{platform}}",
+  "review_ask_button_any": "כתיבת ביקורת",
+  "review_ask_stop_button": "אל תבקשו ממני שוב",
+  "review_ask_stop_title": "להפסיק לבקש ממני ביקורת?",
+  "review_ask_stop_body": "נפסיק לבקש, באפליקציה ובאימיילים.",
+  "review_ask_stop_done": "בוצע. לא נבקש ממך ביקורת שוב.",
+  "review_ask_link_invalid": "הקישור הזה כבר לא עובד.",
+  "review_ask_opening": "פותחים את דף הביקורות"
 }

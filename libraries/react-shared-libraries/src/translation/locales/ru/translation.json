@@ -1006,5 +1006,16 @@
   "channels_left_on_plan": "Осталось каналов по тарифу: {{count}}",
   "no_channels_left_for_page": "По тарифу не осталось каналов для ещё одной страницы. Снимите выбор с одной из страниц, чтобы выбрать другую.",
   "select_one_page_or_account": "Выберите страницу или аккаунт {{provider}} для подключения.",
-  "no_channels_left_on_plan": "По тарифу не осталось каналов для новой страницы."
+  "no_channels_left_on_plan": "По тарифу не осталось каналов для новой страницы.",
+  "review_ask_title": "Как вам работается с PostQueen?",
+  "review_ask_description": "Будем рады честному отзыву на {{platform}}. Это займёт около 2 минут.",
+  "review_ask_description_any": "Будем рады честному отзыву. Это займёт около 2 минут.",
+  "review_ask_button": "Оставить отзыв на {{platform}}",
+  "review_ask_button_any": "Написать отзыв",
+  "review_ask_stop_button": "Больше не спрашивать",
+  "review_ask_stop_title": "Больше не просить меня об отзыве?",
+  "review_ask_stop_body": "Мы больше не будем просить ни в приложении, ни в письмах.",
+  "review_ask_stop_done": "Готово. Мы больше не будем просить вас об отзыве.",
+  "review_ask_link_invalid": "Эта ссылка больше не работает.",
+  "review_ask_opening": "Открываем страницу отзывов"
 }

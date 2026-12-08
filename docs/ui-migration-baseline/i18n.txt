@@ -2468,6 +2468,17 @@ restore
 resume_publishing_to_this_channel
 retry
 reveal
+review_ask_button
+review_ask_button_any
+review_ask_description
+review_ask_description_any
+review_ask_link_invalid
+review_ask_opening
+review_ask_stop_body
+review_ask_stop_button
+review_ask_stop_done
+review_ask_stop_title
+review_ask_title
 reviewer
 revoke
 role

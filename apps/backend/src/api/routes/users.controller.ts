@@ -34,6 +34,7 @@ import { UserDetailDto } from '@gitroom/nestjs-libraries/dtos/users/user.details
 import { EmailNotificationsDto } from '@gitroom/nestjs-libraries/dtos/users/email-notifications.dto';
 import { TimezoneDto } from '@gitroom/nestjs-libraries/dtos/users/timezone.dto';
 import { ProductNewsDto } from '@gitroom/nestjs-libraries/dtos/users/product-news.dto';
+import { ReviewAskDto } from '@gitroom/nestjs-libraries/dtos/users/review-ask.dto';
 import { ChangePasswordDto } from '@gitroom/nestjs-libraries/dtos/users/change.password.dto';
 import { RequestEmailChangeDto } from '@gitroom/nestjs-libraries/dtos/users/request.email.change.dto';
 import { ConfirmEmailChangeDto } from '@gitroom/nestjs-libraries/dtos/users/confirm.email.change.dto';
@@ -466,6 +467,25 @@ export class UsersController {
     @Body() body: ProductNewsDto
   ) {
     return this._userService.updateProductNews(user.email, body);
+  }
+
+  // The banner above the calendar. Answers { show: false } while
+  // REVIEW_ASK_URL is unset, and the POST then records nothing. The answer is
+  // the person's own, so staff impersonating them cannot give it.
+  @Get('/review-ask')
+  async getReviewAsk(@GetUserFromRequest() user: User) {
+    return this._userService.getReviewAsk(user.id);
+  }
+
+  @Post('/review-ask')
+  @UseGuards(SameOriginGuard)
+  async setReviewAsk(
+    @GetUserFromRequest() user: User,
+    @Body() body: ReviewAskDto,
+    @Req() req: Request
+  ) {
+    this.assertNotImpersonating(req);
+    return this._userService.setReviewAsk(user.id, body);
   }
 
   @Post('/api-key/rotate')

@@ -120,7 +120,9 @@ export type EmailBlock =
   | { type: 'button'; link: EmailLink; secondary?: EmailLink }
   | { type: 'fallback'; url: string; note?: string }
   | { type: 'steps'; items: { title: string; text: string }[] }
-  | { type: 'note'; text: string };
+  | { type: 'note'; text: string }
+  /** A quiet request at the very bottom, with a way to stop it next to it. */
+  | { type: 'ask'; title: string; text: string; link: EmailLink; stop: EmailLink };
 
 export interface EmailContent {
   stream: EmailStream;

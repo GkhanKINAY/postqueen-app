@@ -680,6 +680,64 @@ export class UsersRepository {
     });
   }
 
+  getReviewAsk(userId: string) {
+    return this._user.model.user.findFirst({
+      where: {
+        id: userId,
+        deletedAt: null,
+      },
+      select: {
+        createdAt: true,
+        reviewAskCount: true,
+        reviewAskedAt: true,
+        reviewClickedAt: true,
+        reviewOptOutAt: true,
+        reviewBannerClosedAt: true,
+      },
+    });
+  }
+
+  /**
+   * Records an ask, only if nobody recorded one since `lastAskedAt` was read:
+   * a person in several workspaces gets their digests at the same time, and
+   * only one of them carries the ask.
+   */
+  async claimReviewAsk(
+    userId: string,
+    lastAskedAt: Date | null,
+    reviewAskCount: number
+  ) {
+    const { count } = await this._user.model.user.updateMany({
+      where: {
+        id: userId,
+        deletedAt: null,
+        reviewAskedAt: lastAskedAt,
+      },
+      data: {
+        reviewAskedAt: new Date(),
+        reviewAskCount,
+      },
+    });
+
+    return count > 0;
+  }
+
+  /** Set once: the first click, opt-out or close is the one kept. */
+  async setReviewAsk(
+    userId: string,
+    field: 'reviewClickedAt' | 'reviewOptOutAt' | 'reviewBannerClosedAt'
+  ) {
+    await this._user.model.user.updateMany({
+      where: {
+        id: userId,
+        [field]: null,
+      },
+      data: {
+        [field]: new Date(),
+      },
+    });
+  }
+
   async updateTimezone(userId: string, body: TimezoneDto) {
     await this._user.model.user.update({
       where: {

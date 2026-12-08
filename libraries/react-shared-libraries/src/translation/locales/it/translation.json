@@ -1006,5 +1006,16 @@
   "channels_left_on_plan": "Canali rimasti nel piano: {{count}}",
   "no_channels_left_for_page": "Non restano canali nel piano per un’altra pagina. Deselezionane una per sceglierne un’altra.",
   "select_one_page_or_account": "Seleziona la pagina o l’account di {{provider}} da collegare.",
-  "no_channels_left_on_plan": "Non restano canali nel piano per una nuova pagina."
+  "no_channels_left_on_plan": "Non restano canali nel piano per una nuova pagina.",
+  "review_ask_title": "Come ti trovi con PostQueen?",
+  "review_ask_description": "Ci farebbe piacere una recensione sincera su {{platform}}. Ci vogliono circa 2 minuti.",
+  "review_ask_description_any": "Ci farebbe piacere una recensione sincera. Ci vogliono circa 2 minuti.",
+  "review_ask_button": "Lasciaci una recensione su {{platform}}",
+  "review_ask_button_any": "Scrivi una recensione",
+  "review_ask_stop_button": "Non chiedermelo più",
+  "review_ask_stop_title": "Non chiedermi più una recensione?",
+  "review_ask_stop_body": "Smetteremo di chiedertela, nell'app e nelle email.",
+  "review_ask_stop_done": "Fatto. Non ti chiederemo più una recensione.",
+  "review_ask_link_invalid": "Questo link non funziona più.",
+  "review_ask_opening": "Apertura della pagina delle recensioni"
 }

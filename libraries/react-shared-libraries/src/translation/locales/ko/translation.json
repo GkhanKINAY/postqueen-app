@@ -1006,5 +1006,16 @@
   "channels_left_on_plan": "요금제에 남은 채널: {{count}}",
   "no_channels_left_for_page": "요금제에 다른 페이지를 추가할 채널이 남아 있지 않습니다. 다른 페이지를 선택하려면 페이지 하나의 선택을 해제하세요.",
   "select_one_page_or_account": "연결할 {{provider}} 페이지 또는 계정을 선택하세요.",
-  "no_channels_left_on_plan": "요금제에 새 페이지를 추가할 채널이 남아 있지 않습니다."
+  "no_channels_left_on_plan": "요금제에 새 페이지를 추가할 채널이 남아 있지 않습니다.",
+  "review_ask_title": "PostQueen 사용은 어떠신가요?",
+  "review_ask_description": "{{platform}}에 솔직한 리뷰를 남겨 주시면 감사하겠습니다. 약 2분 정도 걸립니다.",
+  "review_ask_description_any": "솔직한 리뷰를 남겨 주시면 감사하겠습니다. 약 2분 정도 걸립니다.",
+  "review_ask_button": "{{platform}}에 리뷰 남기기",
+  "review_ask_button_any": "리뷰 쓰기",
+  "review_ask_stop_button": "다시 묻지 않기",
+  "review_ask_stop_title": "리뷰 요청을 그만 받으시겠어요?",
+  "review_ask_stop_body": "앱과 이메일에서 더 이상 요청하지 않겠습니다.",
+  "review_ask_stop_done": "완료되었습니다. 더 이상 리뷰를 요청하지 않겠습니다.",
+  "review_ask_link_invalid": "이 링크는 더 이상 작동하지 않습니다.",
+  "review_ask_opening": "리뷰 페이지를 여는 중"
 }
