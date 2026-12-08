@@ -570,6 +570,64 @@ describe('stripHtmlValidation attribute values', () => {
     assert.equal(stripHtmlValidation('markdown', html), 'a\nb **c** <3\n');
   });
 
+  it('reads a comment with markup in it as one with only words, as before', () => {
+    const comments = [
+      '<!-- <b>x</b> <strong>y</strong> <u>z</u> -->',
+      '<!--[if mso]><p>x</p><![endif]-->',
+      '<!-- <img src="https://cdn.test/a.png" alt="b"> -->',
+      '<!-- <a href="https://x.test">x</a> <li>q</li> <h1>u</h1> -->',
+      '<!-- <span data-mention-id="2" data-mention-label="y">@y</span> -->',
+      '<!-- 1 > 0 && 0 < 1 -->',
+      '<!---->',
+    ];
+    const html = (comment: string) =>
+      `<h1>t</h1>${comment}<p>a <strong>b</strong> <a href="https://y.test">y</a></p>` +
+      `<ul><li>r</li></ul><p><span data-mention-id="1" data-mention-label="x">@x</span></p>`;
+    for (const comment of comments) {
+      for (const [type, bold, none] of [
+        ['normal', true, false],
+        ['normal', false, false],
+        ['markdown', false, false],
+        ['html', false, false],
+        ['none', false, false],
+        ['none', false, true],
+      ] as const) {
+        assert.equal(
+          stripHtmlValidation(type, html(comment), bold, none, false, undefined, true),
+          stripHtmlValidation(type, html('<!-- note -->'), bold, none, false, undefined, true),
+          `${type} ${comment}`
+        );
+      }
+    }
+    // Text with no paragraph is returned as it is, comment and all, and
+    // the comment's < and > come back encoded like the text around it.
+    assert.equal(
+      stripHtmlValidation('normal', 'a <!-- note --> b &lt;3', true),
+      'a <!-- note --> b &lt;3'
+    );
+    assert.equal(
+      stripHtmlValidation('normal', 'a <!-- <b>x</b> --> b', true),
+      'a <!-- &lt;b&gt;x&lt;/b&gt; --> b'
+    );
+  });
+
+  it('stays fast on many tag openers inside a comment with a quote in it', () => {
+    const html = '<p>a</p><!--' + '"<a '.repeat(50_000);
+    for (const [type, text] of [
+      ['normal', 'a'],
+      ['markdown', 'a\n'],
+      ['html', '<p>a</p>'],
+      ['none', 'a'],
+    ] as const) {
+      const started = Date.now();
+      assert.equal(stripHtmlValidation(type, html, true), text);
+      assert.ok(
+        Date.now() - started < 1_000,
+        `${type} took ${Date.now() - started} ms`
+      );
+    }
+  });
+
   it('stays fast on many tag openers inside one attribute value', () => {
     for (const html of [
       `<p>x <img src="https://cdn.test/a.png" alt="${'<a '.repeat(50_000)}"> y</p>`,

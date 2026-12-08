@@ -136,10 +136,11 @@ const underlineMap = {
   '0': '0̲',
 };
 
-// parse5 leaves < and > as they are inside attribute values, where the
-// patterns below would read them as tags. It writes every value in double
-// quotes (a `"` inside one as &quot;), so a quote inside a tag opens or
-// closes a value. A comment is copied as it is: its text may hold a lone `"`.
+// parse5 leaves < and > as they are inside attribute values and comments,
+// where the patterns below would read them as tags. It writes every value in
+// double quotes (a `"` inside one as &quot;), so a quote inside a tag opens or
+// closes a value. A comment's text may hold a lone `"`, so it is read up to its
+// `-->` with only < and > escaped; striptags drops comments on every path.
 const escapeAttributes = (html: string) => {
   const out: string[] = [];
   let inTag = false;
@@ -156,9 +157,13 @@ const escapeAttributes = (html: string) => {
       inTag = char !== '>';
     } else if (char === '<' && html.startsWith('!--', at + 1)) {
       const close = html.indexOf('-->', at + 4);
-      const end = close === -1 ? html.length : close + 3;
-      out.push(html.slice(at, end));
-      at = end - 1;
+      const end = close === -1 ? html.length : close;
+      out.push(
+        '<!--',
+        html.slice(at + 4, end).replace(/</g, '&lt;').replace(/>/g, '&gt;'),
+        close === -1 ? '' : '-->'
+      );
+      at = close === -1 ? end : close + 2;
       continue;
     } else {
       inTag = char === '<';
