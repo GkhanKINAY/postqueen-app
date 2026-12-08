@@ -120,7 +120,9 @@ export type EmailBlock =
   | { type: 'button'; link: EmailLink; secondary?: EmailLink }
   | { type: 'fallback'; url: string; note?: string }
   | { type: 'steps'; items: { title: string; text: string }[] }
-  | { type: 'note'; text: string };
+  | { type: 'note'; text: string }
+  /** A quiet request at the very bottom, with a way to stop it next to it. */
+  | { type: 'ask'; title: string; text: string; link: EmailLink; stop: EmailLink };
 
 export interface EmailContent {
   stream: EmailStream;
@@ -168,7 +170,7 @@ export const readEmailContent = (html: string): EmailContent | null => {
 
 export type NoticeType = 'success' | 'fail' | 'info';
 
-/** One entry of the hourly publishing summary (digestEmailWorkflowV2). */
+/** One entry of the hourly publishing summary (digestEmailWorkflowV2 and V3). */
 export interface DigestItem {
   title: string;
   message: string;

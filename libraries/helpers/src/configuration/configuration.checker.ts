@@ -1,6 +1,7 @@
 import { readFileSync, existsSync } from 'fs';
 import * as dotenv from 'dotenv';
 import { resolve } from 'path';
+import { reviewAskUrl } from '@gitroom/helpers/utils/review.ask.enabled';
 
 export class ConfigurationChecker {
   cfg: dotenv.DotenvParseOutput;
@@ -31,6 +32,18 @@ export class ConfigurationChecker {
     this.checkIsValidUrl('NEXT_PUBLIC_BACKEND_URL');
     this.checkIsValidUrl('BACKEND_INTERNAL_URL');
     this.checkNonEmpty('STORAGE_PROVIDER', 'Needed to setup storage.');
+    this.checkReviewAskUrl();
+  }
+
+  // Optional, so only a value that cannot be used is reported: the review ask
+  // then stays off with no other sign.
+  checkReviewAskUrl() {
+    const value = this.get('REVIEW_ASK_URL');
+    if (value?.trim() && !reviewAskUrl(value)) {
+      this.issues.push(
+        'REVIEW_ASK_URL is not an https URL, so the review ask stays off.',
+      );
+    }
   }
 
   checkNonEmpty(key: string, description?: string): boolean {

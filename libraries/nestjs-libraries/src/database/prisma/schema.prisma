@@ -137,6 +137,15 @@ model User {
   sendSuccessEmails     Boolean              @default(true)
   sendFailureEmails     Boolean              @default(true)
   sendStreakEmails      Boolean              @default(true)
+  /// The review ask (REVIEW_ASK_URL): how many digest emails asked in the
+  /// year since the last ask, and when the last one did.
+  reviewAskCount        Int                  @default(0)
+  reviewAskedAt         DateTime?
+  /// Either one ends every ask, in the app and in email, for good.
+  reviewClickedAt       DateTime?
+  reviewOptOutAt        DateTime?
+  /// The banner above the calendar was closed. The email asks go on.
+  reviewBannerClosedAt  DateTime?
   deletedAt             DateTime?
   /// Sessions signed before this are refused. Set when the password changes,
   /// so a reset ends every session that existed, not only the one in hand.

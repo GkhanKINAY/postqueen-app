@@ -30,6 +30,12 @@ interface VariableContextInterface {
    * Settings offers the switch only then.
    */
   productNewsEnabled: boolean;
+  /**
+   * REVIEW_ASK_URL holds an https address (`isReviewAskEnabled`). Only then
+   * does the calendar mount the review ask banner, which asks the backend
+   * whether this person is due.
+   */
+  reviewAskEnabled: boolean;
   passwordlessLogin: boolean;
   /** Solana wallet sign-in. Separate from billing; off unless WALLET_LOGIN. */
   walletLogin: boolean;
@@ -120,6 +126,7 @@ const VariableContext = createContext({
   shortLinkEnabled: false,
   emailEnabled: false,
   productNewsEnabled: false,
+  reviewAskEnabled: false,
   passwordlessLogin: false,
   walletLogin: false,
   disableRegistration: false,

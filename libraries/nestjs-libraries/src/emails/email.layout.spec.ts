@@ -301,3 +301,85 @@ describe('the images an email shows', () => {
     assert.match(proxy, /=== '\/unsubscribe'/);
   });
 });
+
+describe('the review ask block', () => {
+  const asked = (): EmailContent => {
+    const { content } = digestEmail([
+      {
+        title: 'Post went live',
+        message: 'Post went live at https://example.com/p/1',
+        type: 'success',
+      },
+      { title: 'Reconnect X', message: 'Its token expired.', type: 'info' },
+    ]);
+    return {
+      ...content,
+      blocks: [
+        ...content.blocks,
+        {
+          type: 'ask',
+          title: 'How is PostQueen working for you?',
+          text: 'We’d love an honest review on <b>Trustpilot</b>.',
+          link: {
+            label: 'Review us on Trustpilot',
+            url: 'https://app.example.com/review-ask/review?user=u1&sig=a-b_c',
+          },
+          stop: {
+            label: 'Don’t ask me again',
+            url: 'https://app.example.com/review-ask/stop?user=u1&sig=d-e_f',
+          },
+        },
+      ],
+    };
+  };
+
+  it('closes the email, under everything the summary says', () => {
+    const { html } = renderEmail(env, 'Subject', asked());
+    const note = html.indexOf('Publishing updates come as one email an hour');
+    const ask = html.indexOf('How is PostQueen working for you?');
+    const footer = html.indexOf('Questions? Reply to this email');
+    assert.ok(note > 0 && ask > note && footer > ask);
+  });
+
+  it('links both actions and escapes its text', () => {
+    const { html } = renderEmail(env, 'Subject', asked());
+    assert.ok(
+      html.includes(
+        'href="https://app.example.com/review-ask/review?user=u1&amp;sig=a-b_c"',
+      ),
+    );
+    assert.ok(
+      html.includes(
+        'href="https://app.example.com/review-ask/stop?user=u1&amp;sig=d-e_f"',
+      ),
+    );
+    assert.ok(html.includes('&lt;b&gt;Trustpilot&lt;/b&gt;'));
+    assert.ok(!html.includes('<b>Trustpilot</b>'));
+  });
+
+  it('is in the plain-text part too, with both links written out', () => {
+    const { text } = renderEmail(env, 'Subject', asked());
+    assert.match(
+      text,
+      /How is PostQueen working for you\?\n.+\nReview us on Trustpilot: https:\/\/app\.example\.com\/review-ask\/review\?user=u1&sig=a-b_c\nDon’t ask me again: https:\/\/app\.example\.com\/review-ask\/stop\?user=u1&sig=d-e_f\n/,
+    );
+  });
+
+  it('has dark colours like every other block', () => {
+    const { html } = renderEmail(env, 'Subject', asked());
+    const title = html.indexOf('How is PostQueen');
+    const block = html.slice(
+      html.lastIndexOf('class="pq-sunken"', title),
+      html.indexOf('Questions? Reply to this email'),
+    );
+    for (const cls of [
+      'pq-sunken',
+      'pq-ink',
+      'pq-text',
+      'pq-link',
+      'pq-muted',
+    ]) {
+      assert.ok(block.includes(`class="${cls}"`), cls);
+    }
+  });
+});

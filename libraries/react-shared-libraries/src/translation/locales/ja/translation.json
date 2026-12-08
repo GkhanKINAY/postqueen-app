@@ -1012,5 +1012,16 @@
   "stop": "停止",
   "tiktok_music_library_only": "ここで追加できるのは、TikTokの商用楽曲ライブラリでトレンドになっている楽曲のみです。その他のTikTokの音源は利用できません。",
   "tiktok_music_preview_unavailable": "プレビューできません",
-  "instagram_audio_preview_unavailable": "プレビューできません"
+  "instagram_audio_preview_unavailable": "プレビューできません",
+  "review_ask_title": "PostQueen の使い心地はいかがですか？",
+  "review_ask_description": "{{platform}} で率直なレビューをいただけるとうれしいです。所要時間は約 2 分です。",
+  "review_ask_description_any": "率直なレビューをいただけるとうれしいです。所要時間は約 2 分です。",
+  "review_ask_button": "{{platform}} でレビューする",
+  "review_ask_button_any": "レビューを書く",
+  "review_ask_stop_button": "今後は表示しない",
+  "review_ask_stop_title": "レビューの依頼を停止しますか？",
+  "review_ask_stop_body": "アプリでもメールでも、今後はお願いしません。",
+  "review_ask_stop_done": "完了しました。今後レビューをお願いすることはありません。",
+  "review_ask_link_invalid": "このリンクは使用できなくなりました",
+  "review_ask_opening": "レビューページを開いています"
 }

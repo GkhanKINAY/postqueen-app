@@ -1012,5 +1012,16 @@
   "stop": "정지",
   "tiktok_music_library_only": "여기에는 TikTok 상업용 음악 라이브러리의 인기곡만 첨부할 수 있습니다. 다른 TikTok 사운드는 사용할 수 없습니다.",
   "tiktok_music_preview_unavailable": "미리 듣기 불가",
-  "instagram_audio_preview_unavailable": "미리 듣기 불가"
+  "instagram_audio_preview_unavailable": "미리 듣기 불가",
+  "review_ask_title": "PostQueen 사용은 어떠신가요?",
+  "review_ask_description": "{{platform}}에 솔직한 리뷰를 남겨 주시면 감사하겠습니다. 약 2분 정도 걸립니다.",
+  "review_ask_description_any": "솔직한 리뷰를 남겨 주시면 감사하겠습니다. 약 2분 정도 걸립니다.",
+  "review_ask_button": "{{platform}}에 리뷰 남기기",
+  "review_ask_button_any": "리뷰 쓰기",
+  "review_ask_stop_button": "다시 묻지 않기",
+  "review_ask_stop_title": "리뷰 요청을 그만 받으시겠어요?",
+  "review_ask_stop_body": "앱과 이메일에서 더 이상 요청하지 않겠습니다.",
+  "review_ask_stop_done": "완료되었습니다. 더 이상 리뷰를 요청하지 않겠습니다.",
+  "review_ask_link_invalid": "이 링크는 더 이상 작동하지 않습니다",
+  "review_ask_opening": "리뷰 페이지를 여는 중"
 }

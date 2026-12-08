@@ -22,6 +22,8 @@ const UNTRACKED_PATHS = [
   '/agencies/action/',
   // /unsubscribe?token=
   '/unsubscribe',
+  // /review-ask/[action]?user=&sig=, the review ask links of the digest email
+  '/review-ask/',
   // /p/[id], a post preview anyone with the link can open
   '/p/',
 ];

@@ -25,6 +25,7 @@ import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useIntegrationList } from '@gitroom/frontend/components/launches/helpers/use.integration.list';
 import { formatChannelHandle, channelNameWithHandle } from '@gitroom/frontend/components/channels/channel-handle';
 import { HubspotInstalled } from '@gitroom/frontend/components/launches/hubspot.installed';
+import { ReviewAskBanner } from '@gitroom/frontend/components/launches/review.ask.banner';
 
 /**
  * Ghost for this page while the channel list resolves.
@@ -136,6 +137,7 @@ const LaunchesMainColumn = () => {
   const isList = display === 'list';
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-[12px] bg-pqInner p-[20px] mobile:p-[12px]">
+      <ReviewAskBanner />
       <div className="shrink-0">
         <Filters />
       </div>

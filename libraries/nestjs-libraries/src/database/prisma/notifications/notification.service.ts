@@ -96,13 +96,16 @@ export class NotificationService {
 
     if (digest) {
       try {
-        // v2 draws one summary from these items. It runs under its own id: the
-        // v1 executions (`digest_email_workflow_<org>`) join raw messages, and
-        // keep doing so for whatever they already hold.
+        // v3 is v2 (one summary drawn from these items) with the review ask
+        // at its bottom. Each version runs under its own id, and nothing
+        // signals the older ones any more: a v2 execution
+        // (`digest_email_v2_<org>`) sends what it already holds at the end of
+        // its hour and then waits empty, like the v1 ones before it, so no
+        // item goes out twice and none is dropped.
         await this._temporalService.client
           .getRawClient()
-          ?.workflow.signalWithStart('digestEmailWorkflowV2', {
-            workflowId: 'digest_email_v2_' + orgId,
+          ?.workflow.signalWithStart('digestEmailWorkflowV3', {
+            workflowId: 'digest_email_v3_' + orgId,
             signal: 'email',
             signalArgs: [[item]],
             taskQueue: 'main',

@@ -1012,5 +1012,16 @@
   "stop": "Arrêter",
   "tiktok_music_library_only": "Seuls les titres tendance de la bibliothèque musicale commerciale de TikTok peuvent être ajoutés ici. Les autres sons de TikTok ne sont pas disponibles.",
   "tiktok_music_preview_unavailable": "Aperçu indisponible",
-  "instagram_audio_preview_unavailable": "Aperçu indisponible"
+  "instagram_audio_preview_unavailable": "Aperçu indisponible",
+  "review_ask_title": "Comment se passe votre expérience avec PostQueen ?",
+  "review_ask_description": "Nous aimerions beaucoup un avis honnête sur {{platform}}. Cela prend environ 2 minutes.",
+  "review_ask_description_any": "Nous aimerions beaucoup un avis honnête. Cela prend environ 2 minutes.",
+  "review_ask_button": "Laissez-nous un avis sur {{platform}}",
+  "review_ask_button_any": "Écrire un avis",
+  "review_ask_stop_button": "Ne plus me demander",
+  "review_ask_stop_title": "Ne plus me demander d'avis ?",
+  "review_ask_stop_body": "Nous ne vous le demanderons plus, ni dans l'application ni par e-mail.",
+  "review_ask_stop_done": "C'est fait. Nous ne vous demanderons plus d'avis.",
+  "review_ask_link_invalid": "Ce lien ne fonctionne plus",
+  "review_ask_opening": "Ouverture de la page d'avis"
 }

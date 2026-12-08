@@ -39,6 +39,7 @@ import { CreatePublicCommentDto } from '@gitroom/nestjs-libraries/dtos/comments/
 import { AbuseGuardService } from '@gitroom/nestjs-libraries/services/abuse-guard.service';
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
 import { EmailUnsubscribeDto } from '@gitroom/nestjs-libraries/dtos/users/email.unsubscribe.dto';
+import { ReviewAskLinkDto } from '@gitroom/nestjs-libraries/dtos/users/review-ask.dto';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 
 const pump = promisify(pipeline);
@@ -138,6 +139,20 @@ export class PublicController {
   @Post('/emails/unsubscribe')
   emailUnsubscribe(@Query() query: EmailUnsubscribeDto) {
     return this._usersService.emailUnsubscribe(query.token);
+  }
+
+  // Sent by the page the links of the review ask email open: the review link
+  // (recorded, then on to REVIEW_ASK_URL) and "Don't ask me again". The
+  // signature in the link is the only credential. A 404 while the ask is off.
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 120, ttl: 3600000 } })
+  @HttpCode(200)
+  @Post('/review-ask/:action')
+  reviewAskLink(
+    @Param('action') action: string,
+    @Body() body: ReviewAskLinkDto
+  ) {
+    return this._usersService.reviewAskLinkOpened(action, body);
   }
 
   @Get(`/posts/:id/comments`)

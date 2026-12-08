@@ -60,7 +60,9 @@ export async function proxy(request: NextRequest) {
     // The logo and icons in our emails, fetched by mail clients with no session.
     nextUrl.pathname.startsWith('/email/') ||
     // "Turn off these emails", opened from an inbox that may not be signed in.
-    nextUrl.pathname === '/unsubscribe'
+    nextUrl.pathname === '/unsubscribe' ||
+    // The review ask links of the digest email, from that same inbox.
+    nextUrl.pathname.startsWith('/review-ask/')
   ) {
     return topResponse;
   }

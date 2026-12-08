@@ -718,5 +718,16 @@
   "stop": "გაჩერება",
   "tiktok_music_library_only": "აქ შეიძლება დაემატოს მხოლოდ TikTok-ის კომერციული მუსიკის ბიბლიოთეკის პოპულარული ტრეკები. TikTok-ის სხვა ხმები მიუწვდომელია.",
   "tiktok_music_preview_unavailable": "წინასწარი მოსმენა მიუწვდომელია",
-  "instagram_audio_preview_unavailable": "წინასწარი მოსმენა მიუწვდომელია"
+  "instagram_audio_preview_unavailable": "წინასწარი მოსმენა მიუწვდომელია",
+  "review_ask_title": "როგორ მუშაობს PostQueen თქვენთვის?",
+  "review_ask_description": "მოხარული ვიქნებით, თუ {{platform}}-ზე გულწრფელ შეფასებას დაგვიტოვებთ. ამას დაახლოებით 2 წუთი სჭირდება.",
+  "review_ask_description_any": "მოხარული ვიქნებით, თუ გულწრფელ შეფასებას დაგვიტოვებთ. ამას დაახლოებით 2 წუთი სჭირდება.",
+  "review_ask_button": "შეგვაფასეთ {{platform}}-ზე",
+  "review_ask_button_any": "შეფასების დაწერა",
+  "review_ask_stop_button": "აღარ მკითხოთ",
+  "review_ask_stop_title": "აღარ გთხოვოთ შეფასება?",
+  "review_ask_stop_body": "აპლიკაციაში და ელფოსტით აღარ გკითხავთ.",
+  "review_ask_stop_done": "მზადაა. შეფასებას აღარ გთხოვთ.",
+  "review_ask_link_invalid": "ეს ბმული აღარ მუშაობს",
+  "review_ask_opening": "იხსნება შეფასების გვერდი"
 }

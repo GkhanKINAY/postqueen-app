@@ -44,6 +44,7 @@ describe('pages whose address carries a secret', () => {
       '/data-deletion/confirmation-code',
       '/agencies/action/approve/agency-token',
       '/unsubscribe?token=t',
+      '/review-ask/stop?user=u&sig=s',
       '/p/post-id?share=true',
     ]) {
       assert.equal(at(href), true, href);
