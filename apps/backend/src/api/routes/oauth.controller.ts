@@ -61,7 +61,9 @@ export class OAuthController {
       app: {
         name: app.name,
         description: app.description,
-        picture: app.picture,
+        // The consent screen shows the picture; the rest of the media row
+        // (its organization) stays here
+        picture: app.picture ? { path: app.picture.path } : null,
         clientId: app.clientId,
         redirectUrl: app.redirectUrl,
       },
@@ -194,6 +196,15 @@ export class OAuthAuthorizedController {
           iss,
         }),
       };
+    }
+
+    // The consent screen named a workspace; another tab may have switched
+    // the active one since, and the grant would land there instead
+    if (body.organization_id && body.organization_id !== org.id) {
+      throw new HttpException(
+        'The selected workspace changed, reload the page and try again',
+        HttpStatus.CONFLICT
+      );
     }
 
     const code = await this._oauthService.createAuthorizationCode(

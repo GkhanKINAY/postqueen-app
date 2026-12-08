@@ -26,6 +26,7 @@ if (canLoad) {
 
 let IntegrationsController: any;
 let IntegrationService: any;
+let ioRedis: any;
 before(async () => {
   process.env.DATABASE_URL ||= 'postgresql://spec:spec@127.0.0.1:1/spec';
   if (!canLoad) {
@@ -34,6 +35,9 @@ before(async () => {
   ({ IntegrationsController } = await import('./integrations.controller.ts'));
   ({ IntegrationService } = await import(
     '../../../../../libraries/nestjs-libraries/src/database/prisma/integrations/integration.service.ts'
+  ));
+  ({ ioRedis } = await import(
+    '../../../../../libraries/nestjs-libraries/src/redis/redis.service.ts'
   ));
 });
 
@@ -210,5 +214,64 @@ describe('the channel list', { skip: !canLoad }, () => {
         'yt-done': false,
       }
     );
+  });
+});
+
+describe('the auth URL of a connect', { skip: !canLoad }, () => {
+  // GET /integrations/social/:integration, recording what it keeps under the
+  // state the platform hands back
+  const start = async (integration: string, refresh?: string) => {
+    const writes: Record<string, string> = {};
+    const set = ioRedis.set;
+    ioRedis.set = async (key: string, value: string) => {
+      writes[key] = value;
+      return 'OK';
+    };
+    const provider = (identifier: string) => ({
+      identifier,
+      generateAuthUrl: async () => ({
+        url: `https://${identifier}.example/auth`,
+        codeVerifier: 'verifier',
+        state: 'state-1',
+      }),
+    });
+    try {
+      const controller = new IntegrationsController(
+        {
+          getAllowedSocialsIntegrations: () => ['tiktok', 'tiktok-business'],
+          getMigrationTarget: (from: string) =>
+            from === 'tiktok' ? 'tiktok-business' : undefined,
+          getSocialIntegration: provider,
+        },
+        { assertConnectAllowed: () => undefined },
+        {},
+        {}
+      );
+      const result = await controller.getIntegrationUrl(
+        integration,
+        refresh,
+        undefined,
+        undefined,
+        undefined,
+        { id: 'org-1' }
+      );
+      return { result, writes };
+    } finally {
+      ioRedis.set = set;
+    }
+  };
+
+  it('binds the state to the provider it was issued for', async () => {
+    const { result, writes } = await start('tiktok');
+    assert.equal(result.url, 'https://tiktok.example/auth');
+    assert.equal(writes['provider:state-1'], 'tiktok');
+    assert.equal(writes['login:state-1'], 'verifier');
+  });
+
+  it('binds a migrating reconnect to the target, where the callback lands', async () => {
+    const { result, writes } = await start('tiktok', 'account-1');
+    assert.equal(result.url, 'https://tiktok-business.example/auth');
+    assert.equal(writes['provider:state-1'], 'tiktok-business');
+    assert.equal(writes['refresh:state-1'], 'account-1');
   });
 });

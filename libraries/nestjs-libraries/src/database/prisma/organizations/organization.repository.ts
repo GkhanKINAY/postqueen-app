@@ -103,11 +103,15 @@ export class OrganizationRepository {
     });
   }
 
+  // The org's owner (an invite only ever grants USER or ADMIN), so inviting a
+  // platform superuser into an org cannot turn its API key into the
+  // super-admin API
   getSuperAdminUser(orgId: string) {
     return this._userOrg.model.userOrganization.findFirst({
       where: {
         organizationId: orgId,
         disabled: false,
+        role: Role.SUPERADMIN,
         user: {
           isSuperAdmin: true,
           deletedAt: null,
