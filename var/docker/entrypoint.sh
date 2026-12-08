@@ -7,10 +7,10 @@
 # SIGKILLed everything: no app ran its shutdown, a publish in progress was cut
 # halfway. This script starts the same things in the same order, then waits.
 #
-# On SIGTERM (docker stop) or SIGINT it stops front to back, at most ~50 s in
+# On SIGTERM (docker stop) or SIGINT it stops front to back, at most ~40 s in
 # all, so give the container a stop grace period of 60 s:
 #   1. nginx stops taking connections and finishes the requests it already
-#      has (up to 20 s). They still need the backend and the frontend, which
+#      has (up to 10 s). They still need the backend and the frontend, which
 #      are still running: an upload nginx is still receiving goes through.
 #   2. pm2 stops the apps. It signals each one and gives it its kill_timeout
 #      (30 s, set in each app's `pm2` script) to finish: the orchestrator lets
@@ -35,11 +35,12 @@ stop() {
   if [ -f /run/nginx.pid ]; then
     nginx -s quit
     waited=0
-    while [ -f /run/nginx.pid ] && [ "$waited" -lt 100 ]; do
+    while [ -f /run/nginx.pid ] && [ "$waited" -lt 50 ]; do
       sleep 0.2
       waited=$((waited + 1))
     done
-    # A stream still open after 20 s (an SSE client) is cut.
+    # A stream still open after 10 s (an SSE client: MCP, the Copilot) is
+    # cut, so open streams do not lengthen every deploy.
     [ -f /run/nginx.pid ] && nginx -s stop
   fi
   pm2 kill

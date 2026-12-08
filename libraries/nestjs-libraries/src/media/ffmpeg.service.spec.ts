@@ -124,6 +124,34 @@ describe('ffmpeg service', () => {
     assert.equal(new FfmpegError('No slides to assemble', '').interrupted, false);
   });
 
+  // The same, through a real child process, so the wiring is pinned too:
+  // ffprobe (capture) dies of the signal, ffmpeg (run) catches it and exits
+  // 255, which is all run() counts.
+  it('reads a stop from the child process it ran', async () => {
+    const service = new FfmpegService() as any;
+    const failure = (run: Promise<unknown>) =>
+      run.then(
+        () => assert.fail('the command succeeded'),
+        (err) => err as FfmpegError
+      );
+    assert.equal((await failure(service.capture('/bin/sh', ['-c', 'kill -TERM $$']))).interrupted, true);
+    assert.equal((await failure(service.capture('/bin/sh', ['-c', 'kill -KILL $$']))).interrupted, false);
+    assert.equal((await failure(service.capture('/bin/sh', ['-c', 'exit 1']))).interrupted, false);
+    const ffmpegPath = process.env.FFMPEG_PATH;
+    process.env.FFMPEG_PATH = '/bin/sh';
+    try {
+      assert.equal((await failure(service.run(['-c', 'exit 255']))).interrupted, true);
+      assert.equal((await failure(service.run(['-c', 'exit 1']))).interrupted, false);
+      assert.equal((await failure(service.run(['-c', 'kill -TERM $$']))).interrupted, false);
+    } finally {
+      if (ffmpegPath === undefined) {
+        delete process.env.FFMPEG_PATH;
+      } else {
+        process.env.FFMPEG_PATH = ffmpegPath;
+      }
+    }
+  });
+
   it('reads whether the moov atom comes before the media data', async () => {
     await withFile(Buffer.concat([box('ftyp', 4), box('moov', 4), box('mdat', 4)]), async (p) =>
       assert.equal(await isFastStart(p), true)

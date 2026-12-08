@@ -21,6 +21,8 @@ import { constants } from 'node:os';
 dns.setDefaultResultOrder('ipv4first');
 
 let stopping = false;
+// Set once `listen` has returned: the app and its workers are up.
+let running: INestApplication | undefined;
 
 // nestjs-temporal-core starts its workers before `listen` returns, but never
 // retries one that could not reach Temporal at boot: it logs the error and the
@@ -68,15 +70,26 @@ function exitWithoutWorkers(app: INestApplication) {
 // activity in flight, a publish halfway through among them. So the signal is
 // answered here: the workers stop polling, the activities they are running
 // get DRAIN_MS to finish, and only then does Nest close.
+//
+// 128 + the signal is the exit code, as `next start` exits: the pnpm wrapper
+// pm2 runs treats a 0 as a script that finished and stays up, so pm2 would
+// never see the app go if anything but pm2 sent the signal.
 const DRAIN_MS = WORKER_SHUTDOWN_GRACE_MS + 5000;
-function drainOnSignal(app: INestApplication) {
-  const temporal = app.get(TemporalService);
+function drainOnSignal() {
   const drain = async (signal: NodeJS.Signals) => {
     // pm2 signals the whole process tree, so the signal can arrive twice.
     if (stopping) {
       return;
     }
     stopping = true;
+    // Still booting: nothing to drain, so go now. Listening from the start
+    // keeps the Temporal SDK's own listener from taking the signal, which
+    // stops the workers and leaves the process up.
+    const app = running;
+    if (!app) {
+      process.exit(128 + constants.signals[signal]);
+    }
+    const temporal = app.get(TemporalService);
 
     let workers: Worker[] = [];
     try {
@@ -125,9 +138,6 @@ function drainOnSignal(app: INestApplication) {
       Logger.error(`Shutdown failed: ${err}`, 'Orchestrator');
     }
     await Sentry.flush(1000);
-    // 128 + the signal, as `next start` exits: the pnpm wrapper pm2 runs
-    // treats a 0 as a script that finished and stays up, so pm2 would never
-    // see the app go if anything but pm2 sent the signal.
     process.exit(128 + constants.signals[signal]);
   };
   process.on('SIGTERM', drain);
@@ -135,10 +145,11 @@ function drainOnSignal(app: INestApplication) {
 }
 
 async function bootstrap() {
+  drainOnSignal();
   const app = await NestFactory.create(AppModule);
-  drainOnSignal(app);
   const port = process.env.ORCHESTRATOR_PORT || 3002;
   await app.listen(port);
+  running = app;
   console.log(`Orchestrator health check listening on port ${port}`);
   exitWithoutWorkers(app);
 }

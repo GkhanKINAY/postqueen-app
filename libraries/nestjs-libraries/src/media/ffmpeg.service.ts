@@ -86,9 +86,10 @@ export class FfmpegError extends Error {
   /**
    * Stopped from outside rather than by the file: pm2 signals the whole
    * process tree when it stops or restarts an app, ffmpeg included. ffmpeg
-   * exits 255 when it catches SIGTERM or SIGINT; ffprobe just dies of them.
-   * Our own time caps are `timedOut`, and a SIGKILL (the OOM killer) or a
-   * spawn failure is not counted.
+   * exits 255 when it catches SIGTERM or SIGINT; ffprobe just dies of them,
+   * and only `capture()` passes the signal on. Our own time caps are
+   * `timedOut`, and a SIGKILL (the OOM killer) or a spawn failure is not
+   * counted.
    */
   get interrupted() {
     return (
@@ -616,15 +617,7 @@ export class FfmpegService {
             : `ffmpeg exited with ${typeof code === 'number' ? code : 'a signal'}`;
           const tail = stderr.slice(-STDERR_TAIL_BYTES);
           this.logger.error(`${message}\n${tail}`);
-          reject(
-            new FfmpegError(
-              message,
-              tail,
-              timedOut,
-              typeof code === 'number' ? code : null,
-              (error as any)?.signal ?? null
-            )
-          );
+          reject(new FfmpegError(message, tail, timedOut, typeof code === 'number' ? code : null));
           return;
         }
         resolve();
