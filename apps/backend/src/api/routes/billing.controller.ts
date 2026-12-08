@@ -214,10 +214,16 @@ export class BillingController {
     };
   }
 
-  // The organization's credits balance, in credits (not hundredths).
+  // The organization's credits balance, in credits (not hundredths), and
+  // what its plan's credits in force were granted for (the Billing page's
+  // "each month" or "each year").
   @Get('/credits')
-  credits(@GetOrgFromRequest() org: Organization) {
-    return this._creditsService.balance(org.id);
+  async credits(@GetOrgFromRequest() org: Organization) {
+    const [balance, planPeriod] = await Promise.all([
+      this._creditsService.balance(org.id),
+      this._subscriptionService.planCreditsPeriod(org.id),
+    ]);
+    return { ...balance, planPeriod };
   }
 
   @Get('/is-trial-finished')

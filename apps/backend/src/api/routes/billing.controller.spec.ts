@@ -234,6 +234,35 @@ describe('an admin granting a plan', () => {
   });
 });
 
+describe('the credits balance, from Billing', () => {
+  it("carries what the plan's credits in force were granted for", async () => {
+    const controller = new BillingController(
+      { planCreditsPeriod: async (id: string) => (id === 'org-1' ? 'MONTHLY' : null) },
+      {},
+      {},
+      {},
+      {},
+      {},
+      {
+        balance: async () => ({
+          unlimited: false,
+          balance: 12.5,
+          expiring: null,
+          creditPricing: 'v2',
+        }),
+      }
+    );
+
+    assert.deepEqual(await controller.credits(org), {
+      unlimited: false,
+      balance: 12.5,
+      expiring: null,
+      creditPricing: 'v2',
+      planPeriod: 'MONTHLY',
+    });
+  });
+});
+
 // A plain member never reaches a billing route that reads or changes what the
 // organization is charged: the Billing page being hidden from them is not
 // what stops them.

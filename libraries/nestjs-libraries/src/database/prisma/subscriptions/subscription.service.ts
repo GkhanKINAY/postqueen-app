@@ -407,6 +407,28 @@ export class SubscriptionService {
     ).some((grant) => !!grant.periodEnd && grant.periodEnd > now);
   }
 
+  /**
+   * What the plan's credits in force were granted for, by the newest grant:
+   * 'YEARLY' for a whole year at once, 'MONTHLY' for a month (a monthly plan,
+   * and a yearly one stamped to get its credits a month at a time, as every
+   * one sold now is), null without any. The Billing page says "each year"
+   * only for the first: a month's credits end with the month, so they never
+   * add up to a year's.
+   */
+  async planCreditsPeriod(
+    organizationId: string
+  ): Promise<'MONTHLY' | 'YEARLY' | null> {
+    const [plan] = await this._creditsService.currentGrants(organizationId, [
+      'plan',
+    ]);
+    if (!plan?.periodStart || !plan.periodEnd) {
+      return null;
+    }
+    return dayjs(plan.periodEnd).diff(plan.periodStart, 'month') > 1
+      ? 'YEARLY'
+      : 'MONTHLY';
+  }
+
   getCreditGrantTargets() {
     return this._subscriptionRepository.getCreditGrantTargets();
   }
