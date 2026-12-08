@@ -32,6 +32,17 @@ function LayoutContextInner(params: { children: ReactNode }) {
   const decision = useDecisionModal();
   const afterRequest = useCallback(
     async (url: string, options: RequestInit, response: Response) => {
+      // A workspace or impersonation that is gone was refused (403 + reload).
+      // The backend cannot clear copies this page set (NOT_SECURED, or left
+      // over from it), so they go here, first: before the preview and
+      // /provider/ pages return without reloading, and before either reload
+      // branch below navigates, so the next request does not send them again.
+      // The secured httpOnly cookies are out of reach here; the backend clears
+      // those.
+      if (response.status === 403 && response?.headers?.get('reload')) {
+        setCookie('showorg', '', -10);
+        setCookie('impersonate', '', -10);
+      }
       if (
         typeof window !== 'undefined' &&
         (window.location.href.includes('/p/') ||

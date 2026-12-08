@@ -27,6 +27,28 @@ export const removeAuth = (res: Response) => {
   res.header('logout', 'true');
 };
 
+// the selected org or impersonated user is gone: refuse the request instead
+// of running it elsewhere, and let the app reload without the stale cookie
+const refuseStaleSelection = (
+  res: Response,
+  cookie: 'showorg' | 'impersonate'
+) => {
+  res.cookie(cookie, '', {
+    domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
+    ...(areCookiesSecured()
+      ? {
+          secure: true,
+          httpOnly: true,
+          sameSite: 'none',
+        }
+      : {}),
+    expires: new Date(0),
+    maxAge: -1,
+  });
+  res.header('reload', 'true');
+  res.status(403).send();
+};
+
 /**
  * `req.org.isTrailing` is the derived flag, not the stored one: every consumer
  * downstream (the X lock, trial-only video, the trial banner,
@@ -44,7 +66,10 @@ export class AuthMiddleware implements NestMiddleware {
     private _userService: UsersService
   ) {}
   async use(req: Request, res: Response, next: NextFunction) {
-    const auth = req.headers.auth || req.cookies.auth;
+    // The browser's own (httpOnly) session first: a page can set the header,
+    // so it never replaces the visitor's account. Clients without cookies
+    // (server-side fetches, the /provider/ pages' ?loggedAuth=) send the header.
+    const auth = req.cookies.auth || req.headers.auth;
     if (!auth) {
       throw new HttpForbiddenException();
     }
@@ -84,10 +109,7 @@ export class AuthMiddleware implements NestMiddleware {
       // Signed before the password last changed. A reset ends every session
       // that existed, including one somebody else was holding. `iat` is in
       // seconds; `sessionsNotBefore` is stored rounded down to one.
-      if (
-        user.sessionsNotBefore &&
-        (payload.iat ?? 0) * 1000 < new Date(user.sessionsNotBefore).getTime()
-      ) {
+      if (AuthService.issuedBefore(payload, user.sessionsNotBefore)) {
         throw new HttpForbiddenException();
       }
 
@@ -127,18 +149,30 @@ export class AuthMiddleware implements NestMiddleware {
           next();
           return;
         }
+
+        refuseStaleSelection(res, 'impersonate');
+        return;
       }
 
       delete user.password;
       const organization = (
         await this._organizationService.getOrgsByUserId(user.id)
       ).filter((f) => !f.users[0].disabled);
+      const selectedOrg = orgHeader
+        ? organization.find((org) => org.id === orgHeader)
+        : undefined;
+
+      if (orgHeader && !selectedOrg) {
+        refuseStaleSelection(res, 'showorg');
+        return;
+      }
+
       const setOrg =
-        organization.find((org) => org.id === orgHeader) ||
+        selectedOrg ||
         organization.find((org) => org.subscription) ||
         organization[0];
 
-      if (!organization) {
+      if (!setOrg) {
         throw new HttpForbiddenException();
       }
 

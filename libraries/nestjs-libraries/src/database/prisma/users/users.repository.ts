@@ -533,6 +533,32 @@ export class UsersRepository {
     });
   }
 
+  /**
+   * The password a reset link sets, only while nothing has moved
+   * `sessionsNotBefore` past the second the link was signed (an earlier reset
+   * or password change). One conditional write, so of two submits of the same
+   * link at the same moment only the first lands. True when it did.
+   */
+  async resetPassword(id: string, password: string, linkIssuedAt: Date) {
+    const { count } = await this._user.model.user.updateMany({
+      where: {
+        id,
+        // A deleted account is not reset, as getUserById does not find it.
+        deletedAt: null,
+        OR: [
+          { sessionsNotBefore: null },
+          { sessionsNotBefore: { lte: linkIssuedAt } },
+        ],
+      },
+      data: {
+        password: AuthService.hashPassword(password),
+        // As in updatePassword: also ends every session signed before now.
+        sessionsNotBefore: sessionsNotBeforeFrom(),
+      },
+    });
+    return count > 0;
+  }
+
   changeAudienceSize(userId: string, audience: number) {
     return this._user.model.user.update({
       where: {

@@ -126,8 +126,8 @@ export function RegisterAfter({
           String(password ?? '') &&
           String(company ?? '').trim(),
       );
-  // After a provider round-trip only Organization is on the form, so an
-  // answer such as an expired or already used sign-in shows there.
+  // After a provider round-trip only Organization is on the form, so a
+  // refusal (registration closed, say) shows there.
   const errorField = isAfterProvider ? 'company' : 'email';
   const onSubmit: SubmitHandler<Inputs> = async (data) => {
     setLoading(true);
@@ -152,9 +152,15 @@ export function RegisterAfter({
             }
           });
         } else {
-          form.setError(errorField, {
-            message: await response.text(),
-          });
+          const message = await response.text();
+          // The provider sign-in behind this form is older than an hour or
+          // already used. Nothing on the form can fix that: start over from
+          // the sign-in page, as a failed `exists` does above.
+          if (isAfterProvider && message === 'Invalid provider token') {
+            router.replace('/auth/login');
+            return;
+          }
+          form.setError(errorField, { message });
         }
       })
       .catch((e) => {

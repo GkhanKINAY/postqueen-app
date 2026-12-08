@@ -743,6 +743,136 @@ describe('a page pick', { skip: !canLoad }, () => {
   });
 });
 
+describe('a page pick over a channel that is switched off', { skip: !canLoad }, () => {
+  const params = {
+    internalId: 'page-1',
+    organizationId: 'org-a',
+    name: 'Brand',
+    inBetweenSteps: false,
+    token: 'page-token',
+  };
+  const login = () =>
+    channel({
+      organizationId: 'org-a',
+      providerIdentifier: 'facebook',
+      internalId: 'user-1',
+      rootInternalId: 'user-1',
+      inBetweenSteps: true,
+      token: 'user-token',
+    });
+  const downgrade = new Date('2026-11-01T00:00:00Z');
+  const earlierPage = (internalId: string, autoDisabledAt: Date | null) =>
+    channel({
+      organizationId: 'org-a',
+      providerIdentifier: 'facebook',
+      internalId,
+      rootInternalId: 'user-0',
+      token: 'old-page-token',
+      disabled: true,
+      autoDisabledAt,
+    });
+  const template = {
+    id: 'tpl',
+    organizationId: 'org-a',
+    providerIdentifier: 'facebook',
+    type: 'social',
+    internalId: 'page-1',
+    rootInternalId: 'user-1',
+    token: 'user-token',
+    refreshToken: 'user-refresh',
+    tokenExpiration: null,
+    platformUserId: null,
+  };
+  const read = { providerIdentifier: 'facebook', internalId: 'user-1' };
+
+  it('keeps one a downgrade switched off, off, unless it may be switched on', async () => {
+    for (const mayEnable of [false, true]) {
+      const earlier = earlierPage('page-1', downgrade);
+      await repository().updateIntegration(
+        login().id,
+        { ...params },
+        read,
+        mayEnable
+      );
+      assert.equal(byId(earlier.id).token, 'page-token');
+      assert.equal(byId(earlier.id).disabled, !mayEnable);
+      assert.deepEqual(
+        byId(earlier.id).autoDisabledAt,
+        mayEnable ? null : downgrade
+      );
+      rows.length = 0;
+    }
+  });
+
+  it('keeps one switched off by hand, off', async () => {
+    const earlier = earlierPage('page-1', null);
+    await repository().updateIntegration(login().id, { ...params }, read, true);
+    assert.equal(byId(earlier.id).token, 'page-token');
+    assert.equal(byId(earlier.id).disabled, true);
+  });
+
+  it('keeps a channel put back between steps that was switched off, off, when it picks its own page', async () => {
+    const picked = channel({
+      organizationId: 'org-a',
+      providerIdentifier: 'facebook',
+      internalId: 'page-1',
+      rootInternalId: 'user-1',
+      inBetweenSteps: true,
+      token: 'old-page-token',
+      disabled: true,
+      autoDisabledAt: null,
+    });
+    await repository().updateIntegration(
+      picked.id,
+      { ...params },
+      { providerIdentifier: 'facebook', internalId: 'page-1' }
+    );
+    assert.equal(byId(picked.id).token, 'page-token');
+    assert.equal(byId(picked.id).disabled, true);
+  });
+
+  it('does the same for an extra page', async () => {
+    for (const [autoDisabledAt, mayEnable, off] of [
+      [downgrade, false, true],
+      [downgrade, true, false],
+      [null, true, true],
+    ] as const) {
+      const earlier = earlierPage('page-2', autoDisabledAt);
+      await repository().createExtraProviderPage(
+        template,
+        { name: 'Second', internalId: 'page-2', token: 'page-2-token' },
+        mayEnable
+      );
+      assert.equal(byId(earlier.id).token, 'page-2-token');
+      assert.equal(byId(earlier.id).disabled, off, `${autoDisabledAt} ${mayEnable}`);
+      rows.length = 0;
+    }
+  });
+
+  it('still switches on a page that was on, and makes a new one on', async () => {
+    const on = channel({
+      organizationId: 'org-a',
+      providerIdentifier: 'facebook',
+      internalId: 'page-2',
+      rootInternalId: 'user-0',
+      token: 'old',
+      disabled: false,
+    });
+    await repository().createExtraProviderPage(template, {
+      name: 'Second',
+      internalId: 'page-2',
+      token: 'page-2-token',
+    });
+    const created = await repository().createExtraProviderPage(template, {
+      name: 'Third',
+      internalId: 'page-3',
+      token: 'page-3-token',
+    });
+    assert.equal(byId(on.id).disabled, false);
+    assert.equal(byId(created.id).disabled, false);
+  });
+});
+
 describe('the hourly token renewal', { skip: !canLoad }, () => {
   const renewAll = async (channels: Row[], stored: Row[] = []) => {
     const writes: any[][] = [];

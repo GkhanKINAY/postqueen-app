@@ -20,10 +20,9 @@ acceptLanguage.languages(languages);
 // This function can be marked `async` if using `await` inside
 export async function proxy(request: NextRequest) {
   const nextUrl = request.nextUrl;
-  const authCookie =
-    request.cookies.get('auth') ||
-    request.headers.get('auth') ||
-    nextUrl.searchParams.get('loggedAuth');
+  // ?loggedAuth= signs in only the /provider/ pages (customFetch), which are
+  // let through below without a session.
+  const authCookie = request.cookies.get('auth') || request.headers.get('auth');
   const lng = request.cookies.has(cookieName)
     ? acceptLanguage.get(request.cookies.get(cookieName).value)
     : acceptLanguage.get(
@@ -191,6 +190,9 @@ export async function proxy(request: NextRequest) {
             org,
           }),
           method: 'POST',
+          // joining doesn't depend on the selected org, and a stale one
+          // would be refused
+          headers: { showorg: '' },
         })
       ).json();
       const redirect = NextResponse.redirect(

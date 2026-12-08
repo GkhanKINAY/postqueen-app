@@ -38,6 +38,7 @@ import {
 } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
 import { uniqBy } from 'lodash';
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
+import { PermissionsService } from '@gitroom/backend/services/auth/permissions/permissions.service';
 
 @ApiTags('Integrations')
 @Controller('/integrations')
@@ -46,9 +47,13 @@ export class IntegrationsController {
     private _integrationManager: IntegrationManager,
     private _integrationService: IntegrationService,
     private _postService: PostsService,
-    private _refreshIntegrationService: RefreshIntegrationService
+    private _refreshIntegrationService: RefreshIntegrationService,
+    private _permissionsService: PermissionsService
   ) {}
 
+  // The guard skips this route (permissions.guard.ts): the first page takes
+  // the slot the login's row holds already, and every page past it is counted
+  // by the save itself.
   @Post('/provider/:id/connect')
   @CheckPolicies([AuthorizationActions.Create, Sections.CHANNEL])
   async saveProviderPage(
@@ -56,7 +61,15 @@ export class IntegrationsController {
     @Param('id') id: string,
     @Body() body: any
   ) {
-    return this._integrationService.saveProviderPage(org.id, id, body);
+    return this._integrationService.saveProviderPage(
+      org.id,
+      id,
+      body,
+      () => this._permissionsService.channelsLeft(org.id),
+      // As /enable reads it
+      // @ts-ignore
+      org?.subscription?.totalChannels || pricing.FREE.channel
+    );
   }
 
   @Get('/:identifier/internal-plugs')

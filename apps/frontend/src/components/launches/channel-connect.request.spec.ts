@@ -78,6 +78,8 @@ describe('shouldTryNextConnectEndpoint', () => {
   it('retries on auth / missing-row failures, not on provider 4xx/5xx', () => {
     assert.equal(shouldTryNextConnectEndpoint(401), true);
     assert.equal(shouldTryNextConnectEndpoint(404), true);
+    // the public route's per-IP cap
+    assert.equal(shouldTryNextConnectEndpoint(429), true);
     assert.equal(shouldTryNextConnectEndpoint(400), false);
     assert.equal(shouldTryNextConnectEndpoint(500), false);
   });
