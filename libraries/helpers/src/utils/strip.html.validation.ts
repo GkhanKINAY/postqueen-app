@@ -509,6 +509,56 @@ export const hasHtmlTag = (text: string): boolean => {
 export const startsWithBlockTag = (text: string): boolean =>
   /^<(p|div|h[1-6]|ul|ol|blockquote)\b/i.test(text.trimStart());
 
+// What the sanitizer writes for each character it escapes in text: stored
+// content with no tag is plain text written this way. A non-breaking space
+// becomes a space, as it does on every other path here.
+const STORED_TEXT_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  nbsp: ' ',
+};
+
+/**
+ * The message a stored post publishes on a channel with this editor.
+ *
+ * Content with a tag (the editor's HTML) is converted for the editor, as it
+ * always was. Content with none is plain text sent through the public API or
+ * MCP, which the sanitizer saved as HTML text: "a & b <3" is stored as
+ * "a &amp; b &lt;3". A channel that takes HTML gets it as stored, which is
+ * that text written in HTML. Every other channel gets the text that was sent:
+ * the sanitizer's escapes are undone in one pass, so a typed "&amp;" (stored
+ * "&amp;amp;") stays "&amp;". It used to go out as stored, "Thanks &lt;3".
+ *
+ * The publish activity and validatePosts both read the message here, so the
+ * provider's checks see what it will post.
+ */
+export const publishedText = (
+  editor: 'none' | 'normal' | 'markdown' | 'html',
+  content: string,
+  convertMentionFunction?: (idOrHandle: string, name: string) => string,
+  inlineImages = false
+): string => {
+  if (!hasHtmlTag(content)) {
+    return editor === 'html'
+      ? content
+      : content.replace(
+          /&(amp|lt|gt|nbsp);/g,
+          (_, name: string) => STORED_TEXT_ENTITIES[name]
+        );
+  }
+
+  return stripHtmlValidation(
+    editor,
+    content,
+    true,
+    false,
+    false,
+    convertMentionFunction,
+    inlineImages
+  );
+};
+
 /**
  * The text an auto plug posts where the network takes plain text with
  * Unicode bold (X, Bluesky, Threads). The plug form is a plain textarea, so

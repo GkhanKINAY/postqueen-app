@@ -9,6 +9,7 @@ import {
   hasHtmlTag,
   plugPostText,
   previewText,
+  publishedText,
   startsWithBlockTag,
   stripHtmlValidation,
 } from './strip.html.validation.ts';
@@ -802,5 +803,98 @@ describe('plug text', () => {
       plugPostText('<p>Tom &amp; Jerry</p><p>second</p>'),
       'Tom & Jerry\nsecond'
     );
+  });
+});
+
+// Plain text from the public API or MCP is stored as HTML text: the
+// sanitizer escapes it once it holds a "<". What a channel gets is the text.
+describe('publishedText', () => {
+  const stored = (text: string) => sanitizePostContent(text);
+
+  it('posts plain API text as it was sent, where the stored escapes went out', () => {
+    assert.equal(stored('Thanks <3'), 'Thanks &lt;3');
+    assert.equal(stored('a & b <3'), 'a &amp; b &lt;3');
+    for (const sent of [
+      'Thanks <3',
+      'a & b <3',
+      'x < y && y > z',
+      'a > b, b < c',
+      // No "<": stored as sent, and posted as sent.
+      'Tom & Jerry',
+      'a > b',
+    ]) {
+      for (const editor of ['normal', 'markdown', 'none'] as const) {
+        assert.equal(publishedText(editor, stored(sent)), sent, `${editor}: ${sent}`);
+      }
+      // What the composer preview showed for it all along.
+      assert.equal(publishedText('normal', stored(sent)), previewText(stored(sent)));
+    }
+  });
+
+  it('decodes once, so an entity a user typed stays as typed', () => {
+    // A typed "&lt;" next to a "<" is stored "&amp;lt;" and posts as "&lt;".
+    assert.equal(stored('&amp;lt; or <3'), '&amp;lt; or &lt;3');
+    assert.equal(publishedText('normal', stored('&amp;lt; or <3')), '&lt; or <3');
+    assert.equal(publishedText('normal', 'I typed &amp;amp; here'), 'I typed &amp; here');
+    // From the editor a typed "&amp;" is HTML, and posts as typed, as before.
+    assert.equal(
+      publishedText('normal', stored('<p>I typed &amp;amp; here</p>')),
+      'I typed &amp; here'
+    );
+    // Without a "<" nothing was escaped, so API text is read as the HTML the
+    // API takes, the way the preview and the HTML channels read it.
+    assert.equal(stored('AT&amp;T'), 'AT&amp;T');
+    assert.equal(publishedText('normal', 'AT&amp;T'), 'AT&T');
+    assert.equal(previewText('AT&amp;T'), 'AT&T');
+    // A non-breaking space is a space, as on the HTML path and the preview.
+    assert.equal(stored('a\u00a0b <3'), 'a&nbsp;b &lt;3');
+    assert.equal(publishedText('normal', stored('a\u00a0b <3')), 'a b <3');
+    // What the sanitizer never writes is left alone.
+    assert.equal(publishedText('normal', 'say &quot;hi&quot;'), 'say &quot;hi&quot;');
+  });
+
+  it('gives a channel that takes HTML the stored text, which is that text in HTML', () => {
+    assert.equal(publishedText('html', stored('Thanks <3')), 'Thanks &lt;3');
+    assert.equal(publishedText('html', stored('a & b <3')), 'a &amp; b &lt;3');
+    assert.equal(publishedText('html', 'Tom & Jerry'), 'Tom & Jerry');
+  });
+
+  it('converts the editor HTML exactly as before', () => {
+    for (const html of [
+      '<p>Tom &amp; Jerry &lt;3</p>',
+      '<p>a</p><p><strong>bold</strong> &amp; <u>under</u></p>',
+      '<p>one<br>two</p><ul><li><p>item</p></li></ul>',
+      '<p>&amp;lt; typed</p>',
+    ]) {
+      for (const editor of ['normal', 'markdown', 'html', 'none'] as const) {
+        assert.equal(
+          publishedText(editor, html),
+          stripHtmlValidation(editor, html, true, false, false),
+          `${editor}: ${html}`
+        );
+      }
+    }
+    assert.equal(publishedText('normal', '<p>Tom &amp; Jerry &lt;3</p>'), 'Tom & Jerry <3');
+  });
+
+  it('passes the mention format and inline images on to the HTML path', () => {
+    const mention =
+      '<p>hi <span data-mention-id="42" data-mention-label="Ada">@Ada</span></p>';
+    const format = (id: string, name: string) => `[${id}:${name}]`;
+    assert.equal(
+      publishedText('normal', mention, format),
+      stripHtmlValidation('normal', mention, true, false, false, format)
+    );
+    const image = '<p>a</p><img src="https://example.com/a.png" alt="x"><p>b</p>';
+    assert.equal(
+      publishedText('html', image, undefined, true),
+      stripHtmlValidation('html', image, true, false, false, undefined, true)
+    );
+  });
+
+  it('measures plain text by what is posted', () => {
+    const sent = 'Tom & Jerry <3';
+    assert.equal(stored(sent).length, sent.length + 7);
+    assert.equal(countLength('x', publishedText('normal', stored(sent))), sent.length);
   });
 });

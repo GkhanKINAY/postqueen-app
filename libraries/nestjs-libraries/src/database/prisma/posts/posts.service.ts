@@ -71,9 +71,8 @@ import { stripLinks } from '@gitroom/helpers/utils/strip.links';
 import { validate } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
 import {
-  hasHtmlTag,
+  publishedText,
   startsWithBlockTag,
-  stripHtmlValidation,
 } from '@gitroom/helpers/utils/strip.html.validation';
 import { countLength } from '@gitroom/helpers/utils/count.length';
 import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
@@ -1500,20 +1499,16 @@ export class PostsService {
         const settings = post.settings || {};
         const value = this.withThreadFinisher(post).value;
         const media = value.map((p) => p.image || []);
-        // One stripped text per entry for the empty / too-long checks below.
-        const texts = value.map((p) =>
-          stripHtmlValidation('normal', p.content || '', true)
-        );
+        // One text per entry for the empty / too-long checks below: what
+        // will be posted, so plain "Tom & Jerry" counts 11 characters, not
+        // the 15 of its stored "Tom &amp; Jerry".
+        const texts = value.map((p) => publishedText('normal', p.content || ''));
         // And, for the provider's own rules, each entry exactly as the
-        // publish activity will hand it over as `message`: stripped for the
-        // provider's editor, plain text passed through as it came.
+        // publish activity will hand it over as `message`.
         const messages = value.map((p) =>
-          stripHtmlValidation(
+          publishedText(
             provider.editor,
             p.content || '',
-            true,
-            false,
-            !hasHtmlTag(p.content || ''),
             provider.mentionFormat,
             !!provider.inlineImages?.(settings)
           )
