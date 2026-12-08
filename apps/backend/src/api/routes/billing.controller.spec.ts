@@ -198,6 +198,42 @@ describe('the next charge, from Billing', () => {
   });
 });
 
+describe('an admin granting a plan', () => {
+  const admin = { id: 'admin-1', isSuperAdmin: true };
+  const granting = (result: unknown, asked: unknown[][] = []) =>
+    new BillingController(
+      {
+        addSubscription: async (...args: unknown[]) => {
+          asked.push(args);
+          return result;
+        },
+      },
+      {},
+      {},
+      {},
+      {},
+      {},
+      {}
+    );
+
+  it('grants by organization alone', async () => {
+    const asked: unknown[][] = [];
+    await granting({ organizationId: 'org-1' }, asked).addSubscription(
+      { subscription: 'PRO' },
+      admin,
+      org
+    );
+    assert.deepEqual(asked, [['org-1', 'PRO']]);
+  });
+
+  it('says so when the organization keeps the plan it has', async () => {
+    await assert.rejects(
+      granting({}).addSubscription({ subscription: 'PRO' }, admin, org),
+      (err: any) => err.getStatus?.() === 409
+    );
+  });
+});
+
 // A plain member never reaches a billing route that reads or changes what the
 // organization is charged: the Billing page being hidden from them is not
 // what stops them.
