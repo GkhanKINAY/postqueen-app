@@ -789,6 +789,7 @@ export class PostsRepository {
         state: 'DRAFT',
         releaseId: null,
         releaseURL: null,
+        publishedAt: null,
       },
     });
   }
@@ -833,6 +834,7 @@ export class PostsRepository {
               state: 'QUEUE',
               releaseId: null,
               releaseURL: null,
+              publishedAt: null,
             }
           : {}),
       },

@@ -196,7 +196,11 @@ describe('a confirmed publish', () => {
       {} as any
     );
     const before = Date.now();
-    await repository.updatePost('post-1', 'x-100', 'https://x.com/a/status/x-100');
+    await repository.updatePost(
+      'post-1',
+      'x-100',
+      'https://x.com/a/status/x-100'
+    );
     const [{ where, data }] = writes;
     assert.deepEqual(where, { id: 'post-1' });
     assert.equal(data.state, 'PUBLISHED');
@@ -208,5 +212,61 @@ describe('a confirmed publish', () => {
     assert.ok(data.publishedAt.getTime() <= Date.now());
     // The time it was due is not touched: a repeat post keeps its anchor.
     assert.equal('publishDate' in data, false);
+  });
+});
+
+describe('a post sent back to the queue or to drafts', () => {
+  const recorded = () => {
+    const writes: any[] = [];
+    const repository = new PostsRepository(
+      {
+        model: {
+          post: {
+            update: async (args: any) => {
+              writes.push(args);
+              return { id: args.where.id };
+            },
+          },
+        },
+      } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any
+    );
+    return { repository, writes };
+  };
+
+  it('forgets when it was published, with its release, when it is rescheduled', async () => {
+    const { repository, writes } = recorded();
+    await repository.changeDate('org-1', 'post-1', '2026-12-20T10:00:00');
+    const [{ data }] = writes;
+    assert.equal(data.state, 'QUEUE');
+    assert.equal(data.releaseId, null);
+    assert.equal(data.releaseURL, null);
+    assert.equal(data.publishedAt, null);
+  });
+
+  it('keeps it when only the date of a post changes', async () => {
+    const { repository, writes } = recorded();
+    await repository.changeDate(
+      'org-1',
+      'post-1',
+      '2026-12-20T10:00:00',
+      'update'
+    );
+    const [{ data }] = writes;
+    assert.equal('state' in data, false);
+    assert.equal('publishedAt' in data, false);
+  });
+
+  it('forgets it when it is unscheduled to a draft', async () => {
+    const { repository, writes } = recorded();
+    await repository.setPostDraft('post-1');
+    const [{ data }] = writes;
+    assert.equal(data.state, 'DRAFT');
+    assert.equal(data.releaseURL, null);
+    assert.equal(data.publishedAt, null);
   });
 });
