@@ -414,6 +414,27 @@ describe('A yearly plan a month at a time', () => {
     assert.equal(inForce().length, 2);
   });
 
+  it("tells the Billing page whether the plan's credits came as a year or as a month", async () => {
+    const s = service();
+    assert.equal(await s.planCreditsPeriod('org'), null);
+    // a yearly plan a month at a time, its longest month included
+    await s.grantPlanPeriod('org', monthOf(s, 'PRO', 'in_1'));
+    assert.equal(await s.planCreditsPeriod('org'), 'MONTHLY');
+    at('2027-03-05T00:00:00Z');
+    await s.grantPlanPeriod('org', monthOf(s, 'PRO', 'period:sub_1:b'));
+    assert.deepEqual(grants[1].periodStart, new Date('2027-02-28T12:00:00Z'));
+    assert.equal(await s.planCreditsPeriod('org'), 'MONTHLY');
+    // a year at once, and the upgrade topped up on it
+    grants = [];
+    at('2027-01-31T12:01:00Z');
+    await s.grantPlanPeriod('org', { creditPricing: 'legacy', tier: 'CREATOR', period: 'YEARLY', ...YEAR, ref: 'in_y' });
+    assert.equal(await s.planCreditsPeriod('org'), 'YEARLY');
+    at('2027-07-31T12:00:00Z');
+    await s.grantPlanPeriod('org', monthOf(s, 'PRO', 'in_y2'));
+    assert.equal(grants.length, 2);
+    assert.equal(await s.planCreditsPeriod('org'), 'YEARLY');
+  });
+
   it('replaces a trial with the first month when it converts', async () => {
     const s = service();
     at('2027-01-25T12:00:00Z');

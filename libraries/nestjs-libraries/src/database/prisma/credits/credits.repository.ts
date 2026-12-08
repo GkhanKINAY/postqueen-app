@@ -186,23 +186,12 @@ export class CreditsRepository {
       return { id: existing.id, charged: false };
     }
 
-    const grants = await tx.creditGrant.findMany({
-      where: this.liveGrants(organizationId),
-      orderBy: this.spendOrder(),
-      select: { id: true, remaining: true },
-    });
-    const debt = await tx.creditAllocation.aggregate({
-      where: this.debt(organizationId),
-      _sum: { amount: true },
-    });
-
-    const available =
-      grants.reduce((sum, grant) => sum + grant.remaining, 0) -
-      (debt._sum.amount || 0);
-
-    if (spend.amount > available && !spend.allowOverdraft) {
-      throw insufficientCredits(spend.amount, available);
-    }
+    const grants = await this.fundsFor(
+      tx,
+      organizationId,
+      spend.amount,
+      spend.allowOverdraft
+    );
 
     const created = await tx.credits.create({
       data: {
@@ -217,7 +206,47 @@ export class CreditsRepository {
       select: { id: true },
     });
 
-    let left = spend.amount;
+    await this.draw(tx, created.id, spend.amount, grants);
+    return { id: created.id, charged: true };
+  }
+
+  // The live grants `amount` will be drawn from, refused with a 402 when
+  // they cannot pay it (after the debt) and the spend may not overdraw.
+  private async fundsFor(
+    tx: Tx,
+    organizationId: string,
+    amount: number,
+    allowOverdraft?: boolean
+  ) {
+    const grants = await tx.creditGrant.findMany({
+      where: this.liveGrants(organizationId),
+      orderBy: this.spendOrder(),
+      select: { id: true, remaining: true },
+    });
+    const debt = await tx.creditAllocation.aggregate({
+      where: this.debt(organizationId),
+      _sum: { amount: true },
+    });
+
+    const available =
+      grants.reduce((sum, grant) => sum + grant.remaining, 0) -
+      (debt._sum.amount || 0);
+
+    if (amount > available && !allowOverdraft) {
+      throw insufficientCredits(amount, available);
+    }
+    return grants;
+  }
+
+  // Takes `amount` for a spend from those grants in order, and whatever they
+  // cannot cover as debt.
+  private async draw(
+    tx: Tx,
+    spendId: string,
+    amount: number,
+    grants: { id: string; remaining: number }[]
+  ) {
+    let left = amount;
     for (const grant of grants) {
       if (!left) {
         break;
@@ -228,18 +257,16 @@ export class CreditsRepository {
         data: { remaining: { decrement: take } },
       });
       await tx.creditAllocation.create({
-        data: { spendId: created.id, grantId: grant.id, amount: take },
+        data: { spendId, grantId: grant.id, amount: take },
       });
       left -= take;
     }
 
     if (left) {
       await tx.creditAllocation.create({
-        data: { spendId: created.id, grantId: null, amount: left },
+        data: { spendId, grantId: null, amount: left },
       });
     }
-
-    return { id: created.id, charged: true };
   }
 
   /**
@@ -349,11 +376,16 @@ export class CreditsRepository {
 
   /**
    * Sets aside what a piece of work will cost when it runs, under its key.
-   * The first call charges it, a later one with another amount replaces it
-   * (the old amount is handed back first, so only the difference has to be
-   * free), and an amount of 0 releases it, as `release` does. One
-   * transaction, so a reservation is never left released without being made
-   * again.
+   * The first call charges it, a later one with another amount adjusts it by
+   * the difference, and an amount of 0 releases it, as `release` does.
+   *
+   * An adjustment leaves what is already set aside where it is: only the
+   * difference is taken, or handed back the way `release` hands back. An X
+   * post reserved at 10 on the last days of a plan period and cut to 1 after
+   * the next one started stays paid by the old period, and the new one is
+   * not charged. Handing the 10 back and charging 1 anew would lose the 10
+   * (their grant had expired) and charge both periods for one post. One
+   * transaction, so a reservation is never left half adjusted.
    */
   async reserve(organizationId: string, spend: CreditSpend) {
     return this._transaction.model.$transaction(async (tx) => {
@@ -371,16 +403,98 @@ export class CreditsRepository {
       if (existing?.credits === spend.amount) {
         return { id: existing.id, charged: false };
       }
-      if (existing) {
-        await this.refundIn(tx, organizationId, spend.key, false);
-      }
       if (!spend.amount) {
+        if (existing) {
+          await this.refundIn(tx, organizationId, spend.key, false);
+        }
         return { id: null, charged: false };
       }
 
       assertAmount(spend.amount);
-      return this.spendIn(tx, organizationId, spend);
+      if (!existing) {
+        return this.spendIn(tx, organizationId, spend);
+      }
+
+      if (spend.amount > existing.credits) {
+        const more = spend.amount - existing.credits;
+        const grants = await this.fundsFor(
+          tx,
+          organizationId,
+          more,
+          spend.allowOverdraft
+        );
+        await this.draw(tx, existing.id, more, grants);
+      } else {
+        await this.handBack(
+          tx,
+          organizationId,
+          existing.id,
+          existing.credits - spend.amount
+        );
+      }
+      await tx.credits.update({
+        where: { id: existing.id },
+        data: { credits: spend.amount },
+      });
+      return { id: existing.id, charged: true };
     });
+  }
+
+  // Hands back `amount` of a reservation, the reverse of how it was taken:
+  // its debt first, then what the grants that run out last paid. As in
+  // `release`, a part whose grant has expired or been revoked since is let
+  // go without being given back.
+  private async handBack(
+    tx: Tx,
+    organizationId: string,
+    spendId: string,
+    amount: number
+  ) {
+    const allocations = await tx.creditAllocation.findMany({
+      where: { spendId },
+      select: {
+        id: true,
+        amount: true,
+        grant: { select: { id: true, expiresAt: true, revokedAt: true } },
+      },
+    });
+    // Debt, then a grant with no end date, then the latest to end.
+    const end = (allocation: (typeof allocations)[number]) =>
+      !allocation.grant
+        ? Infinity
+        : allocation.grant.expiresAt?.getTime() ?? Number.MAX_VALUE;
+    allocations.sort((a, b) => end(b) - end(a) || 0);
+
+    const now = new Date();
+    let left = amount;
+    for (const allocation of allocations) {
+      if (!left) {
+        break;
+      }
+      const take = Math.min(allocation.amount, left);
+      left -= take;
+      if (take === allocation.amount) {
+        await tx.creditAllocation.delete({ where: { id: allocation.id } });
+      } else {
+        await tx.creditAllocation.update({
+          where: { id: allocation.id },
+          data: { amount: allocation.amount - take },
+        });
+      }
+      const grant = allocation.grant;
+      if (
+        grant &&
+        !grant.revokedAt &&
+        !(grant.expiresAt && grant.expiresAt <= now)
+      ) {
+        await tx.creditGrant.update({
+          where: { id: grant.id },
+          data: { remaining: { increment: take } },
+        });
+      }
+    }
+
+    await this.payDebt(tx, organizationId);
   }
 
   /**

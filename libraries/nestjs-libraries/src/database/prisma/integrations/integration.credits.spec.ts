@@ -48,8 +48,10 @@ const provider = {
     calls.push('plug ran');
     return fires;
   },
+  // false: the network refused the repost.
   repostPostUsers: async () => {
     calls.push('reposted');
+    return reposts;
   },
 };
 
@@ -58,6 +60,7 @@ let spends: { key: string; amount: number; allowOverdraft?: boolean }[];
 let notices: string[];
 let balance: number;
 let fires: boolean;
+let reposts: boolean;
 
 const credits = {
   // The list subscriptions sold before v2 keep.
@@ -137,6 +140,17 @@ const service = () =>
     credits
   );
 
+const internal = () =>
+  service().processInternalPlug({
+    post: 'x-100',
+    originalIntegration: 'ch-1',
+    integration: 'ch-2',
+    plugName: 'x-repost-post-users',
+    orgId: 'org-1',
+    delay: 0,
+    information: {},
+  });
+
 const run = () =>
   service().processPlugs({
     plugId: 'plug-1',
@@ -165,6 +179,7 @@ beforeEach(() => {
   notices = [];
   balance = 1000;
   fires = false;
+  reposts = true;
 });
 
 afterEach(() => {
@@ -214,16 +229,6 @@ describe(
     });
 
     it('charges each re-poster before it acts, and skips it when the balance is short', async () => {
-      const internal = () =>
-        service().processInternalPlug({
-          post: 'x-100',
-          originalIntegration: 'ch-1',
-          integration: 'ch-2',
-          plugName: 'x-repost-post-users',
-          orgId: 'org-1',
-          delay: 0,
-          information: {},
-        });
       await internal();
       assert.deepEqual(calls, ['reposted']);
       assert.deepEqual(
@@ -237,6 +242,23 @@ describe(
       await internal();
       assert.deepEqual(calls, []);
       assert.deepEqual(notices, ['A plug stopped: not enough credits']);
+    });
+
+    it('hands a re-poster its charge back when the network refuses the repost', async () => {
+      reposts = false;
+      await internal();
+      assert.deepEqual(calls, ['reposted']);
+      assert.deepEqual(spends, []);
+    });
+
+    it('keeps a charge an earlier attempt made, which may have reposted', async () => {
+      spends = [{ key: 'plug:repostPostUsers:ch-2:x-100', amount: 40 }];
+      reposts = false;
+      await internal();
+      assert.deepEqual(
+        spends.map((s) => [s.key, s.amount]),
+        [['plug:repostPostUsers:ch-2:x-100', 40]]
+      );
     });
   }
 );

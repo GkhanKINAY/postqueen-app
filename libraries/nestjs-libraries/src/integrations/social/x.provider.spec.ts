@@ -367,8 +367,23 @@ describe('X plugs read the like count from the post', () => {
   it('reposts from a re-poster channel by its own id, without asking X who it is', async (t) => {
     const calls: string[] = [];
     t.mock.getter(TwitterApi.prototype, 'v2', () => client(0, calls));
-    await provider.repostPostUsers(integration, integration, '7', {});
+    assert.equal(
+      await provider.repostPostUsers(integration, integration, '7', {}),
+      true
+    );
     assert.deepEqual(calls, ['repost 7 as 42']);
+  });
+
+  it('answers false for a repost X refuses, so its charge goes back', async (t) => {
+    t.mock.getter(TwitterApi.prototype, 'v2', () => ({
+      retweet: async () => {
+        throw new Error('You have already retweeted this Tweet.');
+      },
+    }));
+    assert.equal(
+      await provider.repostPostUsers(integration, integration, '7', {}),
+      false
+    );
   });
 });
 
