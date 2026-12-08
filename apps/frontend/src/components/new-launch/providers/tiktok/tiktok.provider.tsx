@@ -147,6 +147,11 @@ const TikTokSettings: FC<{
 
   const hasMedia = (value?.[0]?.image?.length ?? 0) > 0;
   const isVideo = hasMedia && !isTitle;
+  // TikTok's guidelines word the prompts for what is posted: a photo post or
+  // a video.
+  const whoCanSee = isTitle
+    ? t('label_who_can_see_this_post', 'Who can see this post?')
+    : t('label_who_can_see_this_video', 'Who can see this video?');
 
   const disclose = watch('disclose');
   const autoAddMusic = watch('autoAddMusic');
@@ -450,7 +455,7 @@ const TikTokSettings: FC<{
             <div className="flex flex-col gap-[6px]">
               <div className="flex items-center gap-[8px] text-[13px] font-[500] text-pqMuted">
                 <FormIcon name="visibility" size={15} className="text-pqSoft" />
-                {t('label_who_can_see_this_video', 'Who can see this video?')}
+                {whoCanSee}
               </div>
               <div className="text-[12px] leading-[1.45] text-pqMuted text-balance">
                 {t(
@@ -481,7 +486,7 @@ const TikTokSettings: FC<{
             <div className="flex flex-col gap-[6px]">
               <div className="flex items-center gap-[8px] text-[13px] font-[500] text-pqMuted">
                 <FormIcon name="visibility" size={15} className="text-pqSoft" />
-                {t('label_who_can_see_this_video', 'Who can see this video?')}
+                {whoCanSee}
               </div>
               <div className="text-[12px] leading-[1.45] text-pqDanger text-balance">
                 {t(
@@ -504,7 +509,7 @@ const TikTokSettings: FC<{
             <div className="flex flex-col gap-[6px]">
               <div className="flex items-center gap-[8px] text-[13px] font-[500] text-pqMuted">
                 <FormIcon name="visibility" size={15} className="text-pqSoft" />
-                {t('label_who_can_see_this_video', 'Who can see this video?')}
+                {whoCanSee}
               </div>
               <div className="text-[12px] leading-[1.45] text-pqDanger text-balance">
                 {/* The daily cap on accounts posting through PostQueen is
@@ -532,10 +537,7 @@ const TikTokSettings: FC<{
               <Select
                 icon="visibility"
                 hideErrors
-                label={t(
-                  'label_who_can_see_this_video',
-                  'Who can see this video?'
-                )}
+                label={whoCanSee}
                 disabled={isUploadMode}
                 {...register('privacy_level')}
               >
@@ -581,7 +583,7 @@ const TikTokSettings: FC<{
             <div className="flex flex-col gap-[6px]">
               <div className="flex items-center gap-[8px] text-[13px] font-[500] text-pqMuted">
                 <FormIcon name="visibility" size={15} className="text-pqSoft" />
-                {t('label_who_can_see_this_video', 'Who can see this video?')}
+                {whoCanSee}
               </div>
               <div className="text-[12px] leading-[1.45] text-pqDanger text-balance">
                 {brandedNotPrivate
@@ -779,19 +781,34 @@ const TikTokSettings: FC<{
                   <FormIcon name="warn" className="mt-[2px] text-pqBrand" />
                   <div>
                     {brand_content_toggle
+                      ? isTitle
+                        ? t(
+                            'your_photo_will_be_labeled_paid_partnership',
+                            'Your photo will be labeled as "Paid partnership".'
+                          )
+                        : t(
+                            'your_video_will_be_labeled_paid_partnership',
+                            'Your video will be labeled as "Paid partnership".'
+                          )
+                      : isTitle
                       ? t(
-                          'your_video_will_be_labeled_paid_partnership',
-                          'Your video will be labeled "Paid partnership".'
+                          'your_photo_will_be_labeled_promotional',
+                          'Your photo will be labeled as "Promotional content".'
                         )
                       : t(
                           'your_video_will_be_labeled_promotional',
-                          'Your video will be labeled "Promotional Content".'
+                          'Your video will be labeled as "Promotional content".'
                         )}
                     <br />
-                    {t(
-                      'this_cannot_be_changed_once_posted',
-                      'This cannot be changed once your video is posted.'
-                    )}
+                    {isTitle
+                      ? t(
+                          'this_cannot_be_changed_once_photo_posted',
+                          'This cannot be changed once your photo is posted.'
+                        )
+                      : t(
+                          'this_cannot_be_changed_once_posted',
+                          'This cannot be changed once your video is posted.'
+                        )}
                   </div>
                 </div>
               ) : (
@@ -895,6 +912,14 @@ const TikTokSettings: FC<{
           >
             {t('music_usage_confirmation', 'Music Usage Confirmation')}
           </a>
+        </div>
+        {/* Guideline 5d: after publishing, a post can take a few minutes to
+            process before it shows on the profile. */}
+        <div className="text-[12px] leading-[1.45] text-pqMuted text-balance">
+          {t(
+            'tiktok_processing_notice',
+            'After it is published, your post may take a few minutes to process and appear on your profile.'
+          )}
         </div>
       </div>
     </div>
