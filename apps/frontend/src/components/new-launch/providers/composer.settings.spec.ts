@@ -177,7 +177,9 @@ describe('composer channel settings controls', () => {
   });
 
   // Only where Meta documents the label: Instagram posts, reels and
-  // carousels (not stories), Facebook text, link and photo posts (edit, v27.0).
+  // carousels (not stories), Facebook text, link and photo posts (edit, v27.0)
+  // and video stories (the finish call). Never a disabled box, which the AI
+  // media tick could still show ticked.
   it('offers Made with AI only where the network documents its label', () => {
     const instagram = read('./instagram/instagram.collaborators.tsx');
     const facebook = read('./facebook/facebook.provider.tsx');
@@ -185,8 +187,12 @@ describe('composer channel settings controls', () => {
       instagram,
       /\{postCurrentType !== 'story' && \(\s*<Checkbox\s+icon="ai"/
     );
-    assert.match(facebook, /disabled=\{isVideo\}/);
-    assert.match(facebook, /'facebook_made_with_ai'/);
+    assert.match(
+      facebook,
+      /postCurrentType === 'story' \? storyHasVideo : !isVideo/
+    );
+    assert.match(facebook, /\{aiLabelApplies && \(\s*<Checkbox\s+icon="ai"/);
+    assert.doesNotMatch(facebook, /disabled=\{isVideo\}/);
   });
 
   // Media our generators made ticks the platform's own label, named by the
