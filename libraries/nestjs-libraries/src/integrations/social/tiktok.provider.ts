@@ -419,40 +419,38 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
       refresh_token: refreshToken,
     };
 
-    const { access_token, refresh_token, expires_in } = await (
-      await fetch('https://open.tiktokapis.com/v2/oauth/token/', {
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        method: 'POST',
-        body: new URLSearchParams(value).toString(),
-      })
-    ).json();
-
-    const {
-      data: {
-        user: { avatar_url, display_name, open_id, username },
-      },
-    } = await (
-      await fetch(
-        'https://open.tiktokapis.com/v2/user/info/?fields=open_id,avatar_url,display_name,union_id,username',
-        {
-          method: 'GET',
+    // Refresh tokens rotate: the one sent stops working as soon as the new
+    // one is issued, so the answer is returned as it comes, with nothing
+    // read after it that could fail and lose the new refresh token. The
+    // callers store only the tokens and the expiry; the channel keeps its
+    // name and picture.
+    // https://developers.tiktok.com/doc/oauth-user-access-token-management
+    const { access_token, refresh_token, expires_in, open_id, ...answer } =
+      await (
+        await fetch('https://open.tiktokapis.com/v2/oauth/token/', {
           headers: {
-            Authorization: `Bearer ${access_token}`,
+            'Content-Type': 'application/x-www-form-urlencoded',
           },
-        }
-      )
-    ).json();
+          method: 'POST',
+          body: new URLSearchParams(value).toString(),
+        })
+      ).json();
+
+    if (!access_token) {
+      throw new Error(
+        [answer.error, answer.error_description].filter(Boolean).join(': ') ||
+          'TikTok returned no access token'
+      );
+    }
 
     return {
       refreshToken: refresh_token,
       expiresIn: Math.min(Number(expires_in) || 7200, 7200),
       accessToken: access_token,
-      id: open_id.replace(/-/g, ''),
-      name: display_name,
-      picture: avatar_url || '',
-      username: username,
+      id: String(open_id || '').replace(/-/g, ''),
+      name: '',
+      picture: '',
+      username: '',
     };
   }
 
@@ -1119,6 +1117,63 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
     };
   }
 
+  /**
+   * TikTok asks for the creator's settings right before a Direct Post: an
+   * account that cannot post now must not be sent the post, and a privacy
+   * level it is no longer offered is refused as privacy_level_option_mismatch,
+   * which TikTok counts as misuse of the API.
+   * https://developers.tiktok.com/doc/content-sharing-guidelines
+   * https://developers.tiktok.com/doc/content-posting-api-reference-direct-post
+   *
+   * One read per publish, inside its limit of 20 a minute per token. A read
+   * that fails for another reason than the token leaves the decision to the
+   * publish call, as before; a refusal here sends nothing, so it is final.
+   */
+  private async refuseWhatCreatorInfoRefuses(
+    accessToken: string,
+    privacyLevel: string
+  ) {
+    let info: Awaited<ReturnType<TiktokProvider['creatorInfo']>>;
+    try {
+      info = await this.creatorInfo(accessToken);
+    } catch (err) {
+      if (err instanceof RefreshToken || err instanceof Disconnect) {
+        throw err;
+      }
+      console.warn(
+        `[tiktok] creator_info could not be read before publishing: ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
+      return;
+    }
+
+    const refusal = info.cannotPost
+      ? this.handleErrors(info.cannotPost) || {
+          type: 'bad-body' as const,
+          value: 'TikTok says this account cannot post right now. Please try again later.',
+        }
+      : info.privacyLevelOptions.length &&
+        !info.privacyLevelOptions.includes(privacyLevel)
+      ? this.handleErrors('privacy_level_option_mismatch')
+      : undefined;
+    if (!refusal) {
+      return;
+    }
+
+    const answer = JSON.stringify({
+      creator_info: {
+        cannot_post: info.cannotPost,
+        privacy_level_options: info.privacyLevelOptions,
+      },
+      privacy_level: privacyLevel,
+    });
+    if (refusal.type === 'disconnect') {
+      throw new Disconnect(this.identifier, answer, '{}', refusal.value);
+    }
+    throw new BadBody(this.identifier, answer, '{}', refusal.value);
+  }
+
   async postPending(
     id: string,
     accessToken: string,
@@ -1128,6 +1183,14 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
     const [firstPost] = postDetails;
     const isPhoto = !hasExtension(firstPost?.media?.[0]?.path, 'mp4');
     const videoPath = firstPost?.media?.[0]?.path!;
+
+    if (this.contentPostingMethod(firstPost) === 'DIRECT_POST') {
+      await this.refuseWhatCreatorInfoRefuses(
+        accessToken,
+        // the level buildTikokPostInfoBody sends
+        firstPost.settings.privacy_level || 'SELF_ONLY'
+      );
+    }
 
     // For videos we only need the total size up front (HEAD / statSync) so we
     // can init the upload; the bytes themselves are streamed later, never fully

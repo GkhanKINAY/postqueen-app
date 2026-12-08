@@ -410,9 +410,10 @@ export class TiktokBusinessProvider
 
     const { access_token, refresh_token, open_id } = response.data;
 
-    const { display_name, profile_image, username } =
-      await this.fetchUserInformation(access_token, open_id);
-
+    // A refresh can hand back a new refresh token in place of the one sent,
+    // as TikTok's own OAuth does, so nothing is read after it that could
+    // fail and lose it. The callers store only the tokens and the expiry;
+    // the channel keeps its name and picture.
     return {
       refreshToken: refresh_token,
       expiresIn: dayjs().add(23, 'hours').unix() - dayjs().unix(),
@@ -420,9 +421,9 @@ export class TiktokBusinessProvider
       // open_id is stored verbatim: it doubles as the business_id parameter of
       // every Business API call, so it must not be normalized.
       id: open_id,
-      name: display_name,
-      picture: profile_image || '',
-      username: username,
+      name: '',
+      picture: '',
+      username: '',
     };
   }
 
