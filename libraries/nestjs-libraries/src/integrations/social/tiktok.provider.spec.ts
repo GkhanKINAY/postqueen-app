@@ -633,19 +633,92 @@ describe('TikTok AI label', () => {
     assert.doesNotMatch(JSON.stringify(upload), /aigc/);
   });
 
-  it('has no AI field to send on a TikTok Business photo, only on a video', async () => {
+  // The Business photo endpoint takes is_ai_generated since 2026-11-27,
+  // "Supported value: true. Omit this field if you do not want to enable".
+  it('labels a TikTok Business photo in post_info, and only when asked', async () => {
     const provider = new TiktokBusinessProvider() as any;
     const photo = await provider.buildPhotoBody(
       'business-1',
       post('https://cdn.test/a.jpg', { video_made_with_ai: true }),
       'token'
     );
-    assert.doesNotMatch(JSON.stringify(photo), /ai_generated|aigc/);
+    assert.equal(photo.post_info.is_ai_generated, true);
+    for (const settings of [{ video_made_with_ai: false }, {}]) {
+      const plain = await provider.buildPhotoBody(
+        'business-1',
+        post('https://cdn.test/a.jpg', settings),
+        'token'
+      );
+      assert.doesNotMatch(JSON.stringify(plain), /ai_generated|aigc/);
+    }
+    const draft = await provider.buildPhotoBody(
+      'business-1',
+      post('https://cdn.test/a.jpg', {
+        content_posting_method: 'UPLOAD',
+        video_made_with_ai: true,
+      }),
+      'token'
+    );
+    assert.doesNotMatch(JSON.stringify(draft), /ai_generated/);
     const video = provider.buildVideoBody(
       'business-1',
       post('https://cdn.test/a.mp4', { video_made_with_ai: true })
     );
     assert.equal(video.post_info.is_ai_generated, true);
+  });
+});
+
+// The Business video endpoint publishes publicly and has no privacy field,
+// so a video an API or agent caller sent as private would go out public.
+describe('TikTok Business video privacy', () => {
+  const video = [{ path: 'https://cdn.test/clip.mp4' }];
+  const provider = new MeasuredTiktokBusinessProvider();
+  const refusal =
+    'TikTok Business publishes videos publicly. Choose Public, or use Upload to review it in the TikTok app first.';
+
+  it('refuses a Direct Post video that is not public', async () => {
+    for (const privacy_level of ['SELF_ONLY', 'FOLLOWER_OF_CREATOR', 'MUTUAL_FOLLOW_FRIENDS']) {
+      for (const method of [{ content_posting_method: 'DIRECT_POST' }, {}]) {
+        assert.equal(
+          await provider.checkValidity([video], { ...method, privacy_level }),
+          refusal
+        );
+      }
+    }
+  });
+
+  it('takes a public video, an Upload, and a private photo', async () => {
+    assert.equal(
+      await provider.checkValidity([video], {
+        content_posting_method: 'DIRECT_POST',
+        privacy_level: 'PUBLIC_TO_EVERYONE',
+      }),
+      true
+    );
+    assert.equal(
+      await provider.checkValidity([video], {
+        content_posting_method: 'UPLOAD',
+        privacy_level: 'SELF_ONLY',
+      }),
+      true
+    );
+    assert.equal(
+      await provider.checkValidity([pictures(2)], {
+        content_posting_method: 'DIRECT_POST',
+        privacy_level: 'SELF_ONLY',
+      }),
+      true
+    );
+  });
+
+  it('leaves the TikTok tile, which has a privacy field for videos, as it was', async () => {
+    assert.equal(
+      await new MeasuredTiktokProvider().checkValidity([video], {
+        content_posting_method: 'DIRECT_POST',
+        privacy_level: 'SELF_ONLY',
+      }),
+      true
+    );
   });
 });
 

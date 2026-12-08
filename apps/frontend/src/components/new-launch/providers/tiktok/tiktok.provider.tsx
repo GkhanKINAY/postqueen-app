@@ -691,16 +691,11 @@ const TikTokSettings: FC<{
           </FormSection>
         </div>
         {/* Duet and Stitch do not exist for photo posts, so a photo post
-            shows no interaction but Allow Comments (guideline 2c). The AI
-            label exists for photos on the TikTok tile only: TikTok Business
-            has no such field, so there the whole section goes. Hidden, not
+            shows no interaction but Allow Comments (guideline 2c) and the AI
+            label, which both tiles send for photos too. Hidden, not
             unmounted: TikTokDto requires duet and stitch, and these boxes are
             what registers them. */}
-        <div
-          className={clsx(
-            isTitle && isBusiness && 'invisible h-0 overflow-hidden'
-          )}
-        >
+        <div>
           <FormSection
             icon={isTitle ? undefined : 'post'}
             title={

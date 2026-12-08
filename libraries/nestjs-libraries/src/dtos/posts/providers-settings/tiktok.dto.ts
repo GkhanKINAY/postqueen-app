@@ -90,9 +90,9 @@ export const tiktokVideoTooLong = (
 // draft, and TikTok's inbox/upload endpoints accept nothing but the title /
 // description - every other field below is silently discarded.
 // duet / stitch are additionally video-only: TikTok's photo post_info has no
-// disable_duet or disable_stitch field. video_made_with_ai labels photos too on
-// the TikTok tile (a top-level is_aigc), but not on TikTok Business, whose
-// photo endpoint has no AI field at all.
+// disable_duet or disable_stitch field. video_made_with_ai labels photos too:
+// a top-level is_aigc on the TikTok tile, post_info.is_ai_generated on TikTok
+// Business.
 // music / location are TikTok Business only: the legacy TikTok provider ignores
 // them (its Content Posting API has no music_sound_info / location fields).
 // Fields stay required here (existing clients depend on it); the constraints are
@@ -188,8 +188,7 @@ export class TikTokDto {
   @JSONSchema({
     description:
       'Labels the post as AI generated; set it to true whenever the media is AI generated. Applied only when content_posting_method=DIRECT_POST. Ignored by TikTok on UPLOAD. ' +
-      'On legacy TikTok (tiktok) it labels video and photo posts. ' +
-      'On TikTok Business (tiktok-business) it labels video posts only: its photo API has no AI-generated label, so a photo post goes out unlabeled.',
+      'It labels video and photo posts on both TikTok (tiktok) and TikTok Business (tiktok-business).',
   })
   video_made_with_ai: boolean;
 
