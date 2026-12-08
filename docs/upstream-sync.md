@@ -722,7 +722,7 @@ Lessons, in the order they cost time:
 
 ## December 2026: what happened
 
-Watermark: set by the `-s ours` merge PR.
+Watermark: `2a4f078e5` (upstream head 2026-12-08, merged with `-s ours` in #457).
 
 **96 commits past the watermark (`44df988cb..74534b681`, merges not counted):
 62 taken or adapted, 12 already here, 22 skipped.** Several of the 62 were
@@ -1108,7 +1108,7 @@ Lessons:
 
 ## Where the sync currently stands
 
-Watermark: set by the `-s ours` merge PR.
+Watermark: `2a4f078e5` (upstream head 2026-12-08, merged with `-s ours` in #457).
 
 The December range ends at `74534b681` (2026-12-08), and the two upstream
 commits after it are taken in a follow-up (see December), so the watermark is
