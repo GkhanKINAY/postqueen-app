@@ -943,6 +943,7 @@
   "delete_account_confirm_subscription": "您的账户、组织、渠道和帖子将被删除，您的订阅将立即取消。此操作无法撤销。",
   "delete_account_confirm_members": "您的账户、组织、渠道和帖子将被删除，其他团队成员将从您的组织中移除。此操作无法撤销。",
   "plan_meta_renews": "PostQueen {{tier}} · {{date}} 续订",
+  "plan_meta_set_by_team": "PostQueen {{tier}} · 由我们的团队设置。如需更改或取消，请发送邮件至 {{email}}",
   "plan_meta_trial_until": "PostQueen {{tier}} · 免费试用至 {{date}}",
   "trial_banner_active_until": "您的免费试用持续到 {{date}}。之后将扣取首次付款 ${{price}}。",
   "billing_pending_payment_cta": "更新银行卡并付款",

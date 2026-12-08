@@ -943,6 +943,7 @@
   "delete_account_confirm_subscription": "Sua conta, organizações, canais e posts serão excluídos e sua assinatura será cancelada agora. Isso não pode ser desfeito.",
   "delete_account_confirm_members": "Sua conta, organizações, canais e posts serão excluídos e os outros membros da equipe serão removidos da sua organização. Isso não pode ser desfeito.",
   "plan_meta_renews": "PostQueen {{tier}} · renova em {{date}}",
+  "plan_meta_set_by_team": "PostQueen {{tier}} · configurado pela nossa equipe. Para alterar ou cancelar, escreva para {{email}}",
   "plan_meta_trial_until": "PostQueen {{tier}} · teste gratuito até {{date}}",
   "trial_banner_active_until": "Seu teste gratuito vai até {{date}}. Depois, seu primeiro pagamento de ${{price}} é cobrado.",
   "billing_pending_payment_cta": "Atualizar o cartão e pagar",

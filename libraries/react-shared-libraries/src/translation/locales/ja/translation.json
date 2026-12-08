@@ -943,6 +943,7 @@
   "delete_account_confirm_subscription": "アカウント、組織、チャンネル、投稿が削除され、サブスクリプションは直ちに解約されます。この操作は元に戻せません。",
   "delete_account_confirm_members": "アカウント、組織、チャンネル、投稿が削除され、ほかのチームメンバーは組織から削除されます。この操作は元に戻せません。",
   "plan_meta_renews": "PostQueen {{tier}} · {{date}} に更新",
+  "plan_meta_set_by_team": "PostQueen {{tier}} · 当社チームが設定したプランです。変更・解約は {{email}} までご連絡ください",
   "plan_meta_trial_until": "PostQueen {{tier}} · {{date}} まで無料トライアル",
   "trial_banner_active_until": "無料トライアルは {{date}} までです。その後、初回のお支払い ${{price}} が請求されます。",
   "billing_pending_payment_cta": "カードを更新して支払う",
