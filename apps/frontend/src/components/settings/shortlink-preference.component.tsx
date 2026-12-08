@@ -7,6 +7,7 @@ import useSWR from 'swr';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { Skeleton } from '@gitroom/react/ui/skeleton';
+import { useUser } from '@gitroom/frontend/components/layout/user.context';
 
 type ShortLinkPreference = 'ASK' | 'YES' | 'NO';
 
@@ -36,6 +37,9 @@ const ShortlinkPreferenceComponent = () => {
   const fetch = useFetch();
   const toaster = useToaster();
   const { data, isLoading, mutate } = useShortlinkPreference();
+  // Saving is for admins (POST /settings/shortlink); a member sees the choice
+  // without being offered a change the server refuses.
+  const readOnly = !['ADMIN', 'SUPERADMIN'].includes(useUser()?.role!);
 
   const [localValue, setLocalValue] = useState<ShortLinkPreference>('ASK');
 
@@ -48,7 +52,7 @@ const ShortlinkPreferenceComponent = () => {
 
   const handleChange = useCallback(
     async (newValue: ShortLinkPreference) => {
-      if (newValue === localValue) {
+      if (readOnly || newValue === localValue) {
         return;
       }
       const previous = localValue;
@@ -73,7 +77,7 @@ const ShortlinkPreferenceComponent = () => {
         );
       }
     },
-    [fetch, localValue, mutate, toaster, t]
+    [fetch, localValue, mutate, readOnly, toaster, t]
   );
 
   const options: Array<{ value: ShortLinkPreference; label: string }> = [
@@ -108,17 +112,30 @@ const ShortlinkPreferenceComponent = () => {
             type="button"
             key={option.value}
             onClick={() => handleChange(option.value)}
+            disabled={readOnly}
+            aria-pressed={localValue === option.value}
             className={clsx(
               'h-[32px] px-[13px] rounded-pqSm text-[12.5px]',
               localValue === option.value
                 ? 'bg-pqBrandSoft shadow-[inset_0_0_0_1px_var(--brand)] font-[600] text-pqText'
-                : 'shadow-[inset_0_0_0_1px_var(--border)] text-pqMuted hover:bg-pqHover'
+                : 'shadow-[inset_0_0_0_1px_var(--border)] text-pqMuted',
+              readOnly
+                ? 'cursor-default'
+                : localValue !== option.value && 'hover:bg-pqHover'
             )}
           >
             {option.label}
           </button>
         ))}
       </div>
+      {readOnly && (
+        <div className="mt-[10px] text-[12.5px] text-pqMuted">
+          {t(
+            'shortlink_admin_only',
+            'Only an admin of this workspace can change this.'
+          )}
+        </div>
+      )}
     </div>
   );
 };

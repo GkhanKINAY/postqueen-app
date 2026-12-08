@@ -1108,5 +1108,14 @@
   "comment_automations_not_loaded": "Kommentar-Automatisierungen konnten nicht geladen werden. Bitte versuchen Sie es erneut.",
   "comment_automations_open": "Kommentar-Automatisierungen öffnen",
   "comment_automations_supported_channels": "Kommentar-Automatisierungen funktionieren mit Facebook-Seiten und Instagram. Verbinden Sie eines davon, um zu starten.",
-  "subtitle_comment_automations": "Kommentare auf Facebook und Instagram beantworten"
+  "subtitle_comment_automations": "Kommentare auf Facebook und Instagram beantworten",
+  "api_key_rotate_failed": "Der API-Schlüssel konnte nicht erneuert werden",
+  "heygen_voice_failed": "Das Skript konnte nicht geschrieben werden",
+  "webhooks_admin_only": "Nur ein Admin dieses Arbeitsbereichs kann Webhooks hinzufügen, ändern oder testen.",
+  "integrations_admin_only": "Nur ein Admin dieses Arbeitsbereichs kann API-Schlüssel hinzufügen oder entfernen. Die verbundenen Dienste können Sie weiterhin im Editor und unter Medien nutzen.",
+  "shortlink_admin_only": "Nur ein Admin dieses Arbeitsbereichs kann das ändern.",
+  "team_removed_admin_rotate_key": "Mitglied entfernt. Admins können den API-Schlüssel des Arbeitsbereichs sehen. Erwägen Sie daher, ihn unter Einstellungen, API-Schlüssel zu erneuern.",
+  "invite_for_other_email": "Diese Einladung wurde an eine andere E-Mail-Adresse gesendet. Melden Sie sich mit dieser Adresse an, um dem Arbeitsbereich beizutreten.",
+  "search_media_by_name": "Nach Dateiname suchen",
+  "no_media_match_search": "Keine Medien entsprechen Ihrer Suche"
 }

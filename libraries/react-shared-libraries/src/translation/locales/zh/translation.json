@@ -1108,5 +1108,14 @@
   "comment_automations_not_loaded": "无法加载评论自动化，请重试。",
   "comment_automations_open": "打开评论自动化",
   "comment_automations_supported_channels": "评论自动化适用于 Facebook 主页和 Instagram。请连接其中之一开始使用。",
-  "subtitle_comment_automations": "回复 Facebook 和 Instagram 上的评论"
+  "subtitle_comment_automations": "回复 Facebook 和 Instagram 上的评论",
+  "api_key_rotate_failed": "无法轮换 API 密钥",
+  "heygen_voice_failed": "无法编写脚本",
+  "webhooks_admin_only": "只有此工作区的管理员才能添加、更改或测试 Webhook。",
+  "integrations_admin_only": "只有此工作区的管理员才能添加或移除 API 密钥。您仍可在编辑器和媒体中使用已连接的服务。",
+  "shortlink_admin_only": "只有此工作区的管理员才能更改此项。",
+  "team_removed_admin_rotate_key": "已移除成员。管理员可以查看工作区的 API 密钥，建议在设置、API 密钥中轮换该密钥。",
+  "invite_for_other_email": "此邀请已发送到另一个电子邮件地址。请使用该地址登录以加入工作区。",
+  "search_media_by_name": "按文件名搜索",
+  "no_media_match_search": "没有与您的搜索匹配的媒体"
 }

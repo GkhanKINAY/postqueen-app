@@ -26,11 +26,22 @@ export class WebhookController {
 
   @Get('/')
   async getStatistics(@GetOrgFromRequest() org: Organization) {
-    return this._webhooksService.getWebhooks(org.id);
+    // @ts-ignore
+    const role = org.users?.[0]?.role;
+    return this._webhooksService.getWebhooks(
+      org.id,
+      !['ADMIN', 'SUPERADMIN'].includes(role)
+    );
   }
 
+  // Admins only, every change: a webhook receives every post the workspace
+  // publishes, and one a member made kept receiving them after the member
+  // was removed.
   @Post('/')
-  @CheckPolicies([AuthorizationActions.Create, Sections.WEBHOOKS])
+  @CheckPolicies(
+    [AuthorizationActions.Create, Sections.WEBHOOKS],
+    [AuthorizationActions.Create, Sections.ADMIN]
+  )
   async createAWebhook(
     @GetOrgFromRequest() org: Organization,
     @Body() body: WebhooksDto
@@ -39,6 +50,7 @@ export class WebhookController {
   }
 
   @Put('/')
+  @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
   async updateWebhook(
     @GetOrgFromRequest() org: Organization,
     @Body() body: UpdateDto
@@ -47,6 +59,7 @@ export class WebhookController {
   }
 
   @Delete('/:id')
+  @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
   async deleteWebhook(
     @GetOrgFromRequest() org: Organization,
     @Param('id') id: string
@@ -55,6 +68,7 @@ export class WebhookController {
   }
 
   @Post('/send')
+  @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
   async sendWebhook(@Body() body: any, @Query() query: OnlyURL) {
     // The whole point of this button is to prove the endpoint works, so report
     // what happened. It used to swallow every failure and answer send: true.

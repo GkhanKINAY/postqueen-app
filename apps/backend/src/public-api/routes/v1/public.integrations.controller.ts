@@ -127,7 +127,8 @@ export class PublicIntegrationsController {
     const { pages, results } = await this._mediaService.getMedia(
       org.id,
       query.page ?? 1,
-      query.search
+      query.search,
+      query.type
     );
 
     return {

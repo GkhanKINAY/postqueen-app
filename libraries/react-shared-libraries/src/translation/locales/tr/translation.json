@@ -1126,5 +1126,14 @@
   "comment_automations_not_loaded": "Yorum otomasyonları yüklenemedi. Lütfen tekrar deneyin.",
   "comment_automations_open": "Yorum otomasyonlarını aç",
   "comment_automations_supported_channels": "Yorum otomasyonları Facebook Sayfaları ve Instagram üzerinde çalışır. Başlamak için bunlardan birini bağlayın.",
-  "subtitle_comment_automations": "Facebook ve Instagram'daki yorumları yanıtlayın"
+  "subtitle_comment_automations": "Facebook ve Instagram'daki yorumları yanıtlayın",
+  "api_key_rotate_failed": "API anahtarı yenilenemedi",
+  "heygen_voice_failed": "Metin yazılamadı",
+  "webhooks_admin_only": "Webhook'ları yalnızca bu çalışma alanının bir yöneticisi ekleyebilir, değiştirebilir veya test edebilir.",
+  "integrations_admin_only": "API anahtarlarını yalnızca bu çalışma alanının bir yöneticisi ekleyebilir veya kaldırabilir. Bağlı servisleri düzenleyicide ve Medya'da kullanmaya devam edebilirsiniz.",
+  "shortlink_admin_only": "Bunu yalnızca bu çalışma alanının bir yöneticisi değiştirebilir.",
+  "team_removed_admin_rotate_key": "Üye kaldırıldı. Yöneticiler çalışma alanının API anahtarını görebilir, bu nedenle anahtarı Ayarlar, API Anahtarları bölümünden yenilemeyi düşünün.",
+  "invite_for_other_email": "Bu davet başka bir e-posta adresine gönderildi. Çalışma alanına katılmak için o adresle giriş yapın.",
+  "search_media_by_name": "Dosya adıyla arayın",
+  "no_media_match_search": "Aramanızla eşleşen medya yok"
 }

@@ -170,6 +170,7 @@ annual
 api_key
 api_key_admin_only_title
 api_key_one_key
+api_key_rotate_failed
 api_key_rotated
 api_keys
 api_keys_description
@@ -460,7 +461,6 @@ channel_connected
 channel_connected_description
 channel_deleted
 channel_disabled
-channel_disabled_upgrade_plan
 channel_disconnected_click_to_reconnect
 channel_enabled
 channel_group
@@ -2004,6 +2004,7 @@ heygen_replace_voice_confirm
 heygen_select_avatar
 heygen_select_placeholder
 heygen_select_voice
+heygen_voice_failed
 heygen_voice_script
 heygen_voice_script_help
 hide
@@ -2045,11 +2046,13 @@ install_in_app
 integration_added_successfully
 integration_deleted_successfully
 integrations
+integrations_admin_only
 internal_edit
 invalid_or_expired_code
 invitation_email_failed_link_copied
 invitation_link_sent
 invite_by_link
+invite_for_other_email
 invite_link
 invite_link_copied_to_clipboard
 invite_link_unavailable
@@ -2236,6 +2239,7 @@ no_integrations_yet_description
 no_matching_integrations
 no_media_found
 no_media_library_integrations_description
+no_media_match_search
 no_missing_content
 no_more_posts_found
 no_notifications
@@ -2593,6 +2597,7 @@ scheduled_for_when
 scheduled_times
 search_channels
 search_chats
+search_media_by_name
 search_posts
 search_posts_failed
 search_posts_hint
@@ -2620,7 +2625,6 @@ select_local_integration
 select_matching_content
 select_media_to_import
 select_one_page_or_account
-select_or_upload_media
 select_role
 select_set
 select_the_page_or_account
@@ -2652,6 +2656,7 @@ share_with_a_client
 short_link
 short_links_statistics
 shorten
+shortlink_admin_only
 shortlink_ask
 shortlink_no
 shortlink_preference_description
@@ -2745,6 +2750,7 @@ team_action_failed
 team_invite_failed
 team_members
 team_members_will_be_disabled
+team_removed_admin_rotate_key
 teams
 telegram_unavailable
 terms
@@ -2933,6 +2939,7 @@ webhook_sent
 webhook_updated_successfully
 webhooks
 webhooks_1
+webhooks_admin_only
 webhooks_are_a_way_to_get_notified_when_something_happens_in_postqueen_via_an_http_request
 webhooks_channels_tip_all
 webhooks_channels_tip_specific

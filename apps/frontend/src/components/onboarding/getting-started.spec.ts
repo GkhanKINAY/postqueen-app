@@ -179,6 +179,21 @@ describe('getting started wiring', () => {
     assert.match(widget, /\/icons\/platforms\/\$\{id\}\.png/);
   });
 
+  it('writes the shared channel list in the order the rest of the app reads it', () => {
+    // Its fetcher shares `/integrations/list` with useIntegrationList, and
+    // whichever answers last is what the Channels page and Create Post show.
+    assert.match(
+      hook,
+      /return sortIntegrationsByProviderImportance\(\s*Array\.isArray\(integrations\) \? integrations : \[\]\s*\);/
+    );
+  });
+
+  it('polls every 30 s rather than every 5, and reads again when opened', () => {
+    assert.match(hook, /completeRef\.current \? 0 : 30000;/);
+    assert.doesNotMatch(hook, /: 5000;/);
+    assert.match(widget, /setOpen\(\(was\) => \{\s*if \(!was\) gs\.refresh\(\);/);
+  });
+
   it('retires Help Take a tour once the checklist is complete, not only after a publish', () => {
     assert.match(help, /useGettingStarted/);
     assert.doesNotMatch(help, /useHasPublishedPost/);

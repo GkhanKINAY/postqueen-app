@@ -134,7 +134,7 @@ const makeService = (
     attachProviderId: async () => undefined,
   };
   const organizations = {
-    addUserToOrg: async () => false,
+    acceptInvite: async () => false,
     createOrgAndUser: async (body: any) => {
       if (options.createFails?.()) {
         throw new Error('Connection terminated');

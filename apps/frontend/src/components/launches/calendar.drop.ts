@@ -35,6 +35,30 @@ export function monthDropAt(day: Dayjs, now: Dayjs, postTime?: Dayjs): Dayjs {
 }
 
 /**
+ * When a post dropped on a week or day hour is scheduled. A later hour keeps
+ * its own time. The current hour's cell still takes a post, but its slot
+ * started up to 59 minutes ago, and `schedule` there publishes at once: like
+ * `monthDropAt` on today, the post goes at the next five-minute mark instead.
+ * It is never earlier than the slot, and an hour has twelve such marks, so a
+ * later hour always keeps its slot time.
+ */
+export function hourDropAt(slot: Dayjs, now: Dayjs): Dayjs {
+  const soon = now.startOf('minute').add(5 - (now.minute() % 5), 'minute');
+  return slot.isBefore(soon) ? soon : slot;
+}
+
+/**
+ * Whether a calendar slot's hour is already over. The current hour still
+ * takes a post, as its cell shows; an earlier one does not, because `schedule`
+ * there publishes at once. A drop asks with the clock at the moment it lands,
+ * so a cell whose clock went stale while the calendar stayed open cannot let
+ * one through.
+ */
+export function isPastSlot(slot: Dayjs, now: Dayjs): boolean {
+  return slot.startOf('hour').isBefore(now.startOf('hour'));
+}
+
+/**
  * Whether a drop may offer "Just update the post details" (`update`). The
  * server refuses to move a scheduled post to a time already past with
  * `update`, since re-arming it there would publish at once; a published

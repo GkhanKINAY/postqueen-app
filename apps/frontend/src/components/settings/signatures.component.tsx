@@ -291,12 +291,21 @@ const AddOrRemoveSignature: FC<{
     },
   });
   const text = form.watch('content');
+  const t = useT();
   const callBack = useCallback(
     async (values: any) => {
-      await fetch(data?.id ? `/signatures/${data.id}` : '/signatures', {
-        method: data?.id ? 'PUT' : 'POST',
-        body: JSON.stringify(values),
-      });
+      const res = await fetch(
+        data?.id ? `/signatures/${data.id}` : '/signatures',
+        {
+          method: data?.id ? 'PUT' : 'POST',
+          body: JSON.stringify(values),
+        }
+      );
+      // A signature deleted in another tab is a 404, not a save
+      if (!res.ok) {
+        toast.show(t('something_went_wrong', 'Something went wrong'), 'warning');
+        return;
+      }
       toast.show(
         data?.id
           ? 'Signature updated successfully'
@@ -305,10 +314,9 @@ const AddOrRemoveSignature: FC<{
       );
       reload();
     },
-    [data, fetch, reload, toast]
+    [data, fetch, reload, toast, t]
   );
 
-  const t = useT();
   const aiOk = useAiAvailable();
   const autoAdd = !!useWatch({ control: form.control, name: 'autoAdd' });
   const signatureFieldClass = clsx(

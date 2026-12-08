@@ -54,6 +54,10 @@ export const Webhooks: FC = () => {
   const toaster = useToaster();
   const t = useT();
   const user = useUser();
+  // Every change is for admins (webhooks.controller.ts): a webhook receives
+  // every post the workspace publishes, and one a member made kept receiving
+  // them after the member was removed. A member sees the list, nothing more.
+  const readOnly = !['ADMIN', 'SUPERADMIN'].includes(user?.role!);
   const { billingEnabled } = useVariables();
   const router = useRouter();
   const { setChromePatch } = useSettingsTabChrome();
@@ -317,73 +321,77 @@ export const Webhooks: FC = () => {
                   {p.url}
                 </div>
               </div>
-              {/* Labelled pill, same shape as the Autopost row action. */}
-              <button
-                type="button"
-                onClick={testWebhook(p)}
-                disabled={testingId === p.id}
-                className={clsx(
-                  'flex h-[30px] shrink-0 items-center gap-[6px] rounded-pqSm bg-pqSettings px-[11px] text-[12.5px] font-[500] text-pqText transition-colors hover:bg-pqHover',
-                  testingId === p.id && 'pointer-events-none opacity-50'
-                )}
-              >
-                <svg
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden
-                >
-                  <path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7Z" />
-                </svg>
-                {testingId === p.id
-                  ? t('autopost_testing', 'Testing…')
-                  : t('send_test', 'Send Test')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setEditing(p)}
-                aria-label={t('edit', 'Edit')}
-                title={t('edit', 'Edit')}
-                className="flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[7px] text-pqSoft transition-colors hover:bg-pqHover hover:text-pqText"
-              >
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3Z" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                onClick={deleteHook(p)}
-                aria-label={t('delete', 'Delete')}
-                title={t('delete', 'Delete')}
-                className="flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[7px] text-pqSoft transition-colors hover:bg-pqHover hover:text-pqWarn"
-              >
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M10 11v6M14 11v6" />
-                </svg>
-              </button>
+              {!readOnly && (
+                <>
+                  {/* Labelled pill, same shape as the Autopost row action. */}
+                  <button
+                    type="button"
+                    onClick={testWebhook(p)}
+                    disabled={testingId === p.id}
+                    className={clsx(
+                      'flex h-[30px] shrink-0 items-center gap-[6px] rounded-pqSm bg-pqSettings px-[11px] text-[12.5px] font-[500] text-pqText transition-colors hover:bg-pqHover',
+                      testingId === p.id && 'pointer-events-none opacity-50'
+                    )}
+                  >
+                    <svg
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden
+                    >
+                      <path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7Z" />
+                    </svg>
+                    {testingId === p.id
+                      ? t('autopost_testing', 'Testing…')
+                      : t('send_test', 'Send Test')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditing(p)}
+                    aria-label={t('edit', 'Edit')}
+                    title={t('edit', 'Edit')}
+                    className="flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[7px] text-pqSoft transition-colors hover:bg-pqHover hover:text-pqText"
+                  >
+                    <svg
+                      width="15"
+                      height="15"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.7"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3Z" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={deleteHook(p)}
+                    aria-label={t('delete', 'Delete')}
+                    title={t('delete', 'Delete')}
+                    className="flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[7px] text-pqSoft transition-colors hover:bg-pqHover hover:text-pqWarn"
+                  >
+                    <svg
+                      width="15"
+                      height="15"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.7"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M10 11v6M14 11v6" />
+                    </svg>
+                  </button>
+                </>
+              )}
             </div>
           ))}
         </div>
@@ -401,32 +409,46 @@ export const Webhooks: FC = () => {
           )}
         </div>
       )}
-      <button
-        type="button"
-        onClick={addWebhook}
-        // The header already says "Webhooks (2/2)"; leaving the button live
-        // meant filling in the whole form only to be refused with a 402.
-        disabled={atLimit}
-        className={clsx(
-          'flex h-[34px] items-center gap-[6px] self-start rounded-pqSm bg-pqBrand ps-[11px] pe-[13px] text-[13px] font-[600] text-pqOnBrand transition-colors hover:bg-pqBrandHover',
-          (data?.length || 0) > 0 ? 'mt-[13px]' : 'mt-[18px]',
-          atLimit && 'pointer-events-none opacity-50'
-        )}
-      >
-        <svg
-          width="15"
-          height="15"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
+      {readOnly ? (
+        <div
+          className={clsx(
+            'text-[13px] leading-[1.45] text-pqMuted',
+            (data?.length || 0) > 0 ? 'mt-[13px]' : 'mt-[18px]'
+          )}
         >
-          <path d="M12 5.5v13M5.5 12h13" />
-        </svg>
-        {t('add_a_webhook', 'Add a webhook')}
-      </button>
-      {atLimit && (
+          {t(
+            'webhooks_admin_only',
+            'Only an admin of this workspace can add, change or test webhooks.'
+          )}
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={addWebhook}
+          // The header already says "Webhooks (2/2)"; leaving the button live
+          // meant filling in the whole form only to be refused with a 402.
+          disabled={atLimit}
+          className={clsx(
+            'flex h-[34px] items-center gap-[6px] self-start rounded-pqSm bg-pqBrand ps-[11px] pe-[13px] text-[13px] font-[600] text-pqOnBrand transition-colors hover:bg-pqBrandHover',
+            (data?.length || 0) > 0 ? 'mt-[13px]' : 'mt-[18px]',
+            atLimit && 'pointer-events-none opacity-50'
+          )}
+        >
+          <svg
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+          >
+            <path d="M12 5.5v13M5.5 12h13" />
+          </svg>
+          {t('add_a_webhook', 'Add a webhook')}
+        </button>
+      )}
+      {atLimit && !readOnly && (
         <div className="mt-[8px] text-[13px] leading-[1.45] text-pqMuted">
           {t(
             'webhooks_limit_reached',

@@ -37,6 +37,7 @@ import { CheckPolicies } from '@gitroom/backend/services/auth/permissions/permis
 import { AuthorizationActions, Sections } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
 import { OpenaiService } from '@gitroom/nestjs-libraries/openai/openai.service';
 import { CopilotCreditsService } from '@gitroom/nestjs-libraries/chat/copilot.credits.service';
+import { localToolOrigins } from '@gitroom/helpers/auth/same-origin';
 
 // An agent of the record the runtime takes (its `agents` may also be a
 // factory or a promise of that record).
@@ -209,7 +210,7 @@ export class CopilotController {
     const allowed = new Set(
       [
         process.env.FRONTEND_URL,
-        'http://localhost:6274',
+        ...localToolOrigins(),
         process.env.MAIN_URL,
       ].filter((origin): origin is string => !!origin)
     );

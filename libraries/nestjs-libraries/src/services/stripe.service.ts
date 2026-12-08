@@ -1953,14 +1953,18 @@ export class StripeService extends PaymentProviderAbstract {
     }
   }
 
-  // After a login swap, move each Stripe customer's email to the login that
-  // now owns it. Owner-only so a member's switch can't rewrite a shared org's
-  // billing email, deduped per customer, and skipping admin-granted
-  // subscriptions (their paymentId is a user id, not a `cus_...` customer).
+  // After a login swap, an email change or an ownership transfer, move each
+  // Stripe customer's email to the login that now owns it, so receipts and
+  // dunning mail reach the owner. Owner-only so a member's switch can't
+  // rewrite a shared org's billing email, deduped per customer, and skipping
+  // admin-granted subscriptions (their paymentId is a user id, not a
+  // `cus_...` customer). `organizationId` limits it to one workspace: a
+  // transfer moves that workspace only, not the new owner's others.
   async syncCustomerEmailsAfterSwitch(
-    accounts: { id: string; email: string }[]
+    accounts: { id: string; email: string }[],
+    organizationId?: string
   ) {
-    if (!process.env.STRIPE_PUBLISHABLE_KEY) {
+    if (!isBillingEnabled()) {
       return;
     }
     const emailByCustomer = new Map<string, string>();
@@ -1970,6 +1974,7 @@ export class StripeService extends PaymentProviderAbstract {
       );
       for (const org of organizations) {
         if (
+          (!organizationId || org.id === organizationId) &&
           org.users?.[0]?.role === 'SUPERADMIN' &&
           org.paymentId?.startsWith('cus_') &&
           !emailByCustomer.has(org.paymentId)
@@ -1984,7 +1989,13 @@ export class StripeService extends PaymentProviderAbstract {
           .update(customerId, {
             email: email.indexOf('@') > -1 ? email : `${email}@postqueen.ai`,
           })
-          .catch(() => {})
+          .catch((err) =>
+            Logger.warn(
+              `[stripe] customer ${customerId} email not moved to its owner: ${
+                (err as Error)?.message || err
+              }`
+            )
+          )
       )
     );
   }
