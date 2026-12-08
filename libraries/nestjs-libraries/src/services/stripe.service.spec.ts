@@ -4067,6 +4067,66 @@ describe('a subscription made for a renewal paid late', () => {
       'PostQueen is paused until your first payment goes through',
     ]);
   });
+
+  it('writes at the first failure and when Stripe stops trying, not at every retry', async () => {
+    const said: string[] = [];
+    const notifying = new StripeService(
+      subscriptionService as any,
+      organizationService as any,
+      { getUserById: async () => ({ email: 'a@b.co' }) } as any,
+      {} as any,
+      {
+        inAppNotification: async (_org: string, subject: string) => {
+          said.push(subject);
+        },
+      } as any,
+      { announce: async () => false } as any,
+    );
+    const failed = (
+      attempt: number,
+      nextTry: number | null,
+      billingReason = 'subscription_cycle',
+      metadata: Record<string, string> = { late_payment_invoice: 'in_late' },
+    ) =>
+      notifying.paymentFailed({
+        data: {
+          object: {
+            customer: 'cus_1',
+            attempt_count: attempt,
+            next_payment_attempt: nextTry,
+            billing_reason: billingReason,
+            parent: {
+              subscription_details: { subscription: 'sub_late', metadata },
+            },
+          },
+        },
+      } as unknown as Stripe.InvoicePaymentFailedEvent);
+
+    // A renewal declined eight times: the first and the last write.
+    for (let attempt = 1; attempt <= 7; attempt++) {
+      await failed(attempt, 1_900_000_000);
+    }
+    await failed(8, null);
+    assert.deepEqual(said, [
+      'We couldn’t charge your card',
+      'Your PostQueen subscription has been cancelled',
+    ]);
+
+    // The first charge after a trial ends the same way.
+    said.length = 0;
+    await failed(1, 1_900_000_000, 'subscription_cycle', {});
+    await failed(2, 1_900_000_000, 'subscription_cycle', {});
+    await failed(8, null, 'subscription_cycle', {});
+    assert.deepEqual(said, [
+      'PostQueen is paused until your first payment goes through',
+      'Your PostQueen subscription has been cancelled',
+    ]);
+
+    // A declined upgrade has no retries and cancels nothing.
+    said.length = 0;
+    await failed(1, null, 'subscription_update');
+    assert.deepEqual(said, ['We couldn’t charge your card']);
+  });
 });
 
 describe('a founding fee paid on the invoice page', () => {

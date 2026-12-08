@@ -4323,7 +4323,8 @@ export class StripeService extends PaymentProviderAbstract {
    * asked for a confirmation.
    */
   async paymentFailed(event: Stripe.InvoicePaymentFailedEvent) {
-    const customer = event.data.object.customer as string;
+    const invoice = event.data.object;
+    const customer = invoice.customer as string;
     if (!customer) {
       return { ok: true };
     }
@@ -4331,6 +4332,20 @@ export class StripeService extends PaymentProviderAbstract {
     const org = await this._organizationService.getOrgByCustomerId(customer);
     if (!org) {
       return { ok: true };
+    }
+
+    // Stripe tries a declined charge again on its own, up to eight times over
+    // two weeks (Smart Retries), and each failure is an event: a card that
+    // stayed declined got this same notice up to eight times. It goes out at
+    // the first failure, and once more when Stripe has stopped trying on a
+    // period's charge, which is when the subscription is cancelled. A payment
+    // the customer tries on the invoice page counts as an attempt too, and
+    // that page shows its own result.
+    const lastTry =
+      invoice.billing_reason === 'subscription_cycle' &&
+      !invoice.next_payment_attempt;
+    if ((invoice.attempt_count ?? 1) > 1 && !lastTry) {
+      return { ok: true, notified: false };
     }
 
     // `type` defaults to 'success', and sendEmailsToOrg then skips anyone with
@@ -4345,7 +4360,7 @@ export class StripeService extends PaymentProviderAbstract {
     // right away (see `updateSubscription`), so "nothing is cancelled yet"
     // would be the wrong thing to say. The invoice carries the subscription's
     // metadata, which tells one made for a late payment (`hasPaidInvoice`).
-    const subscriptionDetails = event.data.object.parent?.subscription_details;
+    const subscriptionDetails = invoice.parent?.subscription_details;
     const subscriptionId = subscriptionDetails?.subscription;
     const firstCharge =
       !!subscriptionId &&
@@ -4356,6 +4371,43 @@ export class StripeService extends PaymentProviderAbstract {
             : subscriptionId.id,
         metadata: subscriptionDetails?.metadata ?? {},
       }));
+
+    if (lastTry) {
+      const lead = firstCharge
+        ? 'We tried your card several times and could not take the first payment for your PostQueen subscription, so it has been cancelled.'
+        : 'We tried your card several times and could not take the payment for your PostQueen subscription, so it has been cancelled.';
+      await this._notificationService.inAppNotification(
+        org.id,
+        'Your PostQueen subscription has been cancelled',
+        `${lead} Your channels and posts are kept. Choose a plan from Billing to continue.`,
+        true,
+        false,
+        'info',
+        '/billing',
+        {
+          stream: 'notifications',
+          category: 'Billing',
+          preheader:
+            'Your channels and posts are kept. Choose a plan from Billing to continue.',
+          tone: 'danger',
+          icon: 'card',
+          title: 'Your subscription has been cancelled',
+          lead,
+          blocks: [
+            {
+              type: 'callout',
+              text: 'Your channels and posts are kept. Posts are not sent until you choose a plan again.',
+            },
+            {
+              type: 'button',
+              link: { label: 'Choose a plan', url: '/billing' },
+            },
+          ],
+          footer: 'billing',
+        }
+      );
+      return { ok: true };
+    }
 
     await this._notificationService.inAppNotification(
       org.id,
@@ -4382,7 +4434,10 @@ export class StripeService extends PaymentProviderAbstract {
             blocks: [
               {
                 type: 'callout',
-                text: 'Your channels and posts are kept. Scheduled posts go out again once the payment goes through.',
+                // Not "they go out again": a post that comes due during the
+                // lock fails with "Subscription required" (post.activity.ts)
+                // and is not queued again.
+                text: 'Your channels and posts are kept. Posts that come due while PostQueen is paused are not sent, so schedule them again once the payment goes through.',
               },
               {
                 type: 'button',
