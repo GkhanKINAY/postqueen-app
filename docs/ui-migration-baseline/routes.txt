@@ -8,6 +8,7 @@
 /(app)/(site)/agents/[id]/page.tsx
 /(app)/(site)/agents/page.tsx
 /(app)/(site)/analytics/page.tsx
+/(app)/(site)/automations/page.tsx
 /(app)/(site)/billing/lifetime/page.tsx
 /(app)/(site)/billing/page.tsx
 /(app)/(site)/channels/page.tsx

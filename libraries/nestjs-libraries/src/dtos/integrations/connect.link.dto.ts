@@ -1,4 +1,11 @@
-import { IsDefined, IsIn, IsOptional, IsUrl, MaxLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsDefined,
+  IsIn,
+  IsOptional,
+  IsUrl,
+  MaxLength,
+} from 'class-validator';
 import {
   allProviders,
   EmptySettings,
@@ -23,4 +30,11 @@ export class ConnectLinkDto {
     require_tld: false,
   })
   redirectUrl?: string;
+
+  // Lets the page picker that follows the sign-in (Facebook, Instagram,
+  // LinkedIn Page, Google Business Profile, YouTube, Tumblr) add several
+  // pages, accounts or locations. Without it one is picked.
+  @IsOptional()
+  @IsBoolean()
+  allowMultiple?: boolean;
 }

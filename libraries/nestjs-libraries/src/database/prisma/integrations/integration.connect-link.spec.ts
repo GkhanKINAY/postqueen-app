@@ -129,6 +129,8 @@ describe(
         integration: 'linkedin',
         redirectUrl: 'https://client.example.com/done?from=agent',
         redirectTo: 'client.example.com',
+        // one page unless asked
+        allowMultiple: false,
       });
       assert.notEqual(
         tokenOf(url),
@@ -243,6 +245,8 @@ describe(
           [`provider:${state}`, 'linkedin', 3600],
           [`connectLinkState:${state}`, sha256(tokenOf(url)), 3600],
           [`continue:${state}`, 'https://client.example.com/done', 3600],
+          // made without allowMultiple: the picker takes one page
+          [`singlePage:${state}`, '1', 3600],
         ]
       );
       // `redirect:` is the one the connect callback follows on its own
@@ -253,6 +257,39 @@ describe(
       writes
         .find((w) => w.key.startsWith('organization:'))!
         .key.slice('organization:'.length);
+
+    it('stores allowMultiple, and lets the picker after the sign-in take several pages only with it', async () => {
+      const { url } = await service().createConnectLink(
+        org,
+        'facebook',
+        undefined,
+        true
+      );
+      assert.equal(JSON.parse(writes[0].value).allowMultiple, true);
+      writes = [];
+
+      await service().startConnectLink(tokenOf(url));
+      assert.equal(await ioRedis.get(`singlePage:${stateOf()}`), undefined);
+      assert.ok(!writes.some((w) => w.key.startsWith('singlePage:')));
+
+      const { url: single } = await service().createConnectLink(org, 'facebook');
+      writes = [];
+      await service().startConnectLink(tokenOf(single));
+      assert.equal(await ioRedis.get(`singlePage:${stateOf()}`), '1');
+    });
+
+    it('keeps several pages for a link made before allowMultiple existed', async () => {
+      // stored as links were until now: no allowMultiple at all
+      const token = 'b'.repeat(64);
+      await ioRedis.set(
+        `connectLink:${sha256(token)}`,
+        JSON.stringify({ org: 'org-1', integration: 'facebook' })
+      );
+      writes = [];
+
+      await service().startConnectLink(token);
+      assert.ok(!writes.some((w) => w.key.startsWith('singlePage:')));
+    });
 
     it('is spent by the channel it connects', async () => {
       const { url } = await service().createConnectLink(org, 'linkedin');

@@ -204,7 +204,14 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
     }
   });
 
-  const { addEditSets, mutate, customClose, dummy, duplicatePost } = props;
+  const { addEditSets, mutate, customClose, dummy, duplicatePost, onClose } =
+    props;
+  // The composer's own way out. Opened from the post search it closes just
+  // itself and leaves the search open; everywhere else it closes every modal.
+  const closeComposer = useCallback(
+    () => (onClose || modal.closeAll)(),
+    [onClose, modal]
+  );
   // A published post is already out there: Update would only rewrite our copy,
   // and the time is history. Offer Duplicate instead of scheduling controls.
   const publishedView =
@@ -407,9 +414,16 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
         customClose();
         return;
       }
-      modal.closeAll();
+      closeComposer();
     }
-  }, [activateExitButton, dummy, selectedIntegrations, global, internal]);
+  }, [
+    activateExitButton,
+    dummy,
+    selectedIntegrations,
+    global,
+    internal,
+    closeComposer,
+  ]);
 
   const deletePost = useCallback(async () => {
     setLoading(true);
@@ -511,7 +525,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
 
       mutate();
       mutateKey('credits-balance');
-      modal.closeAll();
+      closeComposer();
       return;
     }
 
@@ -557,13 +571,14 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
     dropPostGroupFromView(existingData.group);
     mutate();
     mutateKey('credits-balance');
-    modal.closeAll();
+    closeComposer();
     return;
   }, [
     existingData,
     mutate,
     mutateKey,
     modal,
+    closeComposer,
     toaster,
     t,
     dropPostGroupFromView,
@@ -622,8 +637,8 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
     );
     mutate();
     mutateKey('credits-balance');
-    modal.closeAll();
-  }, [existingData, fetch, mutate, mutateKey, modal, toaster, t]);
+    closeComposer();
+  }, [existingData, fetch, mutate, mutateKey, closeComposer, toaster, t]);
 
   // Same request as dragging a published post to a new time and choosing
   // Reschedule: the post goes back in the queue and publishes again.
@@ -667,12 +682,13 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
               'success'
             );
             mutate();
-            modal.closeAll();
+            close();
+            closeComposer();
           }}
         />
       ),
     });
-  }, [existingData, fetch, mutate, modal, toaster, t]);
+  }, [existingData, fetch, mutate, modal, toaster, t, closeComposer]);
 
   // Carry what is in the editor, so edits made here are not dropped. If the
   // values cannot be read, the duplicate falls back to the saved post.
@@ -681,7 +697,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
   const openDuplicate = useCallback(async () => {
     const allValues = await ref.current?.getAllValues?.().catch((): null => null);
     const first = allValues?.[0];
-    modal.closeAll();
+    closeComposer();
     duplicatePost?.(
       first?.values?.map((value: any) => ({
         content: value.content,
@@ -689,7 +705,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
         settings: first.settings,
       }))
     );
-  }, [modal, duplicatePost]);
+  }, [closeComposer, duplicatePost]);
 
   const schedule = useCallback(
     (type: 'draft' | 'now' | 'schedule' | 'update') => async () => {
@@ -1379,7 +1395,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
             if (savedSome) {
               mutate();
               mutateKey('credits-balance');
-              modal.closeAll();
+              closeComposer();
             }
           };
           if (dialogSpoke) {
@@ -1445,7 +1461,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
         }
 
         if (!addEditSets) {
-          modal.closeAll();
+          closeComposer();
         }
       }
       } catch (e) {
@@ -1460,7 +1476,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
         // new post mints a fresh `group`, get a duplicate.
         if (saved) {
           if (!addEditSets) {
-            modal.closeAll();
+            closeComposer();
           }
           return;
         }
@@ -1491,6 +1507,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
       confirmPublishCredits,
       // Start over gives the rail a new thread id; the post saves that one.
       copilotThread,
+      closeComposer,
       automations,
     ]
   );

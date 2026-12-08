@@ -18,6 +18,8 @@
 /auth/oauth/GOOGLE
 /auth/oauth/WALLET
 /auth/resend-activation
+/automations/${automation.id}
+/automations/${automation.id}/activate
 /autopost
 /autopost/${data.id}
 /autopost/${data.id}/active
@@ -80,6 +82,7 @@
 /integrations/plugs/${data
 /integrations/plugs/${data.id}/activate
 /integrations/provider/${continueId}/connect
+/integrations/provider/${continueId}/limits
 /integrations/public/connect/${token}
 /integrations/social-connect/${provider}
 /integrations/social/${current.identifier}
@@ -132,6 +135,7 @@
 /posts/group/${post.group}/debug-export
 /posts/list
 /posts/old
+/posts/search
 /posts/separate-posts
 /posts/should-shortlink
 /posts/tags

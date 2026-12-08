@@ -38,6 +38,12 @@ export interface AddEditModalProps {
   mutate: () => void;
   padding?: string;
   customClose?: () => void;
+  /**
+   * Closes the composer once it has saved, deleted or been dismissed. Opened
+   * over another dialog (the calendar's post search), it closes only itself;
+   * without it every modal closes, as before.
+   */
+  onClose?: () => void;
   onlyValues?: Array<{
     content: string;
     id?: string;
@@ -90,7 +96,9 @@ export const AddEditModal: FC<AddEditModalProps> = (props) => {
             <button
               type="button"
               onClick={() =>
-                props.customClose ? props.customClose() : modal.closeAll()
+                props.customClose
+                  ? props.customClose()
+                  : (props.onClose || modal.closeAll)()
               }
               className="mt-[4px] h-[34px] rounded-pqSm bg-pqBrand px-[14px] text-[13px] font-[600] text-pqOnBrand transition-colors hover:bg-pqBrandHover"
             >
@@ -198,7 +206,9 @@ export const AddEditModalInner: FC<AddEditModalProps> = (props) => {
             <button
               type="button"
               onClick={() =>
-                props.customClose ? props.customClose() : modal.closeAll()
+                props.customClose
+                  ? props.customClose()
+                  : (props.onClose || modal.closeAll)()
               }
               className="mt-[4px] h-[34px] rounded-pqSm bg-pqBrand px-[14px] text-[13px] font-[600] text-pqOnBrand transition-colors hover:bg-pqBrandHover"
             >
