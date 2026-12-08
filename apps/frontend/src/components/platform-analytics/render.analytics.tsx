@@ -11,59 +11,128 @@ import {
   analyticsResponseIsFailure,
   analyticsResponseNeedsRefresh,
 } from './analytics-activity';
+import {
+  AnalyticsMetric,
+  formatMetricValue,
+  isDailySeries,
+  metricChange,
+  metricValue,
+} from './analytics-metric';
+import { AnalyticsBreakdowns } from './analytics.breakdowns';
 
-interface AnalyticsDataItem {
-  label: string;
-  data: Array<{ total: number; date: string }>;
-  average?: boolean;
-  unit?: 'percent' | 'seconds' | 'count';
-  hint?: string;
-}
+// Headline tiles: two rows of four on a wide screen. The rest go to the
+// "More metrics" list, daily series first so the tiles can drive the chart.
+const MAX_TILES = 8;
+
+// The change against the previous period, when the platform loaded it.
+export const AnalyticsChange: FC<{ metric: AnalyticsMetric }> = ({
+  metric,
+}) => {
+  const t = useT();
+  const change = metricChange(metric);
+  if (!change) {
+    return null;
+  }
+
+  const amount =
+    change.kind === 'points'
+      ? t('analytics_change_points', '{{value}} pp', {
+          value: new Intl.NumberFormat(undefined, {
+            maximumFractionDigits: 1,
+          }).format(change.amount),
+        })
+      : new Intl.NumberFormat(undefined, {
+          style: 'percent',
+          maximumFractionDigits: 1,
+        }).format(Math.min(change.amount, 999) / 100);
+  const previous = formatMetricValue(change.previous, metric);
+  const label =
+    change.direction === 'up'
+      ? t(
+          'analytics_change_up',
+          'Up {{value}} on the previous period ({{previous}})',
+          { value: amount, previous }
+        )
+      : t(
+          'analytics_change_down',
+          'Down {{value}} on the previous period ({{previous}})',
+          { value: amount, previous }
+        );
+
+  return (
+    <span
+      title={label}
+      aria-label={label}
+      className={clsx(
+        'inline-flex h-[23px] shrink-0 items-center gap-[4px] rounded-full pe-[9px] ps-[7px] text-[12.5px] font-[600] tabular-nums',
+        change.direction === 'up'
+          ? 'bg-pqOkSoft text-pqOk'
+          : 'bg-pqWarnSoft text-pqWarn'
+      )}
+    >
+      <svg
+        viewBox="0 0 12 12"
+        width="10"
+        height="10"
+        fill="none"
+        aria-hidden="true"
+        className={clsx(change.direction === 'down' && 'rotate-180')}
+      >
+        <path d="M6 2.5L10 7.5H2L6 2.5Z" fill="currentColor" />
+      </svg>
+      {amount}
+    </span>
+  );
+};
 
 const AnalyticsCard: FC<{
-  item: AnalyticsDataItem;
-  total: string | number;
+  item: AnalyticsMetric;
+  total: string;
   index: number;
-  compact?: boolean;
   active?: boolean;
   onSelect?: () => void;
-}> = ({ item, total, index, compact, active, onSelect }) => {
+}> = ({ item, total, index, active, onSelect }) => {
+  const t = useT();
   const colorVariants = ['purple', 'green', 'amber'] as const;
   const color = colorVariants[index % colorVariants.length];
-  const hasDataPoints = item.data.length >= 1;
+  const series = isDailySeries(item);
   const inner = (
     <>
-      <div className="flex items-center gap-[9px] px-[17px] pt-[15px]">
-        <span className="min-w-0 flex-1 truncate text-[12px] font-[600] uppercase tracking-[0.06em] text-pqSoft">
+      <div className="flex min-h-[38px] items-center gap-[9px] px-[17px] pt-[15px]">
+        <span
+          title={item.label}
+          className="min-w-0 flex-1 truncate text-[12px] font-[600] uppercase tracking-[0.06em] text-pqSoft"
+        >
           {item.label}
         </span>
+        <AnalyticsChange metric={item} />
       </div>
-      {hasDataPoints ? (
-        <>
-          <div className="px-[17px] pt-[10px]">
-            <div className="text-[28px] font-[600] leading-[1.1] tracking-tight text-pqText">
-              {total}
-            </div>
+      <div className="px-[17px] pt-[10px]">
+        <div className="text-[28px] font-[600] leading-[1.1] tracking-tight text-pqText tabular-nums">
+          {total}
+        </div>
+      </div>
+      {series ? (
+        <div className="px-[12px] pb-[12px] pt-[8px]">
+          <div className="relative h-[48px]">
+            <ChartSocial
+              data={item.data.map((point) => ({
+                date: point.date,
+                total: Number(point.total),
+              }))}
+              color={color === 'amber' ? 'blue' : color}
+              variant="spark"
+              label={item.label}
+              key={`chart-${index}`}
+            />
           </div>
-          <div className="px-[12px] pb-[12px] pt-[8px]">
-            <div
-              className={clsx('relative', compact ? 'h-[48px]' : 'h-[100px]')}
-            >
-              <ChartSocial
-                data={item.data}
-                color={color === 'amber' ? 'blue' : color}
-                variant="spark"
-                label={item.label}
-                key={`chart-${index}-${compact ? 's' : 'm'}`}
-              />
-            </div>
-          </div>
-        </>
+        </div>
       ) : (
-        <div className="flex flex-1 flex-col items-center justify-center px-[16px] py-[32px]">
-          <div className="text-[36px] font-[600] leading-[1.1] tracking-tight">
-            {total}
-          </div>
+        // A period total or a level has no line to draw: say which it is
+        <div className="px-[17px] pb-[15px] pt-[6px] text-[12px] text-pqMuted">
+          {item.aggregation === 'latest'
+            ? t('analytics_latest_value', 'Latest value')
+            : t('analytics_period_total', 'Total for the period')}
         </div>
       )}
     </>
@@ -74,6 +143,7 @@ const AnalyticsCard: FC<{
       <button
         type="button"
         onClick={onSelect}
+        aria-pressed={!!active}
         className={clsx(
           'flex flex-col overflow-hidden rounded-pqMd bg-pqPop text-start shadow-[inset_0_0_0_1px_var(--border)] transition-[box-shadow]',
           active
@@ -87,25 +157,110 @@ const AnalyticsCard: FC<{
   }
 
   return (
-    <div className="flex flex-col overflow-hidden rounded-pqMd bg-pqPop shadow-[inset_0_0_0_1px_var(--border)] transition-[box-shadow] hover:shadow-[inset_0_0_0_1px_var(--brand),var(--e2)]">
+    <div className="flex flex-col overflow-hidden rounded-pqMd bg-pqPop shadow-[inset_0_0_0_1px_var(--border)]">
       {inner}
     </div>
   );
 };
 
-const AnalyticsChartBoard: FC<{
-  rows: AnalyticsDataItem[];
-  totals: Array<string | number>;
-  hint?: string;
-}> = ({ rows, totals, hint }) => {
+// The metrics past the tiles, one line each
+const MoreMetrics: FC<{
+  rows: AnalyticsMetric[];
+  totals: Map<string, string>;
+  selected?: string;
+  onSelect: (label: string) => void;
+}> = ({ rows, totals, selected, onSelect }) => {
   const t = useT();
-  const [active, setActive] = useState(0);
-  const safe = rows.length ? Math.min(active, rows.length - 1) : 0;
-  const item = rows[safe];
-  const colorVariants = ['purple', 'green', 'amber'] as const;
-  const color = colorVariants[safe % colorVariants.length];
+  if (!rows.length) {
+    return null;
+  }
 
-  if (!item) {
+  return (
+    <section
+      data-pq="analytics-more-metrics"
+      className="rounded-pqMd bg-pqPop p-[16px] shadow-[inset_0_0_0_1px_var(--border)]"
+    >
+      <div className="mb-[8px] font-display text-[16px] font-[600] text-pqText">
+        {t('analytics_more_metrics', 'More metrics')}
+      </div>
+      <div className="grid grid-cols-1 gap-x-[24px] sm:grid-cols-2 lg:grid-cols-3">
+        {rows.map((row) => {
+          const content = (
+            <>
+              <span className="min-w-0 flex-1 truncate text-pqMuted">
+                {row.label}
+              </span>
+              <AnalyticsChange metric={row} />
+              <span className="shrink-0 font-[600] tabular-nums text-pqText">
+                {totals.get(row.label)}
+              </span>
+            </>
+          );
+          const className =
+            'flex min-h-[40px] items-center gap-[10px] border-b border-pqLine px-[6px] text-[13.5px] text-start';
+          return isDailySeries(row) ? (
+            <button
+              key={row.label}
+              type="button"
+              aria-pressed={selected === row.label}
+              onClick={() => onSelect(row.label)}
+              className={clsx(
+                className,
+                'rounded-[6px] transition-colors hover:bg-pqHover',
+                selected === row.label && 'bg-pqHover'
+              )}
+            >
+              {content}
+            </button>
+          ) : (
+            <div key={row.label} className={className}>
+              {content}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+};
+
+const AnalyticsChartBoard: FC<{
+  rows: AnalyticsMetric[];
+  hint?: string;
+}> = ({ rows, hint }) => {
+  const t = useT();
+  const [selected, setSelected] = useState<string>();
+
+  // Daily series first, they can drive the chart
+  const ordered = useMemo(
+    () => [
+      ...rows.filter((row) => isDailySeries(row)),
+      ...rows.filter((row) => !isDailySeries(row)),
+    ],
+    [rows],
+  );
+  const totals = useMemo(
+    () =>
+      new Map(
+        ordered.map((row) => [
+          row.label,
+          formatMetricValue(metricValue(row), row),
+        ]),
+      ),
+    [ordered],
+  );
+  const tiles = ordered.slice(0, MAX_TILES);
+  const rest = ordered.slice(MAX_TILES);
+  const chartIndex = Math.max(
+    0,
+    ordered.findIndex((row) => row.label === selected && isDailySeries(row)),
+  );
+  const item = isDailySeries(ordered[chartIndex] || ({} as AnalyticsMetric))
+    ? ordered[chartIndex]
+    : undefined;
+  const colorVariants = ['purple', 'green', 'amber'] as const;
+  const color = colorVariants[chartIndex % colorVariants.length];
+
+  if (!ordered.length) {
     return null;
   }
 
@@ -113,53 +268,70 @@ const AnalyticsChartBoard: FC<{
     <div className="flex flex-col gap-[13px]">
       <div
         className={clsx(
-          'grid grid-cols-2 gap-[10px]',
-          rows.length >= 4
+          // One column on a phone, as the design's 300px tile minimum gives
+          // there, so a label keeps room next to its change
+          'grid grid-cols-1 gap-[10px] sm:grid-cols-2',
+          tiles.length >= 4
             ? 'lg:grid-cols-4'
-            : rows.length > 2
+            : tiles.length > 2
               ? 'lg:grid-cols-3'
               : 'lg:grid-cols-2',
         )}
       >
-        {rows.map((row, index) => (
+        {tiles.map((row, index) => (
           <AnalyticsCard
             key={row.label}
             item={row}
-            total={totals[index]}
+            total={totals.get(row.label) || ''}
             index={index}
-            compact
-            active={index === safe}
-            onSelect={() => setActive(index)}
+            active={!!item && row.label === item.label}
+            onSelect={
+              isDailySeries(row) ? () => setSelected(row.label) : undefined
+            }
           />
         ))}
       </div>
-      <div className="overflow-hidden rounded-pqMd bg-pqPop shadow-[inset_0_0_0_1px_var(--border)]">
-        <div className="flex items-center gap-[9px] px-[17px] pt-[15px] pb-[2px]">
-          <span className="min-w-0 flex-1 truncate text-[12px] font-[600] uppercase tracking-[0.06em] text-pqSoft">
-            {/* An average already names a daily figure ("Average Daily
-                Reach"), so it keeps its own label. */}
-            {item.data.length > 2 && !item.average
-              ? `${t('daily', 'Daily')} ${item.label.toLowerCase()}`
-              : item.label}
-          </span>
-        </div>
-        {item.hint || hint ? (
-          <div className="px-[17px] pb-[2px] text-[12px] text-pqMuted">
-            {item.hint || hint}
+      {item && (
+        <div className="overflow-hidden rounded-pqMd bg-pqPop shadow-[inset_0_0_0_1px_var(--border)]">
+          <div className="flex items-center gap-[9px] px-[17px] pt-[15px] pb-[2px]">
+            <span className="min-w-0 flex-1 truncate text-[12px] font-[600] uppercase tracking-[0.06em] text-pqSoft">
+              {/* An average already names a daily figure ("Average Daily
+                  Reach"), and a level is not a figure per day. */}
+              {item.data.length > 2 &&
+              !item.average &&
+              item.aggregation !== 'latest'
+                ? `${t('daily', 'Daily')} ${item.label.toLowerCase()}`
+                : item.label}
+            </span>
           </div>
-        ) : null}
-        <div className="px-[12px] pb-[16px] pt-[8px]">
-          <div className="relative h-[260px]">
-            <ChartSocial
-              data={item.data}
-              color={color === 'amber' ? 'blue' : color}
-              variant="hero"
-              label={item.label}
-              key={`hero-${item.label}`}
-            />
+          {item.hint || hint ? (
+            <div className="px-[17px] pb-[2px] text-[12px] text-pqMuted">
+              {item.hint || hint}
+            </div>
+          ) : null}
+          <div className="px-[12px] pb-[16px] pt-[8px]">
+            <div className="relative h-[260px]">
+              <ChartSocial
+                data={item.data.map((point) => ({
+                  date: point.date,
+                  total: Number(point.total),
+                }))}
+                color={color === 'amber' ? 'blue' : color}
+                variant="hero"
+                label={item.label}
+                key={`hero-${item.label}`}
+              />
+            </div>
           </div>
         </div>
-      </div>
+      )}
+      <AnalyticsBreakdowns metrics={ordered} />
+      <MoreMetrics
+        rows={rest}
+        totals={totals}
+        selected={item?.label}
+        onSelect={setSelected}
+      />
     </div>
   );
 };
@@ -374,34 +546,10 @@ export const RenderAnalytics: FC<{
   // `integration.refreshNeeded` is a posting flag (Error on a calendar row).
   // It must not steal the analytics pane: a channel can fail to publish and
   // still have a quiet, valid insights week — that is "No data in this period".
-  const rows: AnalyticsDataItem[] = Array.isArray(data) ? data : [];
+  const rows: AnalyticsMetric[] = Array.isArray(data) ? data : [];
   const needsRefresh = !isLoading && analyticsResponseNeedsRefresh(data);
   const noPeriodData =
     !error && !needsRefresh && !analyticsHasActivity(rows);
-
-  const totals = useMemo(() => {
-    return rows.map((p: AnalyticsDataItem) => {
-      const value =
-        (p?.data.reduce(
-          (acc: number, curr: { total: number }) => acc + Number(curr.total),
-          0,
-        ) || 0) / (p.average ? p.data.length || 1 : 1);
-      // An average used to be shown as a percentage whatever it measured, so
-      // YouTube's average view duration, in seconds, read as a percent.
-      if (p.average && p.unit === 'seconds') {
-        return new Intl.NumberFormat(undefined, {
-          style: 'unit',
-          unit: 'second',
-          unitDisplay: 'short',
-          maximumFractionDigits: 0,
-        }).format(value);
-      }
-      if (p.average && p.unit !== 'count') {
-        return value.toFixed(2) + '%';
-      }
-      return new Intl.NumberFormat().format(Math.round(value));
-    });
-  }, [rows]);
 
   // Cards only — the channel rail and the range pills belong to the parent and
   // are already on screen, so a ghost that redraws them doubles them up. A
@@ -436,5 +584,5 @@ export const RenderAnalytics: FC<{
     );
   }
 
-  return <AnalyticsChartBoard rows={rows} totals={totals} />;
+  return <AnalyticsChartBoard rows={rows} />;
 };

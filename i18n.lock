@@ -815,3 +815,9 @@ checksums:
     facebook_made_with_ai: ec14128e3b4ab3994911459d13af5488
     youtube_made_with_ai: c855dc83c510abfb1f773a0ee7c4d15e
     post_unconfirmed_check_first: be43341b84305aefaac42fcb0108dae0
+    analytics_more_metrics: 0ed7f0dd93fc55f2e28b681b6c130cb6
+    analytics_latest_value: c2b35daf3c5559ece7f31bcb53be975b
+    analytics_period_total: 594a6512e615677594489243467de0cd
+    analytics_change_points: ac183def851bf23ae84d62e85c18ac74
+    analytics_change_up: e01b3f5df26ed0c468df42ea67e543c9
+    analytics_change_down: cbca78a14cbfe8c85e5850f281f44465

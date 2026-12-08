@@ -413,7 +413,13 @@ function toDailySeries(
 
 /** Plot captured snapshot days when live postAnalytics only returned a single lifetime point. */
 export function overlaySnapshotSeries<
-  T extends { label: string; data: Array<{ total: string; date: string }> },
+  T extends {
+    label: string;
+    data: Array<{ total: string; date: string }>;
+    average?: boolean;
+    aggregation?: 'latest';
+    total?: string;
+  },
 >(
   live: T[],
   snapshots: SnapshotSeriesPoint[],
@@ -447,14 +453,24 @@ export function overlaySnapshotSeries<
           }
           return { ...series, data: points };
         });
-  return mapped.map((series) => ({
-    ...series,
-    data: toDailySeries(
-      series.data || [],
-      options?.rangeStart,
-      options?.rangeEnd,
-    ),
-  }));
+  // A rate or an average (a skip rate, a watch time) and a level are not
+  // lifetime counts: spread as daily gains, the average of the days would
+  // read as a fraction of the real value. The gains replace the points the
+  // period total was worked out from, so it goes too, and the reader adds
+  // up the gains as it always did.
+  return mapped.map((series) =>
+    series.average || series.aggregation === 'latest'
+      ? series
+      : {
+          ...series,
+          total: undefined,
+          data: toDailySeries(
+            series.data || [],
+            options?.rangeStart,
+            options?.rangeEnd,
+          ),
+        },
+  );
 }
 
 const SNAPSHOT_CHART_SERIES = [

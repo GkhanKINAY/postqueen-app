@@ -364,6 +364,53 @@ describe('overlaySnapshotSeries', () => {
     );
   });
 
+  it('keeps a rate and a level as read, and lets the reader add up the gains', () => {
+    const snapshot = (capturedDay: string, comments: number) => ({
+      capturedDay,
+      impressions: 0,
+      reactions: 0,
+      comments,
+      shares: 0,
+      raw: null,
+    });
+    const out = overlaySnapshotSeries(
+      [
+        {
+          label: 'Comments',
+          percentageChange: 0,
+          total: '3',
+          data: [{ total: '3', date: '2026-09-15' }],
+        },
+        {
+          label: 'Skip Rate',
+          percentageChange: 0,
+          average: true,
+          total: '41.5',
+          data: [{ total: '41.5', date: '2026-09-15' }],
+        },
+        {
+          label: 'Followers',
+          percentageChange: 0,
+          aggregation: 'latest' as const,
+          total: '900',
+          data: [{ total: '900', date: '2026-09-15' }],
+        },
+      ],
+      [snapshot('2026-09-14', 1), snapshot('2026-09-15', 3)],
+      range,
+    );
+    // the lifetime value the total came from is now spread as daily gains
+    assert.equal(out[0].total, undefined);
+    assert.equal(
+      out[0].data.reduce((sum, point) => sum + Number(point.total), 0),
+      3,
+    );
+    assert.deepEqual(out[1].data, [{ total: '41.5', date: '2026-09-15' }]);
+    assert.equal(out[1].total, '41.5');
+    assert.deepEqual(out[2].data, [{ total: '900', date: '2026-09-15' }]);
+    assert.equal(out[2].total, '900');
+  });
+
   it('plots daily growth, not a lifetime plateau, across the selected days', () => {
     const live = [
       {

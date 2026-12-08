@@ -40,3 +40,39 @@ describe('DEV connect', () => {
     assert.equal(auth.accessToken, 'key');
   });
 });
+
+describe('DEV post statistics', () => {
+  it("reads the article's totals with the author's key, bookmarks apart from reactions", async () => {
+    const asked: { url: string; key?: string }[] = [];
+    globalThis.fetch = (async (url: string, init: any) => {
+      asked.push({ url: String(url), key: init?.headers?.['api-key'] });
+      return new Response(
+        JSON.stringify({
+          page_views: { total: 340 },
+          reactions: { total: 25, like: 15, readinglist: 10 },
+          comments: { total: 4 },
+        })
+      );
+    }) as typeof fetch;
+
+    const series = await new DevToProvider().postAnalytics!('7', 'key', '1234', 7);
+
+    assert.deepEqual(asked, [
+      { url: 'https://dev.to/api/analytics/totals?article_id=1234', key: 'key' },
+    ]);
+    assert.deepEqual(
+      series.map((s) => [s.label, s.data[0].total]),
+      [
+        ['Views', '340'],
+        ['Reactions', '15'],
+        ['Bookmarks', '10'],
+        ['Comments', '4'],
+      ]
+    );
+  });
+
+  it('answers nothing when DEV refuses the article', async () => {
+    answer({ error: 'not found', status: 404 }, 404);
+    assert.deepEqual(await new DevToProvider().postAnalytics!('7', 'key', '1', 7), []);
+  });
+});

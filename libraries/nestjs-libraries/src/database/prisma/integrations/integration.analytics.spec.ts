@@ -46,9 +46,14 @@ const series = [
   },
 ];
 
-let reads: number[];
+// The same series with the period total the service adds to every answer
+const totalled = series.map((metric) => ({ ...metric, total: '12' }));
 
-// `x` stands for a provider that bills every read, `linkedin` for the rest
+let reads: number[];
+let offsets: Array<number | undefined>;
+
+// `x` stands for a provider that bills every read, `youtube` for one that
+// compares with the previous period, `linkedin` for the rest
 const providers: Record<string, any> = {
   x: {
     analyticsManualOnly: true,
@@ -64,7 +69,39 @@ const providers: Record<string, any> = {
       return series;
     },
   },
+  youtube: {
+    analyticsPreviousPeriod: true,
+    analyticsIntervals: [7, 30, 90],
+    analytics: async (_: string, __: string, days: number, offset?: number) => {
+      reads.push(days);
+      offsets.push(offset);
+      return offset
+        ? [
+            {
+              label: 'Views',
+              data: [
+                { total: '4', date: '2026-09-01' },
+                { total: '6', date: '2026-09-02' },
+                { total: '50', date: '2026-09-03' },
+              ],
+            },
+          ]
+        : [
+            {
+              label: 'Views',
+              data: [
+                { total: '10', date: '2026-10-01' },
+                { total: '20', date: '2026-10-02' },
+              ],
+            },
+            { label: 'Likes', data: [{ total: '3', date: '2026-10-02' }] },
+          ];
+    },
+  },
 };
+
+const identifier = (id: string) =>
+  id.startsWith('x') ? 'x' : id.startsWith('yt') ? 'youtube' : 'linkedin';
 
 const service = () =>
   new IntegrationService(
@@ -72,7 +109,7 @@ const service = () =>
       getIntegrationById: async (_org: string, id: string) => ({
         id,
         type: 'social',
-        providerIdentifier: id.startsWith('x') ? 'x' : 'linkedin',
+        providerIdentifier: identifier(id),
         internalId: 'internal',
         token: 'token',
         deletedAt: null,
@@ -94,6 +131,7 @@ beforeEach(() => {
   process.env.STORAGE_PROVIDER = 'local';
   process.env.UPLOAD_DIRECTORY = tmpdir();
   reads = [];
+  offsets = [];
 });
 
 afterEach(() => {
@@ -115,10 +153,11 @@ describe(
         await service().checkAnalytics({ id: 'org-a' }, 'x-1', '7'),
         []
       );
+      // stored before the period totals existed: it gets them on the way out
       await ioRedis.set('integration:org-a:x-1:manual', JSON.stringify(series));
       assert.deepEqual(
         await service().checkAnalytics({ id: 'org-a' }, 'x-1', '7'),
-        series
+        totalled
       );
       assert.deepEqual(reads, []);
     });
@@ -131,11 +170,11 @@ describe(
         false,
         true
       );
-      assert.deepEqual(result, series);
+      assert.deepEqual(result, totalled);
       assert.deepEqual(reads, [7]);
       assert.equal(
         await ioRedis.get('integration:org-b:x-1:manual'),
-        JSON.stringify(series)
+        JSON.stringify(totalled)
       );
     });
 
@@ -154,7 +193,7 @@ describe(
           false,
           true
         );
-        assert.deepEqual(result, series);
+        assert.deepEqual(result, totalled);
         assert.deepEqual(reads, [7]);
         assert.equal(
           await ioRedis.get('integration:org-d:x-1:manual'),
@@ -170,8 +209,145 @@ describe(
       assert.deepEqual(reads, [30]);
       assert.equal(
         await ioRedis.get('integration:org-c:li-1:30'),
-        JSON.stringify(series)
+        JSON.stringify(totalled)
       );
+    });
+
+    it('never reads a previous period for a manual-only provider, even one that could', async () => {
+      providers.x.analyticsPreviousPeriod = true;
+      providers.x.analyticsIntervals = [7];
+      try {
+        const result = await service().checkAnalytics(
+          { id: 'org-e' },
+          'x-1',
+          '7',
+          false,
+          true
+        );
+        assert.deepEqual(reads, [7]);
+        assert.equal(result[0].previous, undefined);
+      } finally {
+        delete providers.x.analyticsPreviousPeriod;
+        delete providers.x.analyticsIntervals;
+      }
+    });
+  }
+);
+
+describe(
+  'channel analytics compared with the previous period',
+  { skip: !canLoadService && 'needs Node 22.15+ for registerHooks' },
+  () => {
+    it('reads the same window one period earlier and totals both', async () => {
+      const result = await service().checkAnalytics(
+        { id: 'org-f' },
+        'yt-1',
+        '30'
+      );
+      assert.deepEqual(reads, [30, 30]);
+      assert.deepEqual(offsets, [undefined, 30]);
+
+      const views = result.find((metric: any) => metric.label === 'Views');
+      assert.equal(views.total, '30');
+      // YouTube reports days late: the same number of days from each start
+      assert.equal(views.previous.total, '10');
+      assert.ok(views.previous.from < views.previous.to);
+
+      // a metric the earlier period did not have is not compared
+      const likes = result.find((metric: any) => metric.label === 'Likes');
+      assert.equal(likes.total, '3');
+      assert.equal(likes.previous, undefined);
+
+      assert.deepEqual(
+        JSON.parse(await ioRedis.get('integration:org-f:yt-1:30')),
+        result
+      );
+    });
+
+    it('reads one period only for a range the app does not offer', async () => {
+      const result = await service().checkAnalytics(
+        { id: 'org-g' },
+        'yt-1',
+        '14'
+      );
+      assert.deepEqual(reads, [14]);
+      assert.ok(result.every((metric: any) => !metric.previous));
+    });
+
+    it('reads one period only for a provider that cannot compare', async () => {
+      await service().checkAnalytics({ id: 'org-h' }, 'li-1', '7');
+      assert.deepEqual(reads, [7]);
+    });
+
+    it('keeps the current period when the earlier one fails', async () => {
+      const analytics = providers.youtube.analytics;
+      providers.youtube.analytics = async (
+        id: string,
+        token: string,
+        days: number,
+        offset?: number
+      ) => {
+        if (offset) {
+          throw new Error('quota');
+        }
+        return analytics(id, token, days, offset);
+      };
+      try {
+        const result = await service().checkAnalytics(
+          { id: 'org-i' },
+          'yt-1',
+          '7'
+        );
+        assert.equal(result.length, 2);
+        assert.ok(result.every((metric: any) => !metric.previous));
+      } finally {
+        providers.youtube.analytics = analytics;
+      }
+    });
+  }
+);
+
+describe(
+  'IntegrationService.withPeriodTotals',
+  { skip: !canLoadService && 'needs Node 22.15+ for registerHooks' },
+  () => {
+    const point = (total: string, date = '2026-10-01') => ({ total, date });
+
+    it('sums counts, averages rates and takes the latest level', () => {
+      const [count, rate, level] = service().withPeriodTotals([
+        { label: 'Views', data: [point('1'), point('2'), point('3')] },
+        {
+          label: 'Reach Rate',
+          average: true,
+          unit: 'percent',
+          data: [point('1'), point('2'), point('2')],
+        },
+        {
+          label: 'Followers',
+          aggregation: 'latest',
+          data: [point('90'), point('110'), point('100')],
+        },
+      ]);
+      assert.equal(count.total, '6');
+      assert.equal(rate.total, '1.67');
+      assert.equal(level.total, '100');
+    });
+
+    it('changes nothing when it runs again on its own answer', () => {
+      const once = service().withPeriodTotals(
+        [{ label: 'Views', data: [point('5')] }],
+        [{ label: 'Views', data: [point('4')] }],
+        7
+      );
+      assert.deepEqual(service().withPeriodTotals(once), once);
+    });
+
+    it('leaves a metric without points, and an answer that is not a list', () => {
+      assert.deepEqual(
+        service().withPeriodTotals([{ label: 'Views', data: [] }]),
+        [{ label: 'Views', data: [] }]
+      );
+      assert.deepEqual(service().withPeriodTotals({ missing: true } as any), []);
     });
   }
 );

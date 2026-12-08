@@ -1575,7 +1575,7 @@ export class IntegrationService implements OnModuleInit {
     if (integrationProvider?.analyticsManualOnly) {
       if (!readManualOnly) {
         const stored = await ioRedis.get(manualKey);
-        return stored ? JSON.parse(stored) : [];
+        return stored ? this.withPeriodTotals(JSON.parse(stored)) : [];
       }
       days = integrationProvider.analyticsLookbackDays || days;
     }
@@ -1614,8 +1614,9 @@ export class IntegrationService implements OnModuleInit {
     const getIntegrationData = readManualOnly
       ? null
       : await ioRedis.get(`integration:${org.id}:${integration}:${days}`);
+    // An answer cached before the period totals existed gets them here
     if (getIntegrationData) {
-      return JSON.parse(getIntegrationData);
+      return this.withPeriodTotals(JSON.parse(getIntegrationData));
     }
 
     if (integrationProvider.analytics) {
@@ -1632,25 +1633,53 @@ export class IntegrationService implements OnModuleInit {
             ? null
             : await ioRedis.get(manualKey);
           if (stored) {
-            return JSON.parse(stored);
+            return this.withPeriodTotals(JSON.parse(stored));
           }
+          // Never a previous period here: a manual-only provider bills every
+          // read, and the comparison would be a second one.
+          const manualAnalytics = this.withPeriodTotals(loadAnalytics);
           await ioRedis.set(
             manualKey,
-            JSON.stringify(loadAnalytics),
+            JSON.stringify(manualAnalytics),
             'EX',
             MANUAL_ANALYTICS_TTL_SECONDS
           );
-          return loadAnalytics;
+          return manualAnalytics;
         }
+
+        // The same window one period earlier, for the comparison: only when
+        // the provider can load it, for a range the app offers, and when
+        // there is something to compare. Otherwise no comparison.
+        const previousAnalytics =
+          integrationProvider.analyticsPreviousPeriod &&
+          !integrationProvider.analyticsManualOnly &&
+          loadAnalytics?.length &&
+          (integrationProvider.analyticsIntervals || []).includes(days)
+            ? await integrationProvider
+                .analytics(
+                  getIntegration.internalId,
+                  getIntegration.token,
+                  days,
+                  days
+                )
+                .catch((): AnalyticsData[] => [])
+            : [];
+
+        const analytics = this.withPeriodTotals(
+          loadAnalytics,
+          previousAnalytics,
+          days
+        );
+
         await ioRedis.set(
           `integration:${org.id}:${integration}:${days}`,
-          JSON.stringify(loadAnalytics),
+          JSON.stringify(analytics),
           'EX',
           !process.env.NODE_ENV || process.env.NODE_ENV === 'development'
             ? 1
             : 3600
         );
-        return loadAnalytics;
+        return analytics;
       } catch (e) {
         if (e instanceof RefreshToken) {
           if (forceRefresh) {
@@ -1692,6 +1721,70 @@ export class IntegrationService implements OnModuleInit {
     }
 
     return [];
+  }
+
+  // Each metric's value for the whole period (the sum of its points, their
+  // average or the latest one, as the provider says), and the same value one
+  // period earlier when it was loaded. Running it again on its own answer
+  // changes nothing, so a cached answer can go through it too.
+  withPeriodTotals(
+    analytics: AnalyticsData[],
+    previous: AnalyticsData[] = [],
+    days = 0
+  ): AnalyticsData[] {
+    return (Array.isArray(analytics) ? analytics : []).map((metric) => {
+      const total = this.periodTotal(metric);
+      const earlier = previous.find((p) => p.label === metric.label);
+
+      // Platforms that report days late (YouTube, LinkedIn followers) return
+      // fewer days for the current period: compare the same number of days
+      // from the start of each period, not a full period with a partial one
+      const comparable =
+        earlier &&
+        metric.data?.length > 1 &&
+        earlier.data?.length > metric.data.length
+          ? { ...earlier, data: earlier.data.slice(0, metric.data.length) }
+          : earlier;
+
+      const before = days ? this.periodTotal(comparable) : undefined;
+
+      return {
+        ...metric,
+        ...(total !== undefined ? { total } : {}),
+        ...(before !== undefined
+          ? {
+              previous: {
+                total: before,
+                from: dayjs()
+                  .subtract(days * 2, 'day')
+                  .format('YYYY-MM-DD'),
+                to: dayjs().subtract(days, 'day').format('YYYY-MM-DD'),
+              },
+            }
+          : {}),
+      };
+    });
+  }
+
+  private periodTotal(metric?: AnalyticsData): string | undefined {
+    const values = (metric?.data || [])
+      .map((point) => Number(point.total))
+      .filter((point) => Number.isFinite(point));
+
+    if (!metric || !values.length) {
+      return undefined;
+    }
+
+    if (metric.aggregation === 'latest') {
+      return String(values[values.length - 1]);
+    }
+
+    const sum = values.reduce((all, point) => all + point, 0);
+    if (metric.average) {
+      return String(Math.round((sum / values.length) * 100) / 100);
+    }
+
+    return String(sum);
   }
 
   customers(orgId: string) {

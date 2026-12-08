@@ -1,4 +1,5 @@
 import {
+  AnalyticsData,
   ClientInformation,
   PostDetails,
   PostResponse,
@@ -86,7 +87,7 @@ export class MastodonCustomProvider extends MastodonProvider {
 
   // The user's instance URL, saved encrypted at connection time. Falls back to
   // the default instance for legacy integrations that predate storing it.
-  private instanceUrl(integration?: Integration) {
+  protected instanceUrl(integration?: Integration) {
     try {
       const { instanceUrl } = JSON.parse(
         AuthService.fixedDecryption(integration?.customInstanceDetails || '')
@@ -143,5 +144,15 @@ export class MastodonCustomProvider extends MastodonProvider {
       this.instanceUrl(integration),
       postDetails
     );
+  }
+
+  override async postAnalytics(
+    integrationId: string,
+    accessToken: string,
+    postId: string,
+    date: number,
+    integration?: Integration
+  ): Promise<AnalyticsData[]> {
+    return this.dynamicPostAnalytics(this.instanceUrl(integration), postId);
   }
 }

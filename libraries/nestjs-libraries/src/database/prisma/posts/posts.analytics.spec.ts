@@ -4,18 +4,20 @@ import * as nodeModule from 'node:module';
 import { tmpdir } from 'node:os';
 import { before, describe, it } from 'node:test';
 
-// Loaded the way separate.posts.spec.ts loads it: tsconfig maps `file-type` to
-// its type declarations and tsx follows that at run time.
+// Loaded the way integration.analytics.spec.ts loads it: tsconfig maps
+// `file-type` and `mime` to their type declarations and tsx follows that at
+// run time.
+const entries: Record<string, string> = {
+  'file-type': '../../../../../../node_modules/file-type/source/index.js',
+  mime: '../../../../../../node_modules/mime/dist/src/index.js',
+};
 const canLoadService = typeof nodeModule.registerHooks === 'function';
 if (canLoadService) {
   nodeModule.registerHooks({
     resolve: (specifier, context, next) =>
-      specifier === 'file-type'
+      entries[specifier]
         ? {
-            url: new URL(
-              '../../../../../../node_modules/file-type/source/index.js',
-              import.meta.url
-            ).href,
+            url: new URL(entries[specifier], import.meta.url).href,
             shortCircuit: true,
           }
         : next(specifier, context),
@@ -23,11 +25,17 @@ if (canLoadService) {
 }
 
 let PostsService: any;
+let IntegrationService: any;
+let ioRedis: any;
 before(async () => {
   // The service builds its storage when it is made; nothing is stored here.
   process.env.UPLOAD_DIRECTORY ||= tmpdir();
   if (canLoadService) {
     ({ PostsService } = await import('./posts.service.ts'));
+    ({ IntegrationService } = await import(
+      '../integrations/integration.service.ts'
+    ));
+    ({ ioRedis } = (await import('../../../redis/redis.service.ts')) as any);
   }
 });
 
@@ -99,5 +107,83 @@ describe('Post analytics on removed channels', { skip: !canLoadService }, () => 
       );
       assert.deepEqual(calls, []);
     }
+  });
+});
+
+describe('Post analytics answered within the hour', { skip: !canLoadService }, () => {
+  const views = [
+    { label: 'Views', percentageChange: 0, data: [{ total: '40', date: '2026-12-08' }] },
+  ];
+
+  // Only the period totals of the integration service are used here
+  const totals = () => Object.create(IntegrationService.prototype);
+
+  const reader = (
+    calls: string[],
+    answer: () => Promise<any[]>,
+    expired = false
+  ) =>
+    new PostsService(
+      { getPostById: async () => post({ id: 'post-2' }) },
+      {
+        getSocialIntegration: () => ({
+          postAnalytics: async (...args: any[]) => {
+            calls.push(`read ${args[2]} ${args[3]} ${args[4]?.id}`);
+            return answer();
+          },
+        }),
+      },
+      totals(),
+      {},
+      {},
+      {},
+      {},
+      {
+        isExpired: () => expired,
+        refresh: async () => {
+          calls.push('refresh');
+          return false;
+        },
+      },
+      {},
+      {},
+      {}
+    );
+
+  it('answers from the cache before any token refresh or platform read', async () => {
+    await ioRedis.set('integration:org-c1:post-2:7', JSON.stringify(views));
+    const calls: string[] = [];
+    const result = await reader(calls, async () => views, true).checkPostAnalytics(
+      'org-c1',
+      'post-2',
+      7
+    );
+    assert.deepEqual(calls, []);
+    // cached before the period totals existed: it gets them on the way out
+    assert.deepEqual(result, [{ ...views[0], total: '40' }]);
+  });
+
+  it('hands the provider the channel, and caches an answer only when it has metrics', async () => {
+    const calls: string[] = [];
+    const empty = await reader(calls, async () => []).checkPostAnalytics(
+      'org-c2',
+      'post-2',
+      7
+    );
+    assert.deepEqual(empty, []);
+    assert.deepEqual(calls, ['read VIDEO1 7 ch-1']);
+    assert.ok(!(await ioRedis.get('integration:org-c2:post-2:7')));
+
+    const result = await reader(calls, async () => views).checkPostAnalytics(
+      'org-c2',
+      'post-2',
+      7
+    );
+    assert.deepEqual(result, [{ ...views[0], total: '40' }]);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(
+      JSON.parse(await ioRedis.get('integration:org-c2:post-2:7')),
+      result
+    );
   });
 });

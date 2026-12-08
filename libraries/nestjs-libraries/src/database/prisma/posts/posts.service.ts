@@ -488,6 +488,17 @@ export class PostsService {
 
     const getIntegration = post.integration!;
 
+    // What the platform answered within the hour, before any token refresh:
+    // a cached answer needs neither. A retry after a refused token skips it.
+    const getIntegrationData = forceRefresh
+      ? null
+      : await ioRedis.get(`integration:${orgId}:${post.id}:${date}`);
+    if (getIntegrationData) {
+      return this._integrationService.withPeriodTotals(
+        JSON.parse(getIntegrationData)
+      );
+    }
+
     if (
       this._refreshIntegrationService.isExpired(getIntegration) ||
       forceRefresh
@@ -513,13 +524,6 @@ export class PostsService {
       }
     }
 
-    // const getIntegrationData = await ioRedis.get(
-    //   `integration:${orgId}:${post.id}:${date}`
-    // );
-    // if (getIntegrationData) {
-    //   return JSON.parse(getIntegrationData);
-    // }
-
     try {
       const { releaseId, pending } = await this.resolveRelease(orgId, post);
       // the platform has no final id yet, so it has no metrics either
@@ -527,20 +531,27 @@ export class PostsService {
         return [];
       }
 
-      const loadAnalytics = await integrationProvider.postAnalytics(
-        getIntegration.internalId,
-        getIntegration.token,
-        releaseId,
-        date
+      const loadAnalytics = this._integrationService.withPeriodTotals(
+        await integrationProvider.postAnalytics(
+          getIntegration.internalId,
+          getIntegration.token,
+          releaseId,
+          date,
+          getIntegration
+        )
       );
-      await ioRedis.set(
-        `integration:${orgId}:${post.id}:${date}`,
-        JSON.stringify(loadAnalytics),
-        'EX',
-        !process.env.NODE_ENV || process.env.NODE_ENV === 'development'
-          ? 1
-          : 3600
-      );
+      // A provider answers [] for an outage too: kept, it would hide the
+      // post's numbers for the hour, so only an answer with metrics is cached
+      if (loadAnalytics.length) {
+        await ioRedis.set(
+          `integration:${orgId}:${post.id}:${date}`,
+          JSON.stringify(loadAnalytics),
+          'EX',
+          !process.env.NODE_ENV || process.env.NODE_ENV === 'development'
+            ? 1
+            : 3600
+        );
+      }
       return loadAnalytics;
     } catch (e) {
       // Retry once with a refreshed token: a token the platform still rejects

@@ -41,16 +41,29 @@ export interface IAuthenticator {
   generateAuthUrl(
     clientInformation?: ClientInformation,
   ): Promise<GenerateAuthUrlResponse>;
+  /**
+   * The channel's metrics over the last `date` days. `offset` moves that
+   * window back by as many days, its length unchanged: `offset = date` is the
+   * previous period. Only a provider with `analyticsPreviousPeriod` is ever
+   * called with an offset.
+   */
   analytics?(
     id: string,
     accessToken: string,
     date: number,
+    offset?: number,
   ): Promise<AnalyticsData[]>;
+  /**
+   * One post's metrics for the Statistics modal. `integration` is the channel
+   * the post was published on, for a provider that needs more than its token
+   * to reach the post (a self-hosted instance's address).
+   */
   postAnalytics?(
     integrationId: string,
     accessToken: string,
     postId: string,
     fromDate: number,
+    integration?: Integration,
   ): Promise<AnalyticsData[]>;
   /**
    * The final post id and URL to persist when the stored releaseId is still an
@@ -105,6 +118,13 @@ export interface IAuthenticator {
    */
   analyticsDisabled?: () => boolean;
   analyticsIntervals?: readonly number[];
+  /**
+   * Whether analytics() honours `offset` and the platform keeps enough
+   * history, so a channel view also loads the previous period for the
+   * comparison. That is a second read, so a platform that bills reads (and a
+   * manual-only provider) leaves it off.
+   */
+  analyticsPreviousPeriod?: boolean;
   /**
    * How many days back analytics reads this provider: the posts the snapshot
    * sync reads, and the channel overview of a manual-only provider. Omit it
@@ -175,6 +195,12 @@ export interface IAuthenticator {
   ): Promise<{ id: string; url: string }[]>;
 }
 
+// A metric split by one dimension (content type, reaction, audience...).
+export interface AnalyticsBreakdown {
+  label: string;
+  values: Array<{ label: string; total: string }>;
+}
+
 export interface AnalyticsData {
   label: string;
   data: Array<{ total: string; date: string }>;
@@ -183,6 +209,20 @@ export interface AnalyticsData {
   // daily rate or a daily unique count. `unit` says how to show it.
   average?: boolean;
   unit?: 'percent' | 'seconds' | 'count';
+  // A level read now (followers, a lifetime count), not a count per day:
+  // the period value is the latest point, never the sum.
+  aggregation?: 'latest';
+  // The points are not one per day (a start and an end value): the period
+  // value is shown, never charted.
+  notDaily?: boolean;
+  // The metric split by a dimension, shown in a panel of its own.
+  breakdowns?: AnalyticsBreakdown[];
+  // Set by the analytics service, never by a provider: the value for the
+  // whole period (sum, average or latest point, as above), and the same
+  // value over the previous period of the same length when the provider can
+  // load it.
+  total?: string;
+  previous?: { total: string; from: string; to: string };
 }
 
 export type NormalizedPostMetrics = {
