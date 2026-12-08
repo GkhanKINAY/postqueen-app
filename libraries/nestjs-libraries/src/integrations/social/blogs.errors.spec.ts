@@ -337,20 +337,48 @@ describe('WordPress refusals', () => {
   });
 
   it('fails a 401 rest_cannot_create publish as BadBody, not as a reconnect', async () => {
-    globalThis.fetch = (async () =>
-      json(
-        {
-          code: 'rest_cannot_create',
-          message: 'Sorry, you are not allowed to create posts as this user.',
-          data: { status: 401 },
-        },
-        401
-      )) as typeof fetch;
+    const requested: string[] = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      requested.push(`${init?.method || 'GET'} ${url}`);
+      return /\/types$/.test(url)
+        ? new Response(TYPES)
+        : json(
+            {
+              code: 'rest_cannot_create',
+              message: 'Sorry, you are not allowed to create posts as this user.',
+              data: { status: 401 },
+            },
+            401
+          );
+    }) as typeof fetch;
     await assert.rejects(
       new WordpressProvider().post('id', wordpressToken, wordpressPost(), {} as any),
       (err: any) =>
         err instanceof BadBody && /did not see the login/.test(err.message)
     );
+    assert.deepEqual(requested, [
+      'GET https://blog.test/wp-json/wp/v2/types',
+      'POST https://blog.test/wp-json/wp/v2/posts',
+    ]);
+  });
+
+  it('publishes nothing when the post types read is refused', async () => {
+    for (const [answer, refused] of [
+      // the password was revoked: a reconnect, as on any other request
+      [{ code: 'incorrect_password', message: 'The password is wrong.' }, RefreshToken],
+      [{ code: 'rest_cannot_view', message: 'Sorry, you cannot view this.' }, BadBody],
+    ] as const) {
+      const requested: string[] = [];
+      globalThis.fetch = (async (url: string, init?: RequestInit) => {
+        requested.push(`${init?.method || 'GET'} ${url}`);
+        return json(answer, 401);
+      }) as typeof fetch;
+      await assert.rejects(
+        new WordpressProvider().post('id', wordpressToken, wordpressPost(), {} as any),
+        (err: any) => err instanceof refused
+      );
+      assert.deepEqual(requested, ['GET https://blog.test/wp-json/wp/v2/types']);
+    }
   });
 });
 
