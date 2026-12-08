@@ -427,8 +427,8 @@ function safeStringify(obj: any) {
 }
 
 // How long fetch and runStreamedUpload wait before they ask again: what the
-// platform's Retry-After says (RFC 9110 10.2.3: delay-seconds or an
-// HTTP-date), never more than 30 seconds, and 5 seconds when it says nothing
+// platform's Retry-After says (RFC 9110 10.2.3: delay-seconds, read with a
+// fraction too, or an HTTP-date), never more than 30 seconds, and 5 seconds when it says nothing
 // we can read. A wait the platform asks for past the cap is cut short rather
 // than skipped: the attempt is still made, as before.
 export const RETRY_WAIT_DEFAULT_MS = 5000;
@@ -441,8 +441,9 @@ export function retryWait(
   if (!value) {
     return RETRY_WAIT_DEFAULT_MS;
   }
-  if (/^\d+$/.test(value)) {
-    return Math.min(Number(value) * 1000, RETRY_WAIT_MAX_MS);
+  // Some platforms send fractions of a second, as Discord does
+  if (/^\d+(\.\d+)?$/.test(value)) {
+    return Math.min(Math.ceil(Number(value) * 1000), RETRY_WAIT_MAX_MS);
   }
   const at = Date.parse(value);
   if (Number.isNaN(at)) {
@@ -455,6 +456,9 @@ export function retryWait(
 // DELETE as idempotent too, but the platforms' PUTs here include publish
 // calls, so only reads count).
 const SAFE_METHODS = ['GET', 'HEAD'];
+
+// The call a refusal answered, as handleErrors is told it.
+export type FailedRequest = { url: string; method: string; body?: unknown };
 
 // A request's or an answer's header, in any of the shapes they come in here:
 // Headers and AxiosHeaders (both case-insensitive), [name, value] pairs, or
@@ -484,7 +488,9 @@ const isTokenRequest = (url: string, body: unknown) => {
     return true;
   }
   if (typeof body === 'string') {
-    return body.indexOf('grant_type') > -1;
+    // a form (grant_type=...) or JSON ("grant_type": ...), not the word
+    // anywhere in a post's text
+    return /(^|&)grant_type=|"grant_type"\s*:/.test(body);
   }
   if (body instanceof URLSearchParams || body instanceof FormData) {
     return body.has('grant_type');
@@ -498,9 +504,13 @@ export abstract class SocialAbstract {
 
   // A write of this provider that a person never sees when it is sent twice,
   // so an unmapped 500 on it is resent: an upload step or a draft container
-  // made before the call that publishes. The answer depends on the address,
-  // which handleErrors never sees. Nothing, unless a provider names them.
-  protected resendsServerError(url: string, method: string): boolean {
+  // made before the call that publishes. Told the request's address, method
+  // and body. Nothing, unless a provider names them.
+  protected resendsServerError(
+    url: string,
+    method: string,
+    body?: unknown
+  ): boolean {
     return false;
   }
 
@@ -522,13 +532,17 @@ export abstract class SocialAbstract {
       SAFE_METHODS.includes(method) ||
       hasHeader(request.headers, 'idempotency-key') ||
       isTokenRequest(url, request.body) ||
-      this.resendsServerError(url, method)
+      this.resendsServerError(url, method, request.body)
     );
   }
 
+  // `request` is the call that was answered, when fetch or runStreamedUpload
+  // classify it: a provider may read the same answer differently on the
+  // call that publishes, where a 'retry' could post twice.
   public handleErrors(
     body: string,
-    status: number
+    status: number,
+    request?: FailedRequest
   ):
     | {
         type: 'refresh-token' | 'bad-body' | 'retry' | 'disconnect';
@@ -989,7 +1003,11 @@ export abstract class SocialAbstract {
       // an empty string.
       const json =
         (typeof data === 'string' ? data : safeStringify(data || {})) || '{}';
-      const handleError = this.handleErrors(json, status);
+      const handleError = this.handleErrors(json, status, {
+        url: err.config?.url || '',
+        method: String(err.config?.method || 'POST').toUpperCase(),
+        body: err.config?.data,
+      });
       // axios keeps the request on `config` and the answer's headers on
       // `response.headers`; a thrown { response } without a `config` counts
       // as a write to an unknown address.
@@ -1148,7 +1166,11 @@ export abstract class SocialAbstract {
       json = '{}';
     }
 
-    const handleError = this.handleErrors(json || '{}', request.status);
+    const handleError = this.handleErrors(json || '{}', request.status, {
+      url,
+      method: String(options.method || 'GET').toUpperCase(),
+      body: options.body,
+    });
 
     // Once the retries are spent, the last response is classified like any
     // other: a mapped reason, a 401 or a disconnect on the final attempt

@@ -96,7 +96,7 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
     if ((firstItems?.length ?? 0) === 0) {
       return 'No video / images selected';
     }
-    const tooLong = tiktokVideoTooLong(settings);
+    const tooLong = tiktokVideoTooLong(settings, firstItems);
     if (tooLong) {
       return tooLong;
     }

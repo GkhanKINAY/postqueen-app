@@ -123,8 +123,19 @@ const AFTER_ACCEPTED = ['checkPostStatus', 'finalizePost'];
 // a refusal (bad_body) nor a lost token (refresh_token), writing ERROR on the
 // way, and once every attempt has failed they end with markUnconfirmed and its
 // own notice. An ERROR such a run writes for any other cause is not the end
-// of the post: it may still go out on the next attempt.
-const RETRIES_UNKNOWN_FAILURES = /^postWorkflowV10(?:[89]|\d{2,})$/;
+// of the post: it may still go out on the next attempt. These are the runs
+// that do not: the versions before v1.0.8, and a call made outside a
+// workflow. The list is closed, so every later version waits as v1.0.8 does.
+const ENDS_WITHOUT_ITS_OWN_NOTICE = [
+  '',
+  'postWorkflowV101',
+  'postWorkflowV102',
+  'postWorkflowV103',
+  'postWorkflowV104',
+  'postWorkflowV105',
+  'postWorkflowV106',
+  'postWorkflowV107',
+];
 
 // Drops fields the workflow and downstream activities never read — biggest wins are `error` (grows per retry) and `childrenPost` (Prisma side-loads it on every recursive row).
 function slimPost(post: any) {
@@ -1274,7 +1285,7 @@ export class PostActivity {
     const stillTrying =
       !lapsed &&
       !['bad_body', 'refresh_token'].includes(cause?.type) &&
-      RETRIES_UNKNOWN_FAILURES.test(this.callerWorkflowType());
+      !ENDS_WITHOUT_ITS_OWN_NOTICE.includes(this.callerWorkflowType());
     if (alreadyReported || stillTrying) {
       return;
     }

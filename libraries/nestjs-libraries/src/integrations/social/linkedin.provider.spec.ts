@@ -399,3 +399,27 @@ describe('LinkedIn writes resent after a 500', () => {
     }
   });
 });
+
+describe('LinkedIn unavailable while creating a post', () => {
+  const body = JSON.stringify({ status: 503, code: 'SERVICE_UNAVAILABLE', message: 'Service Unavailable' });
+
+  it('fails for good on creating a post or a comment, and asks again on an upload step', () => {
+    for (const provider of [new LinkedinProvider(), new LinkedinPageProvider()]) {
+      for (const url of [
+        'https://api.linkedin.com/rest/posts',
+        'https://api.linkedin.com/rest/socialActions/urn%3Ali%3Ashare%3A1/comments',
+      ]) {
+        const handled = provider.handleErrors(body, 503, { url, method: 'POST' });
+        assert.equal(handled?.type, 'bad-body', url);
+        assert.match(handled!.value, /may be live anyway/);
+      }
+      assert.equal(
+        provider.handleErrors(body, 503, {
+          url: 'https://api.linkedin.com/rest/images?action=initializeUpload',
+          method: 'POST',
+        })?.type,
+        'retry'
+      );
+    }
+  });
+});

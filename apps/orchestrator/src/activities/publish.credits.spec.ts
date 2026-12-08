@@ -340,7 +340,8 @@ describe("The didn't go out notice", () => {
   };
 
   it('waits while a run that publishes again is still trying', async () => {
-    for (const type of ['postWorkflowV108', 'postWorkflowV1012', 'postWorkflowV1013']) {
+    // including versions not written yet, whatever they are called
+    for (const type of ['postWorkflowV108', 'postWorkflowV1012', 'postWorkflowV1013', 'postWorkflowV110', 'postWorkflowV2']) {
       notified = 0;
       await run(type, transient);
       assert.equal(notified, 0, type);
@@ -351,7 +352,7 @@ describe("The didn't go out notice", () => {
   });
 
   it('still speaks for runs that do not publish again, and outside a run', async () => {
-    for (const type of ['postWorkflowV107', 'postWorkflowV105', '']) {
+    for (const type of ['postWorkflowV101', 'postWorkflowV105', 'postWorkflowV107', '']) {
       notified = 0;
       await run(type, transient);
       assert.equal(notified, 1, type || 'no workflow');

@@ -443,3 +443,57 @@ describe('Facebook Login dialog', () => {
     }
   });
 });
+
+describe('Facebook errors on the calls that publish', () => {
+  const graph = 'https://graph.facebook.com/v25.0/123';
+  const sorry = JSON.stringify({ error: { message: 'Sorry, something went wrong.', code: 1 } });
+
+  it('fails for good on a publish, which may be live, and asks again on an upload step or a read', () => {
+    const provider = new FacebookProvider();
+    for (const url of [
+      `${graph}/feed?access_token=t&fields=id,permalink_url`,
+      `${graph}/videos?access_token=t&fields=id,permalink_url`,
+      `${graph}/comments?access_token=t&fields=id,permalink_url`,
+      `${graph}/photo_stories?photo_id=1&access_token=t`,
+      `${graph}/video_stories?upload_phase=finish&video_id=1&access_token=t`,
+    ]) {
+      const handled = provider.handleErrors(sorry, 500, { url, method: 'POST' });
+      assert.equal(handled?.type, 'bad-body', url);
+      assert.match(handled!.value, /may be live anyway/);
+    }
+    for (const request of [
+      { url: `${graph}/video_stories?upload_phase=start&access_token=t`, method: 'POST' },
+      {
+        url: `${graph}/photos?access_token=t`,
+        method: 'POST',
+        body: JSON.stringify({ url: 'https://cdn.test/a.jpg', published: false }),
+      },
+      { url: `${graph}/feed?access_token=t`, method: 'GET' },
+    ]) {
+      assert.equal(provider.handleErrors(sorry, 500, request)?.type, 'retry', request.url);
+    }
+    // a photo uploaded published is a publish
+    assert.equal(
+      provider.handleErrors(sorry, 500, {
+        url: `${graph}/photos?access_token=t`,
+        method: 'POST',
+        body: JSON.stringify({ url: 'https://cdn.test/a.jpg', published: true }),
+      })?.type,
+      'bad-body'
+    );
+  });
+
+  it('resends only the upload steps after an unmapped 500', () => {
+    const provider = new FacebookProvider() as any;
+    assert.equal(provider.resendsServerError(`${graph}/video_stories?upload_phase=start&access_token=t`, 'POST'), true);
+    assert.equal(
+      provider.resendsServerError(`${graph}/photos?access_token=t`, 'POST', JSON.stringify({ published: false })),
+      true
+    );
+    assert.equal(
+      provider.resendsServerError(`${graph}/photos?access_token=t`, 'POST', JSON.stringify({ published: true })),
+      false
+    );
+    assert.equal(provider.resendsServerError(`${graph}/feed?access_token=t`, 'POST'), false);
+  });
+});

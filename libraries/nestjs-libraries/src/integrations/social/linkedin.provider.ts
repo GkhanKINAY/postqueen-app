@@ -12,6 +12,7 @@ import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 import { timer } from '@gitroom/helpers/utils/timer';
 import {
   BadBody,
+  FailedRequest,
   RefreshToken,
   SocialAbstract,
   ValidityMedia,
@@ -143,7 +144,9 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
   }
 
   override handleErrors(
-    body: string
+    body: string,
+    status?: number,
+    request?: FailedRequest
   ):
     | { type: 'refresh-token' | 'bad-body' | 'retry'; value: string }
     | undefined {
@@ -158,6 +161,19 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
       body.indexOf('Service Unavailable') > -1 ||
       body.indexOf('SERVICE_UNAVAILABLE') > -1
     ) {
+      // Creating a post or a comment may have worked before the error, and
+      // LinkedIn has no idempotency key, so it is not sent again; an upload
+      // step or a read is asked again.
+      if (
+        request?.method === 'POST' &&
+        /\/rest\/(posts|socialActions\/[^?]+\/comments)(\?|$)/.test(request.url)
+      ) {
+        return {
+          type: 'bad-body',
+          value:
+            'LinkedIn was unavailable while creating the post, and it may be live anyway. PostQueen did not send it again, so it does not appear twice. Check the profile or Page before posting again.',
+        };
+      }
       return {
         type: 'retry',
         value:

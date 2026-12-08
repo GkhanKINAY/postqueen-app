@@ -204,9 +204,11 @@ const TikTokSettings: FC<{
   useEffect(() => {
     setValue(
       TIKTOK_VIDEO_TOO_LONG_SETTING,
-      tooLongSeconds ? { duration: tooLongSeconds, max: maxDuration } : undefined
+      tooLongSeconds
+        ? { duration: tooLongSeconds, max: maxDuration, path: videoPath }
+        : undefined
     );
-  }, [tooLongSeconds, maxDuration, setValue]);
+  }, [tooLongSeconds, maxDuration, videoPath, setValue]);
 
   const privacyLabels: Record<string, string> = useMemo(
     () => ({

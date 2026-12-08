@@ -21,6 +21,7 @@ import dayjs from 'dayjs';
 import {
   BadBody,
   Disconnect,
+  FailedRequest,
   RefreshToken,
   SocialAbstract,
   ValidityMedia,
@@ -80,6 +81,24 @@ const clickNames = {
 const META_AI_DISCLOSURE_API_VERSION = 'v27.0';
 const AI_DISCLOSURE_TIMEOUT = 30_000;
 
+// The Graph calls that publish: a post, a video, a comment, a story, and a
+// photo uploaded published.
+const FACEBOOK_PUBLISHES =
+  /\/(feed|videos|comments|photo_stories|photos)\?|\/video_stories\?upload_phase=finish&/;
+
+// A photo uploaded with published: false, to be attached to a post or a
+// story later.
+const unpublishedPhoto = (body: unknown) => {
+  if (typeof body !== 'string') {
+    return false;
+  }
+  try {
+    return JSON.parse(body)?.published === false;
+  } catch {
+    return false;
+  }
+};
+
 @Rules(
   [
     "Facebook posts can be text only, or include photos or a video. If it's a story, it must have at least one attachment (photo or video), and each media is published as a separate story. Video posts (not stories) can carry an optional title.",
@@ -138,9 +157,25 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
     return true;
   }
 
+  // Upload steps, resent after an unmapped 500: a story video's upload
+  // session, and a photo uploaded unpublished, are never shown on their own.
+  // https://developers.facebook.com/docs/page-stories-api
+  protected override resendsServerError(
+    url: string,
+    method: string,
+    body?: unknown
+  ) {
+    return (
+      method === 'POST' &&
+      (/\/video_stories\?upload_phase=start&/.test(url) ||
+        (/\/photos\?/.test(url) && unpublishedPhoto(body)))
+    );
+  }
+
   override handleErrors(
     body: string,
-    status: number
+    status: number,
+    request?: FailedRequest
   ):
     | {
         type: 'refresh-token' | 'bad-body' | 'retry';
@@ -341,6 +376,19 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
       };
     }
     if (body.indexOf('Sorry, something went wrong') > -1) {
+      // On a call that publishes, Facebook may have published before the
+      // error, so it is not sent again; elsewhere it is asked again.
+      if (
+        request?.method === 'POST' &&
+        !this.resendsServerError(request.url, request.method, request.body) &&
+        FACEBOOK_PUBLISHES.test(request.url)
+      ) {
+        return {
+          type: 'bad-body' as const,
+          value:
+            'Facebook had a problem on its side while publishing, and the post may be live anyway. PostQueen did not send it again, so it does not appear twice. Check the Page before posting again.',
+        };
+      }
       return {
         type: 'retry' as const,
         value: 'Facebook is temporarily unavailable, please try again later',

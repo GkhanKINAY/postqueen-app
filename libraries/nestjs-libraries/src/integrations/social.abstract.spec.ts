@@ -481,6 +481,35 @@ describe('resending a failed request', () => {
     assert.equal(posts.count, 1);
   });
 
+  it('does not take a post that mentions grant_type for a token request', async () => {
+    const calls = answer('{}', 500);
+    await assert.rejects(
+      new Network().fetch('https://api.network.test/post', {
+        method: 'POST',
+        body: JSON.stringify({ text: 'How grant_type works in OAuth' }),
+      }),
+      (err) => err instanceof BadBody
+    );
+    assert.equal(calls.count, 1);
+  });
+
+  it('tells handleErrors which call was answered', async () => {
+    const seen: unknown[] = [];
+    class Watching extends Network {
+      override handleErrors(body: string, status: number, request?: unknown) {
+        seen.push(request);
+        return super.handleErrors(body);
+      }
+    }
+    answer('{}', 400);
+    await assert.rejects(
+      new Watching().fetch('https://api.network.test/post', { method: 'post', body: 'x' })
+    );
+    assert.deepEqual(seen, [
+      { url: 'https://api.network.test/post', method: 'POST', body: 'x' },
+    ]);
+  });
+
   it('resends an OAuth token request, which publishes nothing', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     for (const body of [
@@ -556,6 +585,8 @@ describe('resending a failed request', () => {
     const now = Date.parse('2026-12-09T10:00:00Z');
     assert.equal(retryWait('0', now), 0);
     assert.equal(retryWait('7', now), 7000);
+    assert.equal(retryWait('1.5', now), 1500);
+    assert.equal(retryWait('0.25', now), 250);
     assert.equal(retryWait('Wed, 09 Dec 2026 10:00:20 GMT', now), 20000);
     assert.equal(retryWait('Wed, 09 Dec 2026 09:00:00 GMT', now), 0);
     assert.equal(retryWait(null, now), 5000);

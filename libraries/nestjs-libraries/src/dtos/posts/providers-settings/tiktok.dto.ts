@@ -60,18 +60,25 @@ export class TikTokLocation {
 
 // Written by the composer, which can measure the attached video, when it runs
 // longer than the account's max_video_post_duration_sec (creator_info): the
-// seconds of each, rounded up. The server can read neither, so /posts/valid
-// refuses the post on the composer's word instead of TikTok refusing it at
-// publish time. Like pq_notify, a composer setting: not part of TikTokDto,
-// and absent from posts made through the API or by an agent.
+// seconds of each, rounded up, and the video it measured. The server can read
+// neither, so /posts/valid refuses the post on the composer's word instead of
+// TikTok refusing it at publish time. Only for that video: an edit through
+// the API or an agent that replaces the media is not judged by a measurement
+// of the old one. Like pq_notify, a composer setting: not part of TikTokDto.
 export const TIKTOK_VIDEO_TOO_LONG_SETTING = 'pq_video_too_long';
-export const tiktokVideoTooLong = (settings: any): string | undefined => {
+export const tiktokVideoTooLong = (
+  settings: any,
+  media: { path?: string }[] = []
+): string | undefined => {
   const measured = settings?.[TIKTOK_VIDEO_TOO_LONG_SETTING];
   if (
     settings?.content_posting_method === 'UPLOAD' ||
     !(measured?.duration > 0) ||
     !(measured?.max > 0) ||
-    measured.duration <= measured.max
+    measured.duration <= measured.max ||
+    media.length !== 1 ||
+    !measured.path ||
+    media[0]?.path !== measured.path
   ) {
     return undefined;
   }

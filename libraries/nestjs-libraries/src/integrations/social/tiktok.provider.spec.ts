@@ -1069,7 +1069,9 @@ describe('TikTok post statistics', () => {
 
 describe('TikTok video longer than the account may post', () => {
   const video = [{ path: 'https://cdn.test/clip.mp4' }];
-  const tooLong = { pq_video_too_long: { duration: 75, max: 60 } };
+  const tooLong = {
+    pq_video_too_long: { duration: 75, max: 60, path: 'https://cdn.test/clip.mp4' },
+  };
 
   for (const [name, provider] of tiles) {
     it(`${name}: is refused before scheduling, as the composer measured it`, async () => {
@@ -1088,7 +1090,18 @@ describe('TikTok video longer than the account may post', () => {
       assert.equal(
         await provider.checkValidity([video], {
           content_posting_method: 'DIRECT_POST',
-          pq_video_too_long: { duration: 60, max: 60 },
+          pq_video_too_long: { duration: 60, max: 60, path: 'https://cdn.test/clip.mp4' },
+        }),
+        true
+      );
+    });
+
+    it(`${name}: does not judge a new video by the old one's measurement`, async () => {
+      // an API or agent edit that replaced the media keeps the old setting
+      assert.equal(
+        await provider.checkValidity([[{ path: 'https://cdn.test/shorter.mp4' }]], {
+          content_posting_method: 'DIRECT_POST',
+          ...tooLong,
         }),
         true
       );
