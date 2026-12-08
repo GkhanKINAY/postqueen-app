@@ -208,7 +208,7 @@ export class OpenaiService {
   /**
    * An OpenAI client whose every call is charged to the organization by the
    * tokens it used, keyed by the response id so a call is charged once. For a
-   * caller that runs the SDK itself: CopilotKit's `/copilot/chat` adapter.
+   * caller that runs the SDK itself, such as a CopilotKit adapter.
    */
   meteredClient(organizationId: string, action: string) {
     return new OpenAI({

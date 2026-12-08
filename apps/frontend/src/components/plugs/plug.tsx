@@ -20,14 +20,12 @@ import {
   useFormContext,
 } from 'react-hook-form';
 import { Input } from '@gitroom/react/form/input';
-import { CopilotTextarea } from '@copilotkit/react-textarea';
 import clsx from 'clsx';
 import { string, object } from 'yup';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { Slider } from '@gitroom/react/form/slider';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
-import { useAiAvailable } from '@gitroom/frontend/components/layout/user.context';
 import { PlugsDetailGhost } from '@gitroom/frontend/components/layout/loading';
 import { channelListSubtitle } from '@gitroom/frontend/components/channels/channel-handle';
 import { useViewport } from '@gitroom/frontend/components/layout/use.viewport';
@@ -51,18 +49,13 @@ export const TextArea: FC<{
   const form = useFormContext();
   const { onChange, onBlur, ...all } = form.register(props.name);
   const value = form.watch(props.name);
-  const aiOk = useAiAvailable();
-  // The two height classes have to be `!important`, the way `autopost.tsx` and
-  // `signatures.component.tsx` already mark theirs.
-  //
-  // `CopilotTextarea` renders a Slate `Editable`, and while a placeholder is
-  // showing — which is exactly the state this dialog opens in — Slate measures
-  // that placeholder and writes its height back as an *inline*
-  // `style.minHeight` (`placeHolderResizeHandler` in slate-react). An inline
-  // declaration beats any stylesheet rule that is not important, so a plain
-  // `min-h-*` lost: the field painted at 110px on first render, then collapsed
-  // to one line the moment the measurement landed. That flash-then-shrink was
-  // the bug, and the field was too short to write a post in afterwards.
+  // A plain textarea. The CopilotTextarea that was here offered AI help
+  // (suggestions as you type, Cmd+K to edit) that sends nothing since
+  // CopilotKit 1.72: both are stubbed out upstream. Its
+  // height classes stay important, the way `autopost.tsx` and
+  // `signatures.component.tsx` mark theirs: they were made so against the
+  // inline min-height Slate wrote under that editor, and `plug.spec.ts`
+  // guards them should a rich editor come back.
   const fieldClass = clsx(
     '!min-h-[110px] !max-h-[180px] w-full min-w-0 resize-none border-0 !bg-transparent p-[10px_12px] text-[14px] leading-[1.55] text-pqText outline-none overflow-x-hidden break-words placeholder:text-pqSoft'
   );
@@ -73,40 +66,19 @@ export const TextArea: FC<{
       )}
       <textarea className="hidden" {...all}></textarea>
       <div className="min-w-0 overflow-hidden rounded-[10px] bg-pqTableHeader shadow-[inset_0_0_0_1px_var(--border)] focus-within:shadow-[inset_0_0_0_1px_var(--brand)]">
-        {aiOk ? (
-          <CopilotTextarea
-            disableBranding={true}
-            placeholder={props.placeHolder}
-            value={value}
-            className={fieldClass}
-            onChange={(e) => {
-              onChange({
-                target: {
-                  name: props.name,
-                  value: e.target.value,
-                },
-              });
-            }}
-            autosuggestionsConfig={{
-              textareaPurpose: `Assist me in writing social media posts.`,
-              chatApiConfigs: {},
-            }}
-          />
-        ) : (
-          <textarea
-            placeholder={props.placeHolder}
-            value={value}
-            className={fieldClass}
-            onChange={(e) => {
-              onChange({
-                target: {
-                  name: props.name,
-                  value: e.target.value,
-                },
-              });
-            }}
-          />
-        )}
+        <textarea
+          placeholder={props.placeHolder}
+          value={value}
+          className={fieldClass}
+          onChange={(e) => {
+            onChange({
+              target: {
+                name: props.name,
+                value: e.target.value,
+              },
+            });
+          }}
+        />
       </div>
       <div className="text-[12px] text-pqWarn">
         {form?.formState?.errors?.[props.name]?.message as string}

@@ -8,7 +8,6 @@ import {
   Delete,
   Req,
   Res,
-  Query,
   Param,
   Body,
   HttpException,
@@ -16,12 +15,10 @@ import {
 import {
   CopilotRuntime,
   OpenAIAdapter,
-  copilotRuntimeNodeHttpEndpoint,
   copilotRuntimeNestEndpoint,
 } from '@copilotkit/runtime';
 import { GetOrgFromRequest } from '@gitroom/nestjs-libraries/user/org.from.request';
 import { Organization } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
-import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
 import { MastraAgent } from '@ag-ui/mastra';
 import { MastraService } from '@gitroom/nestjs-libraries/chat/mastra.service';
 import {
@@ -35,28 +32,7 @@ import { Request, Response } from 'express';
 import { RequestContext } from '@mastra/core/di';
 import { CheckPolicies } from '@gitroom/backend/services/auth/permissions/permissions.ability';
 import { AuthorizationActions, Sections } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
-import { OpenaiService } from '@gitroom/nestjs-libraries/openai/openai.service';
 import { CopilotCreditsService } from '@gitroom/nestjs-libraries/chat/copilot.credits.service';
-
-// An agent of the record the runtime takes (its `agents` may also be a
-// factory or a promise of that record).
-type RuntimeAgent = Awaited<
-  Exclude<
-    NonNullable<ConstructorParameters<typeof CopilotRuntime>[0]>['agents'],
-    ((...args: never[]) => unknown) | undefined
-  >
->[string];
-
-// `@copilotkit/runtime/v2` ships no root type entry the backend's
-// `moduleResolution: node` can see (see mastra.thread.runner.ts), so the
-// runtime's own BuiltInAgent comes in through `require`.
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const { BuiltInAgent } = require('@copilotkit/runtime/v2') as {
-  BuiltInAgent: new (config: {
-    model: ReturnType<OpenAIAdapter['getLanguageModel']>;
-    providerOptions?: Record<string, Record<string, string>>;
-  }) => RuntimeAgent;
-};
 
 export type ChannelsContext = {
   organization: string;
@@ -71,10 +47,8 @@ export type ChannelsContext = {
 @Controller('/copilot')
 export class CopilotController {
   constructor(
-    private _subscriptionService: SubscriptionService,
     private _mastraService: MastraService,
-    private _copilotCreditsService: CopilotCreditsService,
-    private _openaiService: OpenaiService
+    private _copilotCreditsService: CopilotCreditsService
   ) {}
 
   /**
@@ -132,63 +106,6 @@ export class CopilotController {
     return messages.filter(
       (m, index) => m?.role === 'user' || index >= lastUser
     );
-  }
-  // The only route in this controller that carried no policy, so a FREE org
-  // got a working OpenAI runtime and we got the bill. Added together with the
-  // tier condition on the three <CopilotKit> mounts: CopilotKit talks GraphQL
-  // through its own urql client, which does not go through the customFetch
-  // wrapper that turns a 402 into the Payment Required dialog, so a 402 here
-  // surfaces as an unhandled CombinedError. Nobody who cannot pass this should
-  // be mounting the provider in the first place. An empty credits balance is
-  // a 402 too, but only on the calls that run a model (see `assertRun`), so
-  // the provider still mounts and the textarea simply gets no answer.
-  @Post('/chat')
-  @CheckPolicies([AuthorizationActions.Create, Sections.AI])
-  async chatAgent(
-    @Req() req: Request,
-    @Res() res: Response,
-    @GetOrgFromRequest() organization: Organization
-  ) {
-    if (
-      process.env.OPENAI_API_KEY === undefined ||
-      process.env.OPENAI_API_KEY === ''
-    ) {
-      Logger.warn('OpenAI API key not set, chat functionality will not work');
-      res.status(HttpStatus.SERVICE_UNAVAILABLE).json({
-        msg: 'AI features are not configured on this installation.',
-      });
-      return;
-    }
-
-    await this._copilotCreditsService.assertRun(organization.id, req?.body);
-
-    // Its own client, so every call is charged by the tokens it used.
-    const serviceAdapter = new OpenAIAdapter({
-      model: 'gpt-6.2-sol',
-      openai: this._openaiService.meteredClient(
-        organization.id,
-        'copilot_chat'
-      ),
-    });
-    const copilotRuntimeHandler = copilotRuntimeNodeHttpEndpoint({
-      endpoint: '/copilot/chat',
-      // The default agent the runtime would build from the adapter, built
-      // here to ask for low reasoning effort: gpt-6.2-sol reasons by default,
-      // which gpt-4.1 never did.
-      runtime: new CopilotRuntime({
-        agents: {
-          default: new BuiltInAgent({
-            model: serviceAdapter.getLanguageModel(),
-            providerOptions: { openai: { reasoningEffort: 'low' } },
-          }),
-        },
-      }),
-      serviceAdapter,
-      cors: this.runtimeCors(),
-    });
-
-    this.streamUnbuffered(res);
-    return copilotRuntimeHandler(req, res);
   }
 
   // The runtime streams its reply as server-sent events. nginx (prod,
@@ -298,36 +215,6 @@ export class CopilotController {
 
     this.streamUnbuffered(res);
     return copilotRuntimeHandler(req, res);
-  }
-
-  @Get('/credits')
-  calculateCredits(
-    @GetOrgFromRequest() organization: Organization,
-    @Query('type') type: 'ai_images' | 'ai_videos'
-  ) {
-    return this._subscriptionService.checkCredits(
-      organization,
-      type || 'ai_images'
-    );
-  }
-
-  @Get('/:thread/list')
-  @CheckPolicies([AuthorizationActions.Create, Sections.AI])
-  async getMessagesList(
-    @GetOrgFromRequest() organization: Organization,
-    @Param('thread') threadId: string
-  ): Promise<any> {
-    const mastra = await this._mastraService.mastra();
-    const memory = await mastra.getAgent('postqueen').getMemory();
-    try {
-      return await memory.recall({
-        resourceId: organization.id,
-        threadId,
-      });
-    } catch (err) {
-      Logger.warn(`Could not recall messages for thread ${threadId}: ${err}`);
-      return { messages: [] };
-    }
   }
 
   // The UI state that lives beside a thread's transcript (selected channels,

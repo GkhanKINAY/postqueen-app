@@ -83,10 +83,7 @@ describe('Copilot and credits', () => {
         },
       } as any)
     );
-  const make = () =>
-    new CopilotController({}, {}, copilotCredits(), {
-      meteredClient: () => ({}),
-    });
+  const make = () => new CopilotController({}, copilotCredits());
   const response = () => {
     const written: unknown[] = [];
     return {
@@ -100,25 +97,23 @@ describe('Copilot and credits', () => {
   const org = { id: 'org-1' };
   const run = { body: { method: 'agent/run', body: { messages: [] } } };
 
-  for (const route of ['chatAgent', 'agent']) {
-    it(`${route}: refuses a run at an empty balance with a 402, before anything streams`, async () => {
-      const res = response();
-      await assert.rejects(make()[route](run, res, org), (err) => {
-        assert.ok(err instanceof HttpException);
-        assert.equal(err.getStatus(), 402);
-        assert.deepEqual(err.getResponse(), {
-          statusCode: 402,
-          message: 'Not enough credits: this costs 0.01 and the balance is 0.',
-          code: 'insufficient_credits',
-          required: 0.01,
-          balance: 0,
-        });
-        return true;
+  it('refuses a run at an empty balance with a 402, before anything streams', async () => {
+    const res = response();
+    await assert.rejects(make().agent(run, res, org), (err) => {
+      assert.ok(err instanceof HttpException);
+      assert.equal(err.getStatus(), 402);
+      assert.deepEqual(err.getResponse(), {
+        statusCode: 402,
+        message: 'Not enough credits: this costs 0.01 and the balance is 0.',
+        code: 'insufficient_credits',
+        required: 0.01,
+        balance: 0,
       });
-      assert.deepEqual(res.written, []);
-      assert.deepEqual(checks, ['org-1']);
+      return true;
     });
-  }
+    assert.deepEqual(res.written, []);
+    assert.deepEqual(checks, ['org-1']);
+  });
 
   it('checks only the methods that run a model', async () => {
     for (const method of ['info', 'agent/connect', 'agent/stop', undefined]) {
@@ -167,28 +162,12 @@ describe('Copilot and credits', () => {
     assert.deepEqual(checks, []);
   });
 
-  it('charges /copilot/chat through its own metered client', () => {
-    const chat = route("@Post('/chat')");
-    assert.match(
-      chat,
-      /await this\._copilotCreditsService\.assertRun\(organization\.id, req\?\.body\);/
-    );
-    assert.match(
-      controller.slice(controller.indexOf("@Post('/chat')")),
-      /openai: this\._openaiService\.meteredClient\(\s*organization\.id,\s*'copilot_chat'\s*\)/
-    );
-  });
-
-  it('runs /copilot/chat on the default agent the adapter makes, at low reasoning effort', () => {
-    const chat = controller.slice(
-      controller.indexOf("@Post('/chat')"),
-      controller.indexOf("@Post('/agent')")
-    );
-    assert.match(
-      chat,
-      /default: new BuiltInAgent\(\{\s*model: serviceAdapter\.getLanguageModel\(\),\s*providerOptions: \{ openai: \{ reasoningEffort: 'low' \} \},\s*\}\)/
-    );
-    assert.match(chat, /\n\s*serviceAdapter,\n/);
+  // The CopilotKit textarea that was its only caller sends nothing since
+  // 1.72, and the routes nothing calls are gone with it.
+  it('serves no /chat, /credits or /:thread/list route', () => {
+    assert.doesNotMatch(controller, /@Post\('\/chat'\)/);
+    assert.doesNotMatch(controller, /@Get\('\/credits'\)/);
+    assert.doesNotMatch(controller, /@Get\('\/:thread\/list'\)/);
   });
 });
 
