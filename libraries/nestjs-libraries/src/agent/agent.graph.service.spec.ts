@@ -233,6 +233,48 @@ describe('The AI post generator and credits', { skip: !canLoadService }, () => {
   });
 });
 
+// Categories, topics and hooks come from the popular posts table, which can
+// be empty (a new install has no rows). The model is not asked to pick one
+// of no categories then; the run goes on without them.
+describe('The AI post generator without popular posts', { skip: !canLoadService }, () => {
+  const emptyPosts = () => {
+    const asked: string[] = [];
+    return {
+      asked,
+      posts: {
+        async findAllExistingCategories() {
+          asked.push('categories');
+          return [];
+        },
+        async findAllExistingTopicsOfCategory() {
+          asked.push('topics');
+          return [];
+        },
+        async findPopularPosts() {
+          asked.push('popular');
+          return [];
+        },
+      },
+    };
+  };
+
+  it('skips the category, topic and popular posts steps', async () => {
+    const { asked, posts } = emptyPosts();
+    const generator = new AgentGraphService(posts, {}, credits);
+    const state = { fresearch: 'research', orgId: 'org-1' };
+    const { category } = await generator.findCategories(state);
+    assert.equal(category, null);
+    assert.deepEqual(await generator.findTopic({ ...state, category }), {
+      topic: null,
+    });
+    assert.deepEqual(
+      await generator.findPopularPosts({ ...state, category }),
+      { popularPosts: [] }
+    );
+    assert.deepEqual(asked, ['categories']);
+  });
+});
+
 // Strict structured outputs refuse a schema with a property left out of
 // `required` or a length bound on a string, so a field the model may leave
 // empty is nullable and a length is checked in code. Converted the way each
