@@ -2383,6 +2383,10 @@ describe('a plan change', () => {
     subs = [on('GROWTH', 'MONTHLY', { ...cancelled, status: 'trialing' })];
     await upgrade();
     assert.equal(updates().find((b) => b.items).cancel_at_period_end, false);
+    assert.equal(
+      updates().filter((b) => 'cancel_at_period_end' in b).length,
+      1,
+    );
   });
 
   it('sets a cancellation again when the downgrade it was lifted for fails', async (t) => {
@@ -4041,6 +4045,9 @@ describe('a founding fee paid on the invoice page', () => {
     await paid(invoice({ status: 'open' }));
     await paid(invoice({}, { lifetime_charge: '' }));
     await paid(invoice({}, { service: 'redsim' }));
+    // Opened for another organization than the one holding its customer.
+    await paid(invoice({}, { organizationId: 'org2' }));
+    await paid(invoice({ customer: 'cus_other' }));
 
     assert.equal(called('createUsedCode').length, 0);
     assert.equal(await subscriptions.isFoundingFeeUnpaid('org1'), true);

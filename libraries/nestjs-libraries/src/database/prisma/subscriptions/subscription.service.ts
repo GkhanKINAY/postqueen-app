@@ -989,8 +989,9 @@ export class SubscriptionService {
    * organization off from its Stripe customer, and left a Stripe plan with
    * no customer behind it. Written by organization now, with `paymentId`
    * left as it is. Like a store plan (`createOrUpdateSubscriptionByOrg`), it
-   * does not replace a founding membership or a plan another provider bills:
-   * the customer would go on paying for the one it replaced.
+   * does not replace a founding membership or a plan another provider owns:
+   * a customer would go on paying for the one it replaced. That includes a
+   * grant made before, which is a `stripe` row until it is moved.
    */
   addSubscription(orgId: string, subscription: any) {
     return this.createOrUpdateSubscriptionByOrg(

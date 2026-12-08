@@ -266,18 +266,21 @@ const switchesToYearly = (from: Stripe.Price, to: Stripe.Price) =>
   from.recurring?.interval === 'month' && to.recurring?.interval === 'year';
 
 /**
- * The discounts a monthly subscription keeps when it moves onto a yearly
- * price. A coupon counted in months comes off the whole year's invoice: the
- * retention offer (half off for three months, monthly plans only, see
- * `checkDiscount`) taken and then followed by a switch to yearly billed the
- * entire year at half price, and an admin coupon or a one-off does the same.
- * Only a coupon that never ends goes on with the plan, as when a late payment
- * resubscribes (`resubscribeOnLatePayment`). Kept by discount id, so nothing
- * starts its duration again. One whose coupon was not expanded cannot be
- * told apart, and goes.
+ * The `discounts` a monthly subscription is given when it moves onto a
+ * yearly price, or undefined when it keeps every one it has. A coupon
+ * counted in months comes off the whole year's invoice: the retention offer
+ * (half off for three months, monthly plans only, see `checkDiscount`) taken
+ * and then followed by a switch to yearly billed the entire year at half
+ * price, and an admin coupon or a one-off does the same. Only a coupon that
+ * never ends goes on with the plan, as when a late payment resubscribes
+ * (`resubscribeOnLatePayment`). Kept by discount id, so nothing starts its
+ * duration again; with none kept it is '', which Stripe reads as no discount
+ * (an empty list would inherit the customer's). One whose coupon was not
+ * expanded cannot be told apart, and goes.
  */
-const discountsKeptOnYearly = (subscription: Stripe.Subscription) =>
-  (subscription.discounts || [])
+const discountsOnYearly = (subscription: Stripe.Subscription) => {
+  const all = subscription.discounts || [];
+  const kept = all
     .filter(
       (discount): discount is Stripe.Discount =>
         typeof discount !== 'string' &&
@@ -285,6 +288,11 @@ const discountsKeptOnYearly = (subscription: Stripe.Subscription) =>
         discount.source.coupon?.duration === 'forever'
     )
     .map((discount) => ({ discount: discount.id }));
+  if (kept.length === all.length) {
+    return undefined;
+  }
+  return kept.length ? kept : ('' as const);
+};
 
 @PaymentProvider({ provider: STRIPE_PROVIDER })
 export class StripeService extends PaymentProviderAbstract {
@@ -2140,7 +2148,7 @@ export class StripeService extends PaymentProviderAbstract {
           customer,
           status: 'all',
           // The coupons, to tell which discounts a switch to yearly keeps
-          // (`discountsKeptOnYearly`).
+          // (`discountsOnYearly`).
           expand: ['data.discounts.source.coupon'],
         })
       ).data.filter((f) => f.status === 'active' || f.status === 'trialing'),
@@ -2172,17 +2180,15 @@ export class StripeService extends PaymentProviderAbstract {
       // A switch to yearly ends a monthly-only discount before the year is
       // charged (see `subscribe`), so the preview leaves it out as well:
       // shown at half price, the year was billed in full.
-      const kept =
+      const yearly =
         current && item && switchesToYearly(item.price, findPrice!)
-          ? discountsKeptOnYearly(current)
+          ? discountsOnYearly(current)
           : undefined;
       const price = await stripe.invoices.createPreview({
         customer,
         subscription: current?.id,
         automatic_tax: { enabled: true },
-        ...(kept && (current?.discounts || []).length > kept.length
-          ? { discounts: kept.length ? kept : '' }
-          : {}),
+        ...(yearly !== undefined ? { discounts: yearly } : {}),
         subscription_details: {
           // The same behaviour as the upgrade itself (the
           // `subscriptions.update` further down), so the "Pay Today" figure on
@@ -3502,7 +3508,7 @@ export class StripeService extends PaymentProviderAbstract {
           customer,
           status: 'all',
           // The coupons, to tell which discounts a switch to yearly keeps
-          // (`discountsKeptOnYearly`).
+          // (`discountsOnYearly`).
           expand: ['data.discounts.source.coupon'],
         })
       ).data.filter((f) => f.status === 'active' || f.status === 'trialing'),
@@ -3551,11 +3557,10 @@ export class StripeService extends PaymentProviderAbstract {
           : current.schedule?.id;
 
       // A switch from monthly to yearly keeps only the discounts that never
-      // end (`discountsKeptOnYearly`); any other change keeps them all.
-      const toYearly = switchesToYearly(item.price, findPrice!);
-      const kept = discountsKeptOnYearly(current);
-      const dropsDiscounts =
-        toYearly && (current.discounts || []).length > kept.length;
+      // end (`discountsOnYearly`); any other change keeps them all.
+      const yearly = switchesToYearly(item.price, findPrice!)
+        ? discountsOnYearly(current)
+        : undefined;
 
       // Choosing a plan means keeping one, so a pending cancellation is
       // lifted, but only by a change that goes through. It used to be lifted
@@ -3607,8 +3612,7 @@ export class StripeService extends PaymentProviderAbstract {
               items: [{ price: findPrice!.id, quantity: 1 }],
               proration_behavior: 'none',
               automatic_tax: { enabled: true },
-              // Left empty, a phase inherits the customer's discount; '' is none.
-              discounts: toYearly ? (kept.length ? kept : '') : discounts,
+              discounts: yearly ?? discounts,
               // Carried as it is, in case the phase sets the metadata whole.
               metadata: {
                 ...metadata,
@@ -3657,10 +3661,8 @@ export class StripeService extends PaymentProviderAbstract {
       // declined, the month runs on without them: put back, a repeating
       // coupon would start its whole duration again. A failure here stops
       // the change rather than bill the year at a monthly discount.
-      if (dropsDiscounts) {
-        await stripe.subscriptions.update(current.id, {
-          discounts: kept.length ? kept : '',
-        });
+      if (yearly !== undefined) {
+        await stripe.subscriptions.update(current.id, { discounts: yearly });
       }
 
       // An upgrade is applied only once it is paid. With the default
@@ -3698,16 +3700,17 @@ export class StripeService extends PaymentProviderAbstract {
       // Bookkeeping after the change: the webhook grants from the price, so a
       // failure here must not report a paid upgrade as a failed one. A paid
       // upgrade lifts a pending cancellation here, now that it went through.
+      const liftsCancel = change === 'upgrade' && cancelling;
       try {
         await stripe.subscriptions.update(current.id, {
           automatic_tax: { enabled: true },
-          ...(cancelling ? { cancel_at_period_end: false } : {}),
+          ...(liftsCancel ? { cancel_at_period_end: false } : {}),
           metadata,
         });
       } catch (err) {
         Logger.warn(
           `[stripe] plan change on ${current.id} applied, metadata${
-            cancelling ? ' and the lifted cancellation' : ''
+            liftsCancel ? ' and the lifted cancellation' : ''
           } not written: ${(err as Error)?.message || err}`
         );
       }
@@ -4998,9 +5001,9 @@ export class StripeService extends PaymentProviderAbstract {
    * Only a customer Stripe has sold a subscription to is judged: a plan an
    * admin granted (`/add-subscription`) has no Stripe subscription behind it
    * at all, and must not be taken away here. One granted now is a `manual`
-   * row and is not listed; one granted before is a `stripe` row whose
-   * `paymentId` is the admin's user id, not a customer. One customer failing
-   * to load does not stop the rest.
+   * row and is not listed; one granted before is a `stripe` row on an
+   * organization whose `paymentId` is the admin's user id, not a customer.
+   * One customer failing to load does not stop the rest.
    */
   async reconcileSubscriptions() {
     const result = { checked: 0, revoked: 0, failed: 0 };
@@ -5949,16 +5952,24 @@ export class StripeService extends PaymentProviderAbstract {
    * The fee stayed owed, and the hourly settle charged the card again
    * (`captureFoundingLifetimeIfDue` opens a new invoice once the open one is
    * gone). The same codes are written here, once each: the charge path, and
-   * a redelivered event, look for them first.
+   * a redelivered event, look for them first. Like every handler of an
+   * untagged event (see `processWebhook`), only for the organization that
+   * holds the invoice's customer, and the one the invoice was opened for.
    */
   private async recordFoundingFeePaid(invoice: Stripe.Invoice) {
     const organizationId = invoice.metadata?.organizationId;
+    const customer = invoice.customer as string | null;
     if (
       invoice.metadata?.lifetime_charge !== '1' ||
       invoice.metadata?.service !== SUBSCRIPTION_SERVICE_TAG ||
       !organizationId ||
+      !customer ||
       invoice.status !== 'paid'
     ) {
+      return;
+    }
+    const org = await this._organizationService.getOrgByCustomerId(customer);
+    if (org?.id !== organizationId) {
       return;
     }
     const codes = [

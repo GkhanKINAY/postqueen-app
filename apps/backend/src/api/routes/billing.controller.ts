@@ -585,14 +585,18 @@ export class BillingController {
     }
 
     // Nothing is written over a founding membership or a plan a provider
-    // bills (see `addSubscription`): said, rather than answered as granted.
+    // owns (see `addSubscription`): said, rather than answered as granted.
     const granted = await this._subscriptionService.addSubscription(
       org.id,
       body.subscription
     );
     if (!granted || !('organizationId' in granted)) {
       throw new HttpException(
-        'The plan was not granted. An organization with a founding membership or a plan a payment provider bills keeps it; any other reason is in the server log.',
+        {
+          success: false,
+          message:
+            'Not granted: the organization keeps its founding membership or its paid plan.',
+        },
         HttpStatus.CONFLICT
       );
     }
