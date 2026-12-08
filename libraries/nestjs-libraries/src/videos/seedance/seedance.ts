@@ -115,6 +115,9 @@ const settings = (
   };
 };
 
+/** Status reads in a row without an answer before the wait is given up. */
+const MAX_STATUS_MISSES = 5;
+
 @Video({
   identifier: 'seedance',
   title: 'Seedance 2.0 (Audio + Video)',
@@ -127,6 +130,8 @@ const settings = (
 })
 export class Seedance extends VideoAbstract<SeedanceParams> {
   override dto = SeedanceParams;
+  /** Between two reads of a task's status. */
+  statusPollMs = 10000;
 
   override async processAndValidate(
     customParams?: SeedanceParams,
@@ -200,21 +205,46 @@ export class Seedance extends VideoAbstract<SeedanceParams> {
     console.log('seedance taskId', taskId);
     let attempts = 0;
     const maxAttempts = 180; // ~30 minutes at 10s interval
+    // Reads of the status in a row that got no answer. EvoLink goes on
+    // rendering (and billing) the task through a dropped connection, a 5xx,
+    // a throttled read or a page that is not JSON, so one of those is not
+    // the video failing: only a run of them ends the wait, the way the
+    // uploader's status poll does.
+    let misses = 0;
     while (true) {
       if (attempts++ >= maxAttempts) {
         throw new Error('Video generation timed out');
       }
 
       console.log('waiting for video to be ready');
-      const data = await (
-        await fetch('https://api.evolink.ai/v1/tasks/' + taskId, {
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${process.env.EVOLINK_API_KEY}`,
-          },
-          signal: AbortSignal.timeout(30000),
-        })
-      ).json();
+      let data: any;
+      try {
+        const response = await fetch(
+          'https://api.evolink.ai/v1/tasks/' + taskId,
+          {
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${process.env.EVOLINK_API_KEY}`,
+            },
+            signal: AbortSignal.timeout(30000),
+          }
+        );
+        if (response.status >= 500 || response.status === 429) {
+          throw new Error(`EvoLink answered ${response.status}`);
+        }
+        data = await response.json();
+        misses = 0;
+      } catch (err) {
+        if (++misses >= MAX_STATUS_MISSES) {
+          throw new Error(
+            `Could not read the video's status from EvoLink ${MAX_STATUS_MISSES} times in a row: ${
+              (err as Error)?.message || err
+            }`
+          );
+        }
+        await timer(this.statusPollMs);
+        continue;
+      }
 
       if (data?.status === 'completed') {
         const videoUrl = data?.results || [];
@@ -232,7 +262,7 @@ export class Seedance extends VideoAbstract<SeedanceParams> {
         );
       }
 
-      await timer(10000);
+      await timer(this.statusPollMs);
     }
   }
 }
