@@ -332,6 +332,10 @@ describe('Copilot message length', () => {
       'utf8'
     );
     assert.match(textarea, /maxLength=\{COPILOT_MESSAGE_MAX_CHARS\}/);
+    // A paste the cap cuts says so.
+    assert.match(textarea, /onPaste=\{/);
+    assert.match(textarea, /t\(\s*'copilot_message_paste_cut'/);
+    assert.match(textarea, /"warning"/);
     assert.match(shared, /export const COPILOT_MESSAGE_MAX_CHARS = 20000;/);
     assert.match(
       shared,
