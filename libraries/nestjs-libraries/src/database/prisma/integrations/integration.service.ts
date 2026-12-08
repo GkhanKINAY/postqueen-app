@@ -1928,19 +1928,23 @@ export class IntegrationService implements OnModuleInit {
         );
 
         // A provider answers [] for a rate limit or an outage too (see the
-        // manual branch above), so an answer without a single point is not
-        // kept for the hour (the same "nothing" as the comparison above): the
-        // next view asks again instead of showing nothing until then.
-        if (loadAnalytics?.some((metric) => metric?.data?.length)) {
-          await ioRedis.set(
-            `integration:${org.id}:${integration}:${days}`,
-            JSON.stringify(analytics),
-            'EX',
-            !process.env.NODE_ENV || process.env.NODE_ENV === 'development'
-              ? 1
-              : 3600
-          );
-        }
+        // manual branch above), so an answer without a single point (the
+        // same "nothing" as the comparison above) is kept for five minutes,
+        // not the hour: soon enough to show the numbers once they are back,
+        // without asking the provider again on every view meanwhile.
+        const hasPoints = !!loadAnalytics?.some(
+          (metric) => metric?.data?.length
+        );
+        await ioRedis.set(
+          `integration:${org.id}:${integration}:${days}`,
+          JSON.stringify(analytics),
+          'EX',
+          !process.env.NODE_ENV || process.env.NODE_ENV === 'development'
+            ? 1
+            : hasPoints
+            ? 3600
+            : 300
+        );
         return analytics;
       } catch (e) {
         if (e instanceof RefreshToken) {

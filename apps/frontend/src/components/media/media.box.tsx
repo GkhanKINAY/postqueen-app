@@ -33,6 +33,7 @@ import { useAnchoredPopover } from '@gitroom/frontend/components/layout/use.anch
 import { NoChannelsArt } from '@gitroom/frontend/components/ui/no-channels-art';
 import { CloseIcon } from '@gitroom/frontend/components/ui/icons';
 import { Skeleton } from '@gitroom/react/ui/skeleton';
+import { EmptyState } from '@gitroom/react/ui/empty-state';
 import { Spinner } from '@gitroom/react/ui/spinner';
 import { createPortal } from 'react-dom';
 import { useViewport } from '@gitroom/frontend/components/layout/use.viewport';
@@ -315,9 +316,16 @@ export const MediaBox: FC<{
     return params.toString();
   }, [page, activeType, query]);
 
+  // `customFetch` resolves a 4xx/5xx, so without the check a failed request
+  // parsed as an answer with no files and read as an empty library or a
+  // search with no match (see use.integration.list.tsx).
   const loadMedia = useCallback(async () => {
     const params = new URLSearchParams(mediaParams);
-    return (await fetch(`/media?${params.toString()}`)).json();
+    const response = await fetch(`/media?${params.toString()}`);
+    if (!response.ok) {
+      throw new Error('Could not load media');
+    }
+    return response.json();
   }, [mediaParams, fetch]);
 
   // The key carries the page, kind and search, so without `keepPreviousData`
@@ -1094,10 +1102,35 @@ export const MediaBox: FC<{
     </label>
   );
 
+  // A failed request is not an empty library: the empty states wait for an
+  // answer, and the rows keepPreviousData still holds belong to another
+  // query, so the grid gives way to the error.
+  const showLoadError = !!error && !isLoading;
   const showEmptyState =
-    !isLoading && visibleMedia.length === 0 && uploads.length === 0;
+    !isLoading && !error && visibleMedia.length === 0 && uploads.length === 0;
   // An empty answer to a search says nothing about the library itself.
   const showNoMatches = showEmptyState && !!query;
+
+  // The search dialog's error state (search.posts.modal.tsx).
+  const loadError = (
+    <div role="status" data-pq="media-load-error">
+      <EmptyState
+        title={t('something_went_wrong', 'Something went wrong')}
+        action={
+          <button
+            type="button"
+            onClick={() => mutate()}
+            className={clsx(
+              'rounded-pqSm px-[14px] text-[13px] font-[500] text-pqText shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:bg-pqHover',
+              touch ? 'h-[44px]' : 'h-[34px]'
+            )}
+          >
+            {t('try_again', 'Try again')}
+          </button>
+        }
+      />
+    </div>
+  );
 
   const noMatches = (size: 'page' | 'picker') => (
     <div
@@ -1285,7 +1318,9 @@ export const MediaBox: FC<{
               </div>
             </div>
 
-              {showNoMatches ? (
+              {showLoadError ? (
+                loadError
+              ) : showNoMatches ? (
                 noMatches('page')
               ) : showEmptyState ? (
                 <div className="flex flex-col items-center gap-[14px] px-0 py-[48px] text-center">
@@ -1705,6 +1740,7 @@ export const MediaBox: FC<{
               ))}
             </div>
           )}
+          {showLoadError && loadError}
           {showNoMatches && noMatches('picker')}
           {showEmptyState && !showNoMatches && (
             <div className="flex flex-col items-center gap-[14px] py-[32px] text-center">
@@ -1740,7 +1776,7 @@ export const MediaBox: FC<{
                 onCancel={cancelUpload(upload.id)}
               />
             ))}
-            {visibleMedia.map((media) => {
+            {(showLoadError ? [] : visibleMedia).map((media) => {
               const alreadyOnPost = attachedIds.has(media.id);
               const selectionOrder = selected.findIndex(
                 (z) => z.id === media.id

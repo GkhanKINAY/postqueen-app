@@ -55,6 +55,7 @@ import { MissingReleaseModal } from '@gitroom/frontend/components/launches/missi
 import {
   canJustUpdateDate,
   dateChangeActionForDrop,
+  hourDropAt,
   isPastSlot,
   monthDropAt,
 } from '@gitroom/frontend/components/launches/calendar.drop';
@@ -1493,15 +1494,17 @@ export const CalendarColumn: FC<{
         const post = posts.find((p) => p.id === item.id);
 
         // Month cells arrive as endOf('day'); schedule at noon instead of
-        // 23:59, and never at a time today that has already passed.
-        const dropAt =
+        // 23:59, and never at a time today that has already passed. An hour
+        // cell keeps its time, except the current hour (see hourDropAt).
+        const landAt = () =>
           display === 'month'
             ? monthDropAt(
                 getDate,
                 newDayjs(),
                 post ? fromUtc(post.publishDate) : item.date
               )
-            : getDate;
+            : hourDropAt(getDate, newDayjs());
+        let dropAt = landAt();
         let action: 'schedule' | 'update' = dateChangeActionForDrop(
           post?.state || item.state
         );
@@ -1580,6 +1583,14 @@ export const CalendarColumn: FC<{
             return;
           }
           action = whatToDo;
+
+          // The choice can take a while: the hour may have passed meanwhile,
+          // and the time worked out before it may now be behind us.
+          if (isPastSlot(getDate, newDayjs())) {
+            toaster.show(t('date_passed', 'Date passed'), 'warning');
+            return;
+          }
+          dropAt = landAt();
         }
 
         if (!item.interval) {
@@ -3194,6 +3205,8 @@ const DayHourSection: FC<{ hour: number; day: dayjs.Dayjs }> = memo(
           }
 
           const post = posts.find((p) => p.id === item.id);
+          // The hour's own time, except the current hour (see hourDropAt).
+          let dropAt = hourDropAt(getDate, newDayjs());
           let action: 'schedule' | 'update' = dateChangeActionForDrop(
             post?.state || item.state
           );
@@ -3219,7 +3232,7 @@ const DayHourSection: FC<{ hour: number; day: dayjs.Dayjs }> = memo(
                     </div>
                     <div className="flex w-full gap-[10px]">
                       {/* As in the week drop: no `update` to a time already past. */}
-                      {canJustUpdateDate(post.state, getDate, newDayjs()) && (
+                      {canJustUpdateDate(post.state, dropAt, newDayjs()) && (
                         <div className="flex-1 flex">
                           <Button
                             type="button"
@@ -3259,10 +3272,17 @@ const DayHourSection: FC<{ hour: number; day: dayjs.Dayjs }> = memo(
               return;
             }
             action = whatToDo;
+
+            // As in the week drop: asked again once the choice is made.
+            if (isPastSlot(getDate, newDayjs())) {
+              toaster.show(t('date_passed', 'Date passed'), 'warning');
+              return;
+            }
+            dropAt = hourDropAt(getDate, newDayjs());
           }
 
           if (!item.interval) {
-            changeDate(item.id, getDate);
+            changeDate(item.id, dropAt);
           }
 
           // Same optimistic move / no failure branch as the month-week cell
@@ -3272,7 +3292,7 @@ const DayHourSection: FC<{ hour: number; day: dayjs.Dayjs }> = memo(
             ({ status } = await fetch(`/posts/${item.id}/date`, {
               method: 'PUT',
               body: JSON.stringify({
-                date: getDate.utc().format('YYYY-MM-DDTHH:mm:ss'),
+                date: dropAt.utc().format('YYYY-MM-DDTHH:mm:ss'),
                 action,
                 // Same opt-in as the week drop: a published post only gets
                 // here after "Reschedule the post" in the modal above, and
@@ -3298,7 +3318,7 @@ const DayHourSection: FC<{ hour: number; day: dayjs.Dayjs }> = memo(
               toaster.show(
                 t('scheduled_for_when', 'Scheduled for {when}').replace(
                   '{when}',
-                  formatShortWeekdayTime(getDate)
+                  formatShortWeekdayTime(dropAt)
                 ),
                 'success'
               );

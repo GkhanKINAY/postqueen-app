@@ -1,4 +1,11 @@
-import { IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import {
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  MaxLength,
+  Min,
+} from 'class-validator';
 import { Transform } from 'class-transformer';
 
 /** The kinds of file the media library can be filtered to. */
@@ -12,8 +19,11 @@ export class GetMediaDto {
   @Transform(({ value }) => parseInt(value, 10))
   page?: number = 1;
 
+  // The library's search field takes as much (media.box.tsx), and so does
+  // the MCP media list (media.list.tool.ts).
   @IsOptional()
   @IsString()
+  @MaxLength(200)
   search?: string;
 
   /**

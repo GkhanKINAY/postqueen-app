@@ -154,6 +154,20 @@ describe('Media library search and kind', () => {
     assert.match(source, /\{isLoading && !data && \(/);
   });
 
+  it('tells a failed request from an empty library or an empty search', () => {
+    // customFetch resolves 4xx/5xx: without the check a failed request read
+    // as "Nothing here yet" or "No media matches your search".
+    assert.match(source, /const response = await fetch\(`\/media\?\$\{params\.toString\(\)\}`\);\n\s+if \(!response\.ok\) \{\n\s+throw new Error\('Could not load media'\);/);
+    assert.match(source, /const showEmptyState =\s*!isLoading &&\s*!error &&/);
+    assert.match(source, /const showLoadError = !!error && !isLoading;/);
+    // The error state, in both grids, with a retry; the picker's stale rows give way.
+    assert.match(source, /\{showLoadError \? \(\n\s+loadError\n\s+\) : showNoMatches \? \(/);
+    assert.match(source, /\{showLoadError && loadError\}/);
+    assert.match(source, /\(showLoadError \? \[\] : visibleMedia\)\.map/);
+    assert.match(source, /title=\{t\('something_went_wrong', 'Something went wrong'\)\}/);
+    assert.match(source, /onClick=\{\(\) => mutate\(\)\}[\s\S]{0,400}t\('try_again', 'Try again'\)/);
+  });
+
   it('ends the search when a file is uploaded, so the new file shows', () => {
     assert.match(source, /onUploadSuccess: async \(arr\) => \{[\s\S]{0,200}clearSearch\(\);\n\s+await mutate\(\);/);
   });
@@ -176,7 +190,7 @@ describe('Media library search and kind', () => {
     // An empty search answer is no "Nothing here yet", and waits for the
     // answer like the empty library does.
     assert.match(source, /const showNoMatches = showEmptyState && !!query;/);
-    assert.match(source, /\{showNoMatches \? \(\n\s+noMatches\('page'\)/);
+    assert.match(source, /: showNoMatches \? \(\n\s+noMatches\('page'\)/);
     assert.match(source, /\{showNoMatches && noMatches\('picker'\)\}/);
     assert.match(source, /\{showEmptyState && !showNoMatches && \(/);
   });

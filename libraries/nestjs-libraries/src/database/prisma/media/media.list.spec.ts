@@ -1,11 +1,20 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { hasExtension } from '../../../../../helpers/src/utils/has.extension.ts';
 import { GetMediaDto } from '../../../dtos/media/get.media.dto.ts';
 import { MediaRepository } from './media.repository.ts';
+
+const read = (path: string) =>
+  readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
+const tool = read('../../../chat/tools/media.list.tool.ts');
+const box = read(
+  '../../../../../../apps/frontend/src/components/media/media.box.tsx'
+);
 
 // The media library's own rules for a file's kind (media.box.tsx): what the
 // server filters by has to give the same files, or a filtered page holds
@@ -169,6 +178,20 @@ describe('GET /media query', () => {
     );
     assert.equal(bad.length, 1);
     assert.equal(bad[0].property, 'type');
+  });
+
+  it('takes a search as long as the library field and the MCP tool allow', async () => {
+    assert.deepEqual(
+      await validate(plainToInstance(GetMediaDto, { search: 'a'.repeat(200) })),
+      []
+    );
+    const tooLong = await validate(
+      plainToInstance(GetMediaDto, { search: 'a'.repeat(201) })
+    );
+    assert.equal(tooLong.length, 1);
+    assert.equal(tooLong[0].property, 'search');
+    assert.match(tool, /search: z\s*\.string\(\)\s*\.max\(200\)/);
+    assert.match(box, /data-pq="media-search"\s+value=\{search\}\s+maxLength=\{200\}/);
   });
 
   it('keeps the kind optional, so existing callers are unchanged', async () => {

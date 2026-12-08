@@ -19,6 +19,7 @@ This is also how to pick up files the user uploaded on the Media page of PostQue
       inputSchema: z.object({
         search: z
           .string()
+          .max(200)
           .optional()
           .describe('Filter by original filename (case-insensitive contains)'),
         page: z
