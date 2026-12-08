@@ -15,6 +15,7 @@ import {
   CreditPackId,
   CURRENT_CREDIT_PRICING,
   creditPricingOf,
+  oneTariffFrom,
   LIFETIME_GRANT_TIER,
   LIFETIME_PRICE,
   LIFETIME_RETENTION_PRICE,
@@ -741,6 +742,19 @@ export class StripeService extends PaymentProviderAbstract {
   }
 
   /**
+   * What the subscription is priced at each period, in dollars, before tax
+   * and discounts: Stripe's own price, which is what the customer pays. The
+   * catalog can say otherwise for a subscription made before a price change.
+   * Null when the item carries no flat amount.
+   */
+  private planAmountOf(subscription?: Stripe.Subscription) {
+    const item = subscription?.items?.data?.[0];
+    return typeof item?.price?.unit_amount === 'number'
+      ? (item.price.unit_amount * (item.quantity || 1)) / 100
+      : null;
+  }
+
+  /**
    * A price's tier and period, from its product's name and its interval
    * (`product` expanded); `metadata` is the fallback for a price that is not
    * one of ours.
@@ -865,9 +879,10 @@ export class StripeService extends PaymentProviderAbstract {
    *
    * A subscription stamped with `MONTHLY_CREDITS` gets them monthly. One sold
    * before the stamp keeps its year up front, including after a switch to
-   * yearly or an upgrade, unless `YEARLY_MONTHLY_CREDITS_FROM` (an ISO date)
-   * is set: then from its first year that starts on or after it. Production
-   * leaves it unset, so those never switch.
+   * yearly or an upgrade, until its first year that starts on or after
+   * `oneTariffFrom`, when everyone moves to the tariff new customers are on.
+   * A year already granted whole is never taken back. An earlier
+   * `YEARLY_MONTHLY_CREDITS_FROM` (an ISO date) brings that forward.
    */
   private creditMonth(subscription: Stripe.Subscription) {
     const item = subscription.items?.data?.[0];
@@ -882,7 +897,8 @@ export class StripeService extends PaymentProviderAbstract {
     const from = process.env.YEARLY_MONTHLY_CREDITS_FROM;
     if (
       subscription.metadata?.credits_schedule !== MONTHLY_CREDITS &&
-      !(from && start >= new Date(from))
+      !(from && start >= new Date(from)) &&
+      start < oneTariffFrom()
     ) {
       return undefined;
     }
@@ -2908,6 +2924,19 @@ export class StripeService extends PaymentProviderAbstract {
    * organization with no Stripe customer, like a founding member's local row,
    * or a subscription set to end: it will not charge again, whatever the
    * local `cancelAt` says.
+   *
+   * It also says what the plan costs as Stripe has it, because that, and not
+   * the catalog, is what the customer pays. A catalog price changed in place
+   * leaves every subscription made before the change on the old Stripe price
+   * (PRO yearly went 470 -> 396 that way), and the screens that read the
+   * catalog then quoted a price nobody was charged. `amount` is the plan's own
+   * price each period, before tax and discounts, so it compares with the
+   * catalog; `nextCharge` is what the next invoice will take, with VAT and
+   * any coupon, less any balance the customer has with Stripe, which is what
+   * "your first payment" really is. A preview Stripe refuses (no tax
+   * location yet) is null, never a guess. `tier` and `period` say which plan
+   * these are for: right after a plan change the screen may still hold the
+   * old answer, and must not show it on the new plan.
    */
   override async getRenewalDate(organizationId: string) {
     const customer = await this.getCustomerByOrganizationId(organizationId);
@@ -2919,15 +2948,36 @@ export class StripeService extends PaymentProviderAbstract {
       subscription.cancel_at_period_end ||
       subscription.cancel_at
     ) {
-      return { renewsAt: null, trialing: false };
+      return {
+        renewsAt: null,
+        trialing: false,
+        amount: null,
+        nextCharge: null,
+        tier: null,
+        period: null,
+      };
     }
     const trialing = subscription.status === 'trialing';
+    const item = subscription.items.data[0];
+    let nextCharge: number | null = null;
+    try {
+      const preview = await stripe.invoices.createPreview({
+        customer: customer!,
+        subscription: subscription.id,
+      });
+      nextCharge = preview.amount_due / 100;
+    } catch (err) {
+      /* no preview: the screens fall back to the plan's own price */
+    }
+    const { billing, period } = this.tierOfSubscription(subscription);
     return {
       renewsAt:
-        (trialing
-          ? subscription.trial_end
-          : subscription.items.data[0]?.current_period_end) || null,
+        (trialing ? subscription.trial_end : item?.current_period_end) || null,
       trialing,
+      amount: this.planAmountOf(subscription),
+      nextCharge,
+      tier: billing || null,
+      period: period || null,
     };
   }
 
@@ -5368,7 +5418,13 @@ export class StripeService extends PaymentProviderAbstract {
     const priceData = subscription
       ? pricing[subscription.subscriptionTier]
       : undefined;
-    const monthlyPrice = priceData?.month_price || 0;
+    // The ceiling for an amount-off coupon, which only a monthly plan takes:
+    // what Stripe charges it, like `planPrice` below.
+    const monthlyPrice =
+      (subscription?.period === 'MONTHLY'
+        ? this.planAmountOf(stripeSubscription)
+        : null) ??
+      (priceData?.month_price || 0);
 
     let nextPayment: number | null = null;
     if (stripeSubscription) {
@@ -5388,10 +5444,13 @@ export class StripeService extends PaymentProviderAbstract {
       period: subscription?.period || null,
       isLifetime: !!subscription?.isLifetime,
       monthlyPrice,
+      // Stripe's price for the subscription when there is one, the catalog's
+      // otherwise (a manual grant): see `planAmountOf`.
       planPrice:
-        subscription?.period === 'YEARLY'
+        this.planAmountOf(stripeSubscription) ??
+        (subscription?.period === 'YEARLY'
           ? priceData?.year_price || 0
-          : monthlyPrice,
+          : monthlyPrice),
       nextPayment,
       coupons,
       supported:

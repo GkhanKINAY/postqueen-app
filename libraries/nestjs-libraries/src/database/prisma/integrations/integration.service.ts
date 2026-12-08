@@ -2140,13 +2140,15 @@ export class IntegrationService implements OnModuleInit {
       },
       await this._creditsService.creditPricing(data.orgId)
     );
+    const key = `plug:${getAllInternalPlugs.methodName}:${getIntegration.id}:${data.post}`;
+    let charged = false;
     if (cost) {
       try {
-        await this._creditsService.spend(data.orgId, {
-          key: `plug:${getAllInternalPlugs.methodName}:${getIntegration.id}:${data.post}`,
+        ({ charged } = await this._creditsService.spend(data.orgId, {
+          key,
           amount: cost,
           action: 'plug',
-        });
+        }));
       } catch (err) {
         if (!(err instanceof HttpException && err.getStatus() === 402)) {
           throw err;
@@ -2160,12 +2162,22 @@ export class IntegrationService implements OnModuleInit {
     }
 
     // @ts-ignore
-    await getSocialIntegration?.[getAllInternalPlugs.methodName]?.(
+    const done = await getSocialIntegration?.[getAllInternalPlugs.methodName]?.(
       getIntegration,
       originalIntegration,
       data.post,
       data.information
     );
+
+    // A plug that answers false did nothing (the network refused it), so its
+    // charge goes back. Only a charge this run made, as in `withCredits`: a
+    // retry that found the key paid must not refund the attempt that paid
+    // it, which may have done the work.
+    if (done === false && charged) {
+      await this._creditsService
+        .refund(data.orgId, key)
+        .catch((err) => Logger.error(`Could not refund ${key}: ${err}`));
+    }
 
     return;
   }

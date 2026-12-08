@@ -34,6 +34,10 @@ process.env.STRIPE_PUBLISHABLE_KEY = 'pk_test_unit_never_valid';
 // The backend and the orchestrator pin it (see their main.ts); months are
 // counted in it.
 process.env.TZ = 'UTC';
+// What a subscription sold before v2 gets is tested as it stands before the
+// day everyone moves to today's list (`oneTariffFrom`), whatever today's date
+// is when this runs. The switch itself is tested where it is moved on purpose.
+process.env.ONE_TARIFF_FROM = '2999-01-01T00:00:00Z';
 let StripeService: typeof StripeServiceType;
 let SubscriptionService: typeof SubscriptionServiceType;
 before(async () => {
@@ -3176,6 +3180,7 @@ describe('yearly credits, a month at a time', () => {
   afterEach(() => {
     mock.timers.reset();
     delete process.env.YEARLY_MONTHLY_CREDITS_FROM;
+    process.env.ONE_TARIFF_FROM = '2999-01-01T00:00:00Z';
   });
 
   const price = (tier: string, interval: 'month' | 'year') =>
@@ -3329,7 +3334,7 @@ describe('yearly credits, a month at a time', () => {
     assert.equal(latest().amount, planCredits('PRO', 'MONTHLY'));
   });
 
-  it('keeps a subscription sold before with its year up front while YEARLY_MONTHLY_CREDITS_FROM is unset', async () => {
+  it('keeps a subscription sold before with its year up front until the switch, while YEARLY_MONTHLY_CREDITS_FROM is unset', async () => {
     subs = [running(month(0), month(12), 'PRO')];
     await paid('in_1');
     assert.equal(ledger[0].amount, planCredits('PRO', 'YEARLY'));
@@ -3365,6 +3370,26 @@ describe('yearly credits, a month at a time', () => {
     at(month(24) + HOUR);
     await paid('in_3');
     assert.equal(latest().amount, planCredits('PRO', 'MONTHLY'));
+  });
+
+  it("moves a subscription sold before to today's list and monthly credits from its first year that starts on or after the switch", async () => {
+    process.env.ONE_TARIFF_FROM = new Date(month(6)).toISOString();
+    subs = [running(month(0), month(12), 'PRO')];
+    await paid('in_1');
+    assert.equal(ledger[0].amount, planCredits('PRO', 'YEARLY'));
+    // past the switch, the year granted whole is neither taken back nor
+    // topped up to today's list
+    at(month(7) + HOUR);
+    assert.equal(await daily(), false);
+    assert.equal(ledger.length, 1);
+    // its next year comes a month at a time, on today's list
+    subs = [running(month(12), month(24), 'PRO')];
+    at(month(12) + HOUR);
+    await paid('in_2');
+    assert.equal(latest().amount, planCreditsOn('v2', 'PRO', 'MONTHLY'));
+    at(month(13) + HOUR);
+    assert.equal(await daily(), true);
+    assert.equal(latest().amount, planCreditsOn('v2', 'PRO', 'MONTHLY'));
   });
 
   it('keeps a subscription sold before on a year up front when it is upgraded, and at its next renewal', async () => {
@@ -3700,6 +3725,10 @@ describe('the next charge', () => {
     assert.deepEqual(await service().getRenewalDate('org1'), {
       renewsAt: 5_000,
       trialing: false,
+      amount: null,
+      nextCharge: null,
+      tier: 'PRO',
+      period: 'MONTHLY',
     });
   });
 
@@ -3715,6 +3744,10 @@ describe('the next charge', () => {
     assert.deepEqual(await service().getRenewalDate('org1'), {
       renewsAt: 3_000,
       trialing: true,
+      amount: null,
+      nextCharge: null,
+      tier: 'PRO',
+      period: 'MONTHLY',
     });
   });
 
@@ -3732,6 +3765,10 @@ describe('the next charge', () => {
     assert.deepEqual(await service().getRenewalDate('org1'), {
       renewsAt: 7_000,
       trialing: false,
+      amount: null,
+      nextCharge: null,
+      tier: 'PRO',
+      period: 'MONTHLY',
     });
   });
 
@@ -3745,12 +3782,20 @@ describe('the next charge', () => {
     assert.deepEqual(await service().getRenewalDate('org1'), {
       renewsAt: null,
       trialing: false,
+      amount: null,
+      nextCharge: null,
+      tier: null,
+      period: null,
     });
 
     subs = [sub('sub_cancel_at', 100, { cancel_at: 5_000, items: period(5_000) })];
     assert.deepEqual(await service().getRenewalDate('org1'), {
       renewsAt: null,
       trialing: false,
+      amount: null,
+      nextCharge: null,
+      tier: null,
+      period: null,
     });
   });
 
@@ -3759,6 +3804,10 @@ describe('the next charge', () => {
     assert.deepEqual(await service().getRenewalDate('org1'), {
       renewsAt: null,
       trialing: false,
+      amount: null,
+      nextCharge: null,
+      tier: null,
+      period: null,
     });
 
     orgCustomer = '';
@@ -3766,8 +3815,59 @@ describe('the next charge', () => {
     assert.deepEqual(await service().getRenewalDate('org1'), {
       renewsAt: null,
       trialing: false,
+      amount: null,
+      nextCharge: null,
+      tier: null,
+      period: null,
     });
     assert.equal(called('subscriptions.list').length, 0);
+  });
+  describe("what it costs, as Stripe has it", () => {
+    let saved: unknown;
+    before(() => {
+      saved = Object.getPrototypeOf(probe.invoices).createPreview;
+      fake(probe.invoices, {
+        createPreview: record('invoices.createPreview', () => ({
+          total: 60_280,
+          amount_due: 58_280,
+        })),
+      });
+    });
+    after(() => fake(probe.invoices, { createPreview: saved }));
+
+    it("is Stripe's price, not the catalog's, for a plan priced before a change", async () => {
+      // PRO yearly is 396 in the catalog; a subscription made before the
+      // change is still on Stripe's 470 price, and 470 is what it pays.
+      subs = [
+        sub('sub_old_pro', 100, {
+          items: {
+            data: [
+              {
+                price: {
+                  id: 'price_pro_year_470',
+                  product: { name: 'PRO' },
+                  recurring: { interval: 'year' },
+                  unit_amount: 47_000,
+                },
+                quantity: 1,
+                current_period_end: 5_000,
+              },
+            ],
+          } as any,
+        }),
+      ];
+
+      assert.deepEqual(await service().getRenewalDate('org1'), {
+        renewsAt: 5_000,
+        trialing: false,
+        amount: 470,
+        // what the invoice will take: the customer's Stripe balance is off it
+        nextCharge: 582.8,
+        tier: 'PRO',
+        period: 'YEARLY',
+      });
+      assert.equal(called('invoices.createPreview').length, 1);
+    });
   });
 });
 
