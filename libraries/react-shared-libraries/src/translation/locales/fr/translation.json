@@ -1111,5 +1111,6 @@
   "webhooks_admin_only": "Seul un administrateur de cet espace de travail peut ajouter, modifier ou tester des webhooks.",
   "integrations_admin_only": "Seul un administrateur de cet espace de travail peut ajouter ou supprimer des clés API. Vous pouvez toujours utiliser les services connectés dans l'éditeur et dans Médias.",
   "shortlink_admin_only": "Seul un administrateur de cet espace de travail peut modifier ce réglage.",
-  "team_removed_admin_rotate_key": "Membre retiré. Les administrateurs peuvent voir la clé API de l'espace de travail, pensez donc à la renouveler dans Paramètres, Clés API."
+  "team_removed_admin_rotate_key": "Membre retiré. Les administrateurs peuvent voir la clé API de l'espace de travail, pensez donc à la renouveler dans Paramètres, Clés API.",
+  "invite_for_other_email": "Cette invitation a été envoyée à une autre adresse e-mail. Connectez-vous avec cette adresse pour rejoindre l'espace de travail."
 }

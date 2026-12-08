@@ -129,6 +129,14 @@ export class OrganizationService {
       }
       return added;
     } catch (err) {
+      // The membership is written before the user's `inviteId`: when only
+      // that later write failed, the person joined, and the link stays used.
+      const member = await this._organizationRepository
+        .getMembership(invite.orgId, userId)
+        .catch(() => null);
+      if (member) {
+        return member;
+      }
       await ioRedis.del(key);
       if (err instanceof Error && err.message === 'EMAIL_ALREADY_IN_ORG') {
         throw new HttpException(

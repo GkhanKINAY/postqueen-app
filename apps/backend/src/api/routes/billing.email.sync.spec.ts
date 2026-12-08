@@ -43,6 +43,7 @@ process.env.STRIPE_SECRET_KEY = 'sk_test_unit_never_valid';
 process.env.STRIPE_PUBLISHABLE_KEY = 'pk_test_unit_never_valid';
 
 let StripeService: any;
+let PaymentService: any;
 let SettingsController: any;
 let UsersController: any;
 let customers: any;
@@ -55,6 +56,9 @@ before(async () => {
   }
   ({ StripeService } = await import(
     '@gitroom/nestjs-libraries/services/stripe.service'
+  ));
+  ({ PaymentService } = await import(
+    '@gitroom/nestjs-libraries/services/payment/payment.service'
   ));
   ({ SettingsController } = await import('./settings.controller.ts'));
   ({ UsersController } = await import('./users.controller.ts'));
@@ -194,7 +198,12 @@ describe('after ownership is transferred', { skip: !canLoad }, () => {
           owner: { id: 'owner', email: 'next.owner@example.com' },
         }),
       },
-      stripeService()
+      {},
+      // through the payment providers, as /user/switch and /user/email/confirm
+      new PaymentService(
+        { getProviders: () => [{ provider: stripeService() }] },
+        {}
+      )
     ).transferOwnership(
       { id: 'org-b' },
       { id: 'previous-owner' },

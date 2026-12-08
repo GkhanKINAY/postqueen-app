@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { isSameFrontendOrigin, isSessionWriteAllowed } from './same-origin.ts';
+import {
+  isSameFrontendOrigin,
+  isSessionWriteAllowed,
+  localToolOrigins,
+  requestOriginOf,
+} from './same-origin.ts';
 
 const FRONTEND = 'https://app.postqueen.ai';
 
@@ -195,5 +200,45 @@ describe('isSessionWriteAllowed', () => {
       ),
       false
     );
+  });
+});
+
+describe('requestOriginOf', () => {
+  it('names the origin only, never a path or a query', () => {
+    assert.equal(
+      requestOriginOf({ referer: 'https://evil.example/a?token=secret' }),
+      'https://evil.example'
+    );
+    assert.equal(
+      requestOriginOf({
+        origin: 'https://app.postqueen.ai',
+        referer: 'https://other.example/',
+      }),
+      'https://app.postqueen.ai'
+    );
+  });
+
+  it('says when there is none or it cannot be read', () => {
+    assert.equal(requestOriginOf({}), 'none');
+    assert.equal(requestOriginOf({ origin: 'not a url' }), 'unreadable');
+  });
+});
+
+describe('localToolOrigins', () => {
+  it('allows the MCP Inspector for a local install', () => {
+    for (const url of ['http://localhost:4200', 'http://127.0.0.1:4007']) {
+      assert.deepEqual(localToolOrigins(url), ['http://localhost:6274'], url);
+    }
+  });
+
+  it('allows nothing for any other install', () => {
+    for (const url of [
+      'https://app.postqueen.ai',
+      'https://localhost.example.com',
+      '',
+      undefined,
+    ]) {
+      assert.deepEqual(localToolOrigins(url as any), [], String(url));
+    }
   });
 });

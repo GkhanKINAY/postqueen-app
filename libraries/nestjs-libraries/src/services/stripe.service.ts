@@ -1989,7 +1989,13 @@ export class StripeService extends PaymentProviderAbstract {
           .update(customerId, {
             email: email.indexOf('@') > -1 ? email : `${email}@postqueen.ai`,
           })
-          .catch(() => {})
+          .catch((err) =>
+            Logger.warn(
+              `[stripe] customer ${customerId} email not moved to its owner: ${
+                (err as Error)?.message || err
+              }`
+            )
+          )
       )
     );
   }

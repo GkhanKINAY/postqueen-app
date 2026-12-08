@@ -2053,6 +2053,7 @@ invalid_or_expired_code
 invitation_email_failed_link_copied
 invitation_link_sent
 invite_by_link
+invite_for_other_email
 invite_link
 invite_link_copied_to_clipboard
 invite_link_unavailable

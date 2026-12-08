@@ -396,8 +396,7 @@ export class AuthService {
       return false as const;
     }
 
-    const invited = addToOrg.email?.trim();
-    if (invited && !emailsMatch(invited, user.email || '')) {
+    if (this.isInviteForAnotherAddress(user, addToOrg)) {
       this._logger.warn(
         `Invite to ${addToOrg.orgId} not joined: it was sent to another address`,
       );
@@ -414,6 +413,15 @@ export class AuthService {
       );
       return false as const;
     }
+  }
+
+  /** An emailed invite opened by an account with another address. */
+  isInviteForAnotherAddress(
+    user: { email: string },
+    invite: { email?: string },
+  ) {
+    const invited = invite.email?.trim();
+    return !!invited && !emailsMatch(invited, user.email || '');
   }
 
   public getOrgFromCookie(cookie?: string) {

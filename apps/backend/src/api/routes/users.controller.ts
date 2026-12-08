@@ -567,6 +567,12 @@ export class UsersController {
 
     // The same join as signing in with the invite: an emailed invite joins
     // only the account it was sent to, and a refused join is `id: null`.
+    // Saying which refusal it was lets the app tell the person to sign in
+    // with the invited address.
+    if (this._authService.isInviteForAnotherAddress(user, getOrgFromCookie)) {
+      return response.status(200).json({ id: null, reason: 'other_email' });
+    }
+
     const addedOrg = await this._authService.joinInvitedOrg(
       user,
       getOrgFromCookie

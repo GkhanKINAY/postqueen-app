@@ -26,7 +26,12 @@ export class WebhookController {
 
   @Get('/')
   async getStatistics(@GetOrgFromRequest() org: Organization) {
-    return this._webhooksService.getWebhooks(org.id);
+    // @ts-ignore
+    const role = org.users?.[0]?.role;
+    return this._webhooksService.getWebhooks(
+      org.id,
+      !['ADMIN', 'SUPERADMIN'].includes(role)
+    );
   }
 
   // Admins only, every change: a webhook receives every post the workspace

@@ -23,6 +23,7 @@ import { TransferOwnershipDto } from '@gitroom/nestjs-libraries/dtos/settings/tr
 import { UpdateOrganizationDto } from '@gitroom/nestjs-libraries/dtos/settings/update.organization.dto';
 import { SameOriginGuard } from '@gitroom/backend/services/auth/same-origin.guard';
 import { StripeService } from '@gitroom/nestjs-libraries/services/stripe.service';
+import { PaymentService } from '@gitroom/nestjs-libraries/services/payment/payment.service';
 import { ApiTags } from '@nestjs/swagger';
 import { AuthorizationActions, Sections } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
 
@@ -33,7 +34,8 @@ export class SettingsController {
 
   constructor(
     private _organizationService: OrganizationService,
-    private _stripeService: StripeService
+    private _stripeService: StripeService,
+    private _paymentService: PaymentService
   ) {}
 
   @Get('/team')
@@ -93,7 +95,7 @@ export class SettingsController {
     // Receipts and payment reminders follow the owner. The transfer is
     // already made: a sync that fails is logged, not answered.
     try {
-      await this._stripeService.syncCustomerEmailsAfterSwitch(
+      await this._paymentService.syncCustomerEmailsAfterSwitch(
         [{ id: owner.id, email: owner.email }],
         org.id
       );

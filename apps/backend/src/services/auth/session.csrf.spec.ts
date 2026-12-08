@@ -76,6 +76,9 @@ before(async () => {
   const { PaymentController } = await import(
     '../../api/routes/payment.controller.ts'
   );
+  const { HttpExceptionFilter } = await import(
+    '@gitroom/nestjs-libraries/services/exception.filter'
+  );
 
   const org = {
     id: 'org-1',
@@ -152,6 +155,9 @@ before(async () => {
 
   app = await NestFactory.create(SpecModule, { logger: false, rawBody: true });
   app.useGlobalPipes(new ValidationPipe({ transform: true }));
+  // As main.ts registers it: a refused session answers 401 and signs out,
+  // which a refused origin must not do.
+  app.useGlobalFilters(new HttpExceptionFilter());
   app.use(cookieParser());
   await app.listen(0, '127.0.0.1');
   port = app.getHttpServer().address().port;
@@ -311,6 +317,22 @@ describe('a change made with the session cookie', { skip: !canLoad }, () => {
       assert.deepEqual(calls, [reached]);
     });
   }
+
+  it('signs out a session that is not valid, from the app too (the control for "not signed out")', async () => {
+    const res = await send(
+      'POST',
+      '/billing/cancel',
+      { ...json, cookie: 'auth=not-a-session', origin: FRONTEND },
+      '{}'
+    );
+    assert.equal(res.status, 401);
+    assert.equal(res.headers.logout, 'true');
+    assert.ok(
+      String(res.headers['set-cookie']).startsWith('auth=;'),
+      String(res.headers['set-cookie'])
+    );
+    assert.deepEqual(calls, []);
+  });
 
   it('leaves reads alone, whoever asks', async () => {
     const res = await send('GET', '/billing/', {

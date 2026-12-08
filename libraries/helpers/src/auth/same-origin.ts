@@ -41,6 +41,45 @@ export const isSameFrontendOrigin = (
   return false;
 };
 
+/**
+ * Where a request says it came from, as an origin only (never a path or a
+ * query, which can carry tokens): the Origin header, else the Referer's.
+ */
+export const requestOriginOf = (headers: {
+  origin?: string | string[];
+  referer?: string | string[];
+}) => {
+  const value = (header?: string | string[]) =>
+    Array.isArray(header) ? header[0] : header;
+  const source = value(headers.origin) || value(headers.referer);
+  if (!source) {
+    return 'none';
+  }
+  try {
+    return new URL(source).origin;
+  } catch {
+    return 'unreadable';
+  }
+};
+
+/**
+ * The MCP Inspector's origin, for CORS on an install whose FRONTEND_URL is on
+ * this machine (localhost or 127.0.0.1) only. A server cannot tell from
+ * NODE_ENV that it is in production (the image runs without it), and a page
+ * on a visitor's own machine has no business calling a live install with
+ * their cookie.
+ */
+export const localToolOrigins = (frontendUrl = process.env.FRONTEND_URL) => {
+  try {
+    const { hostname } = new URL(frontendUrl || '');
+    return ['localhost', '127.0.0.1'].includes(hostname)
+      ? ['http://localhost:6274']
+      : [];
+  } catch {
+    return [];
+  }
+};
+
 const SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS'];
 
 /**

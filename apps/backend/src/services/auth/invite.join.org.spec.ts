@@ -112,13 +112,14 @@ describe('a signed-in visit to an invite link', { skip: !canLoad }, () => {
     assert.deepEqual(body, { id: 'org-invited' });
   });
 
-  it('does not join another account with it', async () => {
+  it('does not join another account with it, and says why', async () => {
     const { joins, body } = await joinOrg(
       { id: 'user-b', email: 'someone.else@example.com' },
       invite('member@example.com')
     );
     assert.deepEqual(joins, []);
-    assert.deepEqual(body, { id: null });
+    // the app tells the person to sign in with the invited address
+    assert.deepEqual(body, { id: null, reason: 'other_email' });
   });
 
   it('joins whoever opens a copied link, which names no one', async () => {

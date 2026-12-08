@@ -42,11 +42,13 @@ const billing = (on: boolean) => {
 let store: Map<string, { value: string; ttl: number }>;
 let members: { userId: string; organizationId: string; role: string }[];
 let subscription: { subscriptionTier: string; deletedAt: Date | null } | null;
+let inviteIdWriteFails: boolean;
 
 beforeEach(() => {
   store = new Map();
   members = [];
   subscription = { subscriptionTier: 'PRO', deletedAt: null };
+  inviteIdWriteFails = false;
   billing(true);
   mock.restoreAll();
   mock.method(ioRedis, 'set', async (key: string, value: string, ...args: any[]) => {
@@ -78,6 +80,13 @@ const service = () =>
                   m.userId === where.userId &&
                   m.organizationId === where.organizationId
               ) || null,
+            findUnique: async ({ where }: any) =>
+              members.find(
+                (m) =>
+                  m.userId === where.userId_organizationId.userId &&
+                  m.organizationId ===
+                    where.userId_organizationId.organizationId
+              ) || null,
             create: async ({ data }: any) => {
               members.push(data);
               return data;
@@ -90,7 +99,11 @@ const service = () =>
           user: {
             // `User.inviteId` of nobody matches: only the store decides
             findFirst: async () => null,
-            update: async () => undefined,
+            update: async () => {
+              if (inviteIdWriteFails) {
+                throw new Error('Connection terminated');
+              }
+            },
           },
         },
       },
@@ -139,6 +152,26 @@ describe('an invite link', () => {
     assert.equal(store.size, 0);
     const added = await service().acceptInvite('user-b', link);
     assert.equal(added.userId, 'user-b');
+  });
+
+  it('stays used when the member was added and only the later write failed', async () => {
+    inviteIdWriteFails = true;
+    const added = await service().acceptInvite('user-a', link);
+    assert.equal(added.userId, 'user-a');
+    assert.equal(store.size, 1);
+    assert.equal(await service().acceptInvite('user-b', link), false);
+  });
+
+  it('is given back when the join fails before the member is added', async () => {
+    const failing = service();
+    failing['_organizationRepository'].addUserToOrg = async () => {
+      throw new Error('Connection terminated');
+    };
+    await assert.rejects(
+      failing.acceptInvite('user-a', link),
+      /Connection terminated/
+    );
+    assert.equal(store.size, 0);
   });
 
   it('is two links when two workspaces happen to pick the same id', async () => {

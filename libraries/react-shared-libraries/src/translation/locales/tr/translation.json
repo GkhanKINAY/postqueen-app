@@ -1129,5 +1129,6 @@
   "webhooks_admin_only": "Webhook'ları yalnızca bu çalışma alanının bir yöneticisi ekleyebilir, değiştirebilir veya test edebilir.",
   "integrations_admin_only": "API anahtarlarını yalnızca bu çalışma alanının bir yöneticisi ekleyebilir veya kaldırabilir. Bağlı servisleri düzenleyicide ve Medya'da kullanmaya devam edebilirsiniz.",
   "shortlink_admin_only": "Bunu yalnızca bu çalışma alanının bir yöneticisi değiştirebilir.",
-  "team_removed_admin_rotate_key": "Üye kaldırıldı. Yöneticiler çalışma alanının API anahtarını görebilir, bu nedenle anahtarı Ayarlar, API Anahtarları bölümünden yenilemeyi düşünün."
+  "team_removed_admin_rotate_key": "Üye kaldırıldı. Yöneticiler çalışma alanının API anahtarını görebilir, bu nedenle anahtarı Ayarlar, API Anahtarları bölümünden yenilemeyi düşünün.",
+  "invite_for_other_email": "Bu davet başka bir e-posta adresine gönderildi. Çalışma alanına katılmak için o adresle giriş yapın."
 }

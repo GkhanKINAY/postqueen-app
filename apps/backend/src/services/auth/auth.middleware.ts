@@ -1,4 +1,9 @@
-import { HttpException, Injectable, NestMiddleware } from '@nestjs/common';
+import {
+  HttpException,
+  Injectable,
+  Logger,
+  NestMiddleware,
+} from '@nestjs/common';
 import { Request, Response, NextFunction } from 'express';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { User } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
@@ -10,7 +15,10 @@ import { MastraService } from '@gitroom/nestjs-libraries/chat/mastra.service';
 import { areCookiesSecured } from '@gitroom/helpers/utils/cookies.secured';
 import { effectiveIsTrailing } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 import { setSentryUserContext } from '@gitroom/nestjs-libraries/sentry/initialize.sentry';
-import { isSessionWriteAllowed } from '@gitroom/helpers/auth/same-origin';
+import {
+  isSessionWriteAllowed,
+  requestOriginOf,
+} from '@gitroom/helpers/auth/same-origin';
 
 export const removeAuth = (res: Response) => {
   res.cookie('auth', '', {
@@ -50,6 +58,34 @@ const refuseStaleSelection = (
   res.status(403).send();
 };
 
+// When the app's own address and FRONTEND_URL differ (a self-hosted install
+// opened at another address), every change is refused and the operator needs
+// to see why. Once a minute per address the request came from, so a page
+// that keeps posting cannot flood the log.
+const REFUSED_ORIGIN_LOG_MS = 60_000;
+const refusedOriginLogged = new Map<string, number>();
+const logRefusedOrigin = (req: Request) => {
+  const received = requestOriginOf(req.headers);
+  const now = Date.now();
+  if (now - (refusedOriginLogged.get(received) || 0) < REFUSED_ORIGIN_LOG_MS) {
+    return;
+  }
+  if (refusedOriginLogged.size >= 500) {
+    refusedOriginLogged.clear();
+  }
+  refusedOriginLogged.set(received, now);
+  let expected = 'not set';
+  try {
+    expected = new URL(process.env.FRONTEND_URL || '').origin;
+  } catch {
+    // stays 'not set'
+  }
+  Logger.warn(
+    `Refused a ${req.method} signed in by the session cookie from origin ${received}; FRONTEND_URL is ${expected}. If that is where the app is opened, set FRONTEND_URL to the address in the browser.`,
+    'AuthMiddleware'
+  );
+};
+
 /**
  * `req.org.isTrailing` is the derived flag, not the stored one: every consumer
  * downstream (the X lock, trial-only video, the trial banner,
@@ -78,6 +114,7 @@ export class AuthMiddleware implements NestMiddleware {
     // is refused here, on every authenticated route. A plain 403, not
     // HttpForbiddenException, which would sign the visitor out.
     if (!isSessionWriteAllowed(req)) {
+      logRefusedOrigin(req);
       throw new HttpException('Invalid origin', 403);
     }
     try {
