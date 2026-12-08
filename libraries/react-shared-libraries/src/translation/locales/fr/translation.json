@@ -991,6 +991,8 @@
   "post_unconfirmed_check_first": "Vérifiez d'abord sur le réseau. Si la publication n'y est pas, programmez-la à nouveau ou publiez-la maintenant.",
   "oauth_consent_workspace": "L’accès sera accordé à cet espace de travail",
   "oauth_consent_workspace_switch": "Pour connecter un autre espace de travail, passez-y dans PostQueen puis rouvrez cette page.",
+  "oauth_consent_redirect_to": "Après votre choix, vous serez redirigé vers",
+  "oauth_consent_self_registered": "Cette application s'est enregistrée elle-même, PostQueen n'a donc pas vérifié son nom. Continuez uniquement si vous avez lancé cette connexion et reconnaissez cette adresse.",
   "user_id": "Identifiant utilisateur",
   "search_posts": "Rechercher des publications",
   "search_posts_placeholder": "Rechercher des publications par mots-clés",

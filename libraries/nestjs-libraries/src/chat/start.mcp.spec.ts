@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import * as oauthTypes from './oauth-types.ts';
 
 const read = (rel: string) =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
@@ -142,5 +143,41 @@ describe('MCP tool lists', () => {
       startMcp,
       /const claudeOauthServer = new MCPServer\(\{[^}]*tools: claudeTools,\s*appResources: claudeAppResources,\s*\}\);/,
     );
+  });
+});
+
+// RFC 6750 leaves the scheme's case open: `bearer pos_...` read as the token
+// "bearer pos_..." and answered 401. A bare key, which /mcp always took
+// (the public API takes one), keeps working.
+describe('the key on /mcp', () => {
+  const extract = (header?: string) => {
+    const { extractMcpToken } = oauthTypes as any;
+    assert.equal(typeof extractMcpToken, 'function', 'no case-insensitive reader');
+    return extractMcpToken(header);
+  };
+
+  it('is read from a Bearer header in any case', () => {
+    assert.equal(extract('Bearer pos_abc'), 'pos_abc');
+    assert.equal(extract('bearer pos_abc'), 'pos_abc');
+    assert.equal(extract('BEARER  key-123 '), 'key-123');
+  });
+
+  it('is still a bare key without the scheme', () => {
+    assert.equal(extract('key-123'), 'key-123');
+  });
+
+  it('is missing without a header or a token', () => {
+    assert.equal(extract(undefined), undefined);
+    assert.equal(extract(''), undefined);
+    assert.equal(extract('Bearer '), undefined);
+    assert.equal(extract('Bearer'), undefined);
+  });
+
+  it('is what the route reads', () => {
+    assert.match(
+      startMcp,
+      /const token = extractMcpToken\(req\.headers\.authorization\);/
+    );
+    assert.doesNotMatch(startMcp, /replace\('Bearer ', ''\)/);
   });
 });

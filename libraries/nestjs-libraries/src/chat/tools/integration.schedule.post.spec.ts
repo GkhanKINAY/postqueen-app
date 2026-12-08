@@ -74,9 +74,10 @@ const withAttachment = (attachment: unknown) => ({
 
 const video = `https://${domain}/v.mp4`;
 
-const contextFor = (organizationId: string) => {
+const contextFor = (organizationId: string, ui?: string) => {
   const values = new Map([
     ['organization', JSON.stringify({ id: organizationId })],
+    ...(ui ? [['ui', ui] as [string, string]] : []),
   ]);
   return {
     requestContext: {
@@ -141,9 +142,9 @@ describe('MCP post content', () => {
           name: 'Channel',
           providerIdentifier: 'bluesky',
         }),
-        needsPageSelection: () => false,
+        publishRefusal: () => undefined,
       } as any,
-      { getSocialIntegration: () => ({}) } as any
+      { take: async () => undefined } as any
     );
     const input = withAttachment(video);
     input.socialPost[0].postsAndComments[0].content =
@@ -190,11 +191,14 @@ describe('MCP scheduling to an unfinished channel', { skip: !canLoadService }, (
             inBetweenSteps: false,
             ...row,
           },
+        // The service's own checks, over these providers
+        publishRefusal: IntegrationService.prototype.publishRefusal,
         needsPageSelection: IntegrationService.prototype.needsPageSelection,
+        _integrationManager: {
+          getSocialIntegration: (name: string) => providers[name],
+        },
       } as any,
-      {
-        getSocialIntegration: (name: string) => providers[name],
-      } as any
+      { take: async () => undefined } as any
     );
     const input = withAttachment(video);
     input.socialPost[0].type = 'schedule';
@@ -224,10 +228,10 @@ describe('MCP scheduling to an unfinished channel', { skip: !canLoadService }, (
 
   // Each refusal reaches the agent as its message, inside `output` as the
   // output schema has it, not as a failed output validation.
-  it('says a channel is missing, or has to be reconnected, inside output', async () => {
+  it('says a channel is missing, disabled, or has to be reconnected, inside output', async () => {
     const cases: [Record<string, unknown> | null, RegExp][] = [
       [null, /^Integration not found$/],
-      [{ providerIdentifier: 'youtube', disabled: true }, /needs to be reconnected/],
+      [{ providerIdentifier: 'youtube', disabled: true }, /is disabled\. Enable it from Channels/],
       [{ providerIdentifier: 'youtube', refreshNeeded: true }, /needs to be reconnected/],
     ];
     for (const [row, message] of cases) {
@@ -247,5 +251,83 @@ describe('MCP scheduling to an unfinished channel', { skip: !canLoadService }, (
       assert.equal(result.output[0].postId, 'post-1');
       assert.equal(created.length, 1);
     }
+  });
+});
+
+// The posts count in the hourly allowance of POST /public/v1/posts
+// (API_LIMIT) as the REST API would count them, so MCP is held to what the
+// API allows.
+describe('MCP scheduling and the public API allowance', () => {
+  const schedule = async (
+    allowance: string | undefined,
+    ui?: string,
+    date = '2026-11-02T10:00:00'
+  ) => {
+    const created: any[] = [];
+    const taken: [string, string, number][] = [];
+    const tool = new IntegrationSchedulePostTool(
+      {
+        validatePosts: async () => [{ valid: true, errors: true }],
+        assertPostsQuota: async () => undefined,
+        assertPublishCredits: async () => undefined,
+        createPost: async (_org: string, request: any) => {
+          created.push(request);
+          return [{ postId: `post-${created.length}`, integration: 'int-1' }];
+        },
+      } as any,
+      {
+        getIntegrationByIdNotDeleted: async () => ({
+          id: 'int-1',
+          name: 'Channel',
+          providerIdentifier: 'bluesky',
+        }),
+        publishRefusal: () => undefined,
+      } as any,
+      {
+        take: async (org: string, counter: string, hits: number) => {
+          taken.push([org, counter, hits]);
+          return allowance;
+        },
+      } as any
+    );
+    const input = withAttachment(video);
+    input.socialPost.push({ ...input.socialPost[0], date });
+    const result = await (tool.run() as any).execute(
+      input,
+      contextFor('org-1', ui)
+    );
+    return { result, created, taken };
+  };
+
+  it('counts a request for each time it posts at, as the REST API would', async () => {
+    const { result, created, taken } = await schedule(undefined);
+    assert.deepEqual(taken, [['org-1', 'posts', 2]]);
+    assert.equal(created.length, 2);
+    assert.equal(result.output.length, 2);
+  });
+
+  // One REST request takes every channel of a post at one time
+  it('counts channels posting at the same time as one request', async () => {
+    const { created, taken } = await schedule(
+      undefined,
+      undefined,
+      '2026-11-01T10:00:00'
+    );
+    assert.deepEqual(taken, [['org-1', 'posts', 1]]);
+    assert.equal(created.length, 2);
+  });
+
+  it('creates nothing once the hour is used up, and tells the agent', async () => {
+    const { result, created } = await schedule(
+      'This workspace has used its hourly allowance of 30 posts through the PostQueen API and MCP. Nothing was created. Try again in 12 minutes.'
+    );
+    assert.deepEqual(created, []);
+    assert.match(result.output.errors, /hourly allowance of 30 posts/);
+  });
+
+  it("leaves the app's Copilot out of it", async () => {
+    const { created, taken } = await schedule('used up', 'true');
+    assert.deepEqual(taken, []);
+    assert.equal(created.length, 2);
   });
 });

@@ -23,6 +23,7 @@ import {
   ThrottlerRealIpGuard,
   ThrottlerRefundInterceptor,
 } from './throttler.provider.ts';
+import * as throttlerProvider from './throttler.provider.ts';
 import { MemoryThrottlerStorage } from './throttler.storage.ts';
 
 // The guard keys on `req.ip`; which address that is, and why a client cannot
@@ -169,5 +170,122 @@ describe('ThrottlerRefundInterceptor', () => {
       (err) => err === refused
     );
     assert.equal(warn.mock.callCount(), 1);
+  });
+});
+
+// The public API routes an MCP tool does the work of, under their own names:
+// the guard keys a counter by controller and handler.
+@Controller('/public/v1')
+class PublicIntegrationsController {
+  @Post('/posts')
+  createPost() {
+    return { ok: true };
+  }
+
+  @Post('/upload-from-url')
+  uploadsFromUrl() {
+    return { ok: true };
+  }
+}
+
+describe('PublicApiAllowance', () => {
+  const KEYS = ['API_LIMIT', 'UPLOAD_LIMIT'];
+  const previous = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
+  let app: INestApplication;
+  let url: string;
+  let allowance: any;
+
+  beforeEach(async () => {
+    process.env.API_LIMIT = '3';
+    process.env.UPLOAD_LIMIT = '2';
+    const { PublicApiAllowance, apiLimit, THROTTLER_TTL } =
+      throttlerProvider as any;
+    assert.ok(
+      PublicApiAllowance,
+      'MCP tools have no way to count in the public API allowance'
+    );
+
+    @Module({
+      imports: [
+        ThrottlerModule.forRoot({
+          throttlers: [{ ttl: THROTTLER_TTL, limit: apiLimit() }],
+          storage: new MemoryThrottlerStorage(),
+        }),
+      ],
+      controllers: [PublicIntegrationsController],
+      providers: [
+        { provide: APP_GUARD, useClass: ThrottlerBehindProxyGuard },
+        PublicApiAllowance,
+      ],
+    })
+    class TestModule {}
+
+    app = await NestFactory.create(TestModule, { logger: false });
+    // What AuthMiddleware sets: the counters are the organization's
+    app.use((req: any, _res: unknown, next: () => void) => {
+      req.org = { id: 'org-1' };
+      next();
+    });
+    await app.listen(0, '127.0.0.1');
+    url = await app.getUrl();
+    allowance = app.get(PublicApiAllowance);
+  });
+
+  afterEach(async () => {
+    await app.close();
+    for (const key of KEYS) {
+      if (previous[key] === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = previous[key];
+      }
+    }
+  });
+
+  const call = async (path: string) => {
+    const res = await fetch(`${url}/public/v1/${path}`, { method: 'POST' });
+    return {
+      status: res.status,
+      remaining: res.headers.get('x-ratelimit-remaining'),
+    };
+  };
+
+  it('counts MCP posts in the hour of POST /public/v1/posts, and the other way round', async () => {
+    assert.equal(await allowance.take('org-1', 'posts', 2), undefined);
+    assert.deepEqual(await call('posts'), { status: 201, remaining: '0' });
+    assert.equal((await call('posts')).status, 429);
+    assert.match(
+      await allowance.take('org-1', 'posts'),
+      /^This workspace has used its 3 requests to create posts for this hour through the PostQueen API and MCP\. Nothing was created\. Please try again in \d+ minutes?\.$/
+    );
+  });
+
+  // A call too big for what is left does nothing, so it spends nothing and
+  // shuts nothing: the agent can send fewer, and the REST API keeps its room
+  it('refuses a call too big for what is left, and leaves the rest as it was', async () => {
+    assert.equal(await allowance.take('org-1', 'posts', 2), undefined);
+    assert.match(
+      await allowance.take('org-1', 'posts', 2),
+      /^This workspace has 1 of its 3 requests to create posts left this hour through the PostQueen API and MCP, and this call needs 2 \(posts for the same time count as one\)\. Nothing was created\. Send fewer at a time, or try again in \d+ minutes?\.$/
+    );
+    assert.deepEqual(await call('posts'), { status: 201, remaining: '0' });
+  });
+
+  it('counts uploads from a URL with POST /public/v1/upload-from-url, apart from posts', async () => {
+    assert.deepEqual(await call('upload-from-url'), {
+      status: 201,
+      remaining: '1',
+    });
+    assert.equal(await allowance.take('org-1', 'uploads'), undefined);
+    assert.match(
+      await allowance.take('org-1', 'uploads'),
+      /used its 2 uploads for this hour .* Nothing was uploaded\./
+    );
+    assert.equal(await allowance.take('org-1', 'posts', 3), undefined);
+  });
+
+  it("keeps each organization's hour apart", async () => {
+    assert.equal(await allowance.take('org-2', 'posts', 3), undefined);
+    assert.deepEqual(await call('posts'), { status: 201, remaining: '2' });
   });
 });

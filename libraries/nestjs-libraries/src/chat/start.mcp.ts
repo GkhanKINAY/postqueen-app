@@ -9,6 +9,7 @@ import { runWithContext } from './async.storage';
 import { createOAuthMiddleware } from './oauth-middleware';
 import {
   authorizationServerIssuer,
+  extractMcpToken,
   hubspotOAuthClientId,
   joinBaseUrl,
   mcpOAuthBaseUrl,
@@ -435,7 +436,7 @@ export const startMcp = async (app: INestApplication) => {
       return;
     }
 
-    const token = req.headers.authorization?.replace('Bearer ', '');
+    const token = extractMcpToken(req.headers.authorization);
     if (!token) {
       res.status(401).send('Missing Authorization header');
       return;

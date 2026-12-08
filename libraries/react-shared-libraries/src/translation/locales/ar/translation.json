@@ -991,6 +991,8 @@
   "post_unconfirmed_check_first": "تحقق من الشبكة أولًا. إذا لم يكن المنشور موجودًا هناك، فأعد جدولته أو انشره الآن.",
   "oauth_consent_workspace": "سيتم منح الوصول إلى مساحة العمل هذه",
   "oauth_consent_workspace_switch": "لربط مساحة عمل أخرى، انتقل إليها في PostQueen ثم افتح هذه الصفحة مرة أخرى.",
+  "oauth_consent_redirect_to": "بعد اختيارك، سيتم نقلك إلى",
+  "oauth_consent_self_registered": "سجّل هذا التطبيق نفسه بنفسه، لذا لم تتحقق PostQueen من اسمه. تابع فقط إذا كنت قد بدأت هذا الاتصال وتعرف هذا العنوان.",
   "user_id": "معرّف المستخدم",
   "search_posts": "البحث في المنشورات",
   "search_posts_placeholder": "ابحث في المنشورات باستخدام كلمات مفتاحية",

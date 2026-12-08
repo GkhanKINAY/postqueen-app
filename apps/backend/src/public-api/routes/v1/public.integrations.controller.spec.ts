@@ -1,7 +1,30 @@
+import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { describe, it } from 'node:test';
+import * as nodeModule from 'node:module';
+import { tmpdir } from 'node:os';
+import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+
+// As in oauth.controller.spec.ts: the controller's imports reach `file-type`
+// and `mime`, which tsx would resolve to their declarations. On a Node
+// without registerHooks the specs that load the controller are skipped.
+const entries: Record<string, string> = {
+  'file-type': '../../../../../../node_modules/file-type/source/index.js',
+  mime: '../../../../../../node_modules/mime/dist/src/index.js',
+};
+const canLoad = typeof nodeModule.registerHooks === 'function';
+if (canLoad) {
+  nodeModule.registerHooks({
+    resolve: (specifier, context, next) =>
+      entries[specifier]
+        ? {
+            url: new URL(entries[specifier], import.meta.url).href,
+            shortCircuit: true,
+          }
+        : next(specifier, context),
+  });
+}
 
 const read = (rel: string) =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
@@ -179,5 +202,276 @@ describe('a deleted channel', () => {
       integrations,
       /const getIntegration = await this\.getIntegrationById\(org\.id, integration\);[\s\S]*?if \(!getIntegration \|\| getIntegration\.deletedAt\) \{\s*throw new HttpException\('Channel not found', HttpStatus\.NOT_FOUND\);/
     );
+  });
+});
+
+let PublicIntegrationsController: any;
+let IntegrationService: any;
+const ENV = ['STORAGE_PROVIDER', 'UPLOAD_DIRECTORY', 'STRIPE_PUBLISHABLE_KEY', 'STRIPE_SECRET_KEY'];
+const savedEnv = Object.fromEntries(ENV.map((key) => [key, process.env[key]]));
+before(async () => {
+  process.env.DATABASE_URL ||= 'postgresql://spec:spec@127.0.0.1:1/spec';
+  // the controller builds its storage when constructed: the local one
+  process.env.STORAGE_PROVIDER = 'local';
+  process.env.UPLOAD_DIRECTORY = tmpdir();
+  if (!canLoad) {
+    return;
+  }
+  ({ PublicIntegrationsController } = await import(
+    './public.integrations.controller.ts'
+  ));
+  ({ IntegrationService } = await import(
+    `${libraries}database/prisma/integrations/integration.service.ts`
+  ));
+});
+after(() => {
+  for (const key of ENV) {
+    if (savedEnv[key] === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = savedEnv[key];
+    }
+  }
+});
+
+// The channels a request can name, as getIntegrationByIdNotDeleted reads
+// them, and the providers behind them
+const rows: Record<string, Record<string, unknown>> = {
+  ok: {},
+  disabled: { disabled: true },
+  reconnect: { refreshNeeded: true },
+  unfinished: { inBetweenSteps: true },
+};
+const providers: Record<string, Record<string, unknown>> = {
+  bluesky: { identifier: 'bluesky', name: 'Bluesky' },
+  tiktok: { identifier: 'tiktok', name: 'TikTok' },
+  locked: { identifier: 'locked', name: 'Locked', trialLocked: true },
+};
+
+const controllerWith = (created: any[], issued: string[] = []) => {
+  const integrationManager = {
+    getSocialIntegration: (name: string) => ({
+      ...providers[name],
+      generateAuthUrl: async () => {
+        issued.push(name);
+        return { codeVerifier: 'v', state: `state-${name}`, url: `https://${name}.example/auth` };
+      },
+    }),
+    getAllowedSocialsIntegrations: () => Object.keys(providers),
+    isHiddenProvider: (name: string) => name === 'tiktok',
+    getMigrationTarget: () => undefined,
+  };
+  // The service's own checks over these rows and providers
+  const integrationService = {
+    _integrationManager: integrationManager,
+    getIntegrationByIdNotDeleted: async (_org: string, id: string) =>
+      rows[id] && {
+        id,
+        name: `Channel ${id}`,
+        providerIdentifier: 'bluesky',
+        disabled: false,
+        refreshNeeded: false,
+        inBetweenSteps: false,
+        internalId: 'login-1',
+        rootInternalId: 'login-1',
+        ...rows[id],
+      },
+    // a channel named by its account id, as the Channels page names it
+    getIntegrationByInternalId: async (_org: string, internalId: string) =>
+      internalId === 'account-ok' ? { id: 'ok', internalId } : null,
+    publishRefusal: IntegrationService.prototype.publishRefusal,
+    needsPageSelection: IntegrationService.prototype.needsPageSelection,
+    assertConnectAllowed: IntegrationService.prototype.assertConnectAllowed,
+  };
+  const postsService = {
+    // as the service does with `replaceDraft`: the DTO validates `schedule`
+    mapTypeToPost: async (body: any) => ({ ...body, type: 'schedule' }),
+    validatePosts: async (_org: string, posts: any[]) =>
+      posts.map((post) => ({
+        identifier: 'bluesky',
+        name: 'Bluesky',
+        valid: true,
+        errors: true,
+        emptyContent: false,
+        tooLong: false,
+        id: post.integration.id,
+      })),
+    createPost: async (_org: string, body: any) => {
+      created.push(body);
+      return [{ postId: 'post-1', integration: body.posts[0].integration.id }];
+    },
+  };
+  return new PublicIntegrationsController(
+    integrationService,
+    postsService,
+    {},
+    {},
+    {},
+    integrationManager,
+    {},
+    {},
+    {},
+    {},
+    {}
+  );
+};
+
+const post = async (body: Record<string, unknown>, channel = 'ok') => {
+  const created: any[] = [];
+  try {
+    await controllerWith(created).createPost(
+      { id: 'org-1' },
+      {
+        shortLink: false,
+        date: '2026-12-10T10:00:00',
+        tags: [],
+        posts: [
+          {
+            integration: { id: channel },
+            value: [{ content: '<p>Hello</p>', image: [] }],
+            settings: {},
+          },
+        ],
+        ...body,
+      },
+      {}
+    );
+    return { types: created.map((c) => c.type) };
+  } catch (err: any) {
+    return { status: err.getStatus(), response: err.getResponse(), types: created.map((c) => c.type) };
+  }
+};
+
+describe('POST /public/v1/posts without a type', { skip: !canLoad }, () => {
+  // Missing, it reached the service as nothing, which the repository saved
+  // in QUEUE and published, past every check a schedule gets
+  it('schedules, as such a request always did, now as a schedule', async () => {
+    assert.deepEqual(await post({}), { types: ['schedule'] });
+  });
+
+  it('keeps the type a caller sends', async () => {
+    for (const type of ['draft', 'schedule', 'now']) {
+      assert.deepEqual(await post({ type }), { types: [type] });
+    }
+  });
+
+  it('still refuses a type it does not know', async () => {
+    const { status, types } = await post({ type: 'later' });
+    assert.equal(status, 400);
+    assert.deepEqual(types, []);
+  });
+});
+
+describe('POST /public/v1/posts to a channel that cannot publish', { skip: !canLoad }, () => {
+  it('refuses a post going out, with the reason, before anything is saved', async () => {
+    const cases: [string, RegExp][] = [
+      ['disabled', /is disabled\. Enable it from Channels/],
+      ['reconnect', /needs to be reconnected/],
+      ['unfinished', /connection of this channel was not finished/],
+    ];
+    for (const [channel, reason] of cases) {
+      for (const type of ['schedule', 'now', undefined]) {
+        const { status, response, types } = await post({ type }, channel);
+        assert.equal(status, 400, `${channel} ${type}`);
+        assert.equal(response.name, `Channel ${channel}`);
+        assert.match(response.error, reason);
+        assert.deepEqual(types, []);
+      }
+    }
+  });
+
+  it('still saves a draft or an update there', async () => {
+    for (const type of ['draft', 'update']) {
+      assert.deepEqual(await post({ type }, 'disabled'), { types: [type] });
+    }
+  });
+});
+
+describe('GET /public/v1/social/:integration', { skip: !canLoad }, () => {
+  const connect = async (
+    integration: string,
+    refresh?: string,
+    org: Record<string, unknown> = { id: 'org-1' }
+  ) => {
+    const issued: string[] = [];
+    try {
+      const result = await controllerWith([], issued).getIntegrationUrl(
+        integration,
+        refresh,
+        org
+      );
+      return { result, issued };
+    } catch (err: any) {
+      return { status: err.getStatus(), response: err.getResponse(), issued };
+    }
+  };
+
+  it('does not offer a hidden provider for a new channel', async () => {
+    const refused = {
+      status: 400,
+      response: { msg: 'Integration not allowed' },
+      issued: [],
+    };
+    assert.deepEqual(await connect('tiktok'), refused);
+    // a `refresh` that names no channel of the workspace is a new channel
+    assert.deepEqual(await connect('tiktok', 'made-up'), refused);
+    // a channel it already has can reconnect, named either way
+    assert.deepEqual((await connect('tiktok', 'ok')).issued, ['tiktok']);
+    assert.deepEqual((await connect('tiktok', 'account-ok')).issued, ['tiktok']);
+  });
+
+  it('turns a provider locked during the trial away before the platform', async () => {
+    process.env.STRIPE_PUBLISHABLE_KEY = 'spec';
+    process.env.STRIPE_SECRET_KEY = 'spec';
+    try {
+      const trialing = { id: 'org-1', isTrailing: true, createdAt: new Date() };
+      const { status, response, issued } = await connect('locked', undefined, trialing);
+      assert.equal(status, 406);
+      assert.match(response.msg, /unlocks when your free trial ends/);
+      assert.deepEqual(issued, []);
+      assert.equal((await connect('locked', 'made-up', trialing)).status, 406);
+      // a reconnect, and a workspace past its trial, go through
+      assert.deepEqual((await connect('locked', 'ok', trialing)).issued, ['locked']);
+      assert.deepEqual((await connect('locked')).issued, ['locked']);
+    } finally {
+      delete process.env.STRIPE_PUBLISHABLE_KEY;
+      delete process.env.STRIPE_SECRET_KEY;
+    }
+  });
+
+  it('still hands out the URL of any other provider', async () => {
+    const { result, issued } = await connect('bluesky');
+    assert.deepEqual(result, { url: 'https://bluesky.example/auth' });
+    assert.deepEqual(issued, ['bluesky']);
+  });
+});
+
+// The MCP tools count in the counters of these routes, which the guard keys
+// by controller and handler name: a rename here would split them silently
+describe('the public API counters the MCP tools share', { skip: !canLoad }, () => {
+  it('name routes this controller has, in the buckets the guard counts them in', async () => {
+    const { PUBLIC_API_COUNTERS, ThrottlerBehindProxyGuard } = await import(
+      `${libraries}throttler/throttler.provider.ts`
+    );
+    const { PATH_METADATA, METHOD_METADATA } = await import(
+      '@nestjs/common/constants.js'
+    );
+    const { RequestMethod } = await import('@nestjs/common');
+    const guard = new ThrottlerBehindProxyGuard({} as any, {} as any, {} as any);
+    const prefix = Reflect.getMetadata(PATH_METADATA, PublicIntegrationsController);
+
+    for (const { route, bucket } of Object.values(PUBLIC_API_COUNTERS) as any[]) {
+      const [className, handler] = route.split('-');
+      assert.equal(PublicIntegrationsController.name, className);
+      const method = PublicIntegrationsController.prototype[handler];
+      assert.equal(typeof method, 'function', route);
+      assert.equal(Reflect.getMetadata(METHOD_METADATA, method), RequestMethod.POST);
+      const path = `${prefix}${Reflect.getMetadata(PATH_METADATA, method)}`;
+      assert.equal(
+        await (guard as any).getTracker({ path, org: { id: 'org-1' } }),
+        `org-1_${bucket}`,
+        path
+      );
+    }
   });
 });

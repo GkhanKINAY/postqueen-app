@@ -13,6 +13,7 @@ import {
   NestInterceptor,
 } from '@nestjs/common';
 import { Request } from 'express';
+import { createHash } from 'crypto';
 import { catchError, Observable } from 'rxjs';
 import { RefundableThrottlerStorage } from '@gitroom/nestjs-libraries/throttler/throttler.storage';
 
@@ -52,6 +53,16 @@ const uploadLimit = () => {
   const limit = Number(process.env.UPLOAD_LIMIT);
   return Number.isInteger(limit) && limit > 0 ? limit : 300;
 };
+
+/**
+ * Hourly allowance of POST /public/v1/posts per organization, the module's
+ * one throttler (app.module.ts): 90 unless API_LIMIT is set.
+ */
+export const apiLimit = () =>
+  process.env.API_LIMIT ? Number(process.env.API_LIMIT) : 90;
+
+// The window of every counter here.
+export const THROTTLER_TTL = 3600000;
 
 // A counter a request was counted in, kept on it as `req.throttlerHits`.
 type ThrottlerHit = { key: string; throttlerName: string };
@@ -204,5 +215,98 @@ export class ThrottlerRealIpGuard extends ThrottlerGuard {
     req: Record<string, any>
   ): Promise<string> {
     return req.ip;
+  }
+}
+
+/**
+ * The public API counters the MCP tools count in as well, so an agent gets
+ * no more through MCP in an hour than the same calls on the REST API:
+ * scheduling as POST /public/v1/posts (API_LIMIT), an upload from a URL as
+ * POST /public/v1/upload-from-url (UPLOAD_LIMIT, an upload route by its
+ * prefix). Keyed the way the global guard keys those routes,
+ * @nestjs/throttler's own generateKey: controller, handler, throttler name
+ * and the tracker above (`<organization>_<bucket>`).
+ * public.integrations.controller.spec.ts checks the names against the
+ * controller.
+ */
+export const PUBLIC_API_COUNTERS = {
+  posts: {
+    route: 'PublicIntegrationsController-createPost',
+    bucket: 'posts',
+    limit: apiLimit,
+    what: 'requests to create posts',
+    nothing: 'Nothing was created.',
+  },
+  uploads: {
+    route: 'PublicIntegrationsController-uploadsFromUrl',
+    bucket: 'uploads',
+    limit: uploadLimit,
+    what: 'uploads',
+    nothing: 'Nothing was uploaded.',
+  },
+} as const;
+
+// The module's one throttler has no name of its own.
+const THROTTLER_NAME = 'default';
+
+@Injectable()
+export class PublicApiAllowance {
+  constructor(
+    @InjectThrottlerStorage()
+    private readonly _storage: RefundableThrottlerStorage
+  ) {}
+
+  /**
+   * Counts `hits` requests of an organization in a public API counter, as
+   * many as the REST API would have taken for the same work. Answers what
+   * to tell the agent when they do not fit in what is left of the hour: the
+   * tool then does nothing, and the hits are given back, so a call too big
+   * for what is left neither spends it nor shuts the hour, and a smaller one
+   * still fits. A counter a REST call already shut (429) stays shut.
+   */
+  async take(
+    organizationId: string,
+    counter: keyof typeof PUBLIC_API_COUNTERS,
+    hits = 1
+  ): Promise<string | undefined> {
+    const { route, bucket, limit, what, nothing } =
+      PUBLIC_API_COUNTERS[counter];
+    const key = createHash('sha256')
+      .update(`${route}-${THROTTLER_NAME}-${organizationId}_${bucket}`)
+      .digest('hex');
+    const allowed = limit();
+
+    for (let counted = 1; counted <= hits; counted++) {
+      // Counted, never refused by the storage: a refusal there would shut
+      // the counter for the hour, also for the REST API, over a call that
+      // does nothing. The limit is checked here instead.
+      const { totalHits, timeToExpire, isBlocked, timeToBlockExpire } =
+        await this._storage.increment(
+          key,
+          THROTTLER_TTL,
+          Number.MAX_SAFE_INTEGER,
+          THROTTLER_TTL,
+          THROTTLER_NAME
+        );
+      if (!isBlocked && totalHits <= allowed) {
+        continue;
+      }
+
+      for (let i = 0; i < counted; i++) {
+        await this._storage.decrement(key, THROTTLER_NAME);
+      }
+
+      const left = isBlocked ? 0 : Math.max(0, allowed - (totalHits - counted));
+      const minutes = Math.max(
+        1,
+        Math.ceil((isBlocked ? timeToBlockExpire : timeToExpire) / 60)
+      );
+      const later = `try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`;
+      return left
+        ? `This workspace has ${left} of its ${allowed} ${what} left this hour through the PostQueen API and MCP, and this call needs ${hits} (posts for the same time count as one). ${nothing} Send fewer at a time, or ${later}`
+        : `This workspace has used its ${allowed} ${what} for this hour through the PostQueen API and MCP. ${nothing} Please ${later}`;
+    }
+
+    return undefined;
   }
 }

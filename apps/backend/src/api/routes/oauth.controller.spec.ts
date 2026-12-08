@@ -1,7 +1,9 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import * as nodeModule from 'node:module';
+import { readFileSync } from 'node:fs';
 import { before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 // As in no.auth.integrations.controller.spec.ts: the controller imports the
 // OAuth service, whose media service imports `file-type` and `mime`, which
@@ -47,9 +49,12 @@ before(async () => {
   ));
 });
 
-// A static app approved by a member whose active workspace is org-1
-const approve = async (body: Record<string, unknown>) => {
+// A static app approved by a member whose active workspace is org-1, an
+// admin unless the role says otherwise. The policy answers as
+// PermissionsService does for Sections.ADMIN.
+const approve = async (body: Record<string, unknown>, role = 'ADMIN') => {
   const codes: string[] = [];
+  const asked: unknown[] = [];
   const controller = new OAuthAuthorizedController({
     validateAuthorizationRequest: async () => ({
       id: 'app-1',
@@ -66,19 +71,29 @@ const approve = async (body: Record<string, unknown>) => {
       codes.push(org);
       return 'the-code';
     },
+  }, {
+    check: async (
+      _org: string,
+      _createdAt: Date,
+      permission: string,
+      policies: unknown[]
+    ) => {
+      asked.push(...policies);
+      return { can: () => ['ADMIN', 'SUPERADMIN'].includes(permission) };
+    },
   });
   try {
     const result = await controller.approveOrDeny(
       { client_id: 'pca_app', state: 's', ...body },
       { id: 'user-1' },
-      { id: 'org-1' }
+      { id: 'org-1', users: [{ role }] }
     );
-    return { result, codes };
+    return { result, codes, asked };
   } catch (err: any) {
     if (typeof err?.getStatus !== 'function') {
       throw err;
     }
-    return { status: err.getStatus(), codes };
+    return { status: err.getStatus(), codes, asked };
   }
 };
 
@@ -114,6 +129,124 @@ describe('approving an OAuth app', { skip: !canLoad }, () => {
     });
     assert.match(result.redirect, /error=access_denied/);
     assert.deepEqual(codes, []);
+  });
+
+  // The token is the whole organization's: only an admin hands it out
+  it('refuses a member who is not an admin, and grants nothing', async () => {
+    const { status, codes, asked } = await approve(
+      { action: 'approve', organization_id: 'org-1' },
+      'USER'
+    );
+    assert.equal(status, 402);
+    assert.deepEqual(codes, []);
+    assert.deepEqual(asked, [['create', 'admin']]);
+  });
+
+  // Denying hands out nothing. Refused as well, the member was stuck on the
+  // page and the client waited for an answer that never came.
+  it('lets a member who is not an admin deny, and tells the client', async () => {
+    const { result, codes } = await approve(
+      { action: 'deny', organization_id: 'org-1' },
+      'USER'
+    );
+    assert.match(
+      result.redirect,
+      /^https:\/\/client\.example\/callback\?error=access_denied&state=s&iss=/
+    );
+    assert.deepEqual(codes, []);
+  });
+
+  it('no longer puts the admin policy on the whole route', async () => {
+    const { CHECK_POLICIES_KEY } = await import(
+      '../../services/auth/permissions/permissions.ability.ts'
+    );
+    assert.equal(
+      Reflect.getMetadata(
+        CHECK_POLICIES_KEY,
+        OAuthAuthorizedController.prototype.approveOrDeny
+      ),
+      undefined
+    );
+  });
+});
+
+// A client that registered itself named itself; the consent screen says so
+// and names where the answer goes
+describe('the consent screen of a self-registered client', { skip: !canLoad }, () => {
+  const consent = async (app: Record<string, unknown>, redirectUri?: string) =>
+    (
+      await new OAuthController({
+        validateAuthorizationRequest: async () => ({
+          ...oauthApp,
+          picture: null,
+          ...app,
+        }),
+      }).authorize({
+        client_id: 'pcd_app',
+        response_type: 'code',
+        redirect_uri: redirectUri,
+      })
+    ).app;
+
+  it('names the host the answer goes to', async () => {
+    const cases: [string, string][] = [
+      ['https://claude.ai/api/mcp/auth_callback', 'claude.ai'],
+      ['http://127.0.0.1:33418/callback', '127.0.0.1:33418'],
+      ['cursor://anysphere.cursor-mcp/oauth/callback', 'cursor://anysphere.cursor-mcp'],
+    ];
+    for (const [redirectUri, host] of cases) {
+      const app = await consent({ dynamic: true, redirectUrl: redirectUri }, redirectUri);
+      assert.equal(app.dynamic, true);
+      assert.equal(app.redirectHost, host, redirectUri);
+    }
+  });
+
+  it('says nothing more of an app registered in Settings', async () => {
+    const app = await consent({ dynamic: false });
+    assert.equal(app.dynamic, false);
+    assert.equal(app.redirectHost, undefined);
+  });
+});
+
+describe('dynamic client registration', { skip: !canLoad }, () => {
+  it('is capped per client address, generously', () => {
+    const controller = readFileSync(
+      fileURLToPath(new URL('./oauth.controller.ts', import.meta.url)),
+      'utf8'
+    );
+    assert.match(
+      controller,
+      /@UseGuards\(ThrottlerRealIpGuard\)\s*@Throttle\(\{ default: \{ limit: 60, ttl: 3600000 \} \}\)\s*@Post\('\/register'\)/
+    );
+  });
+
+  it('takes up to ten redirect URIs of a URL length, and a sane name', async () => {
+    const { RegisterClientDto } = await import(
+      '../../../../../libraries/nestjs-libraries/src/dtos/oauth/register-client.dto.ts'
+    );
+    const { plainToInstance } = await import('class-transformer');
+    const { validate } = await import('class-validator');
+    const errors = async (body: Record<string, unknown>) =>
+      (await validate(plainToInstance(RegisterClientDto, body))).map(
+        (error) => error.property
+      );
+    const uri = 'https://client.example/callback';
+
+    assert.deepEqual(
+      await errors({ redirect_uris: Array(10).fill(uri), client_name: 'Claude' }),
+      []
+    );
+    assert.deepEqual(await errors({ redirect_uris: Array(11).fill(uri) }), [
+      'redirect_uris',
+    ]);
+    assert.deepEqual(
+      await errors({ redirect_uris: [`${uri}?${'a'.repeat(2048)}`] }),
+      ['redirect_uris']
+    );
+    assert.deepEqual(
+      await errors({ redirect_uris: [uri], client_name: 'n'.repeat(257) }),
+      ['client_name']
+    );
   });
 });
 

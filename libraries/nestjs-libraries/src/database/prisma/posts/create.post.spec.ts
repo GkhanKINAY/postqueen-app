@@ -507,3 +507,51 @@ describe(
     });
   }
 );
+
+// The repository saves any type but a draft or an update in QUEUE and a
+// workflow publishes it. A save of any other type, or of none, is held to
+// the checks a schedule is held to, not let past them.
+describe(
+  'a save without a known type',
+  {
+    skip: !canLoadService,
+  },
+  () => {
+    for (const type of [undefined, 'later']) {
+      it(`refuses to publish a published post again (type ${type})`, async () => {
+        published = ['already-out'];
+        const body = request({ type });
+        body.posts[0].value[0] = {
+          id: 'already-out',
+          content: '<p>first</p>',
+          image: [],
+        };
+
+        await assert.rejects(
+          service().createPost('org-1', body, 'API'),
+          (err: unknown) =>
+            err instanceof BadRequestException &&
+            /already published/.test(err.message)
+        );
+        await settle();
+
+        assert.deepEqual(writes, []);
+        assert.deepEqual(started, []);
+      });
+    }
+
+    it('still saves and schedules every channel of an ordinary post', async () => {
+      await service().createPost('org-1', request({ type: undefined }), 'API');
+      await settle();
+
+      assert.deepEqual(
+        writes.map((w) => w.integration),
+        ['first', 'second']
+      );
+      assert.deepEqual(
+        started.map((s) => s.workflowId),
+        ['post_first-0', 'post_second-0']
+      );
+    });
+  }
+);

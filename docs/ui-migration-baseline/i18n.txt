@@ -2273,6 +2273,8 @@ oauth_app_admin_only
 oauth_app_admin_only_title
 oauth_app_empty_hint
 oauth_application
+oauth_consent_redirect_to
+oauth_consent_self_registered
 oauth_consent_workspace
 oauth_consent_workspace_switch
 oauth_start_failed

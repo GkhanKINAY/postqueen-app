@@ -4,7 +4,11 @@ import { ApiModule } from '@gitroom/backend/api/api.module';
 import { APP_GUARD } from '@nestjs/core';
 import { PoliciesGuard } from '@gitroom/backend/services/auth/permissions/permissions.guard';
 import { PublicApiModule } from '@gitroom/backend/public-api/public.api.module';
-import { ThrottlerBehindProxyGuard } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
+import {
+  apiLimit,
+  THROTTLER_TTL,
+  ThrottlerBehindProxyGuard,
+} from '@gitroom/nestjs-libraries/throttler/throttler.provider';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AgentModule } from '@gitroom/nestjs-libraries/agent/agent.module';
 import { ThirdPartyModule } from '@gitroom/nestjs-libraries/3rdparties/thirdparty.module';
@@ -40,8 +44,9 @@ import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
     ThrottlerModule.forRoot({
       throttlers: [
         {
-          ttl: 3600000,
-          limit: process.env.API_LIMIT ? Number(process.env.API_LIMIT) : 90,
+          ttl: THROTTLER_TTL,
+          // The MCP tools count in this allowance too (PublicApiAllowance)
+          limit: apiLimit(),
         },
       ],
       // Redis only when there is a real one. Without REDIS_URL, `ioRedis` is

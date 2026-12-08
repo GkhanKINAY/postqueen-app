@@ -991,6 +991,8 @@
   "post_unconfirmed_check_first": "בדוק קודם ברשת. אם הפוסט לא שם, תזמן אותו שוב או פרסם אותו עכשיו.",
   "oauth_consent_workspace": "הגישה תינתן לסביבת העבודה הזו",
   "oauth_consent_workspace_switch": "כדי לחבר סביבת עבודה אחרת, עברו אליה ב-PostQueen ופתחו את הדף הזה שוב.",
+  "oauth_consent_redirect_to": "לאחר הבחירה, תועברו אל",
+  "oauth_consent_self_registered": "האפליקציה הזו רשמה את עצמה, ולכן PostQueen לא בדקה את שמה. המשיכו רק אם התחלתם את החיבור הזה ואתם מזהים את הכתובת הזו.",
   "user_id": "מזהה משתמש",
   "search_posts": "חיפוש פוסטים",
   "search_posts_placeholder": "חיפוש פוסטים לפי מילות מפתח",
