@@ -694,61 +694,59 @@ const TikTokSettings: FC<{
         </div>
         {/* Duet and Stitch do not exist for photo posts, so a photo post
             shows no interaction but Allow Comments (guideline 2c) and the AI
-            label, which both tiles send for photos too. Hidden, not
-            unmounted: TikTokDto requires duet and stitch, and these boxes are
+            label, which both tiles send for photos too. Duet and Stitch are
+            hidden, not unmounted: TikTokDto requires them, and these boxes are
             what registers them. */}
-        <div>
-          <FormSection
-            icon={isTitle ? undefined : 'post'}
-            title={
-              isTitle ? undefined : t('tiktok_video_features', 'Video features')
-            }
-          >
-            <div className="flex flex-wrap gap-x-[20px] gap-y-[12px]">
-              <div
-                className={clsx(
-                  'flex flex-wrap gap-x-[20px] gap-y-[12px]',
-                  isTitle && 'hidden'
-                )}
-              >
-                <Checkbox
-                  variant="hollow"
-                  icon="duet"
-                  label={t('label_duet', 'Allow Duet')}
-                  disabled={isUploadMode || duetOff}
-                  defaultValue={false}
-                  {...register('duet', {
-                    value: false,
-                  })}
-                />
-                <Checkbox
-                  icon="stitch"
-                  label={t('label_stitch', 'Allow Stitch')}
-                  variant="hollow"
-                  disabled={isUploadMode || stitchOff}
-                  defaultValue={false}
-                  {...register('stitch', {
-                    value: false,
-                  })}
-                />
-              </div>
+        <FormSection
+          icon={isTitle ? undefined : 'post'}
+          title={
+            isTitle ? undefined : t('tiktok_video_features', 'Video features')
+          }
+        >
+          <div className="flex flex-wrap gap-x-[20px] gap-y-[12px]">
+            <div
+              className={clsx(
+                'flex flex-wrap gap-x-[20px] gap-y-[12px]',
+                isTitle && 'hidden'
+              )}
+            >
               <Checkbox
-                icon="ai"
-                label={
-                  isTitle
-                    ? t('label_made_with_ai', 'Made with AI')
-                    : t('video_made_with_ai', 'Video made with AI')
-                }
                 variant="hollow"
-                disabled={isUploadMode}
+                icon="duet"
+                label={t('label_duet', 'Allow Duet')}
+                disabled={isUploadMode || duetOff}
                 defaultValue={false}
-                {...register('video_made_with_ai', {
+                {...register('duet', {
+                  value: false,
+                })}
+              />
+              <Checkbox
+                icon="stitch"
+                label={t('label_stitch', 'Allow Stitch')}
+                variant="hollow"
+                disabled={isUploadMode || stitchOff}
+                defaultValue={false}
+                {...register('stitch', {
                   value: false,
                 })}
               />
             </div>
-          </FormSection>
-        </div>
+            <Checkbox
+              icon="ai"
+              label={
+                isTitle
+                  ? t('label_made_with_ai', 'Made with AI')
+                  : t('video_made_with_ai', 'Video made with AI')
+              }
+              variant="hollow"
+              disabled={isUploadMode}
+              defaultValue={false}
+              {...register('video_made_with_ai', {
+                value: false,
+              })}
+            />
+          </div>
+        </FormSection>
         <FormSection>
           <div className="flex flex-col gap-[14px]">
             <Checkbox
