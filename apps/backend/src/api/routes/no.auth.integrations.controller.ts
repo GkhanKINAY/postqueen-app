@@ -360,68 +360,76 @@ export class NoAuthIntegrationsController {
     // reconnect, or one the migration above moved to this id) takes no new
     // slot, a disconnected one included: a workspace past its limit (a
     // downgrade keeps its channels) must still be able to repair the channels
-    // it has. ?refresh= is only the caller's word, so it exempts nothing. The
-    // count and the save take one turn, so two connects finished together
-    // cannot both take the last slot.
-    const createUpdate = await this._integrationService.withChannelSlots(
-      org.id,
-      async () => {
-        if (
-          !(await this._integrationService.getIntegrationByInternalId(
-            org.id,
-            String(id)
-          ))
-        ) {
-          const ability = await this._permissionsService.check(
-            org.id,
-            org.createdAt,
-            'USER',
-            [[AuthorizationActions.Create, Sections.CHANNEL]]
-          );
-          if (!ability.can(AuthorizationActions.Create, Sections.CHANNEL)) {
-            throw new NotEnoughScopes(CHANNEL_LIMIT_REACHED);
-          }
-        }
-
-        return this._integrationService.createOrUpdateIntegration(
-          additionalSettings,
-          !!integrationProvider.oneTimeToken,
+    // it has. ?refresh= is only the caller's word, so it exempts nothing. For a
+    // new channel the count and the save take one turn, so two connects
+    // finished together cannot both take the last slot. A reconnect takes no
+    // slot and saves at once, without waiting behind a long page save.
+    const isNewChannel = async () =>
+      !(await this._integrationService.getIntegrationByInternalId(
+        org.id,
+        String(id)
+      ));
+    const save = () =>
+      this._integrationService.createOrUpdateIntegration(
+        additionalSettings,
+        !!integrationProvider.oneTimeToken,
+        org.id,
+        validName.trim(),
+        picture,
+        'social',
+        String(id),
+        integration,
+        accessToken,
+        refreshToken,
+        expiresIn,
+        username,
+        refresh ? false : integrationProvider.isBetweenSteps,
+        body.refresh,
+        +body.timezone,
+        details
+          ? AuthService.fixedEncryption(details)
+          : integrationProvider.customFields
+          ? AuthService.fixedEncryption(
+              Buffer.from(body.code, 'base64').toString()
+            )
+          : integrationProvider.isChromeExtension
+          ? AuthService.fixedEncryption(
+              Buffer.from(body.code, 'base64').toString()
+            )
+          : undefined,
+        platformUserId,
+        // A oneTimeToken provider shares its tokens by root, so every
+        // connect states it: the login that reconnected, or the id it
+        // connected with (its login) when there was no page to reconnect.
+        reconnectedBy ||
+          (integrationProvider.oneTimeToken &&
+          !(refresh && integrationProvider.reConnect)
+          ? String(id)
+          : undefined)
+      );
+    const createUpdate = !(await isNewChannel())
+      ? await save()
+      : await this._integrationService.withChannelSlots(
           org.id,
-          validName.trim(),
-          picture,
-          'social',
-          String(id),
-          integration,
-          accessToken,
-          refreshToken,
-          expiresIn,
-          username,
-          refresh ? false : integrationProvider.isBetweenSteps,
-          body.refresh,
-          +body.timezone,
-          details
-            ? AuthService.fixedEncryption(details)
-            : integrationProvider.customFields
-            ? AuthService.fixedEncryption(
-                Buffer.from(body.code, 'base64').toString()
-              )
-            : integrationProvider.isChromeExtension
-            ? AuthService.fixedEncryption(
-                Buffer.from(body.code, 'base64').toString()
-              )
-            : undefined,
-          platformUserId,
-          // A oneTimeToken provider shares its tokens by root, so every
-          // connect states it: the login that reconnected, or the id it
-          // connected with (its login) when there was no page to reconnect.
-          reconnectedBy ||
-            (integrationProvider.oneTimeToken &&
-            !(refresh && integrationProvider.reConnect)
-              ? String(id)
-              : undefined)
+          async () => {
+            // Asked again in the turn: a connect of the same account that
+            // held it may have saved the channel meanwhile.
+            if (await isNewChannel()) {
+              const ability = await this._permissionsService.check(
+                org.id,
+                org.createdAt,
+                'USER',
+                [[AuthorizationActions.Create, Sections.CHANNEL]]
+              );
+              if (!ability.can(AuthorizationActions.Create, Sections.CHANNEL)) {
+                throw new NotEnoughScopes(CHANNEL_LIMIT_REACHED);
+              }
+            }
+            return save();
+          },
+          // An OAuth connect's state is spent by now: it cannot be sent again
+          'Another channel is being added to this workspace right now. Wait a moment, then start again from Add Channel.'
         );
-      }
-    );
 
     // A credential provider's state stays usable while the typed details are
     // wrong, and is spent by the connect that saved a channel

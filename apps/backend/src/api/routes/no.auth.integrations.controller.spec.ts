@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import * as nodeModule from 'node:module';
-import { after, before, describe, it } from 'node:test';
+import { after, before, describe, it, mock } from 'node:test';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -574,15 +574,21 @@ describe("another provider's channel", { skip: !canLoad }, () => {
 });
 
 // The callback of a workspace that has the channels `channels` (internal
-// ids) and whose plan takes `slots`. The plan answers as
-// PermissionsService.check does, from what is saved by the time it is asked;
-// a save takes a moment, as a database write does.
+// ids, the `disconnected` ones among them waiting for a reconnect) and whose
+// plan takes `slots`. The plan answers as PermissionsService.check does, from
+// what is saved by the time it is asked, a disconnected channel left out; a
+// save takes a moment, as a database write does.
 const limited = (
   channels: string[],
   slots: number,
   provider: Record<string, unknown>,
   redis: Record<string, string>,
-  turn: (org: string, save: () => Promise<unknown>) => Promise<unknown> = turnAtOnce
+  turn: (
+    org: string,
+    save: () => Promise<unknown>,
+    busy?: string
+  ) => Promise<unknown> = turnAtOnce,
+  disconnected: string[] = []
 ) => {
   const saved = new Set(channels);
   const writes: any[][] = [];
@@ -632,7 +638,10 @@ const limited = (
     {
       check: async (...args: unknown[]) => {
         asked.push(args);
-        return { can: () => saved.size < slots };
+        return {
+          can: () =>
+            [...saved].filter((id) => !disconnected.includes(id)).length < slots,
+        };
       },
     }
   );
@@ -680,6 +689,83 @@ describe('the channel limit when the callback saves a channel', { skip: !canLoad
     await connect();
     assert.equal(writes.length, 1);
     assert.equal(asked.length, 0);
+  });
+
+  it('lets a reconnect of a disconnected channel through at the limit, taking no slot', async () => {
+    // one slot, held by "b": the disconnected channel holds none
+    const { connect, writes, asked, saved } = limited(
+      ['account-1', 'b'],
+      1,
+      oauth,
+      { ...live, 'refresh:state-1': 'account-1' },
+      turnAtOnce,
+      ['account-1']
+    );
+    const result: any = await connect();
+    assert.equal(result.failed, undefined);
+    assert.equal(writes.length, 1);
+    assert.equal(asked.length, 0);
+    assert.deepEqual([...saved], ['account-1', 'b']);
+  });
+
+  it('saves a reconnect without waiting for the turn a page save holds', { timeout: 5000 }, async () => {
+    let turns = 0;
+    const { connect, writes } = limited(
+      ['account-1'],
+      1,
+      oauth,
+      { ...live, 'refresh:state-1': 'account-1' },
+      () => {
+        turns++;
+        // held by a page save that does not finish
+        return new Promise(() => undefined);
+      }
+    );
+    const result: any = await connect();
+    assert.equal(result.failed, undefined);
+    assert.equal(writes.length, 1);
+    assert.equal(turns, 0);
+  });
+
+  it('asks a new channel that waited 30 seconds for the turn to start again from Add Channel', async () => {
+    const keys = ['STRIPE_PUBLISHABLE_KEY', 'STRIPE_SECRET_KEY'];
+    const before = keys.map((key) => process.env[key]);
+    process.env.STRIPE_PUBLISHABLE_KEY = 'pk_spec';
+    process.env.STRIPE_SECRET_KEY = 'sk_spec';
+    const { connect, writes } = limited(
+      ['a'],
+      2,
+      oauth,
+      live,
+      IntegrationService.prototype.withChannelSlots
+    );
+    // another save holds the turn throughout
+    ioRedis.set = async () => null;
+    mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    try {
+      let settled: any;
+      connect().then((result) => (settled = result));
+      let waited = 0;
+      while (!settled && waited < 60 * 1000) {
+        await new Promise((resolve) => setImmediate(resolve));
+        if (!settled) {
+          mock.timers.tick(200);
+          waited += 200;
+        }
+      }
+      assert.ok(waited >= 30 * 1000 && waited <= 30 * 1000 + 400, `${waited}`);
+      assert.equal(settled.failed?.getStatus?.(), 409);
+      assert.match(settled.failed.message, /start again from Add Channel/);
+      assert.equal(writes.length, 0);
+    } finally {
+      mock.timers.reset();
+      ioRedis.set = redisSet;
+      keys.forEach((key, i) =>
+        before[i] === undefined
+          ? delete process.env[key]
+          : (process.env[key] = before[i])
+      );
+    }
   });
 
   it('counts a connect whose ?refresh= names an account the workspace does not have', async () => {

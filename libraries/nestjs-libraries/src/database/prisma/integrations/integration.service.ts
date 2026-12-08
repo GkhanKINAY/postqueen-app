@@ -1249,8 +1249,12 @@ export class IntegrationService implements OnModuleInit {
   // clippingStart, rather than a database transaction: a save uploads
   // pictures and writes through several repository calls. A turn that is never
   // given back (a crashed save) ends with its expiry. Without billing there is
-  // no limit to keep.
-  async withChannelSlots<T>(org: string, save: () => Promise<T>): Promise<T> {
+  // no limit to keep. `busy` is the answer when the turn does not come.
+  async withChannelSlots<T>(
+    org: string,
+    save: () => Promise<T>,
+    busy = 'Another channel is being added to this workspace right now. Please try again in a moment.'
+  ): Promise<T> {
     if (!isBillingEnabled()) {
       return save();
     }
@@ -1262,10 +1266,7 @@ export class IntegrationService implements OnModuleInit {
       !(await ioRedis.set(key, holder, 'EX', CHANNEL_SLOTS_HOLD_SECONDS, 'NX'))
     ) {
       if (Date.now() >= giveUpAt) {
-        throw new HttpException(
-          'Another channel is being added to this workspace right now. Please try again in a moment.',
-          HttpStatus.CONFLICT
-        );
+        throw new HttpException(busy, HttpStatus.CONFLICT);
       }
       await timer(CHANNEL_SLOTS_POLL_MS);
     }
@@ -1443,11 +1444,17 @@ export class IntegrationService implements OnModuleInit {
       // enableChannel would switch it on now; one switched off by hand stays
       // off (IntegrationRepository.switchedOn). Either way the page is saved,
       // as a reconnect saves a channel that is off, and the Channels list
-      // shows it off.
+      // shows it off. A first page that lands on another channel removes the
+      // login's row with the same write, so a row of the login's that is on
+      // leaves its room to that channel.
+      const loginLeaves =
+        i === 0 && !!login && takenOver[0]?.id !== login.id && !login.disabled
+          ? 1
+          : 0;
       const mayEnable =
         !!takenOver[i]?.disabled &&
         !!takenOver[i]?.autoDisabledAt &&
-        (await this.channelsToSwitchOn(org, totalChannels)) > 0;
+        (await this.channelsToSwitchOn(org, totalChannels)) + loginLeaves > 0;
 
       if (i === 0) {
         const updated = await this._integrationRepository.updateIntegration(

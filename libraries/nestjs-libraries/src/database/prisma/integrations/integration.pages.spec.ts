@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import * as nodeModule from 'node:module';
 import { tmpdir } from 'node:os';
-import { after, before, describe, it } from 'node:test';
+import { after, before, describe, it, mock } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 
 // As in integration.profile.spec.ts: tsx follows tsconfig's mapping of
@@ -554,6 +554,41 @@ describe('IntegrationService.saveProviderPage and the plan', { skip: !canLoadSer
     assert.equal(asked, 0);
   });
 
+  it('answers 409 when the turn has not come after 30 seconds, without saving', async () => {
+    const { service } = workspace([]);
+    let saved = false;
+    let settled: any;
+    let waited = 0;
+    await withTurns(async () => {
+      // another save holds the turn throughout
+      ioRedis.set = async () => null;
+      mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+      try {
+        service
+          .withChannelSlots('org', async () => {
+            saved = true;
+          })
+          .then(
+            () => (settled = {}),
+            (failed: unknown) => (settled = { failed })
+          );
+        while (!settled && waited < 60 * 1000) {
+          await new Promise((resolve) => setImmediate(resolve));
+          if (!settled) {
+            mock.timers.tick(200);
+            waited += 200;
+          }
+        }
+      } finally {
+        mock.timers.reset();
+      }
+    });
+    assert.ok(waited >= 30 * 1000 && waited <= 30 * 1000 + 400, `${waited}`);
+    assert.equal(settled.failed?.getStatus?.(), 409);
+    assert.match(settled.failed.message, /Please try again in a moment/);
+    assert.equal(saved, false);
+  });
+
   it('keeps a finished save when its turn cannot be given back', async () => {
     const { service } = workspace([]);
     await withTurns(async () => {
@@ -635,14 +670,25 @@ describe('IntegrationService.saveProviderPage and channels switched off', { skip
   });
 
   it('applies the same to the first page, landing on a channel that is off', async () => {
-    const { save, enabled } = workspace([waiting(), downgraded('p1')], 1);
+    // the login's row goes with the first page, and leaves its room to p1
+    const { save, enabled, rows } = workspace([waiting(), downgraded('p1')], 1);
 
     await withTurns(async () => {
       await save('login-row', ['p1']);
     });
 
-    // the login's row is still on when the first page is saved
-    assert.equal(enabled.p1, false);
+    assert.equal(enabled.p1, true);
+    assert.equal(isOff(rows, 'p1'), false);
+
+    // with another channel on, a plan of one has no room for it all the same
+    const full = workspace([waiting(), channel('a'), downgraded('p1')], 1);
+
+    await withTurns(async () => {
+      await full.save('login-row', ['p1']);
+    });
+
+    assert.equal(full.enabled.p1, false);
+    assert.equal(isOff(full.rows, 'p1'), true);
   });
 
   it('keeps a page switched off by hand, off', async () => {
