@@ -2269,7 +2269,7 @@ describe('a plan change', () => {
     assert.equal('discounts' in previewed(), false);
   });
 
-  it('ends a monthly-only discount before a switch to yearly is charged, and keeps it on a monthly change', async () => {
+  it('drops a monthly-only discount with the switch to yearly itself, and keeps it on a monthly change', async () => {
     localPlan = { subscriptionTier: 'GROWTH' };
     const tax = { automatic_tax: { enabled: true } as any };
 
@@ -2280,12 +2280,13 @@ describe('a plan change', () => {
       }),
     ];
     await subscribeTo('GROWTH', 'YEARLY');
-    const drop = updates().findIndex((b) => 'discounts' in b);
-    const change = updates().findIndex((b) => b.items);
-    assert.ok(drop >= 0 && drop < change);
-    assert.deepEqual(updates()[drop], {
-      discounts: [{ discount: 'di_forever' }],
-    });
+    // Only in the update that is applied once the year is paid: a declined
+    // year leaves the month running with its discount.
+    const dropping = updates().filter((b) => 'discounts' in b);
+    assert.equal(dropping.length, 1);
+    assert.equal(dropping[0].payment_behavior, 'pending_if_incomplete');
+    assert.ok(dropping[0].items);
+    assert.deepEqual(dropping[0].discounts, [{ discount: 'di_forever' }]);
 
     // In a trial too: the year is billed when it ends.
     calls = [];
@@ -2297,10 +2298,10 @@ describe('a plan change', () => {
       }),
     ];
     await subscribeTo('PRO', 'YEARLY');
-    assert.deepEqual(
-      updates().find((b) => 'discounts' in b),
-      { discounts: '' },
-    );
+    const inTrial = updates().filter((b) => 'discounts' in b);
+    assert.equal(inTrial.length, 1);
+    assert.ok(inTrial[0].items);
+    assert.equal(inTrial[0].discounts, '');
 
     calls = [];
     subs = [on('GROWTH', 'MONTHLY', { discounts: [retention] as any, ...tax })];
