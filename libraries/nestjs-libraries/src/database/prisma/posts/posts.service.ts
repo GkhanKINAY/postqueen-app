@@ -2813,10 +2813,14 @@ export class PostsService {
       await this.syncAfterSave(orgId, id);
     }
 
-    // `newDate.state` too: a post its run published while this request was
-    // on its way is not queued any more, and must not lose its plugs or
-    // repeats to a restart.
-    if (action === 'schedule' || (queued && newDate?.state === 'QUEUE')) {
+    // Read on the updated row too: a post its run published, or that was
+    // deleted, while this request was on its way is not queued any more, and
+    // must not be restarted (a published one would lose its plugs and
+    // repeats).
+    if (
+      action === 'schedule' ||
+      (queued && newDate?.state === 'QUEUE' && !newDate.deletedAt)
+    ) {
       try {
         // QUEUE / republish: the repository just set state to QUEUE, or the
         // post already was. Hard-code QUEUE so startWorkflow is not skipped.

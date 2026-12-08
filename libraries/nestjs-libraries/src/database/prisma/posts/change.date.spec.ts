@@ -41,7 +41,12 @@ type Row = {
 
 // Only what changeDate touches. `stateAfter` is the state the repository's
 // update answers with: by default what the action leaves (schedule → QUEUE).
-const service = (row: Row | null, stateAfter?: Row['state']) => {
+const service = (
+  row: Row | null,
+  stateAfter?: Row['state'],
+  // What else the update answers with, as the row is after it.
+  after: Partial<Row> = {}
+) => {
   const calls: string[] = [];
   const instance = Object.create(PostsService.prototype);
   const post = row && {
@@ -65,6 +70,7 @@ const service = (row: Row | null, stateAfter?: Row['state']) => {
         ...post,
         publishDate: new Date(`${date}Z`),
         state: stateAfter || (action === 'schedule' ? 'QUEUE' : post?.state),
+        ...after,
       };
     },
   };
@@ -88,7 +94,8 @@ const service = (row: Row | null, stateAfter?: Row['state']) => {
 describe('PostsService.changeDate', { skip: !canLoadService }, () => {
   it('re-arms a queued post moved with update, so it waits for the new date', async () => {
     // The route's default action, and the calendar's "Just update the post
-    // details" for an overdue post (always dropped on a future slot).
+    // details" for an overdue post, which the calendar offers only for a
+    // time still ahead (canJustUpdateDate in calendar.drop.ts).
     const { instance, calls } = service({ state: 'QUEUE' });
     await instance.changeDate('org-1', 'post-1', at(2 * HOUR), 'update');
     assert.deepEqual(calls, ['changeDate update', 'start linkedin post-1 QUEUE']);
@@ -155,6 +162,14 @@ describe('PostsService.changeDate', { skip: !canLoadService }, () => {
 
   it('does not restart a post its run published while the request was on its way', async () => {
     const { instance, calls } = service({ state: 'QUEUE' }, 'PUBLISHED');
+    await instance.changeDate('org-1', 'post-1', at(2 * HOUR), 'update');
+    assert.deepEqual(calls, ['changeDate update']);
+  });
+
+  it('does not restart a post deleted while the request was on its way', async () => {
+    const { instance, calls } = service({ state: 'QUEUE' }, undefined, {
+      deletedAt: new Date(),
+    });
     await instance.changeDate('org-1', 'post-1', at(2 * HOUR), 'update');
     assert.deepEqual(calls, ['changeDate update']);
   });
