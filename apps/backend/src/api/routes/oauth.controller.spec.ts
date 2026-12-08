@@ -24,6 +24,10 @@ if (canLoad) {
 }
 
 let OAuthAuthorizedController: any;
+let OAuthController: any;
+let ApprovedAppsController: any;
+let OAuthService: any;
+let OAuthRepository: any;
 before(async () => {
   process.env.DATABASE_URL ||= 'postgresql://spec:spec@127.0.0.1:1/spec';
   // the issuer every authorization response names
@@ -31,7 +35,16 @@ before(async () => {
   if (!canLoad) {
     return;
   }
-  ({ OAuthAuthorizedController } = await import('./oauth.controller.ts'));
+  ({ OAuthAuthorizedController, OAuthController } = await import(
+    './oauth.controller.ts'
+  ));
+  ({ ApprovedAppsController } = await import('./approved-apps.controller.ts'));
+  ({ OAuthService } = await import(
+    '../../../../../libraries/nestjs-libraries/src/database/prisma/oauth/oauth.service.ts'
+  ));
+  ({ OAuthRepository } = await import(
+    '../../../../../libraries/nestjs-libraries/src/database/prisma/oauth/oauth.repository.ts'
+  ));
 });
 
 // A static app approved by a member whose active workspace is org-1
@@ -101,5 +114,102 @@ describe('approving an OAuth app', { skip: !canLoad }, () => {
     });
     assert.match(result.redirect, /error=access_denied/);
     assert.deepEqual(codes, []);
+  });
+});
+
+// A media row as Prisma stores it, the owner's organization included
+const picture = {
+  id: 'media-1',
+  organizationId: 'org-owner',
+  name: 'logo.png',
+  path: 'https://uploads.example/logo.png',
+  deletedAt: null,
+};
+const oauthApp = {
+  id: 'app-1',
+  organizationId: 'org-owner',
+  name: 'Client',
+  description: 'Posts for you',
+  clientId: 'pca_app',
+  clientSecret: 'encrypted-client-secret',
+  redirectUrl: 'https://client.example/callback',
+  dynamic: false,
+  picture,
+};
+
+// What Prisma answers for a select, so a field the query does not ask for is
+// not in the answer; an include answers the whole row
+const answer = (row: any, args: any): any => {
+  if (!args?.select) {
+    return row;
+  }
+  return Object.fromEntries(
+    Object.entries(args.select).map(([key, value]: [string, any]) => [
+      key,
+      value === true || row[key] == null ? row[key] : answer(row[key], value),
+    ])
+  );
+};
+
+const fields = (value: unknown): string[] =>
+  value && typeof value === 'object'
+    ? Object.entries(value).flatMap(([key, inner]) => [key, ...fields(inner)])
+    : [];
+
+describe('what the OAuth routes answer', { skip: !canLoad }, () => {
+  it("shows the consent screen the app's picture, not its media row", async () => {
+    const controller = new OAuthController({
+      validateAuthorizationRequest: async () => oauthApp,
+    });
+    const { app } = await controller.authorize({
+      client_id: 'pca_app',
+      response_type: 'code',
+    });
+    assert.deepEqual(app.picture, { path: 'https://uploads.example/logo.png' });
+    assert.ok(!fields(app).includes('organizationId'));
+    assert.ok(!fields(app).includes('clientSecret'));
+
+    const bare = await new OAuthController({
+      validateAuthorizationRequest: async () => ({ ...oauthApp, picture: null }),
+    }).authorize({ client_id: 'pca_app', response_type: 'code' });
+    assert.equal(bare.app.picture, null);
+  });
+
+  it('lists approved apps without their tokens, codes or client secrets', async () => {
+    const row = {
+      id: 'auth-1',
+      userId: 'user-1',
+      organizationId: 'org-1',
+      oauthAppId: 'app-1',
+      accessToken: 'encrypted-access-token',
+      authorizationCode: 'encrypted-code',
+      codeChallenge: 'challenge',
+      createdAt: new Date('2026-12-01T00:00:00Z'),
+      revokedAt: null,
+      oauthApp,
+    };
+    const repository = new OAuthRepository(
+      {},
+      {
+        model: {
+          oAuthAuthorization: {
+            findMany: async (args: any) => [answer(row, args)],
+          },
+        },
+      }
+    );
+    const [listed] = await new ApprovedAppsController(
+      new OAuthService(repository, {}, {})
+    ).list({ id: 'user-1' });
+
+    assert.deepEqual(listed, {
+      id: 'auth-1',
+      createdAt: row.createdAt,
+      oauthApp: {
+        name: 'Client',
+        description: 'Posts for you',
+        picture: { path: 'https://uploads.example/logo.png' },
+      },
+    });
   });
 });
