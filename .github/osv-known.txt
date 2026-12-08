@@ -62,14 +62,14 @@
 # dompurify (3.5.1), cross-spawn 6 and 7 (6.0.10, 7.1.2) and terser (5.51.4)
 # moved within their majors; the three below dated 2026-12-08 need a major
 # the holder has not taken.
+# 2026-12-08 (security alerts): graphql-yoga 5.24 and its defer-stream plugin
+# 3.24, both inside the ranges CopilotKit's runtime declares, take
+# @graphql-tools/utils 12, past both of its advisories. The Teams channel's
+# optional Microsoft peers are held at 1.10 or later, whose msal-node is 7;
+# nothing installs them now, so msal-node is gone. glob 13 moved to 13.0.7.
 # @ag-ui/mastra 1.1 -> @ai-sdk/ui-utils 1.2 pins provider-utils 2; there is no
 # 2.x fix, and ui-utils does not use the affected response handlers.
 @ai-sdk/provider-utils GHSA-866g-f22w-33x8
-# @copilotkit/runtime -> channels-teams -> @microsoft/agents-hosting holds
-# msal-node 5; the fix is 7. The issue is in MSAL's authorization code flow,
-# which only CopilotKit's Microsoft Teams channel would run, and nothing here
-# configures or loads that channel.
-@azure/msal-node GHSA-xcx6-jx8p-x3h5
 # query-string 7.1.3 pins decode-uri-component 0.2.2; the fix is 0.5, a line
 # query-string 7 does not accept.
 decode-uri-component GHSA-vcc3-ghjq-m6fr
@@ -86,10 +86,11 @@ esbuild GHSA-g7r4-m6w7-qqqr
 # @langchain/community -> ibm-cloud-sdk-core pins file-type 16; nothing imports
 # @langchain/community, and our own upload paths use file-type 22.
 file-type GHSA-5v7r-6r5c-r473
-# 2026-11-25: glob 10 and 13 come with build tools (Nest CLI, Sentry's bundler
-# plugin), with js-beautify, which globs only in its CLI, and with rimraf 5, a
-# runtime dependency of gaxios 7 that is never loaded. The fix is 14.0.2. None
-# of them walks a path that comes from a request.
+# 2026-11-25: glob 10 comes with js-beautify, which globs only in its CLI, and
+# with rimraf 5, a runtime dependency of gaxios 7 that is never loaded; no 10.x
+# release fixes it (13.0.7 and 14.0.2 do). The build tools' copy (Nest CLI,
+# Sentry's bundler plugin) is on 13.0.7 since 2026-12-08. None of them walks a
+# path that comes from a request.
 glob GHSA-3g3m-2fjr-6pw4
 # 2026-12-08: the same glob 10 and 13 copies, and glob 7 under react-native's
 # dev tooling (rimraf 3, babel-plugin-istanbul), which the wallet adapters
@@ -101,18 +102,14 @@ glob GHSA-qxr8-q827-836c
 # fix is 2.0.1. CopilotKit uses GraphQLJSON and GraphQLJSONObject, type-graphql
 # GraphQLTimestamp and GraphQLDateTimeISO; nothing wires the PhoneNumber scalar.
 graphql-scalars GHSA-x8rm-f576-gq67
-# @copilotkit/runtime -> graphql-yoga 5 holds utils 10 and 11; the fix is 12,
-# which yoga does not accept. mergeDeep only merges CopilotKit's own schema.
-@graphql-tools/utils GHSA-7mx3-vvmw-hjmv
-# The same holder; GHSA-c4qx (2026-10-22, mergeIncrementalResult) is also fixed only in 12.
-@graphql-tools/utils GHSA-c4qx-w738-7hr3
 # 2026-11-25: the MCP SDK and CopilotKit runtime hold @hono/node-server 1.
 # OSV lists GHSA-rmxm as fixed only in 2.1.3, but 1.19.19, which we resolve,
 # already has the serveStatic guard (dist/serve-static.mjs:79); OSV's range
 # has not caught up. Neither they nor our code call serveStatic anyway.
 @hono/node-server GHSA-rmxm-3fg6-px4f
-# @mastra/memory 1.26 pins image-size 1.2.1 and no release fixes it; only
-# observational memory and thread summaries call it, and neither is enabled.
+# react-native's bundler, metro 0.83, holds image-size 1.2.1, and no 1.x
+# release fixes it. react-native comes in only as a peer of the Solana mobile
+# wallet adapter, and nothing here runs metro.
 image-size GHSA-5p2g-fcmc-qvqq
 image-size GHSA-w3rx-r6r6-pgpr
 # CopilotKit's markdown (streamdown, rehype-katex, remark-math) takes katex
@@ -130,7 +127,8 @@ minimatch GHSA-c859-jr93-m5j4
 # export of the user's own design.
 quill GHSA-v3m3-f69x-jf25
 # @solana/web3.js 1.98 -> jayson 4 pins stream-json 1; the fixes are in 3.
-# Reached only by the wallet sign-in.
+# web3.js loads only jayson's browser client, which never requires stream-json;
+# only jayson's server utilities do.
 stream-json GHSA-528h-pc64-c93x
 stream-json GHSA-hqr4-qq8f-hg3x
 stream-json GHSA-mjw6-4jj6-33hc
@@ -140,6 +138,7 @@ stream-json GHSA-mjw6-4jj6-33hc
 uuid GHSA-w5hq-g745-h8pq
 # Fixed only in zod 4.6.6. Our own zod, the one that validates MCP and agent
 # tool input, is on 4.6.7 since 2026-10-27; what is left are the zod 3 copies
-# the AI SDK, AG-UI, Microsoft's agents and the wallet adapters pin, and zod 3
-# has no fixed release. They validate model and SDK data, not request input.
+# the AI SDK, AG-UI, CopilotKit, @atproto and the wallet adapters pin, and
+# zod 3 has no fixed release. They validate model and SDK data, and the
+# copilot's own requests, which need a signed-in user.
 zod GHSA-mrhx-c7xc-m3w5
