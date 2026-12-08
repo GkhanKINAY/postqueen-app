@@ -41,7 +41,7 @@ const formatDuration = (ms: number) => {
 };
 
 const iconButton =
-  'grid size-[30px] shrink-0 cursor-pointer place-items-center rounded-[8px] text-pqSoft transition-colors hover:bg-pqHover hover:text-pqText';
+  'grid size-[30px] shrink-0 cursor-pointer place-items-center rounded-[8px] text-pqSoft transition-colors hover:bg-pqHover hover:text-pqText disabled:cursor-default';
 
 export const TikTokMusicSelector: FC<{
   name: string;
@@ -70,6 +70,9 @@ export const TikTokMusicSelector: FC<{
     '' | 'loading' | 'unavailable'
   >('');
   const unmounted = useRef(false);
+  // Bumped when the attached track changes, so a lookup that ends after the
+  // track was removed or replaced plays nothing.
+  const previewLookup = useRef(0);
   const player = useRef<HTMLAudioElement | undefined>(undefined);
 
   useEffect(() => {
@@ -182,6 +185,7 @@ export const TikTokMusicSelector: FC<{
       stopPreview();
       return;
     }
+    const lookup = ++previewLookup.current;
     setSelectedPreview('loading');
     let list = results;
     if (!list.length) {
@@ -192,7 +196,7 @@ export const TikTokMusicSelector: FC<{
         list = [];
       }
     }
-    if (unmounted.current) {
+    if (unmounted.current || lookup !== previewLookup.current) {
       return;
     }
     if (list.length) {
@@ -210,6 +214,7 @@ export const TikTokMusicSelector: FC<{
   const selectMusic = useCallback(
     (track: MusicResult) => {
       stopPreview();
+      previewLookup.current++;
       setSelectedPreview('');
       setOpen(false);
       emit({
@@ -226,6 +231,7 @@ export const TikTokMusicSelector: FC<{
 
   const removeMusic = useCallback(() => {
     stopPreview();
+    previewLookup.current++;
     setSelectedPreview('');
     emit(undefined);
   }, [emit, stopPreview]);
@@ -303,6 +309,7 @@ export const TikTokMusicSelector: FC<{
                   playingId === value.id && 'text-pqText'
                 )}
                 disabled={selectedPreview === 'loading'}
+                aria-busy={selectedPreview === 'loading'}
                 title={
                   playingId === value.id ? t('stop', 'Stop') : t('play', 'Play')
                 }
@@ -407,7 +414,11 @@ export const TikTokMusicSelector: FC<{
           <div className="flex max-h-[250px] flex-col overflow-y-auto rounded-[10px] bg-pqInner shadow-[inset_0_0_0_1px_var(--border)]">
             {loading ? (
               <div className="flex justify-center p-[12px] text-pqSoft">
-                <Spinner width={18} height={18} label={t('loading', 'Loading...')} />
+                <Spinner
+                  width={18}
+                  height={18}
+                  label={t('loading', 'Loading...')}
+                />
               </div>
             ) : !filteredResults.length ? (
               <div className="p-[12px] text-[14px] text-pqSoft">

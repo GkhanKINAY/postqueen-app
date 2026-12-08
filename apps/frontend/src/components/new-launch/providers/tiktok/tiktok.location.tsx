@@ -6,10 +6,10 @@ import { useCustomProviderFunction } from '@gitroom/frontend/components/launches
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { Input } from '@gitroom/react/form/input';
 import { Spinner } from '@gitroom/react/ui/spinner';
-import {
-  CloseIcon,
-  PlusIcon,
-} from '@gitroom/frontend/components/ui/icons';
+import { CloseIcon, PlusIcon } from '@gitroom/frontend/components/ui/icons';
+
+const iconButton =
+  'grid size-[30px] shrink-0 cursor-pointer place-items-center rounded-[8px] text-pqSoft transition-colors hover:bg-pqHover hover:text-pqText disabled:cursor-default';
 
 interface LocationResult {
   id: string;
@@ -124,7 +124,7 @@ export const TikTokLocationSelector: FC<{
           </div>
           <button
             type="button"
-            className="grid size-[30px] shrink-0 cursor-pointer place-items-center rounded-[8px] text-pqSoft transition-colors hover:bg-pqHover hover:text-pqText"
+            className={iconButton}
             title={t('remove', 'Remove')}
             aria-label={t('remove', 'Remove')}
             onClick={removeLocation}
@@ -169,7 +169,11 @@ export const TikTokLocationSelector: FC<{
             <div className="flex max-h-[250px] flex-col overflow-y-auto rounded-[10px] bg-pqInner shadow-[inset_0_0_0_1px_var(--border)]">
               {loading ? (
                 <div className="flex justify-center p-[12px] text-pqSoft">
-                  <Spinner width={18} height={18} label={t('loading', 'Loading...')} />
+                  <Spinner
+                  width={18}
+                  height={18}
+                  label={t('loading', 'Loading...')}
+                />
                 </div>
               ) : !results.length ? (
                 <div className="p-[12px] text-[14px] text-pqSoft">

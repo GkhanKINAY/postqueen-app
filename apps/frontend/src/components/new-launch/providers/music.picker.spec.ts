@@ -31,12 +31,21 @@ describe('music pickers (TikTok music, Instagram audio)', () => {
       it('plays and stops the attached track, looked up again on demand', () => {
         assert.match(source, /onClick=\{playSelected\}/);
         assert.match(source, /setSelectedPreview\('unavailable'\)/);
-        // A lookup that ends after the picker is gone sets nothing.
-        assert.match(source, /if \(unmounted\.current\) \{\s*return;\s*\}/);
-        // Removing or replacing the track stops what is playing.
+        // A lookup that ends after the picker is gone, or after the track
+        // was removed or replaced, plays nothing.
         assert.match(
           source,
-          /stopPreview\(\);\s*setSelectedPreview\(''\);\s*emit\(undefined\);/
+          /if \(unmounted\.current \|\| lookup !== previewLookup\.current\) \{\s*return;\s*\}/
+        );
+        // Removing or replacing the track stops what is playing and voids a
+        // lookup still on its way.
+        assert.match(
+          source,
+          /stopPreview\(\);\s*previewLookup\.current\+\+;\s*setSelectedPreview\(''\);\s*emit\(undefined\);/
+        );
+        assert.match(
+          source,
+          /stopPreview\(\);\s*previewLookup\.current\+\+;\s*setSelectedPreview\(''\);\s*setOpen\(false\);/
         );
       });
 

@@ -433,7 +433,6 @@ describe("stripHtmlValidation 'none' preview text", () => {
     // '">' in the text, and every entity was shown as written.
     const stored =
       '<p>Tom &amp; Jerry &lt;3</p><p><img src="https://x.test/a.png" alt="a &gt; b">after</p>';
-    assert.equal(stored.replace(/<[^>]*>/g, ' ').trim().includes('&amp;'), true);
     assert.equal(preview(stored), 'Tom & Jerry <3\nafter');
     // Text that looks like a tag is shown as text, not markup.
     assert.equal(

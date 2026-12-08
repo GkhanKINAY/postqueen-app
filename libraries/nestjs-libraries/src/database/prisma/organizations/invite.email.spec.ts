@@ -1,7 +1,8 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { before, describe, it, mock } from 'node:test';
+import { before, describe, it } from 'node:test';
+import { Logger } from '@nestjs/common';
 import { fileURLToPath } from 'node:url';
 
 process.env.JWT_SECRET ||= 'invite-email-spec-secret';
@@ -39,19 +40,20 @@ const invite = (body: object, send: () => Promise<unknown>) => {
 };
 
 describe('team invite whose email cannot be queued', () => {
-  it('answers with the link and emailFailed instead of failing', async () => {
-    const error = mock.method(console, 'error', () => undefined);
-    try {
-      const { sent, result } = invite({ sendEmail: true }, async () => {
-        throw new Error('Temporal is unreachable');
-      });
-      const answer = await result;
-      assert.equal(sent.length, 1);
-      assert.equal(answer.emailFailed, true);
-      assert.match(answer.url, /^https:\/\/app\.example\.com\/\?org=/);
-    } finally {
-      error.mock.restore();
-    }
+  it('answers with the link and emailFailed instead of failing', async (t) => {
+    const error = t.mock.method(Logger.prototype, 'error', () => undefined);
+    const { sent, result } = invite({ sendEmail: true }, async () => {
+      throw new Error('Temporal is unreachable');
+    });
+    const answer = await result;
+    assert.equal(sent.length, 1);
+    assert.equal(answer.emailFailed, true);
+    assert.match(answer.url, /^https:\/\/app\.example\.com\/\?org=/);
+    // Logged with the workspace, never the invitee's address or the link.
+    assert.equal(error.mock.callCount(), 1);
+    const line = String(error.mock.calls[0].arguments[0]);
+    assert.match(line, /org-1/);
+    assert.doesNotMatch(line, /new@example\.com|\?org=/);
   });
 
   it('answers with the link alone when the email is queued', async () => {
@@ -80,8 +82,9 @@ describe('team invite whose email cannot be queued', () => {
       ),
       'utf8'
     );
-    const branch = teams.slice(teams.indexOf('if (emailFailed && url) {'));
-    assert.ok(branch.length > 0);
+    const at = teams.indexOf('if (emailFailed && url) {');
+    assert.notEqual(at, -1);
+    const branch = teams.slice(at);
     // Copied and warned before the "Invitation link sent" toast can run.
     assert.ok(
       branch.indexOf('copy(url);') < branch.indexOf("'invitation_link_sent'")

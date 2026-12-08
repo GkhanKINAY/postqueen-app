@@ -42,7 +42,7 @@ const formatDuration = (ms: number) => {
 };
 
 const iconButton =
-  'grid size-[30px] shrink-0 cursor-pointer place-items-center rounded-[8px] text-pqSoft transition-colors hover:bg-pqHover hover:text-pqText';
+  'grid size-[30px] shrink-0 cursor-pointer place-items-center rounded-[8px] text-pqSoft transition-colors hover:bg-pqHover hover:text-pqText disabled:cursor-default';
 
 const addButton =
   'inline-flex h-[40px] items-center gap-[8px] rounded-[10px] bg-pqBtnSimple px-[14px] text-[13.5px] font-[600] text-pqText';
@@ -77,6 +77,9 @@ export const InstagramAudioSelector: FC<{
     '' | 'loading' | 'unavailable'
   >('');
   const unmounted = useRef(false);
+  // Bumped when the attached track changes, so a lookup that ends after the
+  // track was removed or replaced plays nothing.
+  const previewLookup = useRef(0);
   const player = useRef<HTMLAudioElement | undefined>(undefined);
 
   useEffect(() => {
@@ -178,6 +181,7 @@ export const InstagramAudioSelector: FC<{
       stopPreview();
       return;
     }
+    const lookup = ++previewLookup.current;
     setSelectedPreview('loading');
     let audio: AudioResult | undefined = results.find((f) => f.id === value.id);
     // audioSearch cannot look up by id, and a title with brackets finds nothing.
@@ -201,7 +205,7 @@ export const InstagramAudioSelector: FC<{
         } catch (err) {}
       }
     }
-    if (unmounted.current) {
+    if (unmounted.current || lookup !== previewLookup.current) {
       return;
     }
     if (!audio?.previewUrl) {
@@ -215,6 +219,7 @@ export const InstagramAudioSelector: FC<{
   const selectAudio = useCallback(
     (audio: AudioResult) => {
       stopPreview();
+      previewLookup.current++;
       setSelectedPreview('');
       setOpen(false);
       emit({
@@ -231,6 +236,7 @@ export const InstagramAudioSelector: FC<{
 
   const removeAudio = useCallback(() => {
     stopPreview();
+    previewLookup.current++;
     setSelectedPreview('');
     emit(undefined);
   }, [emit, stopPreview]);
@@ -329,6 +335,7 @@ export const InstagramAudioSelector: FC<{
                   playingId === value.id && 'text-pqText'
                 )}
                 disabled={selectedPreview === 'loading'}
+                aria-busy={selectedPreview === 'loading'}
                 title={
                   playingId === value.id ? t('stop', 'Stop') : t('play', 'Play')
                 }
@@ -449,7 +456,11 @@ export const InstagramAudioSelector: FC<{
           <div className="flex max-h-[250px] flex-col overflow-y-auto rounded-[10px] bg-pqInner shadow-[inset_0_0_0_1px_var(--border)]">
             {loading ? (
               <div className="flex justify-center p-[12px] text-pqSoft">
-                <Spinner width={18} height={18} label={t('loading', 'Loading...')} />
+                <Spinner
+                  width={18}
+                  height={18}
+                  label={t('loading', 'Loading...')}
+                />
               </div>
             ) : !results.length ? (
               <div className="p-[12px] text-[14px] text-pqSoft">
