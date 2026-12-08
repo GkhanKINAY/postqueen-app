@@ -52,8 +52,9 @@ const characterEnd = (
     }
     index += char.length;
   }
-  // Everything fits. An emoji is two UTF-16 units, so the limit alone can
-  // fall short of the text's end.
+  // Everything fits. A character outside the BMP that is not an emoji counts
+  // once but is two UTF-16 units, so the limit alone can fall short of the
+  // text's end.
   return Math.max(maxChars, index);
 };
 
