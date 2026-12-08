@@ -573,11 +573,16 @@ export const CURRENT_CREDIT_PRICING: CreditPricing = 'v2';
  * it (see `creditMonth` in the Stripe service).
  *
  * `ONE_TARIFF_FROM` (an ISO date) moves it, should that email go out late.
- * Specs that test what `legacy` does pin it the same way. Once it has passed,
+ * Specs that test what `legacy` does pin it the same way. A value that is not
+ * a date keeps the default: read as one, it would switch nobody's list and
+ * still move every yearly plan to monthly credits. Once the date has passed,
  * nothing reads `legacy` any more and the list goes in a cleanup.
  */
-export const oneTariffFrom = () =>
-  new Date(process.env.ONE_TARIFF_FROM || '2027-01-15T00:00:00Z');
+const ONE_TARIFF_DEFAULT = '2027-01-15T00:00:00Z';
+export const oneTariffFrom = () => {
+  const moved = new Date(process.env.ONE_TARIFF_FROM || ONE_TARIFF_DEFAULT);
+  return isNaN(moved.getTime()) ? new Date(ONE_TARIFF_DEFAULT) : moved;
+};
 
 /**
  * An organization's list, from its subscription row. No row (no plan) is

@@ -14,9 +14,11 @@ change that matters, and fewer credits a month on the Creator and Growth plans i
 one. The notice goes out by 16 December 2026. Whoever disagrees can end the plan
 before the date, on the refund terms their version of the Terms gives.
 
-**If the notice goes out later than 16 December 2026, the date moves with it.** Set
-`ONE_TARIFF_FROM` (an ISO date) on the backend and the orchestrator, or change the
-default in `oneTariffFrom` (`pricing.ts`), so that there are still 30 full days.
+**If the notice goes out later than 16 December 2026, the date moves with it.** Change
+the default in `oneTariffFrom` (`pricing.ts`) and release, so that there are still 30
+full days. `ONE_TARIFF_FROM` (an ISO date) also moves it, but only if it reaches both
+the backend and the orchestrator, which needs a line in the deploy compose file; a
+value that is not a date is ignored. Move the scheduled cleanup task with it.
 
 ## What switches by itself
 

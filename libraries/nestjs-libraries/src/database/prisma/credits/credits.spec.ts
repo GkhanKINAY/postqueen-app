@@ -248,6 +248,11 @@ describe('Price lists', () => {
     it('is 15 January 2027 unless moved', () => {
       delete process.env.ONE_TARIFF_FROM;
       assert.equal(oneTariffFrom().toISOString(), '2027-01-15T00:00:00.000Z');
+      process.env.ONE_TARIFF_FROM = '2027-02-01T00:00:00Z';
+      assert.equal(oneTariffFrom().toISOString(), '2027-02-01T00:00:00.000Z');
+      // a value that is not a date keeps the default
+      process.env.ONE_TARIFF_FROM = '15/01/2027';
+      assert.equal(oneTariffFrom().toISOString(), '2027-01-15T00:00:00.000Z');
     });
 
     it("reads every subscription as today's list once it has come", async () => {
