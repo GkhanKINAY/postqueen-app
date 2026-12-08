@@ -190,6 +190,55 @@ describe('Instagram post analytics, media by media', () => {
   }
 });
 
+// The account panel: new followers per day are asked on their own, so a
+// refusal (an account under 100 followers, a retired name) never takes reach
+// and the rest of the panel down with it.
+describe('Instagram account statistics', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+  const answer = (refuseFollowers: boolean) => {
+    globalThis.fetch = (async (url: string) => {
+      const metric = new URL(String(url)).searchParams.get('metric');
+      if (metric === 'follower_count') {
+        return refuseFollowers
+          ? new Response(
+              JSON.stringify({ error: { message: '(#100) metric[0] must be one of the following values', code: 100 } }),
+              { status: 400 }
+            )
+          : new Response(
+              JSON.stringify({
+                data: [{ name: 'follower_count', values: [{ value: 3, end_time: '2026-12-08T08:00:00+0000' }] }],
+              })
+            );
+      }
+      if (metric === 'reach') {
+        return new Response(
+          JSON.stringify({
+            data: [{ name: 'reach', values: [{ value: 40, end_time: '2026-12-08T08:00:00+0000' }] }],
+          })
+        );
+      }
+      return new Response(JSON.stringify({ data: [] }));
+    }) as typeof fetch;
+  };
+
+  for (const [name, provider] of tiles) {
+    it(`${name}: shows new followers beside reach`, async () => {
+      answer(false);
+      const labels = (await provider.analytics('ig', 'token', 7)).map((a) => a.label);
+      assert.deepEqual(labels.slice(0, 2), ['New Followers', 'Average Daily Reach']);
+    });
+
+    it(`${name}: keeps reach when new followers are refused`, async () => {
+      answer(true);
+      const labels = (await provider.analytics('ig', 'token', 7)).map((a) => a.label);
+      assert.deepEqual(labels, ['Average Daily Reach']);
+    });
+  }
+});
+
 describe('Instagram story metrics', () => {
   // Graph's answer per media id and metric list, with every request counted.
   // The media type lookup answers `mediaType`, or fails without one.

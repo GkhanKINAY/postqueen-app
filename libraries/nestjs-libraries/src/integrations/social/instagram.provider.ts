@@ -1597,11 +1597,25 @@ export class InstagramProvider
     const since = end.subtract(date, 'day').unix();
 
     const firstResponse = await fetch(
-      `https://${type}/${META_GRAPH_API_VERSION}/${id}/insights?metric=follower_count,reach&access_token=${accessToken}&period=day&since=${since}&until=${until}`
+      `https://${type}/${META_GRAPH_API_VERSION}/${id}/insights?metric=reach&access_token=${accessToken}&period=day&since=${since}&until=${until}`
     );
     const first = await firstResponse.json();
     this.throwIfCannotFetch(first, firstResponse.status);
-    const { data } = first;
+    // New followers per day are asked on their own. The insights reference
+    // no longer lists follower_count among its metrics and says some are not
+    // available to accounts under 100 followers, and a refused name fails the
+    // whole request: asked with reach, it took the whole panel down.
+    // https://developers.facebook.com/docs/instagram-platform/api-reference/instagram-user/insights
+    const newFollowers: any[] = await fetch(
+      `https://${type}/${META_GRAPH_API_VERSION}/${id}/insights?metric=follower_count&access_token=${accessToken}&period=day&since=${since}&until=${until}`
+    )
+      .then((res) => res.json())
+      .then((res) => (Array.isArray(res?.data) ? res.data : []))
+      .catch(() => []);
+    const data = [
+      ...newFollowers,
+      ...(Array.isArray(first?.data) ? first.data : []),
+    ];
 
     const secondResponse = await fetch(
       `https://${type}/${META_GRAPH_API_VERSION}/${id}/insights?metric_type=total_value&metric=likes,views,comments,shares,saves,replies&access_token=${accessToken}&period=day&since=${since}&until=${until}`
