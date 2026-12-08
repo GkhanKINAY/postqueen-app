@@ -354,7 +354,7 @@ const workspace = (rows: Row[], slots?: number) => {
         slots ?? 0
       )
       .catch((err: unknown) => ({ failed: err }));
-  return { save, writes, enabled, fetched, rows, service };
+  return { save, writes, enabled, fetched, rows, service, channelsLeft };
 };
 
 // The row a Facebook login left waiting for its pages, and a page channel
@@ -610,6 +610,111 @@ describe('IntegrationService.saveProviderPage and the plan', { skip: !canLoadSer
       assert.equal(await service.withChannelSlots('org', async () => 'saved'), 'saved');
     });
     assert.equal(held.size, 0);
+  });
+});
+
+describe('IntegrationService.pagePickerLimits', { skip: !canLoadService }, () => {
+  const limits = (
+    rows: Row[],
+    slots: number | undefined,
+    pageIds: string[] | undefined
+  ) => {
+    const { service, channelsLeft } = workspace(rows, slots);
+    return service.pagePickerLimits('org', 'login-row', pageIds, channelsLeft);
+  };
+
+  it('marks the listed pages a live channel of the same provider has, and no other', async () => {
+    const { connectedIds } = await limits(
+      [
+        // the login's own row holds p6: it moves on to the first page
+        waiting('login-row', 'p6'),
+        channel('p1'),
+        channel('p2', { refreshNeeded: true }),
+        channel('p3', { deletedAt: new Date() }),
+        { id: 'row-p4', internalId: 'p4', providerIdentifier: 'instagram' },
+        channel('p5', { disabled: true }),
+        // a channel that is not one of the listed pages
+        channel('p7'),
+      ],
+      10,
+      ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p8']
+    );
+
+    assert.deepEqual(connectedIds.sort(), ['p1', 'p5']);
+  });
+
+  it('gives as room the most new pages one save takes, beside any number of pages that are channels', async () => {
+    const scenarios: Array<{ rows: () => Row[]; slots: number; room: number }> = [
+      // 4 slots, 3 used with the login's row: two new pages
+      { rows: () => [waiting(), channel('c'), channel('a')], slots: 4, room: 2 },
+      // at the limit, and past it: the first page takes the login's slot
+      { rows: () => [waiting(), channel('c')], slots: 2, room: 1 },
+      { rows: () => [waiting(), channel('c')], slots: 1, room: 1 },
+      // a disconnected login row holds no slot to give
+      {
+        rows: () => [{ ...waiting(), refreshNeeded: true }, channel('c')],
+        slots: 2,
+        room: 1,
+      },
+      {
+        rows: () => [{ ...waiting(), refreshNeeded: true }, channel('c')],
+        slots: 1,
+        room: 0,
+      },
+    ];
+    const newPages = (count: number) =>
+      Array.from({ length: count }, (_, i) => `new-${i}`);
+
+    for (const { rows, slots, room } of scenarios) {
+      const { connectedIds, maxNew } = await limits(rows(), slots, [
+        'c',
+        ...newPages(room + 1),
+      ]);
+      assert.deepEqual(connectedIds, ['c']);
+      assert.equal(maxNew, room);
+
+      // the page that is a channel and as many new ones as the room: saved
+      const fits = workspace(rows(), slots);
+      const saved = await fits.save('login-row', ['c', ...newPages(room)]);
+      assert.equal(saved.failed, undefined, `room ${room} of ${slots}`);
+
+      // one new page more: refused
+      const over = workspace(rows(), slots);
+      assert.ok(
+        overTheLimit(await over.save('login-row', ['c', ...newPages(room + 1)])),
+        `room ${room} + 1 of ${slots}`
+      );
+    }
+  });
+
+  it('tells no more room than the listed pages that are not channels, unless no pages are listed', async () => {
+    const rows = () => [waiting(), channel('c')];
+    // 10 slots, 2 used: room for 9 new pages
+    assert.equal((await limits(rows(), 10, undefined)).maxNew, 9);
+    // one listed page is new: room for 1, whatever the plan has left
+    assert.deepEqual(await limits(rows(), 10, ['c', 'n1', 'n1']), {
+      connectedIds: ['c'],
+      maxNew: 1,
+    });
+    // every listed page is a channel already
+    assert.equal((await limits(rows(), 10, ['c'])).maxNew, 0);
+    // a plan with less room than that is told as it is
+    assert.equal(
+      (await limits(rows(), 3, ['c', 'n1', 'n2', 'n3'])).maxNew,
+      2
+    );
+  });
+
+  it('gives no room, and so no cap, without a limit (billing off)', async () => {
+    const answer = await limits([waiting(), channel('p1')], undefined, ['p1', 'p2']);
+    assert.deepEqual(answer, { connectedIds: ['p1'] });
+  });
+
+  it('answers 404 for a row that is not the workspace\'s', async () => {
+    await assert.rejects(
+      limits([channel('p1')], 3, ['p1']),
+      (err: any) => err?.getStatus?.() === 404
+    );
   });
 });
 

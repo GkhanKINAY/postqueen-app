@@ -476,8 +476,39 @@ export class NoAuthIntegrationsController {
       await ioRedis.del(`continue:${body.state}`);
     }
 
-    // A connect link connects one channel: the channel is saved, so it is spent
+    // A connect link is good for one sign-in that connects a channel: the
+    // channel is saved, so it is spent (the page pick after it goes by the state)
     await this._integrationService.spendConnectLink(body.state);
+
+    // The page picker marks the pages that are channels of this workspace
+    // already (picking one reconnects it) and caps the others at the room the
+    // plan has, as the save counts them. The workspace is the state's, never
+    // a session's, and the answer is ids of the person's own pages and a
+    // count. A connect link made without allowMultiple picks one page.
+    const pagePicker = pages.length
+      ? {
+          // The save counts the pages again, so a picker without the limits
+          // still saves only what the plan takes: never fail a connect that
+          // saved its channel over them
+          ...(await this._integrationService
+            .pagePickerLimits(
+              org.id,
+              createUpdate.id,
+              pages.map((page) => String(page?.id)),
+              () => this._permissionsService.channelsLeft(org.id)
+            )
+            .catch((err: unknown) => {
+              console.log(
+                'Could not count the page picker limits:',
+                (err as Error)?.message || String(err)
+              );
+              return {};
+            })),
+          ...((await ioRedis.get(`singlePage:${body.state}`))
+            ? { singlePage: true }
+            : {}),
+        }
+      : {};
 
     const extensionToken = integrationProvider.isChromeExtension
       ? AuthService.signJWT({
@@ -502,6 +533,7 @@ export class NoAuthIntegrationsController {
       ...safeIntegration,
       onboarding: onboarding === 'true',
       pages,
+      ...pagePicker,
       ...(returnURL ? { returnURL } : {}),
       ...(continueURL ? { continueURL } : {}),
       ...(extensionToken ? { extensionToken } : {}),
@@ -520,6 +552,18 @@ export class NoAuthIntegrationsController {
     const organization = await ioRedis.get(`organization:${body.state}`);
     if (!organization) {
       throw new HttpException('Organization not found', HttpStatus.NOT_FOUND);
+    }
+
+    // A connect link made without allowMultiple adds one page
+    if (
+      Array.isArray(body.pages) &&
+      body.pages.length > 1 &&
+      (await ioRedis.get(`singlePage:${body.state}`))
+    ) {
+      throw new HttpException(
+        'This connection link adds one page or account. Pick one, or ask for a link that allows several.',
+        HttpStatus.BAD_REQUEST
+      );
     }
 
     const org = await this._organizationService.getOrgByIdWithSubscription(

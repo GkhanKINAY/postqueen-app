@@ -29,6 +29,13 @@ interface TwoStepState {
   pages: any[];
   returnURL?: string;
   continueURL?: string;
+  // From the callback, counted for the workspace the connect is for: the
+  // listed pages that are its channels already, the room its plan has for
+  // the others (none when there is no limit), and whether a connect link
+  // allows one page only
+  connectedIds: string[];
+  maxNew?: number;
+  singlePage: boolean;
 }
 
 interface SuccessState {
@@ -239,6 +246,9 @@ export const ContinueIntegration: FC<{
         returnURL,
         continueURL,
         extensionToken,
+        connectedIds,
+        maxNew,
+        singlePage,
       } = await data.json();
       const onboarding = resOnboarding || searchParams.onboarding === 'true';
 
@@ -278,6 +288,11 @@ export const ContinueIntegration: FC<{
           pages: pages || [],
           returnURL,
           continueURL,
+          connectedIds: Array.isArray(connectedIds)
+            ? connectedIds.map(String)
+            : [],
+          maxNew: typeof maxNew === 'number' ? maxNew : undefined,
+          singlePage: singlePage === true,
         });
         return;
       }
@@ -497,10 +512,19 @@ export const ContinueIntegration: FC<{
             {t('configure_your_channel', 'Configure Your Channel')}
           </div>
           <div className="text-[13.5px] text-pqMuted">
-            {t(
-              'select_the_page_or_account',
-              `Select one or more ${providerDisplayName} pages or accounts to connect.`
-            )}
+            {twoStepState.singlePage
+              ? t(
+                  'select_one_page_or_account',
+                  'Select the {{provider}} page or account to connect.',
+                  {
+                    provider: providerDisplayName,
+                    interpolation: { escapeValue: false },
+                  }
+                )
+              : t(
+                  'select_the_page_or_account',
+                  `Select one or more ${providerDisplayName} pages or accounts to connect.`
+                )}
           </div>
         </div>
 
@@ -539,6 +563,9 @@ export const ContinueIntegration: FC<{
             existingId={[]}
             initialData={twoStepState.pages}
             isSaving={isSaving}
+            connectedIds={twoStepState.connectedIds}
+            maxNew={twoStepState.maxNew}
+            single={twoStepState.singlePage}
             // The full-page landing has no dialog to close.
             onBack={
               logged || twoStepState.returnURL

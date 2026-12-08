@@ -1001,5 +1001,10 @@
   "search_posts_failed": "게시물을 검색하지 못했습니다. 다시 시도해 주세요",
   "search_posts_keep_looking": "아직 일치하는 게시물이 없습니다. 검색할 이전 게시물이 남아 있습니다.",
   "search_posts_no_results_hint": "다른 단어로 검색하거나 필터를 지워 보세요.",
-  "clear_search": "검색 지우기"
+  "clear_search": "검색 지우기",
+  "page_already_connected": "이미 연결됨",
+  "channels_left_on_plan": "요금제에 남은 채널: {{count}}",
+  "no_channels_left_for_page": "요금제에 다른 페이지를 추가할 채널이 남아 있지 않습니다. 다른 페이지를 선택하려면 페이지 하나의 선택을 해제하세요.",
+  "select_one_page_or_account": "연결할 {{provider}} 페이지 또는 계정을 선택하세요.",
+  "no_channels_left_on_plan": "요금제에 새 페이지를 추가할 채널이 남아 있지 않습니다."
 }

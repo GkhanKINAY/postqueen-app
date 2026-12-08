@@ -72,6 +72,22 @@ export class IntegrationsController {
     );
   }
 
+  // What the save above takes: how many pages that are not channels yet
+  // (`maxNew`, left out without a limit), counted as the save counts them,
+  // for the Configure Channel dialog's picker
+  @Get('/provider/:id/limits')
+  getProviderPageLimits(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string
+  ) {
+    return this._integrationService.pagePickerLimits(
+      org.id,
+      id,
+      undefined,
+      () => this._permissionsService.channelsLeft(org.id)
+    );
+  }
+
   @Get('/:identifier/internal-plugs')
   getInternalPlugs(
     @GetOrgFromRequest() org: Organization,

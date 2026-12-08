@@ -1001,5 +1001,10 @@
   "search_posts_failed": "Ihre Beiträge konnten nicht durchsucht werden, bitte versuchen Sie es erneut",
   "search_posts_keep_looking": "Noch keine Treffer. Ältere Beiträge sind noch zu durchsuchen.",
   "search_posts_no_results_hint": "Versuchen Sie andere Wörter oder setzen Sie die Filter zurück.",
-  "clear_search": "Suche löschen"
+  "clear_search": "Suche löschen",
+  "page_already_connected": "Bereits verbunden",
+  "channels_left_on_plan": "Verbleibende Kanäle im Tarif: {{count}}",
+  "no_channels_left_for_page": "Im Tarif ist kein Kanal für eine weitere Seite mehr frei. Heben Sie die Auswahl einer Seite auf, um eine andere zu wählen.",
+  "select_one_page_or_account": "Wählen Sie die Seite oder das Konto bei {{provider}}, das Sie verbinden möchten.",
+  "no_channels_left_on_plan": "Im Tarif ist kein Kanal für eine neue Seite mehr frei."
 }
