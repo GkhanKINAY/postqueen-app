@@ -144,3 +144,40 @@ describe('Uploader', () => {
     );
   });
 });
+
+describe('Media library search and kind', () => {
+  it('asks the server for the page, the kind and the file name together', () => {
+    assert.match(source, /const params = new URLSearchParams\(\{ page: String\(page \+ 1\) \}\);\n\s+if \(activeType\) params\.set\('type', activeType\);\n\s+if \(query\) params\.set\('search', query\);/);
+    // One key per page, kind and search, with the previous answer kept on
+    // screen while the next one loads, and the ghost only before any answer.
+    assert.match(source, /useSWR\(\s*`get-media-\$\{mediaParams\}`,\s*loadMedia,\s*\{\s*keepPreviousData: true,/);
+    assert.match(source, /\{isLoading && !data && \(/);
+  });
+
+  it('starts over from the first page when the kind or the search changes', () => {
+    assert.equal(source.match(/setTab\(value\);\n\s+setPage\(0\);/g)?.length, 2);
+    assert.match(source, /useDebouncedCallback\(\(value: string\) => \{\n\s+const next = value\.trim\(\);\n\s+if \(next === query\) return;\n\s+setQuery\(next\);\n\s+setPage\(0\);/);
+  });
+
+  it('has a search field in both grids and says when nothing matches', () => {
+    assert.match(source, /placeholder=\{t\('search_media_by_name', 'Search by file name'\)\}/);
+    assert.match(source, /\{mobile && searchField\}/);
+    assert.match(source, /\{!mobile && searchField\}/);
+    assert.match(source, /\{filterTabs\}\n\s+<div className=\{clsx\(!mobile && 'ms-auto', mobile && 'w-full'\)\}>\n\s+\{searchField\}/);
+    assert.match(source, /t\('no_media_match_search', 'No media matches your search'\)/);
+    // An empty search answer is no "Nothing here yet", and waits for the
+    // answer like the empty library does.
+    assert.match(source, /const showNoMatches = showEmptyState && !!query;/);
+    assert.match(source, /\{showNoMatches \? \(\n\s+noMatches\('page'\)/);
+    assert.match(source, /\{showNoMatches && noMatches\('picker'\)\}/);
+    assert.match(source, /\{showEmptyState && !showNoMatches && \(/);
+  });
+});
+
+describe('Pasting a file', () => {
+  it('leaves a paste the composer already took to the composer', () => {
+    // With the composer open over /media, a pasted file was uploaded by the
+    // editor and by this listener.
+    assert.match(source, /const onPaste = \(e: ClipboardEvent\) => \{[\s\S]{0,200}if \(e\.defaultPrevented\) return;\n\s+const items = e\.clipboardData\?\.items;/);
+  });
+});

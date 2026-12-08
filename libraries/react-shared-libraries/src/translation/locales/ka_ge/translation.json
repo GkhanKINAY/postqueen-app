@@ -811,5 +811,7 @@
   "comment_automations_not_loaded": "კომენტარების ავტომატიზაციების ჩატვირთვა ვერ მოხერხდა. სცადეთ ხელახლა.",
   "comment_automations_open": "კომენტარების ავტომატიზაციების გახსნა",
   "comment_automations_supported_channels": "კომენტარების ავტომატიზაციები მუშაობს Facebook-ის გვერდებზე და Instagram-ზე. დასაწყებად დააკავშირეთ ერთ-ერთი.",
-  "subtitle_comment_automations": "უპასუხეთ კომენტარებს Facebook-სა და Instagram-ზე"
+  "subtitle_comment_automations": "უპასუხეთ კომენტარებს Facebook-სა და Instagram-ზე",
+  "search_media_by_name": "ძებნა ფაილის სახელით",
+  "no_media_match_search": "თქვენს ძიებას არცერთი მედია არ ემთხვევა"
 }

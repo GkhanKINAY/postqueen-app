@@ -938,3 +938,5 @@ checksums:
     comment_automations_open: 42aa8707a93a8926b77907953965613d
     comment_automations_supported_channels: 1aadf09c9c38878fa0dd8f034dd883be
     subtitle_comment_automations: a4be5354834d8ea84cd1885b1adbfe72
+    search_media_by_name: e4dc47eaa978bf96b31814e8f511c14b
+    no_media_match_search: 15ce0bb9abf23f7c90b75e6759f996fd

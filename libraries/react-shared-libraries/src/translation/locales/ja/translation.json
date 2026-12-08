@@ -1105,5 +1105,7 @@
   "comment_automations_not_loaded": "コメント自動化を読み込めませんでした。もう一度お試しください。",
   "comment_automations_open": "コメント自動化を開く",
   "comment_automations_supported_channels": "コメント自動化は Facebook ページと Instagram で使えます。どちらかを接続して始めましょう。",
-  "subtitle_comment_automations": "Facebook と Instagram のコメントに返信"
+  "subtitle_comment_automations": "Facebook と Instagram のコメントに返信",
+  "search_media_by_name": "ファイル名で検索",
+  "no_media_match_search": "検索に一致するメディアはありません"
 }

@@ -1105,5 +1105,7 @@
   "comment_automations_not_loaded": "לא ניתן היה לטעון את אוטומציות התגובות. נסו שוב.",
   "comment_automations_open": "פתיחת אוטומציות התגובות",
   "comment_automations_supported_channels": "אוטומציות תגובות פועלות בדפי Facebook וב-Instagram. חברו אחד מהם כדי להתחיל.",
-  "subtitle_comment_automations": "השיבו לתגובות ב-Facebook וב-Instagram"
+  "subtitle_comment_automations": "השיבו לתגובות ב-Facebook וב-Instagram",
+  "search_media_by_name": "חיפוש לפי שם קובץ",
+  "no_media_match_search": "אין מדיה שתואמת לחיפוש שלך"
 }

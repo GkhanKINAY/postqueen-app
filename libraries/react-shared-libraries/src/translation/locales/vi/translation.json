@@ -1105,5 +1105,7 @@
   "comment_automations_not_loaded": "Không thể tải tự động hóa bình luận. Vui lòng thử lại.",
   "comment_automations_open": "Mở tự động hóa bình luận",
   "comment_automations_supported_channels": "Tự động hóa bình luận hoạt động trên Trang Facebook và Instagram. Hãy kết nối một trong hai để bắt đầu.",
-  "subtitle_comment_automations": "Trả lời bình luận trên Facebook và Instagram"
+  "subtitle_comment_automations": "Trả lời bình luận trên Facebook và Instagram",
+  "search_media_by_name": "Tìm theo tên tệp",
+  "no_media_match_search": "Không có tệp phương tiện nào khớp với tìm kiếm của bạn"
 }

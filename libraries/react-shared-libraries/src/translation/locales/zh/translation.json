@@ -1105,5 +1105,7 @@
   "comment_automations_not_loaded": "无法加载评论自动化，请重试。",
   "comment_automations_open": "打开评论自动化",
   "comment_automations_supported_channels": "评论自动化适用于 Facebook 主页和 Instagram。请连接其中之一开始使用。",
-  "subtitle_comment_automations": "回复 Facebook 和 Instagram 上的评论"
+  "subtitle_comment_automations": "回复 Facebook 和 Instagram 上的评论",
+  "search_media_by_name": "按文件名搜索",
+  "no_media_match_search": "没有与您的搜索匹配的媒体"
 }

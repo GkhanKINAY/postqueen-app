@@ -1,6 +1,27 @@
 import { PrismaRepository } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { Injectable } from '@nestjs/common';
 import { SaveMediaInformationDto } from '@gitroom/nestjs-libraries/dtos/media/save.media.information.dto';
+import type { MediaListType } from '@gitroom/nestjs-libraries/dtos/media/get.media.dto';
+
+// The media library tells a file's kind by its path (media.box.tsx,
+// `isVideoMedia` and the `image-static` allow-list), not by the `type`
+// column, which every row had as "image" until uploads started setting it.
+// The same rules here, so a filtered page holds what the library shows.
+const VIDEO_PATHS = [
+  { path: { contains: '.mp4', mode: 'insensitive' as const } },
+  { path: { endsWith: '.webm', mode: 'insensitive' as const } },
+];
+const STATIC_IMAGE_PATHS = ['.jpg', '.jpeg', '.png'].map((ext) => ({
+  path: { contains: ext, mode: 'insensitive' as const },
+}));
+const mediaTypeFilter = (type?: MediaListType) =>
+  type === 'video'
+    ? { OR: VIDEO_PATHS }
+    : type === 'image'
+    ? { NOT: VIDEO_PATHS }
+    : type === 'image-static'
+    ? { OR: STATIC_IMAGE_PATHS }
+    : {};
 
 @Injectable()
 export class MediaRepository {
@@ -199,7 +220,12 @@ export class MediaRepository {
     });
   }
 
-  async getMedia(org: string, page: number, search?: string) {
+  async getMedia(
+    org: string,
+    page: number,
+    search?: string,
+    type?: MediaListType
+  ) {
     const pageNum = (page || 1) - 1;
     const trimmedSearch = search?.trim();
     const searchFilter = trimmedSearch
@@ -210,6 +236,7 @@ export class MediaRepository {
           },
         }
       : {};
+    const typeFilter = mediaTypeFilter(type);
     // A video still being normalized is not offered yet: the uploader that
     // sent it is waiting on its status, and its path may still change.
     const query = {
@@ -220,6 +247,7 @@ export class MediaRepository {
         deletedAt: null,
         status: { not: 'processing' },
         ...searchFilter,
+        ...typeFilter,
       },
     };
     const pages = Math.ceil((await this._media.model.media.count(query)) / 18);
@@ -229,6 +257,7 @@ export class MediaRepository {
         deletedAt: null,
         status: { not: 'processing' },
         ...searchFilter,
+        ...typeFilter,
       },
       orderBy: {
         createdAt: 'desc',

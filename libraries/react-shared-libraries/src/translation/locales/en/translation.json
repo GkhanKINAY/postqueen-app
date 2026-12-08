@@ -1582,5 +1582,7 @@
   "comment_automations_not_loaded": "Comment automations could not be loaded. Please try again.",
   "comment_automations_open": "Open comment automations",
   "comment_automations_supported_channels": "Comment automations work on Facebook Pages and Instagram. Connect one of those to start.",
-  "subtitle_comment_automations": "Answer the comments on Facebook and Instagram"
+  "subtitle_comment_automations": "Answer the comments on Facebook and Instagram",
+  "search_media_by_name": "Search by file name",
+  "no_media_match_search": "No media matches your search"
 }

@@ -1105,5 +1105,7 @@
   "comment_automations_not_loaded": "Impossibile caricare le automazioni dei commenti. Riprova.",
   "comment_automations_open": "Apri le automazioni dei commenti",
   "comment_automations_supported_channels": "Le automazioni dei commenti funzionano su Pagine Facebook e Instagram. Collegane una per iniziare.",
-  "subtitle_comment_automations": "Rispondi ai commenti su Facebook e Instagram"
+  "subtitle_comment_automations": "Rispondi ai commenti su Facebook e Instagram",
+  "search_media_by_name": "Cerca per nome file",
+  "no_media_match_search": "Nessun file multimediale corrisponde alla tua ricerca"
 }

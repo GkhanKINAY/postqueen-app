@@ -1105,5 +1105,7 @@
   "comment_automations_not_loaded": "Kommentar-Automatisierungen konnten nicht geladen werden. Bitte versuchen Sie es erneut.",
   "comment_automations_open": "Kommentar-Automatisierungen öffnen",
   "comment_automations_supported_channels": "Kommentar-Automatisierungen funktionieren mit Facebook-Seiten und Instagram. Verbinden Sie eines davon, um zu starten.",
-  "subtitle_comment_automations": "Kommentare auf Facebook und Instagram beantworten"
+  "subtitle_comment_automations": "Kommentare auf Facebook und Instagram beantworten",
+  "search_media_by_name": "Nach Dateiname suchen",
+  "no_media_match_search": "Keine Medien entsprechen Ihrer Suche"
 }

@@ -1123,5 +1123,7 @@
   "comment_automations_not_loaded": "Yorum otomasyonları yüklenemedi. Lütfen tekrar deneyin.",
   "comment_automations_open": "Yorum otomasyonlarını aç",
   "comment_automations_supported_channels": "Yorum otomasyonları Facebook Sayfaları ve Instagram üzerinde çalışır. Başlamak için bunlardan birini bağlayın.",
-  "subtitle_comment_automations": "Facebook ve Instagram'daki yorumları yanıtlayın"
+  "subtitle_comment_automations": "Facebook ve Instagram'daki yorumları yanıtlayın",
+  "search_media_by_name": "Dosya adıyla arayın",
+  "no_media_match_search": "Aramanızla eşleşen medya yok"
 }

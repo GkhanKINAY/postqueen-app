@@ -1105,5 +1105,7 @@
   "comment_automations_not_loaded": "تعذّر تحميل أتمتة التعليقات. يرجى المحاولة مرة أخرى.",
   "comment_automations_open": "فتح أتمتة التعليقات",
   "comment_automations_supported_channels": "تعمل أتمتة التعليقات على صفحات فيسبوك وإنستغرام. اربط إحداها للبدء.",
-  "subtitle_comment_automations": "الرد على التعليقات في فيسبوك وإنستغرام"
+  "subtitle_comment_automations": "الرد على التعليقات في فيسبوك وإنستغرام",
+  "search_media_by_name": "البحث باسم الملف",
+  "no_media_match_search": "لا توجد وسائط تطابق بحثك"
 }

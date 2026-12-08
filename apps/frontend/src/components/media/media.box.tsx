@@ -10,6 +10,7 @@ import React, {
   useState,
 } from 'react';
 import useSWR from 'swr';
+import { useDebouncedCallback } from 'use-debounce';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 import type { Media } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
@@ -278,15 +279,51 @@ export const MediaBox: FC<{
     [attachedMedia]
   );
 
-  const loadMedia = useCallback(async () => {
-    const params = new URLSearchParams({ page: String(page + 1) });
-    return (await fetch(`/media?${params.toString()}`)).json();
-  }, [page, fetch]);
+  // The search field's text, and the file name the list is searched for: the
+  // second follows the first 300 ms after the last key, and starts the list
+  // over from its first page.
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  const applySearch = useDebouncedCallback((value: string) => {
+    const next = value.trim();
+    if (next === query) return;
+    setQuery(next);
+    setPage(0);
+    // A selection only ever holds files on screen (see changeStandalonePage).
+    setBulkSelected([]);
+  }, 300);
+  const changeSearch = useCallback(
+    (value: string) => {
+      setSearch(value);
+      applySearch(value);
+    },
+    [applySearch]
+  );
+  const clearSearch = useCallback(() => {
+    setSearch('');
+    applySearch('');
+    applySearch.flush();
+  }, [applySearch]);
 
-  // The key carries the page, so without `keepPreviousData` every page click
-  // emptied the grid and unmounted the pager the click had just landed on.
+  // Filtered by kind on the server, so a page holds 18 files of that kind
+  // rather than the kind's share of 18 files of any kind.
+  const mediaParams = useMemo(() => {
+    const params = new URLSearchParams({ page: String(page + 1) });
+    if (activeType) params.set('type', activeType);
+    if (query) params.set('search', query);
+    return params.toString();
+  }, [page, activeType, query]);
+
+  const loadMedia = useCallback(async () => {
+    const params = new URLSearchParams(mediaParams);
+    return (await fetch(`/media?${params.toString()}`)).json();
+  }, [mediaParams, fetch]);
+
+  // The key carries the page, kind and search, so without `keepPreviousData`
+  // every page click emptied the grid and unmounted the pager the click had
+  // just landed on.
   const { data, mutate, isLoading, error } = useSWR(
-    `get-media-${page}`,
+    `get-media-${mediaParams}`,
     loadMedia,
     {
       keepPreviousData: true,
@@ -297,6 +334,8 @@ export const MediaBox: FC<{
     return (data?.results || []) as MediaRow[];
   }, [data]);
 
+  // The server already filters by kind (`type`); this only hides the other
+  // kind's rows that keepPreviousData shows until the new answer is in.
   const visibleMedia: MediaRow[] = useMemo(() => {
     return sourceRows.filter((f) => {
       const video = isVideoMedia(f);
@@ -462,6 +501,9 @@ export const MediaBox: FC<{
   // Paste files onto the media surface (design: "paste or browse").
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
+      // Already taken by whatever it was pasted into, such as the composer's
+      // editor open over /media, which uploads the file itself.
+      if (e.defaultPrevented) return;
       const items = e.clipboardData?.items;
       if (!items?.length) return;
       const files: File[] = [];
@@ -938,6 +980,7 @@ export const MediaBox: FC<{
           onClick={() => {
             setBulkSelected([]);
             setTab(value);
+            setPage(0);
           }}
           className={clsx(
             'rounded-[6px] px-[11px] text-[12.5px] transition-colors',
@@ -953,8 +996,108 @@ export const MediaBox: FC<{
     </div>
   );
 
+  // Design pagesVals isMedia / libraryOpen: "Search by file name", the
+  // settings search's field (glyph inside, inset border, brand on focus).
+  const searchField = (
+    <label
+      className={clsx(
+        'relative block shrink-0',
+        mobile ? 'w-full' : 'w-[210px]'
+      )}
+    >
+      <span className="sr-only">
+        {t('search_media_by_name', 'Search by file name')}
+      </span>
+      <svg
+        viewBox="0 0 24 24"
+        width="15"
+        height="15"
+        fill="none"
+        aria-hidden="true"
+        className="pointer-events-none absolute start-[10px] top-1/2 -translate-y-1/2 text-pqSoft"
+      >
+        <path
+          d="M17 17l4 4M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+        />
+      </svg>
+      <input
+        type="text"
+        data-pq="media-search"
+        value={search}
+        maxLength={200}
+        onChange={(e) => changeSearch(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') applySearch.flush();
+        }}
+        placeholder={t('search_media_by_name', 'Search by file name')}
+        className={clsx(
+          'w-full rounded-pqSm bg-pqInner ps-[31px] text-pqText shadow-[inset_0_0_0_1px_var(--border)] outline-none transition-shadow placeholder:text-pqSoft focus:shadow-[inset_0_0_0_1px_var(--brand)] focus-visible:!outline-none',
+          search ? (touch ? 'pe-[44px]' : 'pe-[34px]') : 'pe-[12px]',
+          touch ? 'h-[44px] text-[16px]' : 'h-[36px] text-[13px]'
+        )}
+      />
+      {!!search && (
+        <button
+          type="button"
+          onClick={clearSearch}
+          aria-label={t('clear_search', 'Clear search')}
+          className={clsx(
+            'absolute end-[2px] top-1/2 grid -translate-y-1/2 place-items-center rounded-[6px] text-pqSoft transition-colors hover:bg-pqHover hover:text-pqText',
+            touch ? 'size-[40px]' : 'size-[32px]'
+          )}
+        >
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" aria-hidden="true">
+            <path
+              d="M6 6l12 12M18 6 6 18"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+          </svg>
+        </button>
+      )}
+    </label>
+  );
+
   const showEmptyState =
     !isLoading && visibleMedia.length === 0 && uploads.length === 0;
+  // An empty answer to a search says nothing about the library itself.
+  const showNoMatches = showEmptyState && !!query;
+
+  const noMatches = (size: 'page' | 'picker') => (
+    <div
+      data-pq="media-no-matches"
+      className={clsx(
+        'flex flex-col items-center gap-[14px] text-center',
+        size === 'page' ? 'py-[48px]' : 'py-[32px]'
+      )}
+    >
+      <NoChannelsArt
+        className={clsx('h-auto', size === 'page' ? 'w-[200px]' : 'w-[160px]')}
+      />
+      <div
+        className={clsx(
+          'max-w-[300px] font-[600] text-pqText',
+          size === 'page' ? 'text-[18px]' : 'text-[15px]'
+        )}
+      >
+        {t('no_media_match_search', 'No media matches your search')}
+      </div>
+      <button
+        type="button"
+        onClick={clearSearch}
+        className={clsx(
+          'mt-[2px] rounded-pqSm px-[16px] text-[13.5px] font-[600] text-pqText shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:bg-pqHover',
+          touch ? 'h-[44px] min-h-[44px] px-[18px]' : 'h-[36px]'
+        )}
+      >
+        {t('clear_search', 'Clear search')}
+      </button>
+    </div>
+  );
 
   // --- Standalone /media page (design pagesVals isMedia) -------------------
   if (standalone) {
@@ -1038,7 +1181,10 @@ export const MediaBox: FC<{
                 cleanly instead of stranding a spacer. */}
             <div className="flex flex-wrap items-center gap-[10px]">
               {standaloneFilterTabs}
+              {/* Phones: the search takes a row of its own under the tabs. */}
+              {mobile && searchField}
               <div className="ms-auto flex flex-wrap items-center justify-end gap-[10px]">
+              {!mobile && searchField}
               <span
                 data-pq="media-selected-count"
                 aria-live="polite"
@@ -1107,7 +1253,9 @@ export const MediaBox: FC<{
               </div>
             </div>
 
-              {showEmptyState ? (
+              {showNoMatches ? (
+                noMatches('page')
+              ) : showEmptyState ? (
                 <div className="flex flex-col items-center gap-[14px] px-0 py-[48px] text-center">
                   <NoChannelsArt className="h-auto w-[200px]" />
                   <div className="flex max-w-[300px] flex-col gap-[6px]">
@@ -1452,7 +1600,10 @@ export const MediaBox: FC<{
           key={value}
           type="button"
           data-media-tab={value}
-          onClick={() => setTab(value)}
+          onClick={() => {
+            setTab(value);
+            setPage(0);
+          }}
           className={clsx(
             'rounded-[6px] px-[11px] text-[12.5px] transition-colors',
             touch ? 'h-[44px] min-h-[44px] px-[14px]' : 'h-[26px]',
@@ -1500,6 +1651,9 @@ export const MediaBox: FC<{
       <div className="flex min-h-0 flex-1 flex-col gap-[8px]">
         <div className="flex shrink-0 flex-wrap items-center gap-[10px]">
           {filterTabs}
+          <div className={clsx(!mobile && 'ms-auto', mobile && 'w-full')}>
+            {searchField}
+          </div>
         </div>
 
         <div
@@ -1524,7 +1678,8 @@ export const MediaBox: FC<{
               ))}
             </div>
           )}
-          {showEmptyState && (
+          {showNoMatches && noMatches('picker')}
+          {showEmptyState && !showNoMatches && (
             <div className="flex flex-col items-center gap-[14px] py-[32px] text-center">
               <NoChannelsArt className="h-auto w-[160px]" />
               <div className="flex max-w-[280px] flex-col gap-[6px]">

@@ -1105,5 +1105,7 @@
   "comment_automations_not_loaded": "댓글 자동화를 불러오지 못했습니다. 다시 시도하세요.",
   "comment_automations_open": "댓글 자동화 열기",
   "comment_automations_supported_channels": "댓글 자동화는 Facebook 페이지와 Instagram에서 작동합니다. 시작하려면 둘 중 하나를 연결하세요.",
-  "subtitle_comment_automations": "Facebook과 Instagram 댓글에 답하기"
+  "subtitle_comment_automations": "Facebook과 Instagram 댓글에 답하기",
+  "search_media_by_name": "파일 이름으로 검색",
+  "no_media_match_search": "검색과 일치하는 미디어가 없습니다"
 }

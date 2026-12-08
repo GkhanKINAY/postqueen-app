@@ -1104,5 +1104,7 @@
   "comment_automations_not_loaded": "কমেন্ট অটোমেশন লোড করা যায়নি। আবার চেষ্টা করুন।",
   "comment_automations_open": "কমেন্ট অটোমেশন খুলুন",
   "comment_automations_supported_channels": "কমেন্ট অটোমেশন Facebook পেজ ও Instagram-এ কাজ করে। শুরু করতে এর একটি সংযুক্ত করুন।",
-  "subtitle_comment_automations": "Facebook ও Instagram-এর কমেন্টের উত্তর দিন"
+  "subtitle_comment_automations": "Facebook ও Instagram-এর কমেন্টের উত্তর দিন",
+  "search_media_by_name": "ফাইলের নাম দিয়ে খুঁজুন",
+  "no_media_match_search": "আপনার অনুসন্ধানের সাথে কোনো মিডিয়া মেলেনি"
 }

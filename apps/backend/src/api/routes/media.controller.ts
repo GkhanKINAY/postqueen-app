@@ -28,6 +28,7 @@ import { SaveMediaInformationDto } from '@gitroom/nestjs-libraries/dtos/media/sa
 import { GenerateImageDto } from '@gitroom/nestjs-libraries/dtos/media/generate.image.dto';
 import { VideoDto } from '@gitroom/nestjs-libraries/dtos/videos/video.dto';
 import { VideoFunctionDto } from '@gitroom/nestjs-libraries/dtos/videos/video.function.dto';
+import { GetMediaDto } from '@gitroom/nestjs-libraries/dtos/media/get.media.dto';
 
 @ApiTags('Media')
 @Controller('/media')
@@ -208,10 +209,14 @@ export class MediaController {
   @Get('/')
   getMedia(
     @GetOrgFromRequest() org: Organization,
-    @Query('page') page: number,
-    @Query('search') search?: string
+    @Query() query: GetMediaDto
   ) {
-    return this._mediaService.getMedia(org.id, page, search);
+    return this._mediaService.getMedia(
+      org.id,
+      query.page ?? 1,
+      query.search,
+      query.type
+    );
   }
 
   @Get('/video-options')
