@@ -13,7 +13,10 @@ import {
   PostComment,
   withProvider,
 } from '@gitroom/frontend/components/new-launch/providers/high.order.provider';
-import { TikTokDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/tiktok.dto';
+import {
+  TikTokDto,
+  TIKTOK_VIDEO_TOO_LONG_SETTING,
+} from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/tiktok.dto';
 import { useSettings } from '@gitroom/frontend/components/launches/helpers/use.values';
 import { Select } from '@gitroom/react/form/select';
 import { FormChoice } from '@gitroom/react/form/form.choice';
@@ -194,6 +197,18 @@ const TikTokSettings: FC<{
     !!maxDuration &&
     !!videoDuration &&
     videoDuration > maxDuration;
+
+  // Told to the server too, which refuses to schedule the post while it is
+  // true (see TIKTOK_VIDEO_TOO_LONG_SETTING); cleared once the video fits.
+  const tooLongSeconds = videoTooLong ? Math.ceil(videoDuration) : 0;
+  useEffect(() => {
+    setValue(
+      TIKTOK_VIDEO_TOO_LONG_SETTING,
+      tooLongSeconds
+        ? { duration: tooLongSeconds, max: maxDuration, path: videoPath }
+        : undefined
+    );
+  }, [tooLongSeconds, maxDuration, videoPath, setValue]);
 
   const privacyLabels: Record<string, string> = useMemo(
     () => ({

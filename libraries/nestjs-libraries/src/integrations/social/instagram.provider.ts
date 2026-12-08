@@ -126,6 +126,12 @@ export class InstagramProvider
   editor = 'normal' as const;
   aiLabelSetting = 'made_with_ai';
   dto = InstagramDto;
+  // Creating a container, resent after an unmapped 500: a container stays
+  // invisible until media_publish, and a spare one is never published.
+  protected override resendsServerError(url: string, method: string) {
+    return method === 'POST' && /\/media\?/.test(url);
+  }
+
   maxLength() {
     return 2200;
   }
@@ -229,6 +235,10 @@ export class InstagramProvider
       }
     }
     if (this.assetBoolean(settings?.is_trial_reel)) {
+      // The composer hides the option on a story; the API and agents do not
+      if (settings?.post_type === 'story') {
+        return 'Trial Reels cannot be posted as Stories';
+      }
       if ((firstPost?.length ?? 0) > 1) {
         return 'Trial Reels can only have one video';
       }

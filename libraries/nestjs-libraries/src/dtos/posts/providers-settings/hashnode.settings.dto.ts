@@ -1,4 +1,5 @@
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsDefined,
@@ -53,6 +54,9 @@ export class HashnodeSettingsDto {
 
   @IsArray()
   @ArrayMinSize(1)
+  // publishPost takes at most 15 tags (PublishPostInput.tags: "Tags as slugs
+  // (max 15)", Hashnode's GraphQL schema at https://gql-beta.hashnode.com)
+  @ArrayMaxSize(15, { message: 'Hashnode takes at most 15 tags' })
   @Type(() => HashnodeTagsSettings)
   @ValidateNested({ each: true })
   tags: HashnodeTagsSettings[];

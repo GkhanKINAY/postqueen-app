@@ -7,7 +7,9 @@ import {
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import {
   BadBody,
+  hasAttachedMedia,
   SocialAbstract,
+  ValidityMedia,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import dayjs from 'dayjs';
 import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
@@ -25,6 +27,17 @@ export class MoltbookProvider extends SocialAbstract implements SocialProvider {
   isWeb3 = true;
   editor = 'normal' as const;
   dto = MoltbookDto;
+
+  // Moltbook posts are text only. Media attached here would be left out of a
+  // post still counted as published, so the post is refused before it is
+  // scheduled.
+  override async checkValidity(
+    posts: Array<ValidityMedia[]>
+  ): Promise<string | true> {
+    return hasAttachedMedia(posts)
+      ? 'Moltbook posts are text only. Remove the media to post to Moltbook.'
+      : true;
+  }
 
   // The body takes 40,000 characters and the title 300 (moltbook.com/skill.md).
   // The post's text is the body; its start is the title.

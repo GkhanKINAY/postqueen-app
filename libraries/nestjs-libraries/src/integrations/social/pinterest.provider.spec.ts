@@ -86,6 +86,28 @@ describe('Pinterest API host', () => {
     ]);
   });
 
+  it('keeps the refresh token Pinterest renews on a refresh', async () => {
+    delete process.env.PINTEREST_API_URL;
+    const refreshed = await new PinterestProvider().refreshToken('old');
+    assert.equal(refreshed.refreshToken, 'refresh');
+    assert.equal(refreshed.accessToken, 'token');
+  });
+
+  it('keeps the one it has when a refresh sends none back', async () => {
+    delete process.env.PINTEREST_API_URL;
+    globalThis.fetch = (async (url: string) =>
+      new Response(
+        JSON.stringify(
+          String(url).includes('/oauth/token')
+            ? { access_token: 'token', expires_in: 3600 }
+            : { id: 'u1', username: 'forcegamesco', profile_image: '' }
+        ),
+        { status: 200 }
+      )) as typeof fetch;
+    const refreshed = await new PinterestProvider().refreshToken('old');
+    assert.equal(refreshed.refreshToken, 'old');
+  });
+
   it('has no API address written out anywhere else in the provider', () => {
     const source = readFileSync(
       fileURLToPath(new URL('./pinterest.provider.ts', import.meta.url)),
@@ -239,5 +261,44 @@ describe('Pinterest alt text', () => {
     const body = await createBody([{ path: 'https://cdn.test/a.jpg' }]);
     assert.equal('alt_text' in body, false);
     assert.equal(body.board_id, 'b1');
+  });
+});
+
+describe('Pinterest errors on the call that creates the Pin', () => {
+  const pins = { url: 'https://api.pinterest.com/v5/pins', method: 'POST' };
+  const body = JSON.stringify({ code: 1, message: 'Something went wrong on our end. Sorry about that.' });
+
+  it('fails for good there, since the Pin may be live, and asks again elsewhere', () => {
+    const provider = new PinterestProvider();
+    const onPin = provider.handleErrors(body, 500, pins);
+    assert.equal(onPin?.type, 'bad-body');
+    assert.match(onPin!.value, /may be live anyway/);
+    assert.equal(
+      provider.handleErrors(body, 500, { url: 'https://api.pinterest.com/v5/media/1', method: 'GET' })?.type,
+      'retry'
+    );
+  });
+
+  it('sends the Pin once', async (t) => {
+    const realFetch = globalThis.fetch;
+    t.after(() => {
+      globalThis.fetch = realFetch;
+    });
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls++;
+      return new Response(body, { status: 500 });
+    }) as typeof fetch;
+    await assert.rejects(
+      new PinterestProvider().fetch('https://api.pinterest.com/v5/pins', { method: 'POST', body: '{}' }),
+      (err: unknown) => err instanceof BadBody
+    );
+    assert.equal(calls, 1);
+  });
+
+  it('resends registering a media upload, never the Pin', () => {
+    const provider = new PinterestProvider() as any;
+    assert.equal(provider.resendsServerError('https://api.pinterest.com/v5/media', 'POST'), true);
+    assert.equal(provider.resendsServerError('https://api.pinterest.com/v5/pins', 'POST'), false);
   });
 });

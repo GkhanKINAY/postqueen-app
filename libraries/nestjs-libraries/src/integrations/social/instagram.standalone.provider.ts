@@ -101,6 +101,10 @@ export class InstagramStandaloneProvider
       }
     }
     if (this.assetBoolean(settings?.is_trial_reel)) {
+      // The composer hides the option on a story; the API and agents do not
+      if (settings?.post_type === 'story') {
+        return 'Trial Reels cannot be posted as Stories';
+      }
       if ((firstPost?.length ?? 0) > 1) {
         return 'Trial Reels can only have one video';
       }

@@ -5,12 +5,21 @@ import {
   PostResponse,
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
-import { SocialAbstract } from '@gitroom/nestjs-libraries/integrations/social.abstract';
+import {
+  hasAttachedMedia,
+  SocialAbstract,
+  ValidityMedia,
+} from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import dayjs from 'dayjs';
 import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { DevToSettingsDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/dev.to.settings.dto';
 import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
+
+// Forem's version 1 API. Without this header a request is answered by the
+// legacy v0 API, which Forem has deprecated; the fields read here are named
+// the same in both (https://developers.forem.com/api).
+const DEVTO_API_V1 = 'application/vnd.forem.api-v1+json';
 
 export class DevToProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 3; // Dev.to has moderate publishing limits
@@ -20,6 +29,17 @@ export class DevToProvider extends SocialAbstract implements SocialProvider {
   isBetweenSteps = false;
   editor = 'markdown' as const;
   scopes = [] as string[];
+  // DEV takes its pictures as the cover image (settings) or inside the
+  // article's Markdown. Attached media would be left out of an article still
+  // counted as published, so the post is refused before it is scheduled.
+  override async checkValidity(
+    posts: Array<ValidityMedia[]>
+  ): Promise<string | true> {
+    return hasAttachedMedia(posts)
+      ? 'DEV does not take attached media. Set a cover image in the DEV settings, or put the picture in the article text.'
+      : true;
+  }
+
   maxLength() {
     return 100000;
   }
@@ -78,6 +98,7 @@ export class DevToProvider extends SocialAbstract implements SocialProvider {
     try {
       const res = await fetch('https://dev.to/api/users/me', {
         headers: {
+          Accept: DEVTO_API_V1,
           'api-key': body.apiKey,
         },
       });
@@ -109,6 +130,7 @@ export class DevToProvider extends SocialAbstract implements SocialProvider {
     const tags = await (
       await fetch('https://dev.to/api/tags?per_page=1000&page=1', {
         headers: {
+          Accept: DEVTO_API_V1,
           'api-key': token,
         },
       })
@@ -122,6 +144,7 @@ export class DevToProvider extends SocialAbstract implements SocialProvider {
     const orgs = await (
       await fetch('https://dev.to/api/articles/me/all?per_page=1000', {
         headers: {
+          Accept: DEVTO_API_V1,
           'api-key': token,
         },
       })
@@ -139,6 +162,7 @@ export class DevToProvider extends SocialAbstract implements SocialProvider {
         return (
           await fetch(`https://dev.to/api/organizations/${org}`, {
             headers: {
+              Accept: DEVTO_API_V1,
               'api-key': token,
             },
           })
@@ -179,6 +203,7 @@ export class DevToProvider extends SocialAbstract implements SocialProvider {
           },
         }),
         headers: {
+          Accept: DEVTO_API_V1,
           'Content-Type': 'application/json',
           'api-key': accessToken,
         },
@@ -212,6 +237,7 @@ export class DevToProvider extends SocialAbstract implements SocialProvider {
           )}`,
           {
             headers: {
+              Accept: DEVTO_API_V1,
               'api-key': accessToken,
             },
           }

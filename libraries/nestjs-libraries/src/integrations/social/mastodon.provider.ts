@@ -9,13 +9,15 @@ import {
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import {
   BadBody,
+  MEDIA_SIZE_UNKNOWN,
+  mediaGet,
+  mediaHead,
   platformMessage,
   RefreshToken,
   SocialAbstract,
   ValidityMedia,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
-import { ownUploadSize } from '@gitroom/nestjs-libraries/integrations/read.or.fetch';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 import dayjs from 'dayjs';
@@ -23,6 +25,7 @@ import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated
 import { number, string } from 'yup';
 import FormDataUpload from 'form-data';
 import { PassThrough, Readable } from 'stream';
+import { createHash } from 'crypto';
 
 // Travels through the workflow history between postPending, checkPostStatus
 // and finalizePost - keep it small JSON (the instance url, media ids and the
@@ -214,6 +217,12 @@ export class MastodonProvider extends SocialAbstract implements SocialProvider {
     );
   }
 
+  // A media upload, resent after an unmapped 500: media no status uses is
+  // never shown.
+  protected override resendsServerError(url: string, method: string) {
+    return method === 'POST' && /\/api\/v[12]\/media$/.test(url);
+  }
+
   async uploadFile(
     instanceUrl: string,
     fileUrl: string,
@@ -225,22 +234,24 @@ export class MastodonProvider extends SocialAbstract implements SocialProvider {
     // SSRF-safe dispatcher because the URLs are not fully under our control,
     // and the whole request is rebuilt per attempt by runStreamedUpload since
     // a consumed stream can't be replayed.
-    const upload = async (version: 'v1' | 'v2') => {
-      const fileResponse = await fetch(fileUrl, {
-        // identity encoding so content-length matches the streamed bytes
-        headers: { 'accept-encoding': 'identity' },
-        // @ts-ignore - undici-only option; blocks SSRF to internal IPs
-        dispatcher: getSsrfSafeDispatcher(),
-      });
-      if (!fileResponse.ok || !fileResponse.body) {
-        throw new Error(`Failed to fetch media: ${fileResponse.statusText}`);
+    // The file is read as Bluesky reads it: a file that is gone or a store
+    // that cannot answer fails the post with the line that says so, instead
+    // of a plain error the workflow would publish again. A host that gives
+    // no length is still streamed, chunked, as before.
+    const contentLength = await mediaHead(fileUrl, this.identifier).then(
+      ({ size }) => size,
+      (err) => {
+        if (err instanceof BadBody && err.message === MEDIA_SIZE_UNKNOWN) {
+          return 0;
+        }
+        throw err;
       }
-      const contentLength =
-        ownUploadSize(fileUrl) ||
-        Number(fileResponse.headers.get('content-length') || 0);
+    );
+    const upload = async (version: 'v1' | 'v2') => {
+      const file = await mediaGet(fileUrl, this.identifier);
 
       const form = new FormDataUpload();
-      form.append('file', Readable.fromWeb(fileResponse.body as any), {
+      form.append('file', Readable.fromWeb(file as any), {
         filename: fileUrl.split('/').pop()?.split('?')[0] || 'file',
         ...(contentLength ? { knownLength: contentLength } : {}),
       });
@@ -248,7 +259,8 @@ export class MastodonProvider extends SocialAbstract implements SocialProvider {
         form.append('description', alt);
       }
 
-      const mediaResponse = await fetch(`${instanceUrl}/api/${version}/media`, {
+      const mediaUrl = `${instanceUrl}/api/${version}/media`;
+      const mediaResponse = await fetch(mediaUrl, {
         method: 'POST',
         headers: {
           ...form.getHeaders(),
@@ -274,6 +286,8 @@ export class MastodonProvider extends SocialAbstract implements SocialProvider {
         mediaResponse.status !== 202
       ) {
         throw {
+          // the request, as axios gives it, for runStreamedUpload
+          config: { method: 'post', url: mediaUrl },
           response: {
             status: mediaResponse.status,
             data: await mediaResponse.text().catch(() => '{}'),
@@ -593,6 +607,17 @@ export class MastodonProvider extends SocialAbstract implements SocialProvider {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${accessToken}`,
+          // As for the post (see finalizePost): a reply sent again after an
+          // unknown outcome comes back as the one already made. Built from
+          // the reply, the status it answers and its text, so an activity
+          // retry finds the same key, while a new run (a new parent status)
+          // or an edited reply never matches an old one.
+          'Idempotency-Key': `${commentPost.id}-${replyToId}-${createHash(
+            'sha256'
+          )
+            .update(commentPost.message || '')
+            .digest('hex')
+            .slice(0, 16)}`,
         },
         body: form,
       })

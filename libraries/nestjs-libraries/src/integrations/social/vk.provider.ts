@@ -12,12 +12,17 @@ import {
   BadBody,
   RefreshToken,
   SocialAbstract,
+  ValidityMedia,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { createHash, randomBytes } from 'crypto';
 import FormDataNew from 'form-data';
 import mime from 'mime-types';
 import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
+
+// The VK API version every method call names, in one place so it moves at
+// once (https://dev.vk.com/en/reference/versions).
+const VK_API_VERSION = '5.251';
 
 export class VkProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 5; // VK limits are per user token
@@ -36,6 +41,17 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
   ];
 
   editor = 'normal' as const;
+  // wall.post takes at most 10 photos and videos
+  // (https://dev.vk.com/en/method/wall.post).
+  override async checkValidity([firstPost]: Array<ValidityMedia[]>): Promise<
+    string | true
+  > {
+    if ((firstPost?.length ?? 0) > 10) {
+      return 'VK posts can have up to 10 photos and videos.';
+    }
+    return true;
+  }
+
   maxLength() {
     return 2048;
   }
@@ -177,8 +193,8 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
         const all = await this.vkCall(() =>
           this.fetch(
             isVideo
-              ? `https://api.vk.ru/method/video.save?access_token=${accessToken}&v=5.251`
-              : `https://api.vk.ru/method/photos.getWallUploadServer?owner_id=${userId}&access_token=${accessToken}&v=5.251`
+              ? `https://api.vk.ru/method/video.save?access_token=${accessToken}&v=${VK_API_VERSION}`
+              : `https://api.vk.ru/method/photos.getWallUploadServer?owner_id=${userId}&access_token=${accessToken}&v=${VK_API_VERSION}`
           )
         );
 
@@ -221,7 +237,7 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
 
         const saved = await this.vkCall(() =>
           fetch(
-            `https://api.vk.ru/method/photos.saveWallPhoto?access_token=${accessToken}&v=5.251`,
+            `https://api.vk.ru/method/photos.saveWallPhoto?access_token=${accessToken}&v=${VK_API_VERSION}`,
             {
               method: 'POST',
               body: formSend,
@@ -308,7 +324,7 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
 
     const all = await this.vkCall(() =>
       this.fetch(
-        `https://api.vk.ru/method/wall.post?v=5.251&access_token=${accessToken}&client_id=${process.env.VK_ID}`,
+        `https://api.vk.ru/method/wall.post?v=${VK_API_VERSION}&access_token=${accessToken}&client_id=${process.env.VK_ID}`,
         {
           method: 'POST',
           body,
@@ -353,7 +369,7 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
 
     const all = await this.vkCall(() =>
       this.fetch(
-        `https://api.vk.ru/method/wall.createComment?v=5.251&access_token=${accessToken}&client_id=${process.env.VK_ID}`,
+        `https://api.vk.ru/method/wall.createComment?v=${VK_API_VERSION}&access_token=${accessToken}&client_id=${process.env.VK_ID}`,
         {
           method: 'POST',
           body,
@@ -384,7 +400,7 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
       // post() publishes on the user's own wall, so the owner is the user id
       const all = await (
         await this.fetch(
-          `https://api.vk.ru/method/wall.getById?v=5.251&access_token=${accessToken}&posts=${integrationId}_${postId}`
+          `https://api.vk.ru/method/wall.getById?v=${VK_API_VERSION}&access_token=${accessToken}&posts=${integrationId}_${postId}`
         )
       ).json();
       this.checkApiError(all);

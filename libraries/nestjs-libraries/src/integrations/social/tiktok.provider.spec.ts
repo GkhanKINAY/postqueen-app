@@ -477,6 +477,28 @@ describe('TikTok direct post body', () => {
   });
 });
 
+describe('TikTok Business photo post body', () => {
+  const body = (settings: Record<string, unknown>) =>
+    (new TiktokBusinessProvider() as any).buildPhotoBody(
+      'biz',
+      {
+        message: 'Caption',
+        media: [{ path: 'https://cdn.test/a.jpg' }],
+        settings: { content_posting_method: 'DIRECT_POST', ...settings },
+      },
+      'token'
+    );
+
+  it('never falls back to a public post, as on the TikTok tile', async () => {
+    assert.equal((await body({})).post_info.privacy_level, 'SELF_ONLY');
+    assert.equal(
+      (await body({ privacy_level: 'PUBLIC_TO_EVERYONE' })).post_info
+        .privacy_level,
+      'PUBLIC_TO_EVERYONE'
+    );
+  });
+});
+
 describe('TikTok AI label', () => {
   const post = (path: string, settings: Record<string, unknown>) => ({
     message: 'Caption',
@@ -1016,4 +1038,73 @@ describe('TikTok access token expiry', () => {
   it('is 2 hours when TikTok answers none', async (t) => {
     assert.equal(await refreshed(t), 7200);
   });
+});
+
+describe('TikTok post statistics', () => {
+  const realFetch = globalThis.fetch;
+
+  it('lets a refused token through to be refreshed, and answers nothing when TikTok cannot be reached', async (t) => {
+    t.after(() => {
+      globalThis.fetch = realFetch;
+    });
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({ error: { code: 'access_token_invalid', message: 'The access token is invalid' } }),
+        { status: 401 }
+      )) as typeof fetch;
+    await assert.rejects(
+      new TiktokProvider().postAnalytics('me', 'token', 'v_pub_file~v2-1.123', 7),
+      (err: unknown) => err instanceof RefreshToken
+    );
+
+    globalThis.fetch = (async () => {
+      throw new TypeError('fetch failed');
+    }) as typeof fetch;
+    assert.deepEqual(
+      await new TiktokProvider().postAnalytics('me', 'token', 'v_pub_file~v2-1.123', 7),
+      []
+    );
+  });
+});
+
+describe('TikTok video longer than the account may post', () => {
+  const video = [{ path: 'https://cdn.test/clip.mp4' }];
+  const tooLong = {
+    pq_video_too_long: { duration: 75, max: 60, path: 'https://cdn.test/clip.mp4' },
+  };
+
+  for (const [name, provider] of tiles) {
+    it(`${name}: is refused before scheduling, as the composer measured it`, async () => {
+      assert.equal(
+        await provider.checkValidity([video], { content_posting_method: 'DIRECT_POST', ...tooLong }),
+        'This video is 75 seconds long and this TikTok account can post videos of up to 60 seconds. Trim it or choose a shorter video.'
+      );
+    });
+
+    it(`${name}: passes in Upload mode, without a measurement, or when it fits`, async () => {
+      assert.equal(
+        await provider.checkValidity([video], { content_posting_method: 'UPLOAD', ...tooLong }),
+        true
+      );
+      assert.equal(await provider.checkValidity([video], { content_posting_method: 'DIRECT_POST' }), true);
+      assert.equal(
+        await provider.checkValidity([video], {
+          content_posting_method: 'DIRECT_POST',
+          pq_video_too_long: { duration: 60, max: 60, path: 'https://cdn.test/clip.mp4' },
+        }),
+        true
+      );
+    });
+
+    it(`${name}: does not judge a new video by the old one's measurement`, async () => {
+      // an API or agent edit that replaced the media keeps the old setting
+      assert.equal(
+        await provider.checkValidity([[{ path: 'https://cdn.test/shorter.mp4' }]], {
+          content_posting_method: 'DIRECT_POST',
+          ...tooLong,
+        }),
+        true
+      );
+    });
+  }
 });

@@ -9,6 +9,8 @@ import { WordpressProvider } from './wordpress.provider.ts';
 import { WordpressDto } from '../../dtos/posts/providers-settings/wordpress.dto.ts';
 import { DribbbleProvider } from './dribbble.provider.ts';
 import { DevToProvider } from './dev.to.provider.ts';
+import { HashnodeProvider } from './hashnode.provider.ts';
+import { ListmonkProvider } from './listmonk.provider.ts';
 import { BadBody, RefreshToken } from '../social.abstract.ts';
 import { getSsrfSafeAxios } from '../../dtos/webhooks/ssrf.safe.dispatcher.ts';
 
@@ -603,5 +605,84 @@ describe('Dev.to canonical URL', () => {
           'Dev.to already has an article with this canonical URL. Change or remove it in the post settings, then try again.',
       }
     );
+  });
+});
+
+// Their pictures go in the cover image or the text: attached media was left
+// out of a post still counted as published.
+describe('blogs and newsletters refuse attached media before scheduling', () => {
+  const picture = [{ path: 'https://uploads.postqueen.ai/a.png' }];
+  for (const [name, make] of [
+    ['DEV', () => new DevToProvider()],
+    ['Hashnode', () => new HashnodeProvider()],
+    ['ListMonk', () => new ListmonkProvider()],
+  ] as const) {
+    it(name, async () => {
+      const provider = make();
+      assert.equal(await provider.checkValidity([[]], {}, []), true);
+      const refusal = await provider.checkValidity([picture], {}, []);
+      assert.match(String(refusal), new RegExp(name));
+    });
+  }
+});
+
+describe('WordPress site address and lists', () => {
+  const slashToken = Buffer.from(
+    JSON.stringify({ domain: 'https://blog.test/ ', username: 'ada', password: 'pw' })
+  ).toString('base64');
+
+  it('never builds //wp-json from an address stored with a trailing slash', async () => {
+    const asked: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      asked.push(String(url));
+      return new Response('[]');
+    }) as typeof fetch;
+    await new WordpressProvider().categoriesList(slashToken);
+    assert.deepEqual(asked, ['https://blog.test/wp-json/wp/v2/categories?per_page=100']);
+
+    const provider = new ScriptedWordpress([TYPES, '{"id":1,"link":"https://blog.test/?p=1"}']);
+    await provider.post('id', slashToken, wordpressPost(), {} as any);
+    assert.ok(provider.calls.every((call) => !call.url.includes('//wp-json')));
+  });
+
+  it('reads categories and tags when a PHP notice is printed around them', async () => {
+    globalThis.fetch = (async () =>
+      new Response(`${PHP_NOTICE}[{"id":3,"name":"News"},{"id":4,"name":"Tips"}]`)) as typeof fetch;
+    assert.deepEqual(await new WordpressProvider().categoriesList(wordpressToken), [
+      { id: 3, name: 'News' },
+      { id: 4, name: 'Tips' },
+    ]);
+    assert.deepEqual(await new WordpressProvider().tagsList(wordpressToken), [
+      { id: 3, name: 'News' },
+      { id: 4, name: 'Tips' },
+    ]);
+  });
+
+  it('offers a Contributor draft and review only, and everyone else every status', async () => {
+    const asked: string[] = [];
+    const me = (capabilities: unknown) => {
+      globalThis.fetch = (async (url: string) => {
+        asked.push(String(url));
+        return json({ id: 1, capabilities });
+      }) as typeof fetch;
+    };
+    me({ edit_posts: true, read: true });
+    assert.deepEqual(await new WordpressProvider().publishStatuses(wordpressToken), [
+      'draft',
+      'pending',
+    ]);
+    assert.equal(asked[0], 'https://blog.test/wp-json/wp/v2/users/me?context=edit');
+
+    me({ edit_posts: true, publish_posts: true });
+    assert.deepEqual(await new WordpressProvider().publishStatuses(wordpressToken), [
+      'publish',
+      'draft',
+      'pending',
+      'private',
+    ]);
+
+    // unknown, as on a site that hides capabilities: every status, as before
+    me(undefined);
+    assert.equal((await new WordpressProvider().publishStatuses(wordpressToken)).length, 4);
   });
 });

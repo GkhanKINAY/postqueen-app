@@ -131,6 +131,69 @@ describe('Slack publishing', () => {
 
     assert.deepEqual(threads, ['post-ts', 'post-ts']);
   });
+
+  it('counts a post as published when its link cannot be read', async () => {
+    for (const permalinkAnswer of [
+      () => Promise.reject(new TypeError('fetch failed')),
+      () => Promise.resolve({ json: async () => { throw new SyntaxError('Unexpected token <'); } }),
+      () => Promise.resolve({ json: async () => ({ ok: false, error: 'ratelimited' }) }),
+    ]) {
+      let posts = 0;
+      globalThis.fetch = (async (url: string) => {
+        if (String(url).includes('chat.postMessage')) {
+          posts++;
+          return { status: 200, json: async () => ({ ok: true, ts: '1', channel: 'C1' }) };
+        }
+        if (String(url).includes('chat.getPermalink')) {
+          return permalinkAnswer();
+        }
+        return { status: 200, json: async () => ({ ok: true }) };
+      }) as any;
+
+      const [published] = await provider.post(
+        'id',
+        'token',
+        [{ id: 'post', message: 'hi', settings: { channel: 'C1' }, media: [] }] as any,
+        { name: 'Bot', picture: '' } as any
+      );
+      assert.equal(posts, 1);
+      assert.equal(published.status, 'posted');
+      assert.equal(published.releaseURL, '');
+
+      const [reply] = await provider.comment(
+        'id',
+        '1',
+        undefined,
+        'token',
+        [{ id: 'c', message: 'hi', settings: { channel: 'C1' } }] as any,
+        { name: 'Bot', picture: '' } as any
+      );
+      assert.equal(reply.releaseURL, '');
+    }
+  });
+
+  it('lists every channel the bot can post to, page by page, without archived ones', async () => {
+    const asked: URL[] = [];
+    globalThis.fetch = (async (url: string) => {
+      const u = new URL(String(url));
+      asked.push(u);
+      const page = u.searchParams.get('cursor');
+      return {
+        json: async () =>
+          page === 'next'
+            ? { ok: true, channels: [{ id: 'C2', name: 'two' }], response_metadata: { next_cursor: '' } }
+            : { ok: true, channels: [{ id: 'C1', name: 'one' }], response_metadata: { next_cursor: 'next' } },
+      };
+    }) as any;
+
+    assert.deepEqual(await provider.channels('token', {}, 'id'), [
+      { id: 'C1', name: 'one' },
+      { id: 'C2', name: 'two' },
+    ]);
+    assert.equal(asked.length, 2);
+    assert.equal(asked[0].searchParams.get('exclude_archived'), 'true');
+    assert.equal(asked[0].searchParams.get('limit'), '200');
+  });
 });
 
 describe('Slack editor', () => {

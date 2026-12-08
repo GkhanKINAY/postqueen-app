@@ -27,6 +27,7 @@ export const CALLABLE_PROVIDER_FUNCTIONS = [
   'pages',
   'postTypes',
   'publications',
+  'publishStatuses',
   'subreddits',
   'subscriptionInfo',
   'tags',

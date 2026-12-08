@@ -327,3 +327,51 @@ describe('A post to a channel that never picked its page', () => {
     assert.deepEqual(calls, [['pay', 'facebook', 'p1'], ['post']]);
   });
 });
+
+// A post workflow from v1.0.8 on writes ERROR after a failure it does not
+// recognise and then publishes again; the "didn't go out" notice sent then
+// was often followed by the post going out.
+describe("The didn't go out notice", () => {
+  const transient = failed('postSocialPending', 'Error', 'socket hang up');
+  const run = async (workflowType: string, err: unknown) => {
+    const a = activity();
+    a.callerWorkflowType = () => workflowType;
+    await a.changeState('p1', 'ERROR', err, thread);
+  };
+
+  it('waits while a run that publishes again is still trying', async () => {
+    // including versions not written yet, whatever they are called
+    for (const type of ['postWorkflowV108', 'postWorkflowV1012', 'postWorkflowV1013', 'postWorkflowV110', 'postWorkflowV2']) {
+      notified = 0;
+      await run(type, transient);
+      assert.equal(notified, 0, type);
+    }
+    // a timed-out attempt: markUnconfirmed sends its own notice
+    await run('postWorkflowV1012', { activityType: 'postSocialPending', cause: { type: 'TimeoutFailure' } });
+    assert.equal(notified, 0);
+  });
+
+  it('still speaks for runs that do not publish again, and outside a run', async () => {
+    for (const type of ['postWorkflowV101', 'postWorkflowV105', 'postWorkflowV107', '']) {
+      notified = 0;
+      await run(type, transient);
+      assert.equal(notified, 1, type || 'no workflow');
+    }
+  });
+
+  it('still speaks for a plan that lapsed, which is final', async () => {
+    await run('postWorkflowV1012', {
+      cause: {
+        type: 'bad_body',
+        message:
+          'Your PostQueen subscription is not active. Renew it in Billing, then schedule the post again.',
+      },
+    });
+    assert.equal(notified, 1);
+  });
+
+  it('leaves a refusal to the notice the workflow sends, as before', async () => {
+    await run('postWorkflowV1012', refused);
+    assert.equal(notified, 0);
+  });
+});

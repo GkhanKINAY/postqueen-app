@@ -1,6 +1,8 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 import { VkProvider } from './vk.provider.ts';
 import { BadBody, RefreshToken } from '../social.abstract.ts';
@@ -162,5 +164,27 @@ describe('VK post statistics', () => {
 
     const limited = answers({ error: { error_code: 6, error_msg: 'Too many' } });
     assert.deepEqual(await limited.provider.postAnalytics!('555', 'tok', '42', 7), []);
+  });
+});
+
+describe('VK media count', () => {
+  const media = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({ path: `https://cdn.test/${i}.jpg` }));
+
+  it('takes up to 10 photos and videos in a post, as wall.post does', async () => {
+    assert.equal(await new VkProvider().checkValidity([media(10)], {}, []), true);
+    assert.equal(
+      await new VkProvider().checkValidity([media(11)], {}, []),
+      'VK posts can have up to 10 photos and videos.'
+    );
+  });
+
+  it('names one API version on every call', () => {
+    const source = readFileSync(
+      fileURLToPath(new URL('./vk.provider.ts', import.meta.url)),
+      'utf8'
+    );
+    assert.doesNotMatch(source, /v=5\.\d+/);
+    assert.equal(source.match(/const VK_API_VERSION = '/g)?.length, 1);
   });
 });

@@ -7,7 +7,9 @@ import {
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import {
   BadBody,
+  hasAttachedMedia,
   SocialAbstract,
+  ValidityMedia,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import dayjs from 'dayjs';
 import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
@@ -21,6 +23,17 @@ export class KickProvider extends SocialAbstract implements SocialProvider {
   isBetweenSteps = false;
   editor = 'normal' as const;
   scopes = ['chat:write', 'user:read', 'channel:read'];
+
+  // Kick chat takes text only. Media attached here would be left out of a
+  // message still counted as published, so the post is refused before it is
+  // scheduled.
+  override async checkValidity(
+    posts: Array<ValidityMedia[]>
+  ): Promise<string | true> {
+    return hasAttachedMedia(posts)
+      ? 'Kick chat messages are text only. Remove the media to post to Kick.'
+      : true;
+  }
 
   maxLength() {
     return 500; // Kick chat message max length

@@ -76,3 +76,28 @@ describe('DEV post statistics', () => {
     assert.deepEqual(await new DevToProvider().postAnalytics!('7', 'key', '1', 7), []);
   });
 });
+
+describe('DEV API version', () => {
+  it('asks for the v1 API on every call, not the deprecated v0', async () => {
+    const accepts: (string | null)[] = [];
+    globalThis.fetch = (async (_url: string, init: RequestInit = {}) => {
+      accepts.push(new Headers(init.headers).get('accept'));
+      return new Response(
+        JSON.stringify({ id: 7, name: 'Ada', username: 'ada', url: 'https://dev.to/ada/a' }),
+        { status: 201 }
+      );
+    }) as typeof fetch;
+
+    await connect();
+    await new DevToProvider().post(
+      'me',
+      'key',
+      [{ id: 'p1', message: 'Body', settings: { title: 'Title', tags: [] }, media: [] }] as any,
+      {} as any
+    );
+    assert.deepEqual(accepts, [
+      'application/vnd.forem.api-v1+json',
+      'application/vnd.forem.api-v1+json',
+    ]);
+  });
+});

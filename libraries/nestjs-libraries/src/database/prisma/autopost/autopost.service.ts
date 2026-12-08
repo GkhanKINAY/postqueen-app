@@ -574,28 +574,41 @@ export class AutopostService {
     // Draft mode never publishes, so nothing here applies to it — and some
     // providers do media I/O inside checkValidity, so running it for a result
     // that is thrown away costs a request per channel every hour.
+    const validate = async (p: (typeof posts)[number]) => {
+      try {
+        return await this._postsService.validatePosts(orgId, [p] as any);
+      } catch (err) {
+        return [];
+      }
+    };
+    const passes = (v: Awaited<ReturnType<typeof validate>>[number]) =>
+      v.valid && v.errors === true && !v.tooLong && !v.emptyContent;
+    // The picture is a nice-to-have here as well: a channel that refuses it
+    // (a network that publishes text only) is checked once more without it,
+    // and publishes the text alone when that passes.
     const verdicts = !autoPublish
       ? []
       : (
           await Promise.all(
-            posts.map(async (p) => {
-              try {
-                return await this._postsService.validatePosts(orgId, [
-                  p,
-                ] as any);
-              } catch (err) {
-                return [];
+            posts.map(async (p, index) => {
+              const verdict = await validate(p);
+              if (!image.length || verdict.some(passes)) {
+                return verdict;
               }
+              const withoutPicture = {
+                ...p,
+                value: p.value.map((v) => ({ ...v, image: [] })),
+              };
+              const second = await validate(withoutPicture);
+              if (second.some(passes)) {
+                posts[index] = withoutPicture;
+                return second;
+              }
+              return verdict;
             })
           )
         ).flat();
-    const publishable = new Set(
-      verdicts
-        .filter(
-          (v) => v.valid && v.errors === true && !v.tooLong && !v.emptyContent
-        )
-        .map((v) => v.id)
-    );
+    const publishable = new Set(verdicts.filter(passes).map((v) => v.id));
 
     const toPublish = autoPublish
       ? posts.filter((p) => publishable.has(p.integration.id))

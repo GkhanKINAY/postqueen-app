@@ -16,10 +16,11 @@ import { timer } from '@gitroom/helpers/utils/timer';
 import {
   BadBody,
   Disconnect,
+  FailedRequest,
   RefreshToken,
   SocialAbstract,
-  ValidityMedia,
   statusMessage,
+  ValidityMedia,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import dayjs from 'dayjs';
 import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
@@ -124,7 +125,17 @@ export class PinterestProvider
 
   editor = 'normal' as const;
 
-  public override handleErrors(body: string):
+  // Registering a media upload, resent after an unmapped 500: an upload no
+  // Pin uses is never shown (https://developers.pinterest.com/docs/api/v5/media-create).
+  protected override resendsServerError(url: string, method: string) {
+    return method === 'POST' && /\/v5\/media$/.test(url);
+  }
+
+  public override handleErrors(
+    body: string,
+    status?: number,
+    request?: FailedRequest
+  ):
     | {
         type: 'refresh-token' | 'bad-body' | 'retry';
         value: string;
@@ -137,6 +148,15 @@ export class PinterestProvider
       };
     }
     if (body.indexOf('Something went wrong on our end') > -1) {
+      // Creating the Pin may have worked before the error, so it is not sent
+      // again; elsewhere the same answer created nothing and is asked again.
+      if (request?.method === 'POST' && /\/v5\/pins$/.test(request.url)) {
+        return {
+          type: 'bad-body' as const,
+          value:
+            'Pinterest had a problem on its side while creating the Pin, and it may be live anyway. PostQueen did not send it again, so it does not appear twice. Check the board before posting again.',
+        };
+      }
       return {
         type: 'retry' as const,
         value:
@@ -193,7 +213,13 @@ export class PinterestProvider
   }
 
   async refreshToken(refreshToken: string): Promise<AuthTokenDetails> {
-    const { access_token, expires_in } = await (
+    // Pinterest's continuous refresh tokens come back renewed on every
+    // refresh, and the one sent in stops being the one to keep: storing the
+    // old one again disconnects the channel when it runs out. Its own expiry
+    // (refresh_token_expires_in) is not stored: the channel row has a column
+    // for the access token's expiry only, and a refresh that fails asks for a
+    // reconnect either way.
+    const { access_token, expires_in, refresh_token } = await (
       await fetch(this.apiUrl('/oauth/token'), {
         method: 'POST',
         headers: {
@@ -224,7 +250,7 @@ export class PinterestProvider
       id: id,
       name: username,
       accessToken: access_token,
-      refreshToken: refreshToken,
+      refreshToken: refresh_token || refreshToken,
       expiresIn: expires_in,
       picture: profile_image || '',
       username,

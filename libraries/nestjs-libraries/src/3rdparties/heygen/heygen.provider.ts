@@ -7,6 +7,40 @@ import { timer } from '@gitroom/helpers/utils/timer';
 import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashboard.function.decorator';
 import { AI_FIXED_CREDIT_COSTS_PROPOSAL } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 
+// HeyGen's v3 API. v1 and v2 reached their end of support on 2026-10-31
+// (https://developers.heygen.com/docs/endpoint-version-comparison.md).
+const HEYGEN_API = 'https://api.heygen.com';
+// The most pages of looks read for the picker: 500 avatars.
+const HEYGEN_MAX_PAGES = 10;
+
+const heygenHeaders = (apiKey: string) => ({
+  accept: 'application/json',
+  'x-api-key': apiKey,
+});
+
+// HeyGen's own reason ({ error: { message } }), cut to one short line.
+const heygenError = (body: any, fallback: string) => {
+  const message = body?.error?.message;
+  return typeof message === 'string' && message
+    ? `${fallback}: ${message.slice(0, 280)}`
+    : fallback;
+};
+
+const heygenGet = async (apiKey: string, path: string) => {
+  const res = await fetch(`${HEYGEN_API}${path}`, {
+    method: 'GET',
+    headers: heygenHeaders(apiKey),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(heygenError(body, 'HeyGen did not answer'));
+  }
+  return body;
+};
+
+const heygenList = async (apiKey: string, path: string) =>
+  (await heygenGet(apiKey, path))?.data || [];
+
 @ThirdParty({
   identifier: 'heygen',
   title: 'HeyGen',
@@ -28,24 +62,25 @@ export class HeygenProvider extends ThirdPartyAbstract<{
   async checkConnection(
     apiKey: string
   ): Promise<false | { name: string; username: string; id: string }> {
-    const list = await fetch('https://api.heygen.com/v1/user/me', {
+    const list = await fetch(`${HEYGEN_API}/v3/users/me`, {
       method: 'GET',
-      headers: {
-        accept: 'application/json',
-        'x-api-key': apiKey,
-      },
+      headers: heygenHeaders(apiKey),
     });
 
     if (!list.ok) {
       return false;
     }
 
+    // v3 has no user id: the username is the stable handle, as before.
     const { data } = await list.json();
+    const name = [data?.first_name, data?.last_name]
+      .filter(Boolean)
+      .join(' ');
 
     return {
-      name: data.first_name + ' ' + data.last_name,
-      username: data.username,
-      id: data.username,
+      name: name || data?.username || data?.email || 'HeyGen',
+      username: data?.username || data?.email || '',
+      id: data?.username || data?.email || '',
     };
   }
 
@@ -65,59 +100,53 @@ export class HeygenProvider extends ThirdPartyAbstract<{
 
   @DashboardFunction()
   async voices(apiKey: string) {
-    const {
-      data: { voices },
-    } = await (
-      await fetch('https://api.heygen.com/v2/voices', {
-        method: 'GET',
-        headers: {
-          accept: 'application/json',
-          'x-api-key': apiKey,
-        },
-      })
-    ).json();
+    // The account's own voices first, then HeyGen's public ones, 20 in all
+    // as before. Only voices that are ready can speak a video.
+    const own = await heygenList(
+      apiKey,
+      '/v3/models/audio/voices?type=private&limit=100'
+    );
+    const shared = await heygenList(
+      apiKey,
+      '/v3/models/audio/voices?type=public&limit=20'
+    );
 
-    return voices.slice(0, 20);
+    return [...own, ...shared]
+      .filter((voice: any) => !voice.status || voice.status === 'ACTIVE')
+      .slice(0, 20)
+      .map((voice: any) => ({
+        voice_id: voice.voice_id,
+        name: voice.name,
+        language: voice.language,
+      }));
   }
 
   @DashboardFunction()
   async avatars(apiKey: string) {
-    const {
-      data: { avatar_group_list },
-    } = await (
-      await fetch(
-        'https://api.heygen.com/v2/avatar_group.list?include_public=false',
-        {
-          method: 'GET',
-          headers: {
-            accept: 'application/json',
-            'x-api-key': apiKey,
-          },
-        }
-      )
-    ).json();
-
-    const loadedAvatars = [];
-    for (const avatar of avatar_group_list) {
-      const {
-        data: { avatar_list },
-      } = await (
-        await fetch(
-          `https://api.heygen.com/v2/avatar_group/${avatar.id}/avatars`,
-          {
-            method: 'GET',
-            headers: {
-              accept: 'application/json',
-              'x-api-key': apiKey,
-            },
-          }
-        )
-      ).json();
-
-      loadedAvatars.push(...avatar_list);
+    // The account's own looks: video avatars, photo avatars (the old talking
+    // photos) and studio avatars alike. A look's id is what POST /v3/videos
+    // takes as avatar_id, whatever its kind.
+    const looks: any[] = [];
+    let token = '';
+    for (let page = 0; page < HEYGEN_MAX_PAGES; page++) {
+      const res = await heygenGet(
+        apiKey,
+        `/v3/avatars/looks?ownership=private&limit=50${
+          token ? `&token=${encodeURIComponent(token)}` : ''
+        }`
+      );
+      looks.push(...(res?.data || []));
+      if (!res?.has_more || !res?.next_token) {
+        break;
+      }
+      token = res.next_token;
     }
 
-    return loadedAvatars;
+    return looks.map((look) => ({
+      avatar_id: look.id,
+      avatar_name: look.name,
+      preview_image_url: look.preview_image_url,
+    }));
   }
 
   async sendData(
@@ -128,56 +157,40 @@ export class HeygenProvider extends ThirdPartyAbstract<{
       aspect_ratio: string;
       captions: string;
       selectedVoice: string;
+      // Was the v2 character type. v3 takes any look's id as an avatar, so
+      // it is no longer read; kept so the form's payload stays valid.
       type: 'talking_photo' | 'avatar';
     }
   ): Promise<string> {
-    const {
-      data: { video_id },
-    } = await (
-      await fetch(`https://api.heygen.com/v2/video/generate`, {
-        method: 'POST',
-        body: JSON.stringify({
-          caption: data.captions === 'yes',
-          video_inputs: [
-            {
-              ...(data.type === 'avatar'
-                ? {
-                    character: {
-                      type: 'avatar',
-                      avatar_id: data.avatar,
-                    },
-                  }
-                : {
-                    character: {
-                      type: 'talking_photo',
-                      talking_photo_id: data.avatar,
-                    },
-                  }),
-              voice: {
-                type: 'text',
-                input_text: data.voice,
-                voice_id: data.selectedVoice,
-              },
-            },
-          ],
-          dimension:
-            data.aspect_ratio === 'story'
-              ? {
-                  width: 720,
-                  height: 1280,
-                }
-              : {
-                  width: 1280,
-                  height: 720,
-                },
-        }),
-        headers: {
-          accept: 'application/json',
-          'content-type': 'application/json',
-          'x-api-key': apiKey,
-        },
-      })
-    ).json();
+    const captions = data.captions === 'yes';
+    const created = await fetch(`${HEYGEN_API}/v3/videos`, {
+      method: 'POST',
+      body: JSON.stringify({
+        type: 'avatar',
+        avatar_id: data.avatar,
+        script: data.voice,
+        voice_id: data.selectedVoice,
+        // HeyGen asks for the engine on every request, or it picks one at
+        // render time and the video can fail after it was created. HeyGen
+        // Voice takes every kind of voice, and is the only engine a
+        // professional voice clone accepts.
+        voice_settings: { engine_settings: { engine_type: 'heygen_voice' } },
+        aspect_ratio: data.aspect_ratio === 'story' ? '9:16' : '16:9',
+        resolution: '720p',
+        // A subtitle file always comes back; a style burns the captions into
+        // captioned_video_url as well.
+        ...(captions ? { caption: { style: 'default' } } : {}),
+      }),
+      headers: {
+        ...heygenHeaders(apiKey),
+        'content-type': 'application/json',
+      },
+    });
+    const createdBody = await created.json().catch(() => ({}));
+    const videoId = createdBody?.data?.video_id;
+    if (!created.ok || !videoId) {
+      throw new Error(heygenError(createdBody, 'Video generation failed'));
+    }
 
     let attempts = 0;
     const maxAttempts = 180; // ~9 minutes at 3s interval
@@ -186,25 +199,26 @@ export class HeygenProvider extends ThirdPartyAbstract<{
         throw new Error('Video generation timed out');
       }
 
-      const {
-        data: { status, video_url },
-      } = await (
-        await fetch(
-          `https://api.heygen.com/v1/video_status.get?video_id=${video_id}`,
-          {
-            headers: {
-              accept: 'application/json',
-              'content-type': 'application/json',
-              'x-api-key': apiKey,
-            },
-          }
-        )
-      ).json();
+      const res = await fetch(
+        `${HEYGEN_API}/v3/videos/${encodeURIComponent(videoId)}`,
+        { headers: heygenHeaders(apiKey) }
+      );
+      // A status read that fails this time is asked again on the next turn,
+      // until the deadline: the video is still being made.
+      const body = res.ok ? await res.json().catch(() => ({})) : {};
+      const video = body?.data || {};
 
-      if (status === 'completed') {
-        return video_url;
-      } else if (status === 'failed') {
-        throw new Error('Video generation failed');
+      if (video.status === 'completed') {
+        return (captions && video.captioned_video_url) || video.video_url;
+      } else if (video.status === 'failed') {
+        throw new Error(
+          video.failure_message
+            ? `Video generation failed: ${String(video.failure_message).slice(
+                0,
+                280
+              )}`
+            : 'Video generation failed'
+        );
       }
 
       await timer(3000);

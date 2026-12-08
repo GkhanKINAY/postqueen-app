@@ -52,6 +52,9 @@ export const slackSectionBlocks = (text: string) => {
   }));
 };
 
+// The most pages of 200 channels read for the channel picker.
+const SLACK_CHANNEL_PAGES = 25;
+
 export class SlackProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 10; // Slack limits are per workspace
   identifier = 'slack';
@@ -190,22 +193,40 @@ export class SlackProvider extends SocialAbstract implements SocialProvider {
     dataSchema: [],
   })
   async channels(accessToken: string, params: any, id: string) {
-    const list = await (
-      await fetch(
-        `https://slack.com/api/conversations.list?types=public_channel,private_channel`,
-        {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-        }
-      )
-    ).json();
+    // Slack answers 100 channels a page unless asked for more (200 is the
+    // most it recommends), so a workspace past that lost the rest. Archived
+    // channels take no posts and are left out.
+    // https://docs.slack.dev/reference/methods/conversations.list
+    const channels: { id: string; name: string }[] = [];
+    let cursor = '';
+    for (let page = 0; page < SLACK_CHANNEL_PAGES; page++) {
+      const list = await (
+        await fetch(
+          `https://slack.com/api/conversations.list?types=public_channel,private_channel&exclude_archived=true&limit=200${
+            cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''
+          }`,
+          {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
+          }
+        )
+      ).json();
 
-    return list.channels.map((p: any) => ({
-      id: p.id,
-      name: p.name,
-    }));
+      channels.push(
+        ...(list.channels || []).map((p: any) => ({
+          id: p.id,
+          name: p.name,
+        }))
+      );
+      cursor = list.response_metadata?.next_cursor || '';
+      if (!cursor) {
+        break;
+      }
+    }
+
+    return channels;
   }
 
   // A rate-limited chat.postMessage comes back as HTTP 429 with Retry-After,
@@ -382,18 +403,7 @@ export class SlackProvider extends SocialAbstract implements SocialProvider {
     this.checkApiError(posted);
     const { ts, channel: responseChannel } = posted;
 
-    // Get permalink for the message
-    const { permalink } = await (
-      await fetch(
-        `https://slack.com/api/chat.getPermalink?channel=${responseChannel}&message_ts=${ts}`,
-        {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-        }
-      )
-    ).json();
+    const permalink = await this.permalink(accessToken, responseChannel, ts);
 
     return [
       {
@@ -438,18 +448,7 @@ export class SlackProvider extends SocialAbstract implements SocialProvider {
     this.checkApiError(posted);
     const { ts, channel: responseChannel } = posted;
 
-    // Get permalink for the comment
-    const { permalink } = await (
-      await fetch(
-        `https://slack.com/api/chat.getPermalink?channel=${responseChannel}&message_ts=${ts}`,
-        {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-        }
-      )
-    ).json();
+    const permalink = await this.permalink(accessToken, responseChannel, ts);
 
     return [
       {
@@ -459,6 +458,30 @@ export class SlackProvider extends SocialAbstract implements SocialProvider {
         status: 'posted',
       },
     ];
+  }
+
+  // The link to a message already posted. Asked after the post went out, so
+  // nothing here may fail it: a failure the workflow saw would post the
+  // message again. Without a link the post still counts as published.
+  private async permalink(accessToken: string, channel: string, ts: string) {
+    try {
+      const { permalink } = await (
+        await fetch(
+          `https://slack.com/api/chat.getPermalink?channel=${encodeURIComponent(
+            channel
+          )}&message_ts=${encodeURIComponent(ts)}`,
+          {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
+          }
+        )
+      ).json();
+      return typeof permalink === 'string' ? permalink : '';
+    } catch {
+      return '';
+    }
   }
 
   async changeProfilePicture(id: string, accessToken: string, url: string) {

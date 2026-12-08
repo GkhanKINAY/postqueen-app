@@ -1,6 +1,7 @@
 'use client';
 
-import { FC } from 'react';
+import { FC, useCallback, useEffect } from 'react';
+import useSWR from 'swr';
 import {
   PostComment,
   withProvider,
@@ -12,9 +13,50 @@ import { WordpressPostType } from '@gitroom/frontend/components/new-launch/provi
 import { WordpressTerms } from '@gitroom/frontend/components/new-launch/providers/wordpress/wordpress.terms';
 import { MediaComponent } from '@gitroom/frontend/components/media/media.component';
 import { WordpressDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/wordpress.dto';
+import { useCustomProviderFunction } from '@gitroom/frontend/components/launches/helpers/use.custom.provider.function';
+import { useIntegration } from '@gitroom/frontend/components/launches/helpers/use.integration';
+
+const statusOptions = [
+  { value: 'publish', label: 'Publish' },
+  { value: 'draft', label: 'Draft' },
+  { value: 'pending', label: 'Pending' },
+  { value: 'private', label: 'Private' },
+];
+
+// The statuses the connected account may use: a Contributor cannot publish
+// (or make a post private), only save a draft or send it for review. Every
+// status until it is known, as before.
+const useWordpressStatuses = (integrationId?: string) => {
+  const { get } = useCustomProviderFunction();
+  const load = useCallback(async () => {
+    const statuses = await get('publishStatuses');
+    return Array.isArray(statuses) && statuses.length
+      ? (statuses as string[])
+      : undefined;
+  }, [get]);
+
+  return useSWR(
+    integrationId ? `wordpress-statuses-${integrationId}` : null,
+    load,
+    {
+      revalidateOnFocus: false,
+      revalidateIfStale: false,
+      revalidateOnReconnect: false,
+    }
+  );
+};
 
 const WordpressSettings: FC = () => {
   const form = useSettings();
+  const { integration } = useIntegration();
+  const { data: allowed } = useWordpressStatuses(integration?.id);
+  // A status the account cannot use becomes Pending review, which WordPress
+  // would otherwise refuse when the post went out
+  useEffect(() => {
+    if (allowed && !allowed.includes(form.getValues('status') || 'publish')) {
+      form.setValue('status', 'pending');
+    }
+  }, [allowed, form]);
   return (
     <>
       <Input label="Title" {...form.register('title')} />
@@ -25,12 +67,9 @@ const WordpressSettings: FC = () => {
         label="Status"
         layout="segment"
         defaultValue="publish"
-        options={[
-          { value: 'publish', label: 'Publish' },
-          { value: 'draft', label: 'Draft' },
-          { value: 'pending', label: 'Pending' },
-          { value: 'private', label: 'Private' },
-        ]}
+        options={statusOptions.filter(
+          (option) => !allowed || allowed.includes(option.value)
+        )}
       />
       <WordpressTerms
         label="Categories"
