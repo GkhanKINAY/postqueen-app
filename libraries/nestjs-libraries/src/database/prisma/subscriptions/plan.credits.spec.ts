@@ -24,6 +24,10 @@ const planCredits = (
 // The backend and the orchestrator pin it (see their main.ts); months are
 // counted in it.
 process.env.TZ = 'UTC';
+// What a subscription sold before v2 gets is tested as it stands before the
+// day everyone moves to today's list (`oneTariffFrom`), whatever today's date
+// is when this runs. The switch itself is tested where it is moved on purpose.
+process.env.ONE_TARIFF_FROM = '2999-01-01T00:00:00Z';
 
 const read = (rel: string) =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
