@@ -55,6 +55,8 @@ type SearchPage = {
   posts: any[];
   hasMore: boolean;
   cursor: number;
+  /** The query this page answers (added here, not by the server). */
+  query: string;
 };
 
 const SearchGlyph: FC<{ size?: number; className?: string }> = ({
@@ -82,19 +84,20 @@ const SearchGlyph: FC<{ size?: number; className?: string }> = ({
 // post (isPostsSwrKey) reach the search results too. customFetch resolves on
 // 4xx/5xx, and an error body read as a page would say "no posts found" for a
 // failed search, so a refused request throws instead.
-const useSearchPosts = (params: string) => {
+const useSearchPosts = (query: string) => {
   const fetch = useFetch();
   const load = useCallback(async (): Promise<SearchPage> => {
-    const response = await fetch(`/posts/search?${params}`);
+    const response = await fetch(`/posts/search?${query}`);
     if (!response.ok) {
       throw new Error(`post search answered ${response.status}`);
     }
-    return response.json();
-  }, [fetch, params]);
-  return useSWR<SearchPage>(`/posts-search-${params}`, load, {
+    return { ...(await response.json()), query };
+  }, [fetch, query]);
+  return useSWR<SearchPage>(`/posts-search-${query}`, load, {
     revalidateOnFocus: false,
     // The key carries the keywords: keep the last results on screen while the
-    // next ones load, instead of a ghost on every keystroke.
+    // next ones load, instead of a ghost on every keystroke. The page they
+    // answer is checked against `query` before they are read as current.
     keepPreviousData: true,
   });
 };
@@ -110,9 +113,11 @@ const SearchResultsPage: FC<{
   const t = useT();
   const user = useUser();
   const { touch } = useViewport();
-  const { data, error, isLoading, mutate } = useSearchPosts(
-    `${params}&cursor=${cursor}`
-  );
+  const query = `${params}&cursor=${cursor}`;
+  const { data, error, mutate } = useSearchPosts(query);
+  // keepPreviousData hands back the last query's page while this one loads
+  // and after it fails: it is shown dimmed, never as this query's answer.
+  const stale = !!data && data.query !== query;
   const {
     editPost,
     deletePost,
@@ -132,7 +137,34 @@ const SearchResultsPage: FC<{
     [editPost]
   );
 
-  if (isLoading && !data) {
+  if (error && (!data || stale)) {
+    return (
+      <div role="status">
+        <EmptyState
+          title={t(
+            'search_posts_failed',
+            'Could not search your posts, please try again'
+          )}
+          action={
+            <button
+              type="button"
+              onClick={() => mutate()}
+              className={clsx(
+                'rounded-pqSm px-[14px] text-[13px] font-[500] text-pqText shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:bg-pqHover',
+                touch ? 'h-[44px]' : 'h-[34px]'
+              )}
+            >
+              {t('try_again', 'Try again')}
+            </button>
+          }
+        />
+      </div>
+    );
+  }
+
+  // Nothing yet, or the last query's empty answer: an empty state for the
+  // wrong words would read as this search finding nothing.
+  if (!data || (stale && !data.posts.length)) {
     // The same bone the list view shows for its rows (ListView in calendar.tsx).
     return (
       <div
@@ -148,40 +180,14 @@ const SearchResultsPage: FC<{
     );
   }
 
-  if (error && !data) {
-    return (
-      <div
-        role="status"
-        className="flex flex-col items-center gap-[10px] py-[28px] text-center"
-      >
-        <div className="text-[13.5px] text-pqMuted">
-          {t(
-            'search_posts_failed',
-            'Could not search your posts, please try again'
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={() => mutate()}
-          className={clsx(
-            'rounded-pqSm px-[14px] text-[13px] font-[500] text-pqText shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:bg-pqHover',
-            touch ? 'h-[44px]' : 'h-[34px]'
-          )}
-        >
-          {t('try_again', 'Try again')}
-        </button>
-      </div>
-    );
-  }
-
-  const posts = data?.posts || [];
-  const hasMore = !!data?.hasMore;
+  const posts = data.posts;
+  const hasMore = data.hasMore;
 
   const loadMoreButton =
-    isLast && hasMore ? (
+    isLast && hasMore && !stale ? (
       <button
         type="button"
-        onClick={() => loadMore(data!.cursor)}
+        onClick={() => loadMore(data.cursor)}
         className={clsx(
           'self-center rounded-pqSm px-[16px] text-[13px] font-[500] text-pqText shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:bg-pqHover',
           touch ? 'h-[44px]' : 'h-[34px]'
@@ -236,7 +242,7 @@ const SearchResultsPage: FC<{
       <div
         className={clsx(
           'flex flex-col gap-[6px] transition-opacity',
-          isLoading && 'opacity-60'
+          stale && 'opacity-60'
         )}
       >
         {posts.map((post) => (

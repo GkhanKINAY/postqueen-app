@@ -11,8 +11,14 @@ import { PostsRepository } from './posts.repository.ts';
 
 const escapeRe = (c: string) => c.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 
+// The database's lower(): under en_US.utf8 İ lower-cases to a plain i
+// (measured on the scratch database), where JavaScript adds a combining dot.
+const pgLower = (value: string) => value.replace(/İ/g, 'i').toLowerCase();
+
 // PostgreSQL's ILIKE: % is any run, _ is one character, \ escapes the next.
 const ilike = (text: string, pattern: string) => {
+  text = pgLower(text);
+  pattern = pgLower(pattern);
   let re = '';
   for (let i = 0; i < pattern.length; i++) {
     const c = pattern[i];
@@ -23,48 +29,53 @@ const ilike = (text: string, pattern: string) => {
       re += c === '%' ? '[\\s\\S]*' : c === '_' ? '[\\s\\S]' : escapeRe(c);
     }
   }
-  return new RegExp(`^${re}$`, 'i').test(text);
+  return new RegExp(`^${re}$`).test(text);
 };
 
-const matches = (row: any, where: any): boolean => {
-  if (where.organizationId !== undefined && row.organizationId !== where.organizationId) {
-    return false;
-  }
-  if (where.deletedAt === null && row.deletedAt !== null) {
-    return false;
-  }
-  if (where.parentPostId === null && row.parentPostId !== null) {
-    return false;
-  }
-  const { gte, lte } = where.publishDate || {};
-  if ((gte && row.publishDate < gte) || (lte && row.publishDate > lte)) {
-    return false;
-  }
-  const i = where.integration;
-  if (i) {
-    if (i.deletedAt === null && row.integration.deletedAt !== null) return false;
-    if (i.organizationId !== undefined && row.integration.organizationId !== i.organizationId) return false;
-    if (i.customerId !== undefined && row.integration.customerId !== i.customerId) return false;
-    if (i.id?.in && !i.id.in.includes(row.integration.id)) return false;
-  }
-  if (where.OR) {
-    return where.OR.some((or: any) =>
-      or.content
-        ? ilike(row.content, `%${or.content.contains}%`)
-        : row.group === or.group && row.integrationId === or.integrationId
-    );
-  }
-  return true;
+const compare = (a: any, b: any) => (a < b ? -1 : a > b ? 1 : 0);
+
+// One field against one condition, for the operators the search sends.
+const test = (value: any, cond: any): boolean => {
+  if (cond === null) return value === null;
+  if (cond instanceof Date) return value?.getTime() === cond.getTime();
+  if (typeof cond !== 'object') return value === cond;
+  if ('contains' in cond) return ilike(value ?? '', `%${cond.contains}%`);
+  return Object.entries(cond).every(([op, v]: [string, any]) =>
+    op === 'gt'
+      ? compare(value, v) > 0
+      : op === 'gte'
+      ? compare(value, v) >= 0
+      : op === 'lt'
+      ? compare(value, v) < 0
+      : op === 'lte'
+      ? compare(value, v) <= 0
+      : op === 'in'
+      ? v.includes(value)
+      : false
+  );
 };
+
+const matches = (row: any, where: any): boolean =>
+  Object.entries(where).every(([field, cond]: [string, any]) =>
+    field === 'OR'
+      ? cond.some((c: any) => matches(row, c))
+      : field === 'AND'
+      ? cond.every((c: any) => matches(row, c))
+      : field === 'integration'
+      ? matches(row.integration, cond)
+      : test(row[field], cond)
+  );
 
 const ordered = (rows: any[]) =>
-  rows.slice().sort(
-    (a, b) =>
-      b.publishDate.getTime() - a.publishDate.getTime() ||
-      a.group.localeCompare(b.group) ||
-      a.integrationId.localeCompare(b.integrationId) ||
-      a.id.localeCompare(b.id)
-  );
+  rows
+    .slice()
+    .sort(
+      (a, b) =>
+        b.publishDate.getTime() - a.publishDate.getTime() ||
+        compare(a.group, b.group) ||
+        compare(a.integrationId, b.integrationId) ||
+        compare(a.id, b.id)
+    );
 
 const repositoryOver = (rows: any[]) => {
   const wheres: any[] = [];
@@ -215,6 +226,55 @@ describe('post search: results', () => {
     assert.equal(roots.integration.select.customName, true);
   });
 
+  it('lists a moved thread once, though its reply comes on a later page', async () => {
+    // Moving a post changes its first row's date only: the reply keeps the
+    // date the post had before, and sorts far below it.
+    const root = post('<p>launch day</p>', {
+      publishDate: new Date(Date.UTC(2026, 11, 1)),
+    });
+    const others = Array.from({ length: 25 }, (_, i) => post(`<p>launch ${i}</p>`));
+    const reply = {
+      ...post('<p>launch details</p>'),
+      group: root.group,
+      integrationId: root.integrationId,
+      integration: root.integration,
+      parentPostId: root.id,
+      publishDate: new Date(Date.UTC(2026, 0, 1)),
+    };
+    const rows = [root, ...others, reply];
+
+    const first = await search(rows, { keywords: 'launch' });
+    assert.equal(first.posts[0].id, root.id);
+    const second = await search(rows, { keywords: 'launch', cursor: first.cursor });
+    const ids = [...first.posts, ...second.posts].map((p: any) => p.id);
+    assert.equal(ids.length, 26);
+    assert.equal(new Set(ids).size, 26);
+    assert.equal(second.hasMore, false);
+  });
+
+  it('leaves out a post shown outside the dates that a reply inside them matches', async () => {
+    const root = post('<p>the intro</p>', {
+      publishDate: new Date(Date.UTC(2026, 11, 20)),
+    });
+    const reply = {
+      ...post('<p>launch details</p>'),
+      group: root.group,
+      integrationId: root.integrationId,
+      integration: root.integration,
+      parentPostId: root.id,
+      publishDate: new Date(Date.UTC(2026, 10, 5)),
+    };
+    const inside = post('<p>launch</p>', {
+      publishDate: new Date(Date.UTC(2026, 10, 10)),
+    });
+    const { posts } = await search([root, reply, inside], {
+      keywords: 'launch',
+      startDate: '2026-11-01T00:00:00Z',
+      endDate: '2026-11-30T23:59:59Z',
+    });
+    assert.deepEqual(posts.map((p: any) => p.id), [inside.id]);
+  });
+
   it('pages 20 posts at a time, without repeating one on the next page', async () => {
     const rows = Array.from({ length: 25 }, (_, i) => post(`<p>launch ${i}</p>`));
     const first = await search(rows, { keywords: 'launch' });
@@ -294,6 +354,12 @@ describe('post search: matching the text a post shows', () => {
       contents((await search(rows, { keywords: '&nbsp; for' })).posts),
       ['<p>write &amp;nbsp; for a space</p>']
     );
+  });
+
+  it('finds İstanbul from "istanbul", as the database matches it', async () => {
+    const row = post('<p>İstanbul launch</p>');
+    assert.equal((await search([row], { keywords: 'istanbul' })).posts.length, 1);
+    assert.equal((await search([row], { keywords: 'İSTANBUL' })).posts.length, 1);
   });
 
   it('keeps a long post linear', async () => {

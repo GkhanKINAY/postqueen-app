@@ -50,6 +50,10 @@ describe('SearchPostsDto', () => {
     assert.equal(read({ keywords: 'ab' }).dto.cursor, 0);
     assert.deepEqual(read({ keywords: 'ab', cursor: '-1' }).failed, ['cursor']);
     assert.deepEqual(read({ keywords: 'ab', cursor: 'x' }).failed, ['cursor']);
+    assert.deepEqual(read({ keywords: 'ab', cursor: '2147483647' }).failed, []);
+    assert.deepEqual(read({ keywords: 'ab', cursor: '2147483648' }).failed, [
+      'cursor',
+    ]);
   });
 
   it('takes ISO dates only', () => {

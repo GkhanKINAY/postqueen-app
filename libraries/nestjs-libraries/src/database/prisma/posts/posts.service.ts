@@ -747,8 +747,12 @@ export class PostsService {
     });
   }
 
-  searchPosts(orgId: string, query: SearchPostsDto) {
-    return this._postRepository.searchPosts(orgId, query);
+  async searchPosts(orgId: string, query: SearchPostsDto) {
+    const found = await this._postRepository.searchPosts(orgId, query);
+    return {
+      ...found,
+      posts: found.posts.map((post) => this.readablePostError(post)),
+    };
   }
 
   async updateMedia(id: string, imagesList: any[], convertToJPEG = false) {

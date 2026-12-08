@@ -3,6 +3,7 @@ import {
   IsString,
   IsNumber,
   Min,
+  Max,
   MinLength,
   MaxLength,
   IsArray,
@@ -17,9 +18,11 @@ export class SearchPostsDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   keywords: string;
 
+  // Rows already read; Prisma's skip takes a 32-bit integer.
   @IsOptional()
   @IsNumber()
   @Min(0)
+  @Max(2147483647)
   @Transform(({ value }) => parseInt(value, 10))
   cursor?: number = 0;
 

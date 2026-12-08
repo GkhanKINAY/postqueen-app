@@ -47,7 +47,8 @@ const searchableText = (content: string) =>
       /&(gt|lt|amp|nbsp|quot|#39);/gi,
       (_, entity: string) => SEARCH_ENTITIES[entity.toLowerCase()]
     )
-    .toLowerCase();
+    .toLowerCase()
+    .replace(/\u0307/g, '');
 
 @Injectable()
 export class PostsRepository {
@@ -460,7 +461,9 @@ export class PostsRepository {
     const limit = 20;
     const batch = 100;
     const rounds = 10;
-    const keywords = query.keywords.toLowerCase();
+    // İ lower-cases to i plus a combining dot here but matches i in the
+    // database, so the dot is dropped on both sides (searchableText)
+    const keywords = query.keywords.toLowerCase().replace(/\u0307/g, '');
     // \ % and _ are pattern characters in the database's contains: Prisma
     // 7.9.1 sends `ILIKE '%' || value || '%'` with no escaping of its own
     const like = (value: string) => value.replace(/[\\%_]/g, '\\$&');
@@ -502,18 +505,20 @@ export class PostsRepository {
       },
     };
 
+    const matchesContent = [
+      { content: contains },
+      ...(escaped !== query.keywords
+        ? [{ content: { ...contains, contains: like(escaped) } }]
+        : []),
+    ];
+
     // roots and their thread replies share group, integration and, normally,
     // publishDate, so ordering by them keeps the rows of one post together
     const rows = (skip: number) =>
       this._post.model.post.findMany({
         where: {
           ...filters,
-          OR: [
-            { content: contains },
-            ...(escaped !== query.keywords
-              ? [{ content: { ...contains, contains: like(escaped) } }]
-              : []),
-          ],
+          OR: matchesContent,
         },
         orderBy: [
           { publishDate: 'desc' },
@@ -524,6 +529,8 @@ export class PostsRepository {
         skip,
         take: batch,
         select: {
+          id: true,
+          publishDate: true,
           group: true,
           integrationId: true,
           content: true,
@@ -536,8 +543,10 @@ export class PostsRepository {
     let cursor = query.cursor || 0;
     let hasMore = true;
     let done = false;
+    let first: Awaited<ReturnType<typeof rows>>[number] | undefined;
     for (let round = 0; round < rounds && !done; round++) {
       const batchRows = await rows(cursor);
+      first = first || batchRows[0];
       for (const row of batchRows) {
         const key = `${row.group}:${row.integrationId}`;
         if (keys.length === limit && key !== lastKey) {
@@ -557,13 +566,65 @@ export class PostsRepository {
       }
     }
 
-    const roots = keys.length
+    // Moving a post changes the date of its first row only, so its replies
+    // can sit far from it in this order. A post with a matching row before
+    // this page's first row was listed on an earlier page.
+    const listed =
+      first && query.cursor && keys.length
+        ? await this._post.model.post.findMany({
+            where: {
+              ...filters,
+              AND: [
+                { OR: keys },
+                { OR: matchesContent },
+                {
+                  OR: [
+                    { publishDate: { gt: first.publishDate } },
+                    {
+                      publishDate: first.publishDate,
+                      group: { lt: first.group },
+                    },
+                    {
+                      publishDate: first.publishDate,
+                      group: first.group,
+                      integrationId: { lt: first.integrationId! },
+                    },
+                    {
+                      publishDate: first.publishDate,
+                      group: first.group,
+                      integrationId: first.integrationId,
+                      id: { lt: first.id },
+                    },
+                  ],
+                },
+              ],
+            },
+            select: {
+              group: true,
+              integrationId: true,
+              content: true,
+            },
+          })
+        : [];
+    const earlier = new Set(
+      listed.filter(isMatch).map((row) => `${row.group}:${row.integrationId}`)
+    );
+    const fresh = keys.filter(
+      (k) => !earlier.has(`${k.group}:${k.integrationId}`)
+    );
+
+    const roots = fresh.length
       ? await this._post.model.post.findMany({
           where: {
             organizationId: orgId,
             deletedAt: null,
             parentPostId: null,
-            OR: keys,
+            // a reply in the range does not bring in a post the calendar
+            // shows on a date outside it
+            ...(filters.publishDate
+              ? { publishDate: filters.publishDate }
+              : {}),
+            OR: fresh,
           },
           select: {
             id: true,
@@ -603,7 +664,7 @@ export class PostsRepository {
         })
       : [];
 
-    const posts = keys
+    const posts = fresh
       .map((k) =>
         roots.find(
           (p) => p.group === k.group && p.integrationId === k.integrationId
