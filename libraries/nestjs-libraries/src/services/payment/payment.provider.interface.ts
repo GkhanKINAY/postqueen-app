@@ -118,10 +118,18 @@ export abstract class PaymentProviderAbstract {
   // When the plan charges next, in unix seconds: the end of the trial while
   // trialing, else the end of the current period. Null when the provider
   // cannot tell (an app store renews on its own schedule).
-  async getRenewalDate(
-    organizationId: string
-  ): Promise<{ renewsAt: number | null; trialing: boolean }> {
-    return { renewsAt: null, trialing: false };
+  // `amount` is what the subscription itself is priced at each period, in
+  // dollars before tax and discounts: the provider's number, which is not
+  // always the catalog's (a price changed in place keeps the subscriptions
+  // made before it on the old one). `nextCharge` is what the next payment
+  // will actually take, tax and discounts included. Both null when unknown.
+  async getRenewalDate(organizationId: string): Promise<{
+    renewsAt: number | null;
+    trialing: boolean;
+    amount: number | null;
+    nextCharge: number | null;
+  }> {
+    return { renewsAt: null, trialing: false, amount: null, nextCharge: null };
   }
 
   // Post-checkout poll: is this subscription id active for the org
