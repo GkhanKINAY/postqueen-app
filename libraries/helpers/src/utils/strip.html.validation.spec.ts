@@ -524,6 +524,71 @@ describe("stripHtmlValidation 'none' preview text", () => {
   });
 });
 
+// parse5 writes `<` and `>` inside attribute values as they are, and the
+// patterns over the markup used to read them as tags.
+describe('stripHtmlValidation attribute values', () => {
+  it('keeps attribute text out of the text, and the text after it in', () => {
+    const titled =
+      '<p>a <a href="https://x.test" title="<li>SECRET</li>">l</a> b</p>';
+    assert.equal(stripHtmlValidation('markdown', titled), 'a [l](https://x.test) b\n');
+    assert.equal(stripHtmlValidation('normal', titled, true), 'a https://x.test b');
+    assert.equal(
+      stripHtmlValidation('markdown', '<h1 class="<x>">T</h1><p>b</p>'),
+      '# T\nb\n'
+    );
+    const pictured =
+      '<p>Look <img src="https://cdn.test/a.png" alt="secret <a x"> and <a href="https://example.com">link</a></p>';
+    assert.equal(stripHtmlValidation('normal', pictured, true), 'Look  and https://example.com');
+    assert.equal(
+      stripHtmlValidation('markdown', pictured),
+      'Look  and [link](https://example.com)\n'
+    );
+    assert.equal(
+      stripHtmlValidation(
+        'normal',
+        '<p>Hi <span class="mention" data-mention-id="1" data-mention-label="<li>x">@Ana</span> there</p><ul><li><p>one</p></li></ul>',
+        true
+      ),
+      'Hi @Ana there\n- one\n'
+    );
+  });
+
+  it('writes them encoded for an html channel, and its pictures keep their alt', () => {
+    assert.equal(
+      stripHtmlValidation('html', '<p>a <a href="https://x.test" title="<b>t</b>">l</a></p>'),
+      '<p>a <a href="https://x.test" title="&lt;b&gt;t&lt;/b&gt;">l</a></p>'
+    );
+    assert.match(
+      inlineHtml('<p>x</p><img src="https://cdn.example.com/a.png" alt="The <Button> component">'),
+      /<img src="https:\/\/cdn\.example\.com\/a\.png" alt="The &lt;Button&gt; component">/
+    );
+  });
+
+  it('reads past a comment with a quote in it', () => {
+    const html = '<p>a</p><!-- it"s --><p>b <strong>c</strong> &lt;3</p>';
+    assert.equal(stripHtmlValidation('normal', html, true), 'a\nb 𝗰 <3');
+    assert.equal(stripHtmlValidation('markdown', html), 'a\nb **c** <3\n');
+  });
+
+  it('stays fast on many tag openers inside one attribute value', () => {
+    for (const html of [
+      `<p>x <img src="https://cdn.test/a.png" alt="${'<a '.repeat(50_000)}"> y</p>`,
+      `<p>x <img src="https://cdn.test/a.png" alt="${'<li '.repeat(50_000)}"> y</p>`,
+      `<p>x <span class="${'<a href '.repeat(30_000)}">y</span></p>`,
+      `<p>x <img src="https://cdn.test/a.png" alt="${'<h1>'.repeat(50_000)}"> y</p>`,
+    ]) {
+      for (const type of ['normal', 'markdown', 'html', 'none'] as const) {
+        const started = Date.now();
+        assert.match(stripHtmlValidation(type, html, true), /x/);
+        assert.ok(
+          Date.now() - started < 1_000,
+          `${type} took ${Date.now() - started} ms`
+        );
+      }
+    }
+  });
+});
+
 describe('hasHtmlTag', () => {
   // The pattern it replaces, kept to compare against.
   const before = (text: string) => /<\/?[a-z][\s\S]*>/i.test(text);

@@ -136,6 +136,38 @@ const underlineMap = {
   '0': '0̲',
 };
 
+// parse5 leaves < and > as they are inside attribute values, where the
+// patterns below would read them as tags. It writes every value in double
+// quotes (a `"` inside one as &quot;), so a quote inside a tag opens or
+// closes a value. A comment is copied as it is: its text may hold a lone `"`.
+const escapeAttributes = (html: string) => {
+  const out: string[] = [];
+  let inTag = false;
+  let inQuote = false;
+  for (let at = 0; at < html.length; at++) {
+    const char = html[at];
+    if (inQuote) {
+      inQuote = char !== '"';
+      out.push(char === '<' ? '&lt;' : char === '>' ? '&gt;' : char);
+      continue;
+    }
+    if (inTag) {
+      inQuote = char === '"';
+      inTag = char !== '>';
+    } else if (char === '<' && html.startsWith('!--', at + 1)) {
+      const close = html.indexOf('-->', at + 4);
+      const end = close === -1 ? html.length : close + 3;
+      out.push(html.slice(at, end));
+      at = end - 1;
+      continue;
+    } else {
+      inTag = char === '<';
+    }
+    out.push(char);
+  }
+  return out.join('');
+};
+
 export const stripHtmlValidation = (
   type: 'none' | 'normal' | 'markdown' | 'html',
   val: string,
@@ -167,7 +199,7 @@ export const stripHtmlValidation = (
   if (type === 'none' && none) {
     blocksToLines(fragment);
   }
-  const value = serialize(fragment);
+  const value = escapeAttributes(serialize(fragment));
 
   if (type === 'none') {
     return striptags(value)
