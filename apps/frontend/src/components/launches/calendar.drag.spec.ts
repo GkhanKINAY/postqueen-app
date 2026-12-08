@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { dateChangeActionForDrop } from './calendar.drop.ts';
+import dayjs from 'dayjs';
+import {
+  canJustUpdateDate,
+  dateChangeActionForDrop,
+  monthDropAt,
+} from './calendar.drop.ts';
 
 const calendar = readFileSync(
   fileURLToPath(new URL('./calendar.tsx', import.meta.url)),
@@ -63,8 +68,8 @@ describe('calendar drop does not publish drafts', () => {
 
 describe('every reschedule path restarts the publish job', () => {
   it('the touch Move sheet sends the same action as a drop', () => {
-    // Without an action the server defaults to `update`, which only rewrites
-    // publishDate: the workflow keeps sleeping and posts at the old time.
+    // Without an action the server defaults to `update`, which refuses a
+    // time already past where a drop means to schedule.
     assert.match(
       moveSheet,
       /action: dateChangeActionForDrop\(item\.state\)/,
@@ -78,3 +83,63 @@ describe('every reschedule path restarts the publish job', () => {
     assert.equal(optIns.length, 2, 'week/month cell and DayHourSection');
   });
 });
+
+// Fixed times on a day, read the way the calendar reads them.
+const on = (time: string) => dayjs(`2026-12-08T${time}`);
+
+describe('monthDropAt', () => {
+  it('keeps noon on any day where noon is still ahead', () => {
+    const day = on('23:59:59');
+    assert.equal(monthDropAt(day, on('09:30:00')).format('HH:mm'), '12:00');
+    assert.equal(
+      monthDropAt(dayjs('2026-12-12T23:59:59'), on('18:40:00'), on('08:15:00'))
+        .format('YYYY-MM-DD HH:mm'),
+      '2026-12-12 12:00'
+    );
+  });
+
+  it("never lands in the past on today's cell after noon", () => {
+    const now = on('14:40:00');
+    // The post's own time of day, when it is still ahead today.
+    assert.equal(
+      monthDropAt(on('23:59:59'), now, dayjs('2026-12-10T18:30:00')).format(
+        'YYYY-MM-DD HH:mm'
+      ),
+      '2026-12-08 18:30'
+    );
+    // Else the next full hour.
+    for (const postTime of [dayjs('2026-12-10T09:00:00'), undefined]) {
+      const at = monthDropAt(on('23:59:59'), now, postTime);
+      assert.equal(at.format('YYYY-MM-DD HH:mm'), '2026-12-08 15:00');
+      assert.ok(at.isAfter(now));
+    }
+  });
+});
+
+describe('"Just update the post details" is offered only where it works', () => {
+  const now = on('14:40:00');
+
+  it('for a scheduled post only at a time still ahead', () => {
+    // The current hour's slot starts in the past.
+    assert.equal(canJustUpdateDate('QUEUE', on('14:00:00'), now), false);
+    assert.equal(canJustUpdateDate('QUEUE', on('15:00:00'), now), true);
+  });
+
+  it('for a published post anywhere: its date is only a record', () => {
+    assert.equal(canJustUpdateDate('PUBLISHED', on('14:00:00'), now), true);
+  });
+
+  it('in both drop modals, from the time the drop will send', () => {
+    assert.match(calendar, /canJustUpdateDate\(post\.state, dropAt, newDayjs\(\)\) && \(/);
+    assert.match(calendar, /canJustUpdateDate\(post\.state, getDate, newDayjs\(\)\) && \(/);
+    assert.equal(
+      [...calendar.matchAll(/resolve\('update'\)/g)].length,
+      2,
+      'no other modal offers update'
+    );
+    // The month cell sends what monthDropAt chose, not a fixed noon.
+    assert.match(calendar, /\? monthDropAt\(\s*getDate,\s*newDayjs\(\),/);
+    assert.doesNotMatch(calendar, /hour\(12\)\.minute\(0\)\.second\(0\)/);
+  });
+});
+

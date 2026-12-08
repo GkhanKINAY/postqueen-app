@@ -17,6 +17,7 @@ import {
   planCredits as planCreditsOn,
   pricing,
 } from '../database/prisma/subscriptions/pricing.ts';
+import { TrackEnum } from '../user/track.enum.ts';
 
 // A subscription without a `credit_pricing` stamp was sold before v2: every
 // ledger test below is on that list unless it stamps another.
@@ -1419,6 +1420,8 @@ describe('an invoice of a cancelled subscription paid late', () => {
         userId: 'user1',
         fbc: 'fb.1.1.abc',
         fbp: 'fb.1.2.def',
+        twclid: 'tw1',
+        li_fat_id: 'li1',
       },
       items: { data: [{ price: pro, quantity: 1 }] } as any,
       discounts: [],
@@ -3451,7 +3454,7 @@ describe('the next charge', () => {
   });
 });
 
-describe('the Meta pixel conversion', () => {
+describe('the ads pixel conversion', () => {
   let tracked: unknown[][];
   const tracking = (track?: () => Promise<void>) =>
     new StripeService(
@@ -3466,6 +3469,10 @@ describe('the Meta pixel conversion', () => {
         }),
       } as any,
       {
+        // on while a platform is configured, as TrackService answers
+        isEnabled: () =>
+          !!process.env.FACEBOOK_PIXEL_ACCESS_TOKEN &&
+          !!process.env.NEXT_PUBLIC_FACEBOOK_PIXEL,
         track:
           track ||
           (async (...args: unknown[]) => {
@@ -3506,22 +3513,27 @@ describe('the Meta pixel conversion', () => {
     subscriptionInvoices = [invoice('in_first', 4900)];
     await tracking().trackConversion(
       invoice('in_first', 4900),
-      subscription({ service: 'postqueen', fbc: 'fb.1.1.abc', fbp: 'fb.1.2.def' }),
+      subscription({
+        service: 'postqueen',
+        fbc: 'fb.1.1.abc',
+        fbp: 'fb.1.2.def',
+        twclid: 'tw1',
+        li_fat_id: 'li1',
+      }),
     );
 
     assert.equal(tracked.length, 1);
-    const [eventId, ip, agent, , additional, fbc, , fbp] = tracked[0];
+    const [event] = tracked[0] as any[];
     assert.deepEqual(
-      [eventId, ip, agent, additional, fbc, fbp],
-      [
-        'in_first',
-        '203.0.113.1',
-        'Mozilla/5.0',
-        { value: 49, currency: 'usd' },
-        'fb.1.1.abc',
-        'fb.1.2.def',
-      ],
+      [event.eventId, event.event, event.ip, event.userAgent, event.user.id],
+      ['in_first', TrackEnum.Purchase, '203.0.113.1', 'Mozilla/5.0', 'user1'],
     );
+    assert.deepEqual([event.value, event.currency], [49, 'usd']);
+    // every platform reads its own ids from what the checkout saved
+    assert.equal(event.identifiers.fbc, 'fb.1.1.abc');
+    assert.equal(event.identifiers.fbp, 'fb.1.2.def');
+    assert.equal(event.identifiers.twclid, 'tw1');
+    assert.equal(event.identifiers.li_fat_id, 'li1');
   });
 
   it('is not sent for a renewal, a $0 invoice or another service', async () => {

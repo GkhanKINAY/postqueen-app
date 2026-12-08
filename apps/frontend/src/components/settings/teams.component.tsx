@@ -56,10 +56,11 @@ export const AddMember: FC<{
   });
   const submit = useCallback(
     async (values: { email: string; role: string; sendEmail: boolean }) => {
-      // The invite awaits sendEmail server-side, so an unconfigured mail
-      // provider gives a 500 — and customFetch resolves it. Unchecked, that
+      // customFetch resolves a non-2xx too. Unchecked, a failed invite
       // reported "Invitation link sent" for an invite nobody received, and on
       // the copy path put the literal string "undefined" on the clipboard.
+      // An email that could not be queued is not a failed invite: the server
+      // answers with the link and `emailFailed` (handled below).
       const response = await fetch('/settings/team', {
         method: 'POST',
         body: JSON.stringify(values),
@@ -75,7 +76,24 @@ export const AddMember: FC<{
         return;
       }
 
-      const { url } = await response.json().catch(() => ({} as any));
+      const { url, emailFailed } = await response
+        .json()
+        .catch(() => ({} as any));
+
+      // The invite exists but its email could not be queued: the link is
+      // still good, so it goes on the clipboard for the inviter to share.
+      if (emailFailed && url) {
+        copy(url);
+        toast.show(
+          t(
+            'invitation_email_failed_link_copied',
+            'The invitation email could not be sent. The link was copied to your clipboard'
+          ),
+          'warning'
+        );
+        onDone();
+        return;
+      }
 
       if (values.sendEmail) {
         toast.show(t('invitation_link_sent', 'Invitation link sent'));

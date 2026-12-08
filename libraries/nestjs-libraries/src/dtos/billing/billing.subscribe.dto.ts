@@ -91,9 +91,10 @@ export class BillingSubscribeDto {
   @IsBoolean()
   withdrawalWaiver?: boolean;
 
-  // The Meta pixel's cookies (_fbc / _fbp), saved on the subscription for the
-  // trial and purchase events the webhooks send. Dropped rather than cut when
-  // longer than a Stripe metadata value (500): a cut one would not match.
+  // Ads pixel ids (Meta _fbc / _fbp, X _twclid, LinkedIn li_fat_id), saved
+  // on the subscription for the trial and purchase events the webhooks send.
+  // Dropped rather than cut when longer than a Stripe metadata value (500): a
+  // cut one would not match.
   @IsOptional()
   @Transform(({ value }) =>
     typeof value === 'string' && value.length <= 500 ? value : undefined
@@ -105,4 +106,16 @@ export class BillingSubscribeDto {
     typeof value === 'string' && value.length <= 500 ? value : undefined
   )
   fbp?: string;
+
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' && value.length <= 500 ? value : undefined
+  )
+  twclid?: string;
+
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' && value.length <= 500 ? value : undefined
+  )
+  li_fat_id?: string;
 }

@@ -37,8 +37,11 @@ describe('changeDate does not publish drafts', () => {
     );
   });
 
-  it('still starts Temporal only after a schedule date change', () => {
-    assert.match(service, /if \(action === 'schedule'\) \{/);
+  it('starts Temporal after a schedule, or to re-arm a queued post (change.date.spec.ts)', () => {
+    assert.match(
+      service,
+      /action === 'schedule' \|\|\s*\(queued && newDate\?\.state === 'QUEUE' && !newDate\.deletedAt\)/
+    );
     assert.match(service, /path: 'changeDate'/);
   });
 });

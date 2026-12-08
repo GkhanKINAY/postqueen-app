@@ -15,10 +15,7 @@ import { FormChoice } from '@gitroom/react/form/form.choice';
 import { Checkbox } from '@gitroom/react/form/checkbox';
 import { YoutubePreview } from '@gitroom/frontend/components/new-launch/providers/youtube/youtube.preview';
 import { useIntegration } from '@gitroom/frontend/components/launches/helpers/use.integration';
-import {
-  hasHtmlTag,
-  stripHtmlValidation,
-} from '@gitroom/helpers/utils/strip.html.validation';
+import { publishedText } from '@gitroom/helpers/utils/strip.html.validation';
 const type = [
   {
     label: 'Public',
@@ -59,13 +56,7 @@ const YoutubeSettings: FC = () => {
   // wants it shown next to the other video fields.
   const description = useMemo(() => {
     const content = value?.[0]?.content || '';
-    return stripHtmlValidation(
-      'normal',
-      content,
-      true,
-      false,
-      !hasHtmlTag(content)
-    ).trim();
+    return publishedText('normal', content).trim();
   }, [value]);
   return (
     <div className="flex flex-col gap-[16px]">

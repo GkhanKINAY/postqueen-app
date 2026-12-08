@@ -35,7 +35,7 @@ if (!id) {
 const url = `https://www.googletagmanager.com/gtm.js?id=${encodeURIComponent(id)}`;
 try {
   console.log(`[fetch-gtm] fetching ${url}`);
-  const res = await fetch(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
   if (!res.ok) {
     console.warn(`[fetch-gtm] non-OK response ${res.status}, skipping`);
     process.exit(0);

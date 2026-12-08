@@ -556,6 +556,13 @@ describe('X tweet text from the html editor', () => {
     assert.equal(tweet('&amp;lt;'), '&lt;');
   });
 
+  it('turns a non-breaking space into a space, once', () => {
+    // How the sanitizer stores a non-breaking space in plain API text with a
+    // "<" in it; it used to go out as the six characters "&nbsp;".
+    assert.equal(tweet('a&nbsp;b &lt;3'), 'a b <3');
+    assert.equal(tweet('&amp;nbsp;'), '&nbsp;');
+  });
+
   it('keeps plain text as it is', () => {
     assert.equal(tweet('a < b > c'), 'a < b > c');
   });

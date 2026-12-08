@@ -38,6 +38,8 @@ export const EmbeddedBilling: FC<{
   fallbackTier?: string;
   fallbackPeriod?: string;
   fallbackAllowTrial?: boolean;
+  /** The customer submitted the payment, by card or by wallet. */
+  onSubmit?: () => void;
 }> = ({
   stripe,
   secret,
@@ -47,6 +49,7 @@ export const EmbeddedBilling: FC<{
   fallbackTier = 'PRO',
   fallbackPeriod = 'MONTHLY',
   fallbackAllowTrial = true,
+  onSubmit,
 }) => {
   const [saveSecret, setSaveSecret] = useState(secret);
   const [loading, setLoading] = useState(false);
@@ -221,6 +224,7 @@ export const EmbeddedBilling: FC<{
             fallbackTier={fallbackTier}
             fallbackPeriod={fallbackPeriod}
             fallbackAllowTrial={fallbackAllowTrial}
+            onSubmit={onSubmit}
           />
         </CheckoutProvider>
       )}
@@ -306,6 +310,7 @@ const FormWrapper: FC<{
   fallbackTier?: string;
   fallbackPeriod?: string;
   fallbackAllowTrial?: boolean;
+  onSubmit?: () => void;
 }> = ({
   showCoupon = true,
   autoApplyCoupon,
@@ -313,6 +318,7 @@ const FormWrapper: FC<{
   fallbackTier = 'PRO',
   fallbackPeriod = 'MONTHLY',
   fallbackAllowTrial = true,
+  onSubmit,
 }) => {
   const checkoutState = useCheckout();
   const toaster = useToaster();
@@ -349,6 +355,7 @@ const FormWrapper: FC<{
     setLoading(true);
 
     const { checkout } = checkoutState;
+    onSubmit?.();
 
     const confirmResult = await checkout.confirm();
 
@@ -366,6 +373,7 @@ const FormWrapper: FC<{
         autoApplyCoupon={autoApplyCoupon}
         loading={loading}
         suppressCheckoutChrome={suppressCheckoutChrome}
+        onSubmit={onSubmit}
       />
     </form>
   );
@@ -398,7 +406,7 @@ const OrderSummarySlot: FC<{ children: ReactNode }> = ({ children }) => {
  * Stripe: the Dashboard's payment methods, the registered domain and the
  * buyer's device. When none qualifies the row and its divider stay hidden.
  */
-const ExpressPay: FC = () => {
+const ExpressPay: FC<{ onSubmit?: () => void }> = ({ onSubmit }) => {
   const checkoutState = useCheckout();
   const toaster = useToaster();
   const t = useT();
@@ -432,6 +440,7 @@ const ExpressPay: FC = () => {
         }}
         onLoadError={() => setWalletsVisible(false)}
         onConfirm={async (event) => {
+          onSubmit?.();
           const confirmResult = await checkoutState.checkout.confirm({
             expressCheckoutConfirmEvent: event,
           });
@@ -456,11 +465,13 @@ const StripeInputs: FC<{
   autoApplyCoupon?: string;
   loading: boolean;
   suppressCheckoutChrome?: boolean;
+  onSubmit?: () => void;
 }> = ({
   showCoupon,
   autoApplyCoupon,
   loading,
   suppressCheckoutChrome = false,
+  onSubmit,
 }) => {
   const checkout = useCheckout();
   const t = useT();
@@ -470,7 +481,7 @@ const StripeInputs: FC<{
   const [taxIdVisible, setTaxIdVisible] = useState(true);
   return (
     <>
-      <ExpressPay />
+      <ExpressPay onSubmit={onSubmit} />
       {/* The session is created with automatic_tax and
           billing_address_collection: 'required', so the address has to be
           collected here — Stripe Tax has no other way to learn the customer's

@@ -47,10 +47,11 @@ import {
 } from '@gitroom/helpers/auth/account-security';
 import { HttpForbiddenException } from '@gitroom/nestjs-libraries/services/exception.filter';
 import { ClientIp } from '@gitroom/nestjs-libraries/user/client.ip';
+import { Throttle } from '@nestjs/throttler';
+import { ThrottlerRealIpGuard } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
 import { UserAgent } from '@gitroom/nestjs-libraries/user/user.agent';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import { TrackService } from '@gitroom/nestjs-libraries/track/track.service';
-import { applyTrackCookies } from '@gitroom/nestjs-libraries/track/track.cookies';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import {
   AuthorizationActions,
@@ -681,6 +682,10 @@ export class UsersController {
     response.status(200).send();
   }
 
+  // Called by the app at most a few times per visit, and only while an ads
+  // pixel is on; capped per client address, as /public/t is.
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 60, ttl: 3600000 } })
   @Post('/t')
   async trackEvent(
     @Res({ passthrough: true }) res: Response,
@@ -689,20 +694,30 @@ export class UsersController {
     @ClientIp() ip: string,
     @UserAgent() userAgent: string,
     @Body()
-    body: { tt: TrackEnum; fbclid: string; additional: Record<string, any> }
+    body: {
+      tt: TrackEnum;
+      fbclid?: string;
+      twclid?: string;
+      li_fat_id?: string;
+      additional: Record<string, any>;
+    }
   ) {
-    const { uniqueId, fbc, fbp } = applyTrackCookies(req, res, body.fbclid);
+    const { uniqueId, identifiers } = this._trackService.identify(
+      req,
+      res,
+      body
+    );
     this._trackService
-      .trackBrowserEvent(
-        uniqueId,
+      .trackBrowserEvent({
+        eventId: uniqueId,
+        event: body?.tt,
         ip,
         userAgent,
-        body.tt,
-        body.additional,
-        fbc,
         user,
-        fbp
-      )
+        value: body?.additional?.value,
+        currency: body?.additional?.currency,
+        identifiers,
+      })
       .catch(() => {});
 
     res.status(200).json({
