@@ -1,7 +1,11 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { applyTrackCookies } from './track.cookies.ts';
+import { TrackService } from './track.service.ts';
+import { PixelProviderManager } from './pixel.provider.manager.ts';
+import { XPixelProvider } from './providers/x.pixel.provider.ts';
+import './providers/facebook.pixel.provider.ts';
+import './providers/linkedin.pixel.provider.ts';
 
 const env = { ...process.env };
 let set: Record<string, { value: string; options: any }>;
@@ -11,71 +15,184 @@ const res = {
   },
 } as any;
 const req = (cookies: Record<string, string> = {}) => ({ cookies }) as any;
+const service = () =>
+  new TrackService(
+    new PixelProviderManager({ get: (target: any) => new target() } as any)
+  );
 
 beforeEach(() => {
   set = {};
+  for (const key of [
+    'FACEBOOK_PIXEL_ACCESS_TOKEN',
+    'NEXT_PUBLIC_FACEBOOK_PIXEL',
+    'X_PIXEL_ACCESS_TOKEN',
+    'NEXT_PUBLIC_X_PIXEL',
+    'LINKEDIN_PIXEL_ACCESS_TOKEN',
+    'NEXT_PUBLIC_LINKEDIN_PIXEL',
+    'NOT_SECURED',
+  ]) {
+    delete process.env[key];
+  }
   process.env.FRONTEND_URL = 'https://app.example.com';
-  delete process.env.NOT_SECURED;
 });
 afterEach(() => {
   process.env = { ...env };
 });
 
+const meta = () => {
+  process.env.FACEBOOK_PIXEL_ACCESS_TOKEN = 'token';
+  process.env.NEXT_PUBLIC_FACEBOOK_PIXEL = '123';
+};
+const x = () => {
+  process.env.X_PIXEL_ACCESS_TOKEN = 'x-token';
+  process.env.NEXT_PUBLIC_X_PIXEL = 'px1';
+};
+
 describe('the visitor cookies of /t', () => {
-  it('sets only the cookies it always set while the pixel is off', () => {
-    delete process.env.FACEBOOK_PIXEL_ACCESS_TOKEN;
-    delete process.env.NEXT_PUBLIC_FACEBOOK_PIXEL;
-    applyTrackCookies(req(), res, 'abc');
-    assert.deepEqual(Object.keys(set).sort(), ['fbclid', 'track']);
-    assert.equal(set.fbclid.value, 'abc');
-    assert.equal(set.fbclid.options.httpOnly, true);
-    set = {};
-    const ids = applyTrackCookies(req({ fbclid: 'old' }), res, 'abc');
+  it('sets only the visitor id while no pixel is on', () => {
+    const ids = service().identify(req(), res, {
+      fbclid: 'abc',
+      twclid: 'tw',
+      li_fat_id: 'li',
+    });
     assert.deepEqual(Object.keys(set), ['track']);
+    assert.deepEqual(ids.identifiers, {});
+    assert.equal(set.track.value, ids.uniqueId);
     assert.equal(set.track.options.httpOnly, true);
     assert.equal(set.track.options.secure, true);
     assert.equal(set.track.options.sameSite, 'none');
-    assert.equal(ids.fbc, 'old');
-    assert.equal(ids.fbp, undefined);
+    // the root domain of FRONTEND_URL, shared by the app and the API
+    assert.equal(set.track.options.domain, '.example.com');
   });
 
-  it('keeps a returning visitor and sets nothing new while the pixel is off', () => {
-    delete process.env.NEXT_PUBLIC_FACEBOOK_PIXEL;
-    const ids = applyTrackCookies(req({ track: 't1', _fbp: 'fb.1.1.2' }), res);
+  it('keeps a returning visitor and sets nothing new', () => {
+    const ids = service().identify(req({ track: 't1' }), res, {});
     assert.deepEqual(set, {});
     assert.equal(ids.uniqueId, 't1');
-    assert.equal(ids.fbp, 'fb.1.1.2');
   });
 
   it("writes Meta's cookies once the pixel and its token are set", () => {
-    process.env.FACEBOOK_PIXEL_ACCESS_TOKEN = 'token';
-    process.env.NEXT_PUBLIC_FACEBOOK_PIXEL = '123';
-    const ids = applyTrackCookies(req(), res, 'abc');
+    meta();
+    const { identifiers } = service().identify(req(), res, { fbclid: 'abc' });
     assert.deepEqual(Object.keys(set).sort(), ['_fbc', '_fbp', 'track']);
-    assert.match(ids.fbc!, /^fb\.1\.\d+\.abc$/);
-    assert.match(ids.fbp!, /^fb\.1\.\d+\.\d+$/);
+    assert.match(identifiers.fbc!, /^fb\.1\.\d+\.abc$/);
+    assert.match(identifiers.fbp!, /^fb\.1\.\d+\.\d+$/);
     // the pixel reads them, so they are not httpOnly
     assert.equal(set._fbc.options.httpOnly, false);
     assert.equal(set._fbp.options.httpOnly, false);
+    assert.equal(set._fbc.options.domain, '.example.com');
   });
 
-  it('keeps the same ad click and replaces a new one', () => {
-    process.env.FACEBOOK_PIXEL_ACCESS_TOKEN = 'token';
-    process.env.NEXT_PUBLIC_FACEBOOK_PIXEL = '123';
+  it('keeps the same Meta ad click and replaces a new one', () => {
+    meta();
     const cookies = { track: 't1', _fbc: 'fb.1.5.abc', _fbp: 'fb.1.5.9' };
-    assert.equal(applyTrackCookies(req(cookies), res, 'abc').fbc, 'fb.1.5.abc');
+    assert.equal(
+      service().identify(req(cookies), res, { fbclid: 'abc' }).identifiers
+        .fbc,
+      'fb.1.5.abc'
+    );
     assert.deepEqual(set, {});
-    assert.match(applyTrackCookies(req(cookies), res, 'xyz').fbc!, /\.xyz$/);
+    assert.match(
+      service().identify(req(cookies), res, { fbclid: 'xyz' }).identifiers
+        .fbc!,
+      /\.xyz$/
+    );
     assert.deepEqual(Object.keys(set), ['_fbc']);
+  });
+
+  it('takes no Meta ad click that does not fit the Stripe metadata', () => {
+    meta();
+    const { identifiers } = service().identify(req({ track: 't1', _fbp: 'fb.1.5.9' }), res, {
+      fbclid: 'a'.repeat(501),
+    });
+    assert.deepEqual(set, {});
+    assert.equal(identifiers.fbc, undefined);
+    service().identify(req({ track: 't1', _fbp: 'fb.1.5.9' }), res, {
+      fbclid: { not: 'a click' },
+    });
+    assert.deepEqual(set, {});
+  });
+
+  it("writes X's ad click cookie in X's format once X is on", () => {
+    x();
+    const { identifiers } = service().identify(req({ track: 't1' }), res, {
+      twclid: 'tw1',
+    });
+    assert.deepEqual(Object.keys(set), ['_twclid']);
+    assert.equal(JSON.parse(set._twclid.value).twclid, 'tw1');
+    assert.equal(set._twclid.options.httpOnly, false);
+    assert.equal(set._twclid.options.domain, '.example.com');
+    assert.equal(identifiers.twclid, 'tw1');
+
+    // the same click is not written again, and the cookie is read back
+    set = {};
+    const cookie = JSON.stringify({ twclid: 'tw1' });
+    assert.equal(
+      service().identify(req({ track: 't1', _twclid: cookie }), res, {
+        twclid: 'tw1',
+      }).identifiers.twclid,
+      'tw1'
+    );
+    assert.deepEqual(set, {});
+
+    // a value that does not fit the Stripe metadata is not a click
+    service().identify(req({ track: 't1' }), res, { twclid: 'a'.repeat(501) });
+    assert.deepEqual(set, {});
+  });
+
+  it("writes LinkedIn's ad click cookie once LinkedIn is on", () => {
+    process.env.LINKEDIN_PIXEL_ACCESS_TOKEN = 'li-token';
+    process.env.NEXT_PUBLIC_LINKEDIN_PIXEL = '777';
+    const { identifiers } = service().identify(req({ track: 't1' }), res, {
+      li_fat_id: 'li1',
+    });
+    assert.deepEqual(Object.keys(set), ['li_fat_id']);
+    assert.equal(set.li_fat_id.value, 'li1');
+    assert.equal(set.li_fat_id.options.httpOnly, false);
+    assert.equal(set.li_fat_id.options.domain, '.example.com');
+    assert.equal(identifiers.li_fat_id, 'li1');
+
+    set = {};
+    assert.equal(
+      service().identify(req({ track: 't1', li_fat_id: 'li1' }), res, {})
+        .identifiers.li_fat_id,
+      'li1'
+    );
+    assert.deepEqual(set, {});
+  });
+
+  it('loses only the ids of a platform that fails', () => {
+    meta();
+    x();
+    const real = XPixelProvider.prototype.identify;
+    XPixelProvider.prototype.identify = () => {
+      throw new Error('broken');
+    };
+    try {
+      const { identifiers } = service().identify(req({ track: 't1' }), res, {
+        fbclid: 'abc',
+        twclid: 'tw1',
+      });
+      assert.match(identifiers.fbc!, /\.abc$/);
+      assert.equal(identifiers.twclid, undefined);
+    } finally {
+      XPixelProvider.prototype.identify = real;
+    }
   });
 
   it('drops the cookie flags only when NOT_SECURED is "true"', () => {
     process.env.NOT_SECURED = 'false';
-    applyTrackCookies(req(), res);
+    service().identify(req(), res, {});
     assert.equal(set.track.options.secure, true);
     process.env.NOT_SECURED = 'true';
-    applyTrackCookies(req(), res);
+    service().identify(req(), res, {});
     assert.equal(set.track.options.secure, undefined);
     assert.equal(set.track.options.sameSite, undefined);
+  });
+
+  it('keeps the cookies on the host for localhost', () => {
+    process.env.FRONTEND_URL = 'http://localhost:4200';
+    service().identify(req(), res, {});
+    assert.equal(set.track.options.domain, 'localhost');
   });
 });

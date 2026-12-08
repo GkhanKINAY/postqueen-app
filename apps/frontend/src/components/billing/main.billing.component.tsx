@@ -57,6 +57,8 @@ import {
   PurchaseTerms,
 } from '@gitroom/frontend/components/billing/credits.packs';
 import { BillingFeatures } from '@gitroom/frontend/components/billing/first.billing.component';
+import { useXClickId } from '@gitroom/frontend/components/layout/x.pixel.component';
+import { useLinkedInClickId } from '@gitroom/frontend/components/layout/linkedin.pixel.component';
 import useCookie from 'react-use-cookie';
 
 type SubscriptionWithPlatform = Subscription & {
@@ -609,6 +611,8 @@ export const MainBillingComponent: FC<{
   const dub = useDubClickId();
   const [fbc] = useCookie('_fbc', '');
   const [fbp] = useCookie('_fbp', '');
+  const twclid = useXClickId();
+  const li_fat_id = useLinkedInClickId();
   const modal = useModals();
   const track = useTrack();
   const t = useT();
@@ -1055,6 +1059,8 @@ export const MainBillingComponent: FC<{
             ...(dub ? { dub } : {}),
             ...(fbc ? { fbc } : {}),
             ...(fbp ? { fbp } : {}),
+            ...(twclid ? { twclid } : {}),
+            ...(li_fat_id ? { li_fat_id } : {}),
           }),
         });
 

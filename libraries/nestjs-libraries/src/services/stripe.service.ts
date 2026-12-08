@@ -27,10 +27,7 @@ import {
   trialWindow,
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 import { NotificationService } from '@gitroom/nestjs-libraries/database/prisma/notifications/notification.service';
-import {
-  isMetaPixelEnabled,
-  TrackService,
-} from '@gitroom/nestjs-libraries/track/track.service';
+import { TrackService } from '@gitroom/nestjs-libraries/track/track.service';
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import {
@@ -1410,7 +1407,7 @@ export class StripeService extends PaymentProviderAbstract {
     );
     await this.grantTrialCredits(event.data.object, saved);
 
-    // The Meta pixel's StartTrial, sent once Stripe has the trial and its card
+    // The ads pixels' StartTrial, sent once Stripe has the trial and its card
     // checks have passed. In the background: tracking never holds up or fails
     // this webhook.
     if (event.data.object.status === 'trialing') {
@@ -3843,7 +3840,13 @@ export class StripeService extends PaymentProviderAbstract {
           // with it. The pixel keys do not: this continues the checkout's
           // conversion, it is not a new one.
           metadata: {
-            ...omit(subscription.metadata, ['userId', 'fbc', 'fbp']),
+            ...omit(subscription.metadata, [
+              'userId',
+              'fbc',
+              'fbp',
+              'twclid',
+              'li_fat_id',
+            ]),
             [LATE_PAYMENT_INVOICE]: invoice.id!,
           },
           // Stripe refuses an anchor more than one period from its own
@@ -3927,7 +3930,7 @@ export class StripeService extends PaymentProviderAbstract {
     invoice: Stripe.Invoice,
     subscription: Stripe.Subscription
   ) {
-    if (!isMetaPixelEnabled()) {
+    if (!this._trackService.isEnabled()) {
       return;
     }
     try {
@@ -3972,20 +3975,20 @@ export class StripeService extends PaymentProviderAbstract {
     }
   }
 
-  // A Meta pixel event for the user who checked the subscription out, with
-  // the _fbc / _fbp cookies the checkout saved on it. Never throws: tracking
-  // must not affect billing.
+  // An ads pixel event (Meta, X, LinkedIn) for the user who checked the
+  // subscription out, with the ad click and browser ids the checkout saved on
+  // it. Never throws: tracking must not affect billing.
   private async trackSubscription(
     metadata: Stripe.Metadata,
     eventId: string,
     tt: TrackEnum,
-    additional: Record<string, any>
+    additional: { value: number; currency?: string }
   ) {
-    if (!isMetaPixelEnabled()) {
+    if (!this._trackService.isEnabled()) {
       return;
     }
     try {
-      const { userId, fbc, fbp } = metadata || {};
+      const { userId } = metadata || {};
       if (!userId) {
         return;
       }
@@ -3995,16 +3998,18 @@ export class StripeService extends PaymentProviderAbstract {
         return;
       }
 
-      await this._trackService.track(
+      await this._trackService.track({
         eventId,
-        user.ip,
-        user.agent,
-        tt,
-        additional,
-        fbc,
+        event: tt,
+        ip: user.ip,
+        userAgent: user.agent,
         user,
-        fbp
-      );
+        value: additional.value,
+        currency: additional.currency,
+        // the checkout saved the ad click / browser ids (fbc, fbp, twclid,
+        // li_fat_id)
+        identifiers: metadata,
+      });
     } catch (err: any) {
       Logger.warn(
         `[stripe] pixel ${TrackEnum[tt]} for ${eventId} not sent: ${err?.message}`
