@@ -1312,6 +1312,10 @@ export class IntegrationRepository {
     });
   }
 
+  // Ordered as the app lists channels (sortIntegrationsByProviderImportance):
+  // enabled first, then by network and name, the id last so that two rows
+  // never trade places. Without an ORDER BY the rows came in whatever order
+  // PostgreSQL read them, which moves after an update.
   getIntegrationsList(org: string) {
     return this._integration.model.integration.findMany({
       where: {
@@ -1321,6 +1325,12 @@ export class IntegrationRepository {
       include: {
         customer: true,
       },
+      orderBy: [
+        { disabled: 'asc' },
+        { providerIdentifier: 'asc' },
+        { name: 'asc' },
+        { id: 'asc' },
+      ],
     });
   }
 

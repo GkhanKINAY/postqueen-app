@@ -5,6 +5,7 @@ import useSWR from 'swr';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { postsListHasRows } from '@gitroom/frontend/components/launches/posts-panel-tab';
+import { sortIntegrationsByProviderImportance } from '@gitroom/frontend/components/launches/helpers/sort.integrations';
 import {
   gettingStartedDismissKey,
   gettingStartedProgress,
@@ -48,13 +49,18 @@ export const useGettingStarted = (
     }
   }, [dismissKey]);
 
+  // Second fetcher on `useIntegrationList`'s key, so it returns what that one
+  // does: SWR keeps whichever answered last, and the Channels page and Create
+  // Post read this list as it is, in the order the sort gives.
   const loadChannels = useCallback(async (path: string) => {
     const response = await fetch(path);
     if (!response.ok) {
       throw new Error('Could not load channels');
     }
     const integrations = (await response.json()).integrations;
-    return Array.isArray(integrations) ? integrations : [];
+    return sortIntegrationsByProviderImportance(
+      Array.isArray(integrations) ? integrations : []
+    );
   }, [fetch]);
 
   const loadHasRows = useCallback(async (key: string) => {
@@ -65,8 +71,11 @@ export const useGettingStarted = (
     return postsListHasRows(await response.json());
   }, [fetch]);
 
+  // The checklist sits in the rail on every route until it is complete, so
+  // this runs in every open tab: three requests every 5 s was most of what an
+  // idle tab sent. Focus revalidates, and the card refreshes when opened.
   const pollMs = () =>
-    options?.poll === false || completeRef.current ? 0 : 5000;
+    options?.poll === false || completeRef.current ? 0 : 30000;
 
   const {
     data: integrations,

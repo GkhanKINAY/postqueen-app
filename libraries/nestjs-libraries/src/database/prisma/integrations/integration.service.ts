@@ -1927,14 +1927,19 @@ export class IntegrationService implements OnModuleInit {
           days
         );
 
-        await ioRedis.set(
-          `integration:${org.id}:${integration}:${days}`,
-          JSON.stringify(analytics),
-          'EX',
-          !process.env.NODE_ENV || process.env.NODE_ENV === 'development'
-            ? 1
-            : 3600
-        );
+        // A provider answers [] for a rate limit or an outage too (see the
+        // manual branch above), so an empty answer is not kept for the hour:
+        // the next view asks again instead of showing nothing until then.
+        if (loadAnalytics?.length) {
+          await ioRedis.set(
+            `integration:${org.id}:${integration}:${days}`,
+            JSON.stringify(analytics),
+            'EX',
+            !process.env.NODE_ENV || process.env.NODE_ENV === 'development'
+              ? 1
+              : 3600
+          );
+        }
         return analytics;
       } catch (e) {
         if (e instanceof RefreshToken) {

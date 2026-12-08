@@ -214,6 +214,35 @@ describe(
       );
     });
 
+    it('keeps no empty answer for the hour, so the next view asks again', async () => {
+      // A provider answers [] for a rate limit or an outage as well.
+      const analytics = providers.linkedin.analytics;
+      providers.linkedin.analytics = async (_: string, __: string, days: number) => {
+        reads.push(days);
+        return [];
+      };
+      try {
+        assert.deepEqual(
+          await service().checkAnalytics({ id: 'org-f' }, 'li-1', '7'),
+          []
+        );
+        // Nothing kept (the stand-in answers undefined where Redis says nil).
+        assert.ok(!(await ioRedis.get('integration:org-f:li-1:7')));
+      } finally {
+        providers.linkedin.analytics = analytics;
+      }
+      // The network answers again: the view gets its numbers, and they are kept.
+      assert.deepEqual(
+        await service().checkAnalytics({ id: 'org-f' }, 'li-1', '7'),
+        totalled
+      );
+      assert.deepEqual(reads, [7, 7]);
+      assert.equal(
+        await ioRedis.get('integration:org-f:li-1:7'),
+        JSON.stringify(totalled)
+      );
+    });
+
     it('never reads a previous period for a manual-only provider, even one that could', async () => {
       providers.x.analyticsPreviousPeriod = true;
       providers.x.analyticsIntervals = [7];
