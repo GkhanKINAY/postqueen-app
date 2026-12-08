@@ -6,11 +6,10 @@ import type { MastraDBMessage } from '@mastra/core/agent/message-list';
  * The CopilotKit runtime replays a thread's history from the runner's
  * `connect()`. Its in-memory runner keeps that history in process memory, so
  * a backend restart, a second instance, or the store's own eviction emptied
- * every reopened chat. Mastra already persists the messages (the same
- * `mastra_messages` table `/copilot/:thread/list` reads), so this runner
- * delegates live runs to the in-memory runner and answers `connect()` from
- * Mastra memory instead, converting stored messages into the AG-UI messages
- * the client keeps.
+ * every reopened chat. Mastra already persists the messages (its
+ * `mastra_messages` table), so this runner delegates live runs to the
+ * in-memory runner and answers `connect()` from Mastra memory instead,
+ * converting stored messages into the AG-UI messages the client keeps.
  *
  * `@copilotkit/runtime/v2` ships no root type entry the backend's
  * `moduleResolution: node` can see, so the class comes in through `require`
