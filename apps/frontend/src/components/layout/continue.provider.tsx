@@ -70,8 +70,9 @@ const ModalContent: FC<{
 
   // A refused save keeps the dialog open with the server's message, as the
   // picker of the connect page does: the channel still waits for its page,
-  // and a smaller pick may fit the plan. A 402 has opened the payment dialog
-  // already, and a 499 is that dialog dismissed.
+  // and a smaller pick may fit the plan. The payment and trial dialogs have
+  // answered a 402 or 406 already: what comes back then is the 402, or the
+  // 499 custom.fetch hands back when the dialog leaves the request there.
   const onSave = useCallback(
     async (data: any) => {
       setIsSaving(true);
@@ -117,7 +118,7 @@ const ModalContent: FC<{
         setIsSaving(false);
       }
     },
-    [continueId, closeModal]
+    [continueId, closeModal, fetch, t]
   );
 
   return (

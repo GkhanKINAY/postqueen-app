@@ -407,9 +407,8 @@ export class NoAuthIntegrationsController {
           ? String(id)
           : undefined)
       );
-    const createUpdate = !(await isNewChannel())
-      ? await save()
-      : await this._integrationService.withChannelSlots(
+    const createUpdate = (await isNewChannel())
+      ? await this._integrationService.withChannelSlots(
           org.id,
           async () => {
             // Asked again in the turn: a connect of the same account that
@@ -427,9 +426,11 @@ export class NoAuthIntegrationsController {
             }
             return save();
           },
-          // An OAuth connect's state is spent by now: it cannot be sent again
+          // An OAuth connect's state is spent by now, so it cannot be sent
+          // again (a credential connect could be, and Add Channel works too)
           'Another channel is being added to this workspace right now. Wait a moment, then start again from Add Channel.'
-        );
+        )
+      : await save();
 
     // A credential provider's state stays usable while the typed details are
     // wrong, and is spent by the connect that saved a channel

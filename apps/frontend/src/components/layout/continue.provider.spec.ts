@@ -14,7 +14,7 @@ const modal = source.slice(
 );
 const onSave = modal.slice(
   modal.indexOf('const onSave'),
-  modal.indexOf('return (\n    <>')
+  modal.indexOf('return (')
 );
 
 describe('the Configure Channel dialog when a save is refused', () => {
