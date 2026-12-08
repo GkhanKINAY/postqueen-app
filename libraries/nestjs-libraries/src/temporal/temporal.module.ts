@@ -2,6 +2,13 @@ import { TemporalModule } from 'nestjs-temporal-core';
 import { socialIntegrationList } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import { emailQueues } from '@gitroom/nestjs-libraries/temporal/email.queues';
 
+// How long a stopping worker lets the activities it is running finish before
+// the SDK cancels them (its default is 0: cancelled at once). The
+// orchestrator's main.ts waits 5 s longer on SIGTERM/SIGINT, so an activity
+// that honours the cancel can still report back, and the whole stop fits in
+// the 30 s pm2 gives it (kill_timeout).
+export const WORKER_SHUTDOWN_GRACE_MS = 20000;
+
 export const getTemporalModule = (
   isWorkers: boolean,
   path?: string,
@@ -93,6 +100,7 @@ export const getTemporalModule = (
                     // Sending every 15s keeps the recorded heartbeat fresh even
                     // when individual sends fail or fire late.
                     maxHeartbeatThrottleInterval: '15s' as const,
+                    shutdownGraceTime: WORKER_SHUTDOWN_GRACE_MS,
                   },
                 };
               }),
@@ -107,6 +115,7 @@ export const getTemporalModule = (
                 workerOptions: {
                   maxConcurrentActivityTaskExecutions: 10,
                   maxTaskQueueActivitiesPerSecond: perSecond,
+                  shutdownGraceTime: WORKER_SHUTDOWN_GRACE_MS,
                 },
               })),
           ],

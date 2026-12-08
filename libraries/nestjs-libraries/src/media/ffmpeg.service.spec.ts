@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import {
   decideAction,
+  FfmpegError,
   FfmpegService,
   ffmpegInstalled,
   isFastStart,
@@ -106,6 +107,49 @@ describe('ffmpeg service', () => {
       subtitlesScript([{ startSeconds: 3.996, endSeconds: 3661.004, text: 'x' }], 'vertical'),
       /Dialogue: 0,0:00:04\.00,1:01:01\.00,/
     );
+  });
+
+  // pm2 signals every process of the orchestrator when it stops or restarts
+  // it, ffmpeg included: the media activity keeps that failure retryable.
+  it('tells an ffmpeg a signal stopped from one the file or the time cap stopped', () => {
+    assert.equal(new FfmpegError('ffmpeg exited with 255', '', false, 255).interrupted, true);
+    assert.equal(new FfmpegError('ffprobe could not read the file', '', false, null, 'SIGTERM').interrupted, true);
+    assert.equal(new FfmpegError('ffmpeg exited with a signal', '', false, null, 'SIGINT').interrupted, true);
+    assert.equal(new FfmpegError('ffmpeg exited with 1', 'Invalid data', false, 1).interrupted, false);
+    assert.equal(new FfmpegError('ffmpeg timed out after 1 ms', '', true, 255).interrupted, false);
+    assert.equal(new FfmpegError('ffprobe could not read the file', '', true, null, 'SIGTERM').interrupted, false);
+    // The OOM killer, a buffer overflow, a missing binary: not a stop
+    assert.equal(new FfmpegError('ffmpeg exited with a signal', '', false, null, 'SIGKILL').interrupted, false);
+    assert.equal(new FfmpegError('ffmpeg exited with a signal', '', false, null, null).interrupted, false);
+    assert.equal(new FfmpegError('No slides to assemble', '').interrupted, false);
+  });
+
+  // The same, through a real child process, so the wiring is pinned too:
+  // ffprobe (capture) dies of the signal, ffmpeg (run) catches it and exits
+  // 255, which is all run() counts.
+  it('reads a stop from the child process it ran', async () => {
+    const service = new FfmpegService() as any;
+    const failure = (run: Promise<unknown>) =>
+      run.then(
+        () => assert.fail('the command succeeded'),
+        (err) => err as FfmpegError
+      );
+    assert.equal((await failure(service.capture('/bin/sh', ['-c', 'kill -TERM $$']))).interrupted, true);
+    assert.equal((await failure(service.capture('/bin/sh', ['-c', 'kill -KILL $$']))).interrupted, false);
+    assert.equal((await failure(service.capture('/bin/sh', ['-c', 'exit 1']))).interrupted, false);
+    const ffmpegPath = process.env.FFMPEG_PATH;
+    process.env.FFMPEG_PATH = '/bin/sh';
+    try {
+      assert.equal((await failure(service.run(['-c', 'exit 255']))).interrupted, true);
+      assert.equal((await failure(service.run(['-c', 'exit 1']))).interrupted, false);
+      assert.equal((await failure(service.run(['-c', 'kill -TERM $$']))).interrupted, false);
+    } finally {
+      if (ffmpegPath === undefined) {
+        delete process.env.FFMPEG_PATH;
+      } else {
+        process.env.FFMPEG_PATH = ffmpegPath;
+      }
+    }
   });
 
   it('reads whether the moov atom comes before the media data', async () => {

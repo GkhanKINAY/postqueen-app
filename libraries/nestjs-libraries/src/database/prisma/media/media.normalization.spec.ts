@@ -116,7 +116,7 @@ describe('Uploaded video normalization', () => {
     assert.match(workflow, /catch \(err\) \{\n\s+return failMediaProcessing\(mediaId, reasonOf\(err\)\);/);
     assert.match(activity, /export const MEDIA_PROCESSING_ERROR = 'MediaProcessingError';/);
     assert.match(activity, /return withHeartbeat\(async \(\) => \{/);
-    assert.match(activity, /err instanceof FfmpegError \|\| err instanceof MediaProcessingError/);
+    assert.match(activity, /\(err instanceof FfmpegError && !err\.interrupted\) \|\|\n\s+err instanceof MediaProcessingError/);
     assert.match(activity, /nonRetryable: true,/);
     assert.match(workflows, /export \* from '\.\/process\.media\.workflow';/);
     assert.match(orchestratorModule, /PostMetricsActivity,\n\s+MediaActivity,\n/);

@@ -1306,6 +1306,15 @@ and route changes only where the names already match ours. In November 2026
 upstream also moved the Image Text Slides render onto RunPod and dropped
 Transloadit (`47f3b3ae8`); ours stays on ffmpeg.
 
+**The container's PID 1 is ours (2026-12-09).** `Dockerfile.dev` runs
+`var/docker/entrypoint.sh`, not upstream's `sh -c "nginx && pnpm run pm2"`,
+which ignores SIGTERM; each app's `pm2` script carries `--kill-timeout 30000`;
+and the orchestrator's `main.ts` drains its Temporal workers itself instead of
+calling `enableShutdownHooks()`. Map an upstream change to the start command,
+the root `pm2-run` script or those `pm2` scripts onto the entrypoint rather
+than taking it as it is. It pairs with postqueen-deploy's
+`stop_grace_period: 60s`.
+
 **Medium is gone from this fork (2026-09-19).** Medium's API is archived and it
 issues no new integration tokens, so the channel was removed whole:
 `medium.provider.ts`, `medium.settings.dto.ts`, the composer's `medium/` folder,

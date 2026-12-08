@@ -5,6 +5,8 @@ import compression from 'compression';
 import { loadSwagger } from '@gitroom/helpers/swagger/load.swagger';
 import { PublicApiModule } from '@gitroom/backend/public-api/public.api.module';
 import { json } from 'express';
+import { constants } from 'node:os';
+import * as Sentry from '@sentry/nestjs';
 import { Runtime } from '@temporalio/worker';
 Runtime.install({ shutdownSignals: [] });
 
@@ -119,6 +121,7 @@ async function start() {
   try {
     await app.listen(port);
     console.log('Backend started successfully on port ' + port);
+    closeOnSignal(app);
 
     checkConfiguration(); // Do this last, so that users will see obvious issues at the end of the startup log without having to scroll up.
 
@@ -126,6 +129,42 @@ async function start() {
   } catch (e) {
     Logger.error(`Backend failed to start on port ${port}`, e);
   }
+}
+
+// pm2 stops the backend with SIGTERM (the image's entrypoint runs `pm2 kill` on
+// docker stop) and SIGKILLs it 30 s later (kill_timeout). With no handler Node
+// exited on the spot and cut every request in flight, an upload on its way to
+// storage among them. So stop taking connections, give the open ones up to
+// 25 s, then close Nest and exit: what `next start` does for the frontend.
+function closeOnSignal(app: NestExpressApplication) {
+  let closing = false;
+  const close = async (signal: NodeJS.Signals) => {
+    // pm2 signals the whole process tree, so the signal can arrive twice.
+    if (closing) {
+      return;
+    }
+    closing = true;
+    Logger.log(`${signal}: finishing open requests`, 'Backend');
+    await Promise.race([
+      new Promise((resolve) => app.getHttpServer().close(resolve)),
+      new Promise((resolve) => setTimeout(resolve, 25000)),
+    ]);
+    // Bounded too: Prisma's disconnect waits for the queries of a request
+    // that is still open, and pm2 SIGKILLs at 30 s anyway.
+    try {
+      await Promise.race([
+        app.close(),
+        new Promise((resolve) => setTimeout(resolve, 2000)),
+      ]);
+    } catch (err) {
+      Logger.error(`Shutdown failed: ${err}`, 'Backend');
+    }
+    await Sentry.flush(1000);
+    // 128 + the signal, as `next start` exits; see the orchestrator's main.ts.
+    process.exit(128 + constants.signals[signal]);
+  };
+  process.on('SIGTERM', close);
+  process.on('SIGINT', close);
 }
 
 function checkConfiguration() {

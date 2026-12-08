@@ -76,10 +76,28 @@ export class FfmpegError extends Error {
     message: string,
     public readonly stderrTail: string,
     public readonly timedOut = false,
-    public readonly exitCode?: number | null
+    public readonly exitCode?: number | null,
+    public readonly signal?: string | null
   ) {
     super(message);
     this.name = 'FfmpegError';
+  }
+
+  /**
+   * Stopped from outside rather than by the file: pm2 signals the whole
+   * process tree when it stops or restarts an app, ffmpeg included. ffmpeg
+   * exits 255 when it catches SIGTERM or SIGINT; ffprobe just dies of them,
+   * and only `capture()` passes the signal on. Our own time caps are
+   * `timedOut`, and a SIGKILL (the OOM killer) or a spawn failure is not
+   * counted.
+   */
+  get interrupted() {
+    return (
+      !this.timedOut &&
+      (this.exitCode === 255 ||
+        this.signal === 'SIGTERM' ||
+        this.signal === 'SIGINT')
+    );
   }
 }
 
@@ -560,8 +578,10 @@ export class FfmpegService {
             new FfmpegError(
               `${basename(bin)} could not read the file`,
               String(stderr).slice(-STDERR_TAIL_BYTES),
-              false,
-              typeof (error as any).code === 'number' ? (error as any).code : null
+              // execFile's own timeout kills it and says so in `killed`
+              Boolean((error as any).killed),
+              typeof (error as any).code === 'number' ? (error as any).code : null,
+              (error as any).signal ?? null
             )
           );
           return;
