@@ -267,3 +267,85 @@ describe('which session signs the request in', () => {
     );
   });
 });
+
+// Reset and activation links are signed with the same key as a session, so
+// the middleware tells them apart by what they carry. The account behind every
+// token below is activated, so the row alone would let each of them in.
+describe('which tokens are a session', () => {
+  const refused = (token: string) =>
+    assert.rejects(
+      run({ cookies: { auth: token } }),
+      (err: any) => err?.getStatus?.() === 403,
+    );
+
+  // As `jwt()` in auth.service signs one: the row, with a one-year lifetime.
+  const current = (extra: Record<string, unknown> = {}) =>
+    AuthChecker.signJWT(
+      { ...user('member'), ...extra },
+      { expiresIn: '365d' },
+    );
+
+  it('accepts a session as sign-in issues it', async () => {
+    const { req, nexted } = await run({ cookies: { auth: current() } });
+    assert.equal(nexted, true);
+    assert.equal(req.user.id, 'member');
+  });
+
+  it('accepts a session signed before sessions had a lifetime', async () => {
+    // The row as it was signed then: no `exp`, `activated: true`.
+    const { nexted } = await run({
+      cookies: { auth: AuthChecker.signJWT(user('member')) },
+    });
+    assert.equal(nexted, true);
+  });
+
+  it('accepts a session from before accounts had an activated flag, as cookie or header', async () => {
+    // Signed before 2024-06: no `activated` key at all, and no `exp`.
+    const old = AuthChecker.signJWT({
+      id: 'member',
+      email: 'member@example.com',
+    });
+    const fromCookie = await run({ cookies: { auth: old } });
+    assert.equal(fromCookie.nexted, true);
+    assert.equal(fromCookie.req.user.id, 'member');
+    const fromHeader = await run({ headers: { auth: old } });
+    assert.equal(fromHeader.nexted, true);
+    assert.equal(fromHeader.req.user.id, 'member');
+  });
+
+  it('accepts a session signed while the account waited on activation, once it is activated', async () => {
+    // A provider sign-in can reach an account that is not activated yet. The
+    // row refuses that session until the account is activated; from then on
+    // it is a session like any other.
+    const { nexted } = await run({
+      cookies: { auth: current({ activated: false }) },
+    });
+    assert.equal(nexted, true);
+  });
+
+  it('refuses an activation link sent before those links carried a purpose', async () => {
+    // Back then the link was the session token of the account as it was at
+    // sign-up: the whole row, `activated: false`, and no expiry.
+    await refused(AuthChecker.signJWT(user('member', { activated: false })));
+  });
+
+  it('refuses an activation link', async () => {
+    await refused(
+      AuthChecker.signJWT(
+        { id: 'member', email: 'member@example.com', purpose: 'activate' },
+        { expiresIn: '7d' },
+      ),
+    );
+  });
+
+  it('refuses a password reset link, old or new', async () => {
+    const expires = new Date(Date.now() + 20 * 60_000).toISOString();
+    await refused(
+      AuthChecker.signJWT(
+        { id: 'member', purpose: 'reset', expires },
+        { expiresIn: '20m' },
+      ),
+    );
+    await refused(AuthChecker.signJWT({ id: 'member', expires }));
+  });
+});

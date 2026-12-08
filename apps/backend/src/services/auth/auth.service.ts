@@ -707,9 +707,10 @@ export class AuthService {
       return false;
     }
 
-    // A token minted for anything else is not a reset link. Links sent before
-    // `purpose` existed have none, and are at most 20 minutes old.
-    if (user.purpose && user.purpose !== 'reset') {
+    // Only a reset link sets a password: a token minted for anything else,
+    // or one that names no purpose, is refused. The last links sent without
+    // a purpose are long past their 20 minutes.
+    if (user.purpose !== 'reset') {
       return false;
     }
 
