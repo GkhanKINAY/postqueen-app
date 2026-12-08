@@ -7,6 +7,10 @@ import {
 import { CreditsService } from '@gitroom/nestjs-libraries/database/prisma/credits/credits.service';
 import type { AgentMemoryOption } from '@mastra/core/agent';
 import { getAuth } from '@gitroom/nestjs-libraries/chat/async.storage';
+import {
+  COPILOT_MESSAGE_MAX_CHARS,
+  COPILOT_MESSAGE_WIRE_MAX_CHARS,
+} from '@gitroom/helpers/utils/copilot.context';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { isBillingEnabled } from '@gitroom/helpers/utils/billing.enabled';
 import {
@@ -32,14 +36,6 @@ type ModelStep = {
 // The CopilotKit runtime methods that run a model. `info`, `agent/connect`
 // (a thread's history replayed) and `agent/stop` cost nothing.
 const MODEL_METHODS = ['agent/run', 'agent/suggest', 'transcribe'];
-
-/**
- * The most text one message the person sends may carry. A turn is charged by
- * the tokens it used once the model has answered, so a message of any length
- * would be read, and paid for past the balance, before anything could refuse
- * it. A post, a brief or an article pasted in to work from fits well inside.
- */
-export const COPILOT_MESSAGE_MAX_CHARS = 20000;
 
 /** The text of a message as AG-UI sends it: a string, or parts with text. */
 const messageText = (content: unknown): number =>
@@ -90,17 +86,23 @@ export class CopilotCreditsService {
     if (kind === 'free') {
       return;
     }
-    // Every message of the person's in the transcript, not only the newest:
-    // the client sends the whole thread, and one it never had answered yet
-    // is read in full all the same. Each was held to the same limit when it
-    // was sent, so a real thread is never refused here.
-    const messages = body?.body?.messages;
+    // The turn's own messages: the person's after the last answer. The client
+    // sends the whole thread, but what came before that answer was read on
+    // an earlier turn (and a thread from before this limit keeps working);
+    // several new messages at once are all read now. The rest of a turn,
+    // after a frontend tool, adds no message of the person's.
+    const messages = Array.isArray(body?.body?.messages)
+      ? body.body.messages
+      : [];
+    const lastAnswer = messages
+      .map((message: any) => message?.role)
+      .lastIndexOf('assistant');
     if (
-      Array.isArray(messages) &&
       messages.some(
-        (message) =>
+        (message: any, index: number) =>
+          index > lastAnswer &&
           message?.role === 'user' &&
-          messageText(message?.content) > COPILOT_MESSAGE_MAX_CHARS
+          messageText(message?.content) > COPILOT_MESSAGE_WIRE_MAX_CHARS
       )
     ) {
       throw new HttpException(

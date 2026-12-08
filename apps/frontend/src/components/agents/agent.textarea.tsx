@@ -1,4 +1,5 @@
 import React, { useRef, useEffect, forwardRef, useImperativeHandle } from "react";
+import { COPILOT_MESSAGE_MAX_CHARS } from "@gitroom/helpers/utils/copilot.context";
 
 interface AutoResizingTextareaProps {
   maxRows?: number;
@@ -75,6 +76,9 @@ const AutoResizingTextarea = forwardRef<HTMLTextAreaElement, AutoResizingTextare
         onCompositionStart={onCompositionStart}
         onCompositionEnd={onCompositionEnd}
         placeholder={placeholder}
+        // The server refuses a longer message (`assertRun`), and CopilotKit
+        // shows that refusal nowhere: the cap is here, where it is seen.
+        maxLength={COPILOT_MESSAGE_MAX_CHARS}
         style={{
           overflow: "auto",
           resize: "none",

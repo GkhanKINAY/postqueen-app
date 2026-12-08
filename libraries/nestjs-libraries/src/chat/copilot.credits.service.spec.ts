@@ -8,10 +8,11 @@ import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { Memory } from '@mastra/memory';
 import { InMemoryStore } from '@mastra/core/storage';
+import { CopilotCreditsService } from './copilot.credits.service.ts';
 import {
   COPILOT_MESSAGE_MAX_CHARS,
-  CopilotCreditsService,
-} from './copilot.credits.service.ts';
+  COPILOT_MESSAGE_WIRE_MAX_CHARS,
+} from '../../../helpers/src/utils/copilot.context.ts';
 import { runWithContext } from './async.storage.ts';
 import { insufficientCredits } from '../database/prisma/credits/credits.repository.ts';
 import {
@@ -435,12 +436,11 @@ describe('Copilot messages have a length limit', () => {
   });
   const assertRun = (body: unknown) =>
     new CopilotCreditsService(credits() as any).assertRun('org-1', body);
+  const over = 'x'.repeat(COPILOT_MESSAGE_WIRE_MAX_CHARS + 1);
 
   it('refuses a message over the limit before the balance is read', async () => {
     await assert.rejects(
-      assertRun(
-        run({ role: 'user', content: 'x'.repeat(COPILOT_MESSAGE_MAX_CHARS + 1) })
-      ),
+      assertRun(run({ role: 'user', content: over })),
       (err: any) =>
         err instanceof HttpException &&
         err.getStatus() === 413 &&
@@ -449,8 +449,8 @@ describe('Copilot messages have a length limit', () => {
     assert.deepEqual(checks, []);
   });
 
-  it('counts the text parts of a message, and every message of the person', async () => {
-    const half = 'x'.repeat(COPILOT_MESSAGE_MAX_CHARS / 2 + 1);
+  it("counts a message's text parts, and every new message of the turn", async () => {
+    const half = 'x'.repeat(COPILOT_MESSAGE_WIRE_MAX_CHARS / 2 + 1);
     await assert.rejects(
       assertRun(
         run({
@@ -466,8 +466,8 @@ describe('Copilot messages have a length limit', () => {
     await assert.rejects(
       assertRun(
         run(
-          { role: 'user', content: 'x'.repeat(COPILOT_MESSAGE_MAX_CHARS + 1) },
           { role: 'assistant', content: 'Sure.' },
+          { role: 'user', content: over },
           { role: 'user', content: 'Shorter.' }
         )
       ),
@@ -475,21 +475,27 @@ describe('Copilot messages have a length limit', () => {
     );
   });
 
-  it('runs a message at the limit, and leaves the assistant and tools alone', async () => {
+  it('runs a message at the limit with its media lines, and leaves answers, tools and earlier turns alone', async () => {
     await assertRun(
       run(
-        { role: 'user', content: 'x'.repeat(COPILOT_MESSAGE_MAX_CHARS) },
+        // a thread from before the limit, read on an earlier turn
+        { role: 'user', content: over },
         { role: 'assistant', content: 'y'.repeat(COPILOT_MESSAGE_MAX_CHARS * 3) },
-        { role: 'tool', content: 'z'.repeat(COPILOT_MESSAGE_MAX_CHARS * 3) }
+        { role: 'tool', content: 'z'.repeat(COPILOT_MESSAGE_MAX_CHARS * 3) },
+        { role: 'assistant', content: 'Done.' },
+        {
+          role: 'user',
+          content:
+            'x'.repeat(COPILOT_MESSAGE_MAX_CHARS) +
+            '\n[--Media--]Image: https://cdn.example/a.png [id:media-1]\n[--Media--]',
+        }
       )
     );
     assert.deepEqual(checks, ['org-1']);
     // A thread's history replayed runs no model and is not read.
     await new CopilotCreditsService(credits() as any).assertRun('org-1', {
       method: 'agent/connect',
-      body: {
-        messages: [{ role: 'user', content: 'x'.repeat(COPILOT_MESSAGE_MAX_CHARS * 2) }],
-      },
+      body: { messages: [{ role: 'user', content: over }] },
     });
   });
 });
