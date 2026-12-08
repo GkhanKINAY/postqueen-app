@@ -29,6 +29,20 @@ describe('Account settings layout', () => {
     assert.match(account, /!passwordOpen && \(/);
     assert.match(account, /send_confirmation/);
   });
+
+  it('shows the user ID to Farcaster, Wallet and single sign-on accounts only', () => {
+    assert.match(
+      account,
+      /const SIGN_INS_WITHOUT_EMAIL = \['FARCASTER', 'WALLET', 'GENERIC'\];/
+    );
+    assert.match(account, /SIGN_INS_WITHOUT_EMAIL\.includes\(\s*user\?\.providerName \|\| ''\s*\)/);
+    const row = account.slice(account.indexOf('{signsInWithoutEmail && ('));
+    assert.match(row, /^\{signsInWithoutEmail && \(\s*<div\s+data-pq="account-user-id"/);
+    assert.match(row, /t\('user_id', 'User ID'\)/);
+    assert.match(row, /\{user\?\.id\}/);
+    // The email row is still there for everyone.
+    assert.match(account, /\{user\?\.email\}/);
+  });
 });
 
 describe('Delete account confirm', () => {

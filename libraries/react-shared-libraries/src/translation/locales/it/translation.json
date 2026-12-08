@@ -990,5 +990,6 @@
   "youtube_made_with_ai": "Realizzato con l'IA (contenuti alterati o sintetici realistici)",
   "post_unconfirmed_check_first": "Controlla prima sulla piattaforma. Se il post non c'è, programmalo di nuovo o pubblicalo ora.",
   "oauth_consent_workspace": "L'accesso verrà concesso a questo spazio di lavoro",
-  "oauth_consent_workspace_switch": "Per collegare un altro spazio di lavoro, passa a quello in PostQueen e riapri questa pagina."
+  "oauth_consent_workspace_switch": "Per collegare un altro spazio di lavoro, passa a quello in PostQueen e riapri questa pagina.",
+  "user_id": "ID utente"
 }

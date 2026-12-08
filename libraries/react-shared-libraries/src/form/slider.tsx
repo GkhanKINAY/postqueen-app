@@ -5,16 +5,28 @@ import clsx from 'clsx';
 export const Slider: FC<{
   value: 'on' | 'off';
   fill?: boolean;
+  // what is turned on and off, for screen readers
+  label?: string;
   onChange: (value: 'on' | 'off') => void;
 }> = (props) => {
-  const { value, onChange, fill } = props;
+  const { value, onChange, fill, label } = props;
   const change = useCallback(() => {
     onChange(value === 'on' ? 'off' : 'on');
   }, [value]);
   return (
     <div
+      role="switch"
+      aria-checked={value === 'on'}
+      aria-label={label}
+      tabIndex={0}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          change();
+        }
+      }}
       className={clsx(
-        'relative w-[40px] h-[22px] flex-shrink-0 rounded-[999px] cursor-pointer transition-colors duration-150',
+        'relative w-[40px] h-[22px] flex-shrink-0 rounded-[999px] cursor-pointer transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-pqBrand',
         value === 'on' ? 'bg-pqBrand' : 'bg-pqBorder'
       )}
       onClick={change}

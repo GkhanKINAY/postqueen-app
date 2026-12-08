@@ -35,6 +35,7 @@ import { chunk, uniqBy } from 'lodash';
 import twitter from 'twitter-text';
 import {
   hasHtmlTag,
+  plugPostText,
   stripHtmlValidation,
 } from '@gitroom/helpers/utils/strip.html.validation';
 import {
@@ -138,7 +139,7 @@ export class XProvider extends SocialAbstract implements SocialProvider {
         if (op.plug !== 'autoPlugPost') {
           return costs.interaction;
         }
-        const text = stripHtmlValidation('normal', op.fields.post || '', true);
+        const text = plugPostText(op.fields.post || '');
         return hasLinks(this.stripLinks() ? removeLinks(text) : text)
           ? costs.postWithLink
           : costs.post;
@@ -559,7 +560,7 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     if ((await this.likeCount(client, id)) >= +fields.likesAmount) {
       await timer(2000);
 
-      const plugText = stripHtmlValidation('normal', fields.post, true);
+      const plugText = plugPostText(fields.post);
       await client.v2.tweet({
         text: this.stripLinks() ? removeLinks(plugText) : plugText,
         reply: { in_reply_to_tweet_id: id },
