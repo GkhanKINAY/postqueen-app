@@ -1691,10 +1691,11 @@ export class PostsService {
   }
 
   /**
-   * A post made over MCP, the public API or the CLI with media our generators
-   * made carries the platform's own "Made with AI" label (the provider names
-   * its settings key), the way the composer ticks it. A caller that set the
-   * label, either way, keeps what it set.
+   * A post with media our generators made carries the platform's own "Made
+   * with AI" label (the provider names its settings key) when whoever saved
+   * it left the label out: MCP, the public API, the CLI, a Copilot card. The
+   * composer ticks the box itself and sends it either way, so a box the
+   * person unticked stays unticked; a value a caller set is kept.
    */
   private async labelAiMedia(
     orgId: string,
@@ -1879,10 +1880,7 @@ export class PostsService {
         const finished = this.withThreadFinisher(post);
         post.value = finished.value;
         post.settings = finished.settings;
-        // The app's composer ticks the label itself, where the person sees it.
-        if (creationMethod !== 'WEB') {
-          await this.labelAiMedia(orgId, provider?.aiLabelSetting, post);
-        }
+        await this.labelAiMedia(orgId, provider?.aiLabelSetting, post);
       }
 
       const messages = (post.value || []).map((p) => p.content);

@@ -543,24 +543,29 @@ describe(
         ],
       });
 
-    it('ticks the label of an API or MCP post with generated media', async () => {
-      await labelled(['media-ai']).createPost('org-1', withMedia({}), 'API');
-      assert.equal(writes[0].settings.made_with_ai, true);
-      writes = [];
-      await labelled(['media-ai']).createPost('org-1', withMedia({}), 'MCP');
-      assert.equal(writes[0].settings.made_with_ai, true);
+    it('ticks the label of a post with generated media that leaves it out', async () => {
+      for (const method of ['API', 'MCP', 'CLI', 'WEB']) {
+        writes = [];
+        await labelled(['media-ai']).createPost('org-1', withMedia({}), method);
+        assert.equal(writes[0].settings.made_with_ai, true, method);
+      }
     });
 
+    // The composer sends the box either way, so one the person unticked
+    // arrives as false.
     it('keeps the label a caller set, either way', async () => {
-      await labelled(['media-ai']).createPost(
-        'org-1',
-        withMedia({ made_with_ai: false }),
-        'API'
-      );
-      assert.equal(writes[0].settings.made_with_ai, false);
+      for (const method of ['API', 'WEB']) {
+        writes = [];
+        await labelled(['media-ai']).createPost(
+          'org-1',
+          withMedia({ made_with_ai: false }),
+          method
+        );
+        assert.equal(writes[0].settings.made_with_ai, false, method);
+      }
     });
 
-    it('leaves media that was uploaded, a platform with no label and the app alone', async () => {
+    it('leaves media that was uploaded and a platform with no label alone', async () => {
       await labelled(['media-ai']).createPost(
         'org-1',
         withMedia({}, 'media-uploaded'),
@@ -579,9 +584,6 @@ describe(
         }),
         'API'
       );
-      assert.equal(writes[0].settings.made_with_ai, undefined);
-      writes = [];
-      await labelled(['media-ai']).createPost('org-1', withMedia({}), 'WEB');
       assert.equal(writes[0].settings.made_with_ai, undefined);
     });
   }
