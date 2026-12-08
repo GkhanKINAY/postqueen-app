@@ -124,9 +124,11 @@ export class PublicController {
     } catch (err) {
       // the platform delivers the events again
       // the error's name and code only: a database error repeats the
-      // values it was given, a commenter's name and text
+      // values it was given, a commenter's name and text. The platform is an
+      // argument, not part of the format string: it comes from the URL.
       console.error(
-        `[automations] could not queue a webhook of ${platform}:`,
+        '[automations] could not queue a webhook of %s:',
+        platform,
         (err as any)?.name,
         (err as any)?.code || ''
       );

@@ -214,10 +214,16 @@ export class BillingController {
     };
   }
 
-  // The organization's credits balance, in credits (not hundredths).
+  // The organization's credits balance, in credits (not hundredths), and
+  // what its plan's credits in force were granted for (the Billing page's
+  // "each month" or "each year").
   @Get('/credits')
-  credits(@GetOrgFromRequest() org: Organization) {
-    return this._creditsService.balance(org.id);
+  async credits(@GetOrgFromRequest() org: Organization) {
+    const [balance, planPeriod] = await Promise.all([
+      this._creditsService.balance(org.id),
+      this._subscriptionService.planCreditsPeriod(org.id),
+    ]);
+    return { ...balance, planPeriod };
   }
 
   @Get('/is-trial-finished')
@@ -584,11 +590,21 @@ export class BillingController {
       throw new Error('Unauthorized');
     }
 
-    await this._subscriptionService.addSubscription(
+    // Nothing is written over a founding membership or a plan a provider
+    // owns (see `addSubscription`): said, rather than answered as granted.
+    const granted = await this._subscriptionService.addSubscription(
       org.id,
-      user.id,
-      body.subscription,
-      this._paymentService.getDefaultProviderName('web')
+      body.subscription
     );
+    if (!granted || !('organizationId' in granted)) {
+      throw new HttpException(
+        {
+          success: false,
+          message:
+            'Not granted: the organization keeps its founding membership or its paid plan.',
+        },
+        HttpStatus.CONFLICT
+      );
+    }
   }
 }

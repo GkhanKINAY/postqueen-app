@@ -68,13 +68,20 @@ type SubscriptionWithPlatform = Subscription & {
 /**
  * When the plan charges next (`GET /billing/renewal`): the trial's end while
  * trialing, else the end of the period. Unix seconds, or null when the
- * provider cannot tell. Only asked for a plan that renews.
+ * provider cannot tell. Only asked for a plan that renews. Also what the
+ * provider charges: `amount`, the plan's own price each period before tax and
+ * discounts, and `nextCharge`, the next invoice's total. Those, not the
+ * catalog, are what this subscriber pays.
  */
 const useRenewal = (enabled: boolean) => {
   const fetch = useFetch();
   const load = useCallback(async (): Promise<{
     renewsAt: number | null;
     trialing: boolean;
+    amount: number | null;
+    nextCharge: number | null;
+    tier: string | null;
+    period: 'MONTHLY' | 'YEARLY' | null;
   } | null> => {
     // customFetch resolves a 4xx/5xx; a failed read shows no date, never a
     // wrong one.
@@ -730,14 +737,33 @@ export const MainBillingComponent: FC<{
     return subscription?.subscriptionTier;
   }, [subscription, initialChannels, monthlyOrYearly, period]);
 
-  // What the subscribed tier costs at the period the toggle is showing, and
-  // what it costs once the retention coupon is taken off it. Only the discount
-  // banner reads these; the plan cards price themselves from `pricing`.
+  // The next charge, from Stripe. Not for a plan that is ending (the line
+  // gives its last day) nor a founding member, whose plan never renews.
+  const { data: renewal } = useRenewal(
+    !!subscription?.id && !subscription?.cancelAt && !user?.isLifetime
+  );
+  // Stripe's prices, only while they are for the plan on screen: right after
+  // a plan change the card already shows the new plan, and the answer still
+  // holds the old plan's price until it is read again. Until then, the
+  // catalog's.
+  const stripePrice =
+    renewal?.tier === subscription?.subscriptionTier &&
+    renewal?.period === subscription?.period
+      ? renewal
+      : undefined;
+  // What the subscription costs each period, and what it costs once the
+  // retention coupon is taken off it. Only the discount banner reads these.
+  // The subscription's own period, not the toggle's: the coupon is on its
+  // invoice. Stripe's price once it has answered, the catalog's until then: a
+  // catalog price changed in place never reaches a running subscription.
   const currentPrice = useMemo(() => {
+    if (typeof stripePrice?.amount === 'number') return stripePrice.amount;
     const tier = pricing[subscription?.subscriptionTier!];
     if (!tier) return 0;
-    return monthlyOrYearly === 'on' ? tier.year_price : tier.month_price;
-  }, [subscription, monthlyOrYearly]);
+    return subscription?.period === 'YEARLY'
+      ? tier.year_price
+      : tier.month_price;
+  }, [subscription, stripePrice]);
   const discountedPrice = useMemo(() => {
     const off = (currentPrice * (100 - (props.discount?.percentOff || 0))) / 100;
     // Whole dollars stay whole — "$10" reads as a price, "$10.00" as a receipt.
@@ -753,20 +779,20 @@ export const MainBillingComponent: FC<{
   const lifetimeUnpaid = !!user?.lifetimePaymentPending;
   // Founding purchase always grants Pro — same as First Billing and the Stripe grant.
   const ltUpsellTier = LIFETIME_GRANT_TIER;
-  // What the running trial will charge when it ends: the subscribed tier at
-  // the subscription's own period — not whichever period the toggle shows.
+  // What the running trial will charge when it ends: Stripe's preview of
+  // that invoice, VAT and any coupon included, so "your first payment of $X"
+  // is the payment. Until Stripe answers, or when it cannot preview (no tax
+  // location yet), the plan's own price at the subscription's own period, not
+  // whichever period the toggle shows.
   const trialPrice = useMemo(() => {
+    const charge = stripePrice?.nextCharge ?? stripePrice?.amount;
+    if (typeof charge === 'number') return charge;
     const tier = pricing[subscription?.subscriptionTier!];
     if (!tier) return 0;
     return subscription?.period === 'YEARLY'
       ? tier.year_price
       : tier.month_price;
-  }, [subscription]);
-  // The next charge, from Stripe. Not for a plan that is ending (the line
-  // gives its last day) nor a founding member, whose plan never renews.
-  const { data: renewal } = useRenewal(
-    !!subscription?.id && !subscription?.cancelAt && !user?.isLifetime
-  );
+  }, [subscription, stripePrice]);
   const renewsOn = renewal?.renewsAt
     ? fromUtc(renewal.renewsAt * 1000).format('D MMM, YYYY')
     : null;
@@ -1449,7 +1475,7 @@ export const MainBillingComponent: FC<{
               ${discountedPrice}
             </span>
             <span className="text-[12.5px] text-pqMuted">
-              {monthlyOrYearly === 'on'
+              {subscription?.period === 'YEARLY'
                 ? t('billing_per_year', '/ year')
                 : t('billing_per_month', '/ month')}
             </span>
@@ -1534,6 +1560,15 @@ export const MainBillingComponent: FC<{
             .filter((f) => (!isGeneral || f[0] !== 'FREE') && !f[1].retired)
             .map(([name, values]) => {
               const on = currentPackage === name.toUpperCase();
+              // The current plan's card states what this subscriber pays,
+              // Stripe's price, once known; every other card the catalog's.
+              // They differ for a subscription made before a price change.
+              const listPrice =
+                monthlyOrYearly === 'on' ? values.year_price : values.month_price;
+              const cardPrice =
+                on && typeof stripePrice?.amount === 'number'
+                  ? stripePrice.amount
+                  : listPrice;
               // A founding member inside the trial: their tier's card wears the
               // LIFETIME dress regardless of the period toggle, the way the
               // prototype's `ltOn` ignores the period mismatch.
@@ -1585,11 +1620,7 @@ export const MainBillingComponent: FC<{
                     <div className="flex items-baseline gap-[5px]">
                       <span className="font-display text-[29px] font-[600] -tracking-[0.02em] text-pqText">
                         $
-                        {ltOn
-                          ? LIFETIME_PRICE
-                          : monthlyOrYearly === 'on'
-                          ? values.year_price
-                          : values.month_price}
+                        {ltOn ? LIFETIME_PRICE : cardPrice}
                       </span>
                       <span className="text-[13px] text-pqMuted">
                         {ltOn
@@ -1609,9 +1640,13 @@ export const MainBillingComponent: FC<{
                             'plan_save_line',
                             '${{monthly}}/mo · save ${{save}} a year',
                             {
-                              monthly: effectiveMonthly(name),
-                              save:
-                                values.month_price * 12 - values.year_price,
+                              monthly:
+                                cardPrice === listPrice
+                                  ? effectiveMonthly(name)
+                                  : (cardPrice / 12) % 1 === 0
+                                  ? String(cardPrice / 12)
+                                  : (cardPrice / 12).toFixed(2),
+                              save: values.month_price * 12 - cardPrice,
                             }
                           )}
                         </div>

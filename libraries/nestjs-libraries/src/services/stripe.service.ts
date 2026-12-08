@@ -6,7 +6,7 @@ import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/s
 import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { BillingSubscribeDto } from '@gitroom/nestjs-libraries/dtos/billing/billing.subscribe.dto';
-import { groupBy, omit } from 'lodash';
+import { groupBy, omit, pick } from 'lodash';
 import dayjs from 'dayjs';
 import { isBillingEnabled } from '@gitroom/helpers/utils/billing.enabled';
 import {
@@ -84,6 +84,40 @@ const MONTHLY_CREDITS = 'monthly';
  * `credits_schedule`. A subscription without it was sold before and is
  * `legacy`, checkouts already open when v2 shipped included.
  */
+
+/**
+ * The fields of a checkout or plan-change request that go into the
+ * subscription's metadata, by name: the plan asked for (the fallback
+ * `tierOfPrice` reads), the first visit's attribution (the sales card, see
+ * `attributionOf`), the affiliate and analytics ids, and the ads pixel ids
+ * (`trackSubscription`). The body is not stripped of unknown fields (the
+ * global ValidationPipe has no whitelist), and spreading it whole let a
+ * request write any key the webhooks act on: `service`, which makes them drop
+ * the subscription, `organizationId`, which let the duplicate rule cancel
+ * another organization's subscriptions and move it onto this customer
+ * (`supersedeSubscriptions`), or `late_payment_invoice`, which counts as paid
+ * (`hasPaidInvoice`). The keys the server sets are written after these.
+ */
+const BODY_METADATA_KEYS = [
+  'billing',
+  'period',
+  'utm',
+  'utm_medium',
+  'utm_campaign',
+  'utm_content',
+  'utm_term',
+  'referrer',
+  'landing',
+  'dub',
+  'datafast_session_id',
+  'datafast_visitor_id',
+  'fbc',
+  'fbp',
+  'twclid',
+  'li_fat_id',
+] as const;
+const bodyMetadata = (body: BillingSubscribeDto) =>
+  pick(body, BODY_METADATA_KEYS);
 
 /**
  * Written on a trialing subscription cancelled before anything was charged,
@@ -225,6 +259,39 @@ const planChangeKind = (
   const perMonth = (price: Stripe.Price) =>
     (price.unit_amount || 0) / (price.recurring?.interval === 'year' ? 12 : 1);
   return perMonth(to.price) < perMonth(from.price) ? 'at_period_end' : 'upgrade';
+};
+
+/** Whether a plan change moves a monthly price onto a yearly one. */
+const switchesToYearly = (from: Stripe.Price, to: Stripe.Price) =>
+  from.recurring?.interval === 'month' && to.recurring?.interval === 'year';
+
+/**
+ * The `discounts` a monthly subscription is given when it moves onto a
+ * yearly price, or undefined when it keeps every one it has. A coupon
+ * counted in months comes off the whole year's invoice: the retention offer
+ * (half off for three months, monthly plans only, see `checkDiscount`) taken
+ * and then followed by a switch to yearly billed the entire year at half
+ * price, and an admin coupon or a one-off does the same. Only a coupon that
+ * never ends goes on with the plan, as when a late payment resubscribes
+ * (`resubscribeOnLatePayment`). Kept by discount id, so nothing starts its
+ * duration again; with none kept it is '', which Stripe reads as no discount
+ * (an empty list would inherit the customer's). One whose coupon was not
+ * expanded cannot be told apart, and goes.
+ */
+const discountsOnYearly = (subscription: Stripe.Subscription) => {
+  const all = subscription.discounts || [];
+  const kept = all
+    .filter(
+      (discount): discount is Stripe.Discount =>
+        typeof discount !== 'string' &&
+        typeof discount.source?.coupon === 'object' &&
+        discount.source.coupon?.duration === 'forever'
+    )
+    .map((discount) => ({ discount: discount.id }));
+  if (kept.length === all.length) {
+    return undefined;
+  }
+  return kept.length ? kept : ('' as const);
 };
 
 @PaymentProvider({ provider: STRIPE_PROVIDER })
@@ -610,11 +677,25 @@ export class StripeService extends PaymentProviderAbstract {
    * first second. Not `amount_paid` either, which is 0 on an invoice settled
    * from the customer's credit balance.
    *
+   * A subscription made to restore a renewal paid late
+   * (`resubscribeOnLatePayment`, stamped `late_payment_invoice`) has paid:
+   * that invoice, on the subscription it replaces. Its own first invoice is
+   * $0, so read by its invoices alone its first renewal that failed was taken
+   * for a trial's failed first charge, and the account was locked at once
+   * instead of getting the retries every paying customer gets. The stamp is
+   * only ever written by the server (see `BODY_METADATA_KEYS`).
+   *
    * `except` leaves one invoice out: whether it had paid before that one.
    */
-  private async hasPaidInvoice(subscriptionId: string, except?: string) {
+  private async hasPaidInvoice(
+    subscription: Pick<Stripe.Subscription, 'id' | 'metadata'>,
+    except?: string
+  ) {
+    if (subscription.metadata?.[LATE_PAYMENT_INVOICE]) {
+      return true;
+    }
     const invoices = await stripe.invoices.list({
-      subscription: subscriptionId,
+      subscription: subscription.id,
       status: 'paid',
       limit: 100,
     });
@@ -636,7 +717,7 @@ export class StripeService extends PaymentProviderAbstract {
     if (subscription.status !== 'past_due') {
       return true;
     }
-    return this.hasPaidInvoice(subscription.id);
+    return this.hasPaidInvoice(subscription);
   }
 
   private retrieveSubscription(id: string) {
@@ -657,6 +738,19 @@ export class StripeService extends PaymentProviderAbstract {
       subscription.items?.data?.[0]?.price,
       subscription.metadata
     );
+  }
+
+  /**
+   * What the subscription is priced at each period, in dollars, before tax
+   * and discounts: Stripe's own price, which is what the customer pays. The
+   * catalog can say otherwise for a subscription made before a price change.
+   * Null when the item carries no flat amount.
+   */
+  private planAmountOf(subscription?: Stripe.Subscription) {
+    const item = subscription?.items?.data?.[0];
+    return typeof item?.price?.unit_amount === 'number'
+      ? (item.price.unit_amount * (item.quantity || 1)) / 100
+      : null;
   }
 
   /**
@@ -1566,7 +1660,7 @@ export class StripeService extends PaymentProviderAbstract {
       !(
         statusBefore === 'past_due' &&
         (await this.hasPaidInvoice(
-          event.data.object.id,
+          event.data.object,
           typeof latestInvoice === 'string' ? latestInvoice : latestInvoice?.id
         ))
       )
@@ -2066,6 +2160,9 @@ export class StripeService extends PaymentProviderAbstract {
         await stripe.subscriptions.list({
           customer,
           status: 'all',
+          // The coupons, to tell which discounts a switch to yearly keeps
+          // (`discountsOnYearly`).
+          expand: ['data.discounts.source.coupon'],
         })
       ).data.filter((f) => f.status === 'active' || f.status === 'trialing'),
     };
@@ -2093,10 +2190,18 @@ export class StripeService extends PaymentProviderAbstract {
         };
       }
 
+      // A switch to yearly ends a monthly-only discount before the year is
+      // charged (see `subscribe`), so the preview leaves it out as well:
+      // shown at half price, the year was billed in full.
+      const yearly =
+        current && item && switchesToYearly(item.price, findPrice!)
+          ? discountsOnYearly(current)
+          : undefined;
       const price = await stripe.invoices.createPreview({
         customer,
         subscription: current?.id,
         automatic_tax: { enabled: true },
+        ...(yearly !== undefined ? { discounts: yearly } : {}),
         subscription_details: {
           // The same behaviour as the upgrade itself (the
           // `subscriptions.update` further down), so the "Pay Today" figure on
@@ -2118,10 +2223,16 @@ export class StripeService extends PaymentProviderAbstract {
     } catch (err) {
       // Kept, so a Stripe outage cannot take the Billing screen down with it —
       // but it is no longer hiding a permanent failure.
+      //
+      // No price, not 0: the plan card read 0 as "(Pay Today $0)", and the
+      // upgrade then charged the full amount. The preview can fail where the
+      // upgrade goes through: a customer with no tax location fails the
+      // `automatic_tax` above, and `subscribe` upgrades them without it. The
+      // card shows no figure for anything but a number.
       Logger.error(
         `[stripe] proration preview failed: ${(err as Error)?.message ?? err}`
       );
-      return { price: 0 };
+      return { price: null };
     }
   }
 
@@ -2550,10 +2661,11 @@ export class StripeService extends PaymentProviderAbstract {
       subscription_data: {
         ...(allowTrial ? { trial_period_days: 7 } : {}),
         metadata: {
+          // Only the fields meant for it (`BODY_METADATA_KEYS`), then the
+          // server's: not the withdrawal flag an app loaded before the box
+          // was removed still sends, nor anything else a request adds.
+          ...bodyMetadata(body),
           service: SUBSCRIPTION_SERVICE_TAG,
-          // An app loaded before the withdrawal box was removed still sends
-          // it, and the body is not stripped of unknown fields.
-          ...omit(body, 'withdrawalWaiver'),
           userId,
           uniqueId,
           ud,
@@ -2636,10 +2748,11 @@ export class StripeService extends PaymentProviderAbstract {
       subscription_data: {
         ...(allowTrial ? { trial_period_days: 7 } : {}),
         metadata: {
+          // Only the fields meant for it (`BODY_METADATA_KEYS`), then the
+          // server's: not the withdrawal flag an app loaded before the box
+          // was removed still sends, nor anything else a request adds.
+          ...bodyMetadata(body),
           service: SUBSCRIPTION_SERVICE_TAG,
-          // An app loaded before the withdrawal box was removed still sends
-          // it, and the body is not stripped of unknown fields.
-          ...omit(body, 'withdrawalWaiver'),
           userId,
           uniqueId,
           ud,
@@ -2803,6 +2916,19 @@ export class StripeService extends PaymentProviderAbstract {
    * organization with no Stripe customer, like a founding member's local row,
    * or a subscription set to end: it will not charge again, whatever the
    * local `cancelAt` says.
+   *
+   * It also says what the plan costs as Stripe has it, because that, and not
+   * the catalog, is what the customer pays. A catalog price changed in place
+   * leaves every subscription made before the change on the old Stripe price
+   * (PRO yearly went 470 -> 396 that way), and the screens that read the
+   * catalog then quoted a price nobody was charged. `amount` is the plan's own
+   * price each period, before tax and discounts, so it compares with the
+   * catalog; `nextCharge` is what the next invoice will take, with VAT and
+   * any coupon, less any balance the customer has with Stripe, which is what
+   * "your first payment" really is. A preview Stripe refuses (no tax
+   * location yet) is null, never a guess. `tier` and `period` say which plan
+   * these are for: right after a plan change the screen may still hold the
+   * old answer, and must not show it on the new plan.
    */
   override async getRenewalDate(organizationId: string) {
     const customer = await this.getCustomerByOrganizationId(organizationId);
@@ -2814,15 +2940,36 @@ export class StripeService extends PaymentProviderAbstract {
       subscription.cancel_at_period_end ||
       subscription.cancel_at
     ) {
-      return { renewsAt: null, trialing: false };
+      return {
+        renewsAt: null,
+        trialing: false,
+        amount: null,
+        nextCharge: null,
+        tier: null,
+        period: null,
+      };
     }
     const trialing = subscription.status === 'trialing';
+    const item = subscription.items.data[0];
+    let nextCharge: number | null = null;
+    try {
+      const preview = await stripe.invoices.createPreview({
+        customer: customer!,
+        subscription: subscription.id,
+      });
+      nextCharge = preview.amount_due / 100;
+    } catch (err) {
+      /* no preview: the screens fall back to the plan's own price */
+    }
+    const { billing, period } = this.tierOfSubscription(subscription);
     return {
       renewsAt:
-        (trialing
-          ? subscription.trial_end
-          : subscription.items.data[0]?.current_period_end) || null,
+        (trialing ? subscription.trial_end : item?.current_period_end) || null,
       trialing,
+      amount: this.planAmountOf(subscription),
+      nextCharge,
+      tier: billing || null,
+      period: period || null,
     };
   }
 
@@ -2873,7 +3020,7 @@ export class StripeService extends PaymentProviderAbstract {
 
     if (!list.length) {
       for (const unpaid of all.filter((f) => f.status === 'past_due')) {
-        if (await this.hasPaidInvoice(unpaid.id)) {
+        if (await this.hasPaidInvoice(unpaid)) {
           continue;
         }
         const open = await this.getRequiredActionFromSubscription(unpaid.id);
@@ -3407,18 +3554,21 @@ export class StripeService extends PaymentProviderAbstract {
         await stripe.subscriptions.list({
           customer,
           status: 'all',
+          // The coupons, to tell which discounts a switch to yearly keeps
+          // (`discountsOnYearly`).
+          expand: ['data.discounts.source.coupon'],
         })
       ).data.filter((f) => f.status === 'active' || f.status === 'trialing'),
     };
 
     const metadata = {
+      // Only the fields meant for it (`BODY_METADATA_KEYS`), then the server's.
+      // So neither the withdrawal flag an app loaded before the box was
+      // removed still sends, nor a credits schedule or price list, nor a blank
+      // one to remove them: a plan change keeps the ones the subscription has
+      // (see `MONTHLY_CREDITS` and `credit_pricing`).
+      ...bodyMetadata(body),
       service: SUBSCRIPTION_SERVICE_TAG,
-      // An app loaded before the withdrawal box was removed still sends it,
-      // and the body is not stripped of unknown fields. Nor is a body allowed
-      // to write the credits schedule or the price list, or blank them to
-      // remove them: a plan change keeps the ones the subscription has (see
-      // `MONTHLY_CREDITS` and `credit_pricing`).
-      ...omit(body, 'withdrawalWaiver', 'credits_schedule', 'credit_pricing'),
       userId,
       id,
       // Both webhook handlers read `metadata.uniqueId`. This wrote `id` and
@@ -3430,6 +3580,10 @@ export class StripeService extends PaymentProviderAbstract {
       ud: uniqueId,
     };
 
+    // A cancellation lifted for a downgrade at renewal, and the schedule made
+    // for it, until the schedule is in place (see the catch at the end).
+    let cancelLifted: string | undefined;
+    let scheduleMade: string | undefined;
     try {
       const current = currentUserSubscription.data[0];
       const item = current.items.data[0];
@@ -3449,16 +3603,28 @@ export class StripeService extends PaymentProviderAbstract {
           ? current.schedule
           : current.schedule?.id;
 
-      // Choosing a plan means keeping one: a pending cancellation is lifted
-      // first, and on its own, because a schedule cannot be created from a
-      // subscription set to cancel and a pending update cannot carry it.
-      if (current.cancel_at_period_end) {
-        await stripe.subscriptions.update(current.id, {
-          cancel_at_period_end: false,
-        });
-      }
+      // A switch from monthly to yearly keeps only the discounts that never
+      // end (`discountsOnYearly`); any other change keeps them all.
+      const yearly = switchesToYearly(item.price, findPrice!)
+        ? discountsOnYearly(current)
+        : undefined;
 
+      // Choosing a plan means keeping one, so a pending cancellation is
+      // lifted, but only by a change that goes through. It used to be lifted
+      // first for every change, so a customer who had cancelled and then
+      // asked for an upgrade the card declined was told it failed, and found
+      // the old plan renewing after all.
+      const cancelling = current.cancel_at_period_end;
       if (change === 'at_period_end') {
+        // A schedule cannot be created from a subscription set to cancel, so
+        // here it is lifted first, on its own, and set again by the catch
+        // below should the schedule fail.
+        if (cancelling) {
+          await stripe.subscriptions.update(current.id, {
+            cancel_at_period_end: false,
+          });
+          cancelLifted = current.id;
+        }
         // A downgrade, or yearly to monthly: the paid period runs out on the
         // plan that was paid for and the new price starts at renewal. Applied
         // at once it used to leave the unused time as account credit, which a
@@ -3468,7 +3634,13 @@ export class StripeService extends PaymentProviderAbstract {
           : await stripe.subscriptionSchedules.create({
               from_subscription: current.id,
             });
-        // A running discount (the retention offer) carries over to both.
+        if (!scheduleId) {
+          scheduleMade = schedule.id;
+        }
+        // A running discount (the retention offer) carries over to both
+        // phases, except that a yearly price keeps only the ones that never
+        // end: the offer is for monthly plans, and on a yearly invoice it
+        // would come off the whole year.
         const discounts = (current.discounts || []).map((discount) => ({
           discount: typeof discount === 'string' ? discount : discount.id,
         }));
@@ -3487,7 +3659,7 @@ export class StripeService extends PaymentProviderAbstract {
               items: [{ price: findPrice!.id, quantity: 1 }],
               proration_behavior: 'none',
               automatic_tax: { enabled: true },
-              discounts,
+              discounts: yearly ?? discounts,
               // Carried as it is, in case the phase sets the metadata whole.
               metadata: {
                 ...metadata,
@@ -3529,6 +3701,17 @@ export class StripeService extends PaymentProviderAbstract {
         }
       }
 
+      // A switch to yearly ends the discounts it does not keep first, on its
+      // own, like automatic tax above: the year is billed the moment the
+      // price changes (at once, or when a trial ends) with whatever discount
+      // the subscription still holds. Should the year's invoice then be
+      // declined, the month runs on without them: put back, a repeating
+      // coupon would start its whole duration again. A failure here stops
+      // the change rather than bill the year at a monthly discount.
+      if (yearly !== undefined) {
+        await stripe.subscriptions.update(current.id, { discounts: yearly });
+      }
+
       // An upgrade is applied only once it is paid. With the default
       // `allow_incomplete` Stripe switched the price even when the upgrade
       // invoice was declined, and the higher tier was granted for the whole
@@ -3541,11 +3724,17 @@ export class StripeService extends PaymentProviderAbstract {
               payment_behavior: 'pending_if_incomplete' as const,
               proration_behavior: 'always_invoice' as const,
             }
-          : { proration_behavior: 'none' as const }),
+          : {
+              proration_behavior: 'none' as const,
+              // A change in a trial applies at once, so it lifts a pending
+              // cancellation with it.
+              ...(cancelling ? { cancel_at_period_end: false } : {}),
+            }),
         items: [{ id: item.id, price: findPrice!.id, quantity: 1 }],
         expand: ['latest_invoice'],
       });
 
+      // Not paid: nothing has changed, a pending cancellation included.
       if (updated.pending_update) {
         const invoice = updated.latest_invoice as Stripe.Invoice | null;
         return {
@@ -3556,22 +3745,46 @@ export class StripeService extends PaymentProviderAbstract {
       }
 
       // Bookkeeping after the change: the webhook grants from the price, so a
-      // failure here must not report a paid upgrade as a failed one.
+      // failure here must not report a paid upgrade as a failed one. A paid
+      // upgrade lifts a pending cancellation here, now that it went through.
+      const liftsCancel = change === 'upgrade' && cancelling;
       try {
         await stripe.subscriptions.update(current.id, {
           automatic_tax: { enabled: true },
+          ...(liftsCancel ? { cancel_at_period_end: false } : {}),
           metadata,
         });
       } catch (err) {
         Logger.warn(
-          `[stripe] plan change on ${current.id} applied, metadata not written: ${
-            (err as Error)?.message || err
-          }`
+          `[stripe] plan change on ${current.id} applied, metadata${
+            liftsCancel ? ' and the lifted cancellation' : ''
+          } not written: ${(err as Error)?.message || err}`
         );
       }
 
       return { id };
     } catch (err) {
+      // A cancellation lifted for a schedule that then failed is set again:
+      // the customer who had cancelled is told the change did not go through,
+      // and must not find the plan renewing as well. Stripe refuses to change
+      // the cancellation of a subscription a schedule manages, so one made on
+      // the way, still as it was created, is released first.
+      if (cancelLifted) {
+        try {
+          if (scheduleMade) {
+            await stripe.subscriptionSchedules.release(scheduleMade);
+          }
+          await stripe.subscriptions.update(cancelLifted, {
+            cancel_at_period_end: true,
+          });
+        } catch (restoreErr) {
+          Logger.error(
+            `[stripe] plan change on ${cancelLifted} failed, and its cancellation could not be set again: it renews unless cancelled. ${
+              (restoreErr as Error)?.message || restoreErr
+            }`
+          );
+        }
+      }
       const { url } = await this.createBillingPortalLink(customer);
       return {
         portal: url,
@@ -3580,6 +3793,10 @@ export class StripeService extends PaymentProviderAbstract {
   }
 
   async paymentSucceeded(event: Stripe.InvoicePaymentSucceededEvent) {
+    // Before the early return below: a founding fee's invoice has no
+    // subscription.
+    await this.recordFoundingFeePaid(event.data.object);
+
     // get subscription from payment
     const subscriptionId =
       event.data.object.parent?.subscription_details?.subscription;
@@ -4051,14 +4268,19 @@ export class StripeService extends PaymentProviderAbstract {
     //
     // The first charge after a trial is told apart: that account is locked
     // right away (see `updateSubscription`), so "nothing is cancelled yet"
-    // would be the wrong thing to say.
-    const subscriptionId =
-      event.data.object.parent?.subscription_details?.subscription;
+    // would be the wrong thing to say. The invoice carries the subscription's
+    // metadata, which tells one made for a late payment (`hasPaidInvoice`).
+    const subscriptionDetails = event.data.object.parent?.subscription_details;
+    const subscriptionId = subscriptionDetails?.subscription;
     const firstCharge =
       !!subscriptionId &&
-      !(await this.hasPaidInvoice(
-        typeof subscriptionId === 'string' ? subscriptionId : subscriptionId.id
-      ));
+      !(await this.hasPaidInvoice({
+        id:
+          typeof subscriptionId === 'string'
+            ? subscriptionId
+            : subscriptionId.id,
+        metadata: subscriptionDetails?.metadata ?? {},
+      }));
 
     await this._notificationService.inAppNotification(
       org.id,
@@ -4824,9 +5046,11 @@ export class StripeService extends PaymentProviderAbstract {
    * `billingReconcileWorkflowV1`; the same revoke as a `deleted` event.
    *
    * Only a customer Stripe has sold a subscription to is judged: a plan an
-   * admin granted (`/add-subscription`) is a `stripe` row with no Stripe
-   * subscription behind it at all, and must not be taken away here. One
-   * customer failing to load does not stop the rest.
+   * admin granted (`/add-subscription`) has no Stripe subscription behind it
+   * at all, and must not be taken away here. One granted now is a `manual`
+   * row and is not listed; one granted before is a `stripe` row on an
+   * organization whose `paymentId` is the admin's user id, not a customer.
+   * One customer failing to load does not stop the rest.
    */
   async reconcileSubscriptions() {
     const result = { checked: 0, revoked: 0, failed: 0 };
@@ -5186,7 +5410,13 @@ export class StripeService extends PaymentProviderAbstract {
     const priceData = subscription
       ? pricing[subscription.subscriptionTier]
       : undefined;
-    const monthlyPrice = priceData?.month_price || 0;
+    // The ceiling for an amount-off coupon, which only a monthly plan takes:
+    // what Stripe charges it, like `planPrice` below.
+    const monthlyPrice =
+      (subscription?.period === 'MONTHLY'
+        ? this.planAmountOf(stripeSubscription)
+        : null) ??
+      (priceData?.month_price || 0);
 
     let nextPayment: number | null = null;
     if (stripeSubscription) {
@@ -5206,10 +5436,13 @@ export class StripeService extends PaymentProviderAbstract {
       period: subscription?.period || null,
       isLifetime: !!subscription?.isLifetime,
       monthlyPrice,
+      // Stripe's price for the subscription when there is one, the catalog's
+      // otherwise (a manual grant): see `planAmountOf`.
       planPrice:
-        subscription?.period === 'YEARLY'
+        this.planAmountOf(stripeSubscription) ??
+        (subscription?.period === 'YEARLY'
           ? priceData?.year_price || 0
-          : monthlyPrice,
+          : monthlyPrice),
       nextPayment,
       coupons,
       supported:
@@ -5763,6 +5996,49 @@ export class StripeService extends PaymentProviderAbstract {
     }
 
     return invoice;
+  }
+
+  /**
+   * A founding fee, or the retention offer's half of it, paid on Stripe's
+   * hosted invoice page instead of by the charge that opened the invoice: a
+   * declined charge leaves it open, and the customer can pay it there. The
+   * fee counts as paid only by the code the charge writes when it sees the
+   * invoice paid (`lifetime-charge:`, see `isFoundingFeeUnpaid`), and this
+   * invoice has no subscription, so `paymentSucceeded` stopped before it.
+   * The fee stayed owed, and the hourly settle charged the card again
+   * (`captureFoundingLifetimeIfDue` opens a new invoice once the open one is
+   * gone). The same codes are written here, once each: the charge path, and
+   * a redelivered event, look for them first. Like every handler of an
+   * untagged event (see `processWebhook`), only for the organization that
+   * holds the invoice's customer, and the one the invoice was opened for.
+   */
+  private async recordFoundingFeePaid(invoice: Stripe.Invoice) {
+    const organizationId = invoice.metadata?.organizationId;
+    const customer = invoice.customer as string | null;
+    if (
+      invoice.metadata?.lifetime_charge !== '1' ||
+      invoice.metadata?.service !== SUBSCRIPTION_SERVICE_TAG ||
+      !organizationId ||
+      !customer ||
+      invoice.status !== 'paid'
+    ) {
+      return;
+    }
+    const org = await this._organizationService.getOrgByCustomerId(customer);
+    if (org?.id !== organizationId) {
+      return;
+    }
+    const codes = [
+      `lifetime-charge:${invoice.id}`,
+      ...(invoice.metadata.lifetime_retention === '1'
+        ? [`lifetime-retention:${invoice.id}`]
+        : []),
+    ];
+    for (const code of codes) {
+      if (!(await this._subscriptionService.getCode(code))) {
+        await this._subscriptionService.createUsedCode(organizationId, code);
+      }
+    }
   }
 
   async captureFoundingLifetimeIfDue(

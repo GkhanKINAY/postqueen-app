@@ -21,6 +21,7 @@ import { Organization } from '@gitroom/nestjs-libraries/database/prisma/generate
 import dayjs from 'dayjs';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { isBillingEnabled } from '@gitroom/helpers/utils/billing.enabled';
+import { MANUAL_PROVIDER } from '@gitroom/nestjs-libraries/services/payment/payment.providers';
 
 @Injectable()
 export class SubscriptionService {
@@ -404,6 +405,28 @@ export class SubscriptionService {
         'trial',
       ])
     ).some((grant) => !!grant.periodEnd && grant.periodEnd > now);
+  }
+
+  /**
+   * What the plan's credits in force were granted for, by the newest grant:
+   * 'YEARLY' for a whole year at once, 'MONTHLY' for a month (a monthly plan,
+   * and a yearly one stamped to get its credits a month at a time, as every
+   * one sold now is), null without any. The Billing page says "each year"
+   * only for the first: a month's credits end with the month, so they never
+   * add up to a year's.
+   */
+  async planCreditsPeriod(
+    organizationId: string
+  ): Promise<'MONTHLY' | 'YEARLY' | null> {
+    const [plan] = await this._creditsService.currentGrants(organizationId, [
+      'plan',
+    ]);
+    if (!plan?.periodStart || !plan.periodEnd) {
+      return null;
+    }
+    return dayjs(plan.periodEnd).diff(plan.periodStart, 'month') > 1
+      ? 'YEARLY'
+      : 'MONTHLY';
   }
 
   getCreditGrantTargets() {
@@ -977,24 +1000,31 @@ export class SubscriptionService {
     };
   }
 
-  async addSubscription(
-    orgId: string,
-    userId: string,
-    subscription: any,
-    provider: string
-  ) {
-    await this._subscriptionRepository.setCustomerId(orgId, userId);
-    return this.createOrUpdateSubscription(
-      provider,
+  /**
+   * A plan a super admin gives an organization (`/billing/add-subscription`).
+   *
+   * A `manual` row (`MANUAL_PROVIDER`): no provider sells it, so it gets its
+   * credits from the daily pass a month at a time, and no Stripe flow (a
+   * webhook, the nightly reconcile, a checkout) acts on it. It used to be a
+   * row of the default web provider, `stripe`, found by pointing the
+   * organization's `paymentId` at the admin's user id: that cut the
+   * organization off from its Stripe customer, and left a Stripe plan with
+   * no customer behind it. Written by organization now, with `paymentId`
+   * left as it is. Like a store plan (`createOrUpdateSubscriptionByOrg`), it
+   * does not replace a founding membership or a plan another provider owns:
+   * a customer would go on paying for the one it replaced. That includes a
+   * grant made before, which is a `stripe` row until it is moved.
+   */
+  addSubscription(orgId: string, subscription: any) {
+    return this.createOrUpdateSubscriptionByOrg(
       false,
+      orgId,
+      MANUAL_PROVIDER,
       makeId(5),
-      userId,
       pricing[subscription].channel!,
       subscription,
       'MONTHLY',
-      null,
-      undefined,
-      orgId
+      null
     );
   }
 }

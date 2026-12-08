@@ -414,6 +414,27 @@ describe('A yearly plan a month at a time', () => {
     assert.equal(inForce().length, 2);
   });
 
+  it("tells the Billing page whether the plan's credits came as a year or as a month", async () => {
+    const s = service();
+    assert.equal(await s.planCreditsPeriod('org'), null);
+    // a yearly plan a month at a time, its longest month included
+    await s.grantPlanPeriod('org', monthOf(s, 'PRO', 'in_1'));
+    assert.equal(await s.planCreditsPeriod('org'), 'MONTHLY');
+    at('2027-03-05T00:00:00Z');
+    await s.grantPlanPeriod('org', monthOf(s, 'PRO', 'period:sub_1:b'));
+    assert.deepEqual(grants[1].periodStart, new Date('2027-02-28T12:00:00Z'));
+    assert.equal(await s.planCreditsPeriod('org'), 'MONTHLY');
+    // a year at once, and the upgrade topped up on it
+    grants = [];
+    at('2027-01-31T12:01:00Z');
+    await s.grantPlanPeriod('org', { creditPricing: 'legacy', tier: 'CREATOR', period: 'YEARLY', ...YEAR, ref: 'in_y' });
+    assert.equal(await s.planCreditsPeriod('org'), 'YEARLY');
+    at('2027-07-31T12:00:00Z');
+    await s.grantPlanPeriod('org', monthOf(s, 'PRO', 'in_y2'));
+    assert.equal(grants.length, 2);
+    assert.equal(await s.planCreditsPeriod('org'), 'YEARLY');
+  });
+
   it('replaces a trial with the first month when it converts', async () => {
     const s = service();
     at('2027-01-25T12:00:00Z');
@@ -596,6 +617,67 @@ describe('The daily pass', () => {
     const off = await run([{ organizationId: 'a', provider: 'stripe' }]);
     assert.deepEqual(off.calls, []);
     assert.equal(off.result.checked, 0);
+  });
+});
+
+describe('An admin grant', () => {
+  // The organization's plan row, and every write, faked. The repository has
+  // nothing that sets `paymentId`: a call to it would throw.
+  let row: { provider: string; isLifetime: boolean } | null;
+  let written: any[][];
+  const grant = (tier: string) =>
+    new SubscriptionService(
+      {
+        getSubscriptionByOrgId: async () => row,
+        createOrUpdateSubscription: async (...args: any[]) => {
+          written.push(args);
+          return { organizationId: args[9].id };
+        },
+      } as any,
+      {
+        getIntegrationsList: async () => [],
+        enableAutoDisabledIntegrations: async () => undefined,
+        restoreAutoDisabledAutoposts: async () => undefined,
+      } as any,
+      { disableOrEnableNonSuperAdminUsers: async () => undefined } as any,
+      credits as any
+    ).addSubscription('org', tier);
+  beforeEach(() => {
+    row = null;
+    written = [];
+  });
+
+  it('is a manual plan written by organization, with the Stripe customer left alone', async () => {
+    assert.deepEqual(await grant('ULTIMATE'), { organizationId: 'org' });
+    assert.equal(written.length, 1);
+    const [provider, isTrailing, , customerId, ...rest] = written[0];
+    assert.equal(provider, 'manual');
+    assert.equal(isTrailing, false);
+    // No customer: the row is found by the organization, the last argument.
+    assert.equal(customerId, '');
+    assert.deepEqual(rest, [
+      pricing.ULTIMATE.channel,
+      'ULTIMATE',
+      'MONTHLY',
+      null,
+      undefined,
+      { id: 'org' },
+    ]);
+  });
+
+  it('replaces an earlier grant, and nothing a provider bills or a founding membership', async () => {
+    row = { provider: 'manual', isLifetime: false };
+    assert.deepEqual(await grant('PRO'), { organizationId: 'org' });
+
+    for (const held of [
+      { provider: 'stripe', isLifetime: false },
+      { provider: 'revenuecat', isLifetime: false },
+      { provider: 'stripe', isLifetime: true },
+    ]) {
+      row = held;
+      assert.deepEqual(await grant('ULTIMATE'), {});
+    }
+    assert.equal(written.length, 1);
   });
 });
 

@@ -35,8 +35,9 @@ export class BillingSubscribeDto {
   @IsIn(SELLABLE_TIERS)
   billing: PaidTier;
 
-  // The buyer's first visit, from UtmSaver. Everything in the body lands in
-  // the subscription's metadata, where the sales channel's card reads it.
+  // The buyer's first visit, from UtmSaver. These fields, and the others
+  // `BODY_METADATA_KEYS` in stripe.service.ts names, land in the
+  // subscription's metadata, where the sales channel's card reads them.
   // `utm` is utm_source (or `?utm=` / `?ref=`). Capped well under Stripe's 500
   // character limit for a metadata value, which would refuse the checkout.
   // Cut rather than refused: a longer `utm` was accepted before.
