@@ -34,7 +34,10 @@ import {
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { IntegrationTimeDto } from '@gitroom/nestjs-libraries/dtos/integrations/integration.time.dto';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
-import { PlugDto } from '@gitroom/nestjs-libraries/dtos/plugs/plug.dto';
+import {
+  MAX_PLUG_FIELD_LENGTH,
+  PlugDto,
+} from '@gitroom/nestjs-libraries/dtos/plugs/plug.dto';
 import { difference, uniq } from 'lodash';
 import utc from 'dayjs/plugin/utc';
 import { AutopostRepository } from '@gitroom/nestjs-libraries/database/prisma/autopost/autopost.repository';
@@ -1926,9 +1929,15 @@ export class IntegrationService implements OnModuleInit {
     const integration = this._integrationManager.getSocialIntegration(
       getPlugById.integration.providerIdentifier
     );
+    // Cut to what a field may be saved with: a plug saved before that cap
+    // runs with its text cut, not refused. The text is plain (the plug form
+    // is a textarea), and each network converts it the way it posts it.
     const fields = JSON.parse(getPlugById.data).reduce(
       (all: any, current: any) => {
-        all[current.name] = current.value;
+        all[current.name] =
+          typeof current.value === 'string'
+            ? current.value.slice(0, MAX_PLUG_FIELD_LENGTH)
+            : current.value;
         return all;
       },
       {}
