@@ -42,6 +42,7 @@ import { useToaster } from '@gitroom/react/toaster/toaster';
 import { NoChannelsArt } from '@gitroom/frontend/components/ui/no-channels-art';
 import { Skeleton } from '@gitroom/react/ui/skeleton';
 import { fromUtc } from '@gitroom/frontend/components/layout/set.timezone';
+import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validation';
 
 /**
  * The posts panel — the design's permanent column beside the calendar.
@@ -508,7 +509,10 @@ const QueueCard: FC<{
         </span>
       </div>
       <div className="min-w-0 w-full break-words line-clamp-2 text-[13px] leading-[1.5] text-pqText">
-        {(post.content || '').replace(/<[^>]*>/g, ' ').trim()}
+        {/* The calendar cards' text: parsed, entities decoded once, shown as
+            text. A tag pattern left "&amp;" as typed and cut an image's alt
+            at its first ">". */}
+        {stripHtmlValidation('none', post.content || '', false, true, false).trim()}
       </div>
       {!!post.tags?.length && (
         <div className="mt-[7px] flex flex-wrap gap-[5px]">

@@ -427,6 +427,20 @@ describe("stripHtmlValidation 'none' preview text", () => {
     );
   });
 
+  it('shows the posts panel the text, where a tag pattern showed entities', () => {
+    // An alt with ">" in it ended the tag early for /<[^>]*>/, which left
+    // '">' in the text, and every entity was shown as written.
+    const stored =
+      '<p>Tom &amp; Jerry &lt;3</p><p><img src="https://x.test/a.png" alt="a &gt; b">after</p>';
+    assert.equal(stored.replace(/<[^>]*>/g, ' ').trim().includes('&amp;'), true);
+    assert.equal(preview(stored), 'Tom & Jerry <3\nafter');
+    // Text that looks like a tag is shown as text, not markup.
+    assert.equal(
+      preview('<p>&lt;img src=x onerror=alert(1)&gt;</p>'),
+      '<img src=x onerror=alert(1)>'
+    );
+  });
+
   it('leaves the joined text of a caller that does not ask for it alone', () => {
     // An X article's fallback block and an email's excerpt read 'none'
     // without the flag; what they get is unchanged.
@@ -471,6 +485,7 @@ describe("stripHtmlValidation 'none' preview text", () => {
     assert.deepEqual(callers, {
       // what people read: a paragraph per line
       'apps/frontend/src/components/launches/calendar.tsx': { all: 2, preview: 2 },
+      'apps/frontend/src/components/launches/posts.panel.tsx': { all: 1, preview: 1 },
       'apps/frontend/src/components/agents/agent.draft.card.tsx': { all: 1, preview: 1 },
       'apps/frontend/src/app/(app)/(preview)/p/[id]/page.tsx': { all: 1, preview: 1 },
       'apps/frontend/src/components/settings/signatures.component.tsx': { all: 2, preview: 2 },
