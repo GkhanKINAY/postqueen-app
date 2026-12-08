@@ -5,7 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import striptags from 'striptags';
 import ts from 'typescript';
+import dayjs from 'dayjs';
 import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validation';
+import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 
 // The provider imports `mime`, which the root tsconfig maps to its .d.ts, so
 // it cannot be loaded under tsx; the rules are read from the source instead.
@@ -232,5 +234,165 @@ describe('Telegram refusals', () => {
       handleErrors,
       /if \(code === 400\) \{[\s\S]*type: 'bad-body',[\s\S]*By link it accepts photos up to 5 MB and other files up to 20 MB\./
     );
+  });
+});
+
+// The whole provider, run from its source like the helpers above, with
+// Redis and the Bot API replaced: what connecting reads and writes.
+const connectingProvider = (updates: any[]) => {
+  const redis = new Map<string, string>();
+  const chatsRead: string[] = [];
+  const bot = {
+    getUpdates: async () => updates,
+    getMe: async () => ({ id: 1 }),
+    getChatMember: async () => ({ status: 'member' }),
+    sendMessage: async () => ({ message_id: 9 }),
+    deleteMessage: async () => true,
+    getFileLink: async () => '',
+    getChat: async (id: string) => {
+      chatsRead.push(String(id));
+      return { id: Number(id), title: `Chat ${id}` };
+    },
+  };
+  const stubs: Record<string, unknown> = {
+    '@gitroom/nestjs-libraries/services/make.is': { makeId },
+    dayjs,
+    '@gitroom/nestjs-libraries/integrations/social.abstract': {
+      SocialAbstract: class {},
+      BadBody: class extends Error {},
+      Disconnect: class extends Error {},
+    },
+    mime: { getType: () => null },
+    'node-telegram-bot-api': function TelegramBot() {
+      return bot;
+    },
+    striptags,
+    '@gitroom/nestjs-libraries/redis/redis.service': {
+      ioRedis: {
+        get: async (key: string) => redis.get(key) ?? null,
+        set: async (key: string, value: string) => {
+          redis.set(key, value);
+          return 'OK';
+        },
+        del: async (key: string) => Number(redis.delete(key)),
+      },
+    },
+  };
+  const module = { exports: {} as any };
+  runInNewContext(
+    ts.transpileModule(provider, {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2022,
+        esModuleInterop: true,
+      },
+    }).outputText,
+    {
+      module,
+      exports: module.exports,
+      process: { env: {} },
+      setTimeout: () => undefined,
+      console: { log: () => undefined },
+      require: (name: string) => {
+        if (!(name in stubs)) {
+          throw new Error(`unexpected import ${name}`);
+        }
+        return stubs[name];
+      },
+    }
+  );
+  return { telegram: new module.exports.TelegramProvider(), redis, chatsRead };
+};
+
+// What the connect screen does: start a login, post `/connect <word>` in a
+// chat, poll until the chat is found, then send its id back with the state.
+// The id sent back is what the connect screen says, so it is not trusted.
+describe('Telegram connecting', () => {
+  const connectMessage = (chatId: number, word: string) => ({
+    update_id: 7,
+    message: { message_id: 3, chat: { id: chatId }, text: `/connect ${word}` },
+  });
+
+  it('makes the connect word on the server, as the code verifier', async () => {
+    const { telegram } = connectingProvider([]);
+    const { url, codeVerifier, state } = await telegram.generateAuthUrl();
+    const [word, urlState] = url.split('||');
+    assert.equal(word, codeVerifier);
+    assert.equal(urlState, state);
+    assert.match(word, /^[A-Za-z0-9]{10}$/);
+    assert.notEqual(word, (await telegram.generateAuthUrl()).codeVerifier);
+  });
+
+  it('connects the chat that posted the word, whatever id comes back', async () => {
+    const holder: any[] = [];
+    const { telegram, chatsRead } = connectingProvider(holder);
+    const { codeVerifier: word } = await telegram.generateAuthUrl();
+    holder.push(connectMessage(-100123, word));
+    assert.equal((await telegram.getBotId({ word })).chatId, -100123);
+
+    const connected = await telegram.authenticate({
+      code: '-100999',
+      codeVerifier: word,
+    });
+    assert.equal(connected.accessToken, '-100123');
+    assert.deepEqual(chatsRead, ['-100123']);
+    // the pairing is spent on use
+    assert.equal(
+      await telegram.authenticate({ code: '-100123', codeVerifier: word }),
+      'No chat found'
+    );
+  });
+
+  it('connects no chat that was not paired with the login', async () => {
+    const holder: any[] = [];
+    const { telegram, chatsRead } = connectingProvider(holder);
+    const { codeVerifier: word } = await telegram.generateAuthUrl();
+    const { codeVerifier: otherWord } = await telegram.generateAuthUrl();
+    // nothing posted yet: a chat id alone connects nothing
+    assert.equal(
+      await telegram.authenticate({ code: '-100123', codeVerifier: word }),
+      'No chat found'
+    );
+    // a chat paired with another login's word does not connect this one
+    holder.push(connectMessage(-100555, otherWord));
+    await telegram.getBotId({ word: otherWord });
+    assert.equal(
+      await telegram.authenticate({ code: '-100555', codeVerifier: word }),
+      'No chat found'
+    );
+    assert.deepEqual(chatsRead, []);
+  });
+
+  it('pairs a chat another poll recorded first', async () => {
+    const holder: any[] = [];
+    const { telegram, redis } = connectingProvider(holder);
+    const { codeVerifier: word } = await telegram.generateAuthUrl();
+    const { codeVerifier: otherWord } = await telegram.generateAuthUrl();
+    holder.push(connectMessage(-100123, word));
+    // another login's poll reads the update and records it under the word
+    await telegram.getBotId({ word: otherWord });
+    assert.ok(redis.has(`telegram:connect:${word}`));
+    holder.length = 0;
+    assert.equal((await telegram.getBotId({ word })).chatId, -100123);
+    assert.equal(
+      (await telegram.authenticate({ code: '', codeVerifier: word })).accessToken,
+      '-100123'
+    );
+  });
+
+  it('shows the server word on the connect screen and sends the state back', () => {
+    const screen = readFileSync(
+      fileURLToPath(
+        new URL(
+          '../../../../../apps/frontend/src/components/launches/web3/providers/telegram.provider.tsx',
+          import.meta.url
+        )
+      ),
+      'utf8'
+    );
+    assert.match(screen, /const \[pairWord, state\] = nonce\.split\('\|\|'\);/);
+    assert.match(screen, /const word = useRef\(pairWord\);/);
+    assert.match(screen, /onComplete\(data\.chatId, state\);/);
+    assert.doesNotMatch(screen, /makeId/);
   });
 });
