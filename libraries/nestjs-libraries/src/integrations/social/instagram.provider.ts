@@ -30,6 +30,51 @@ import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 // likes, comments metric for this media product type") and has a set of its own.
 const INSTAGRAM_POST_METRICS = 'views,reach,saved,likes,comments,shares';
 const INSTAGRAM_STORY_METRICS = 'views,reach,shares,replies,total_interactions';
+// The newer metrics of each media type, asked on their own so a refused one
+// never drops the ones above (a single unsupported name fails the request).
+const INSTAGRAM_EXTRA_METRICS: Record<string, string> = {
+  REELS:
+    'reposts,total_interactions,ig_reels_avg_watch_time,ig_reels_video_view_total_time,reels_skip_rate',
+  STORY: 'follows,profile_visits,navigation',
+  FEED: 'reposts,total_interactions,follows,profile_visits',
+};
+// Asked once more on their own when Meta refuses the set above: the
+// long-standing metrics of the media type, so a newer one Meta does not
+// accept for a media never takes them down with it.
+const INSTAGRAM_EXTRA_FALLBACK: Record<string, string> = {
+  REELS: 'ig_reels_avg_watch_time,ig_reels_video_view_total_time',
+};
+// The one metric of each media type that Instagram splits by action, asked
+// on its own since only that metric supports the breakdown. A reel has none.
+const INSTAGRAM_ACTION_SPLITS: Record<
+  string,
+  { metric: string; by: string; label: string; names: Record<string, string> }
+> = {
+  STORY: {
+    metric: 'navigation',
+    by: 'story_navigation_action_type',
+    label: 'Story Navigation',
+    names: {
+      tap_forward: 'Tap forward',
+      tap_back: 'Tap back',
+      tap_exit: 'Exit',
+      swipe_forward: 'Swipe forward',
+    },
+  },
+  FEED: {
+    metric: 'profile_activity',
+    by: 'action_type',
+    label: 'Profile Activity',
+    names: {
+      bio_link_clicked: 'Bio link',
+      call: 'Call',
+      email: 'Email',
+      text: 'Text',
+      direction: 'Directions',
+      other: 'Other',
+    },
+  },
+};
 
 @Rules(
   [
@@ -1454,20 +1499,48 @@ export class InstagramProvider
       case 'replies': {
         return 'Replies';
       }
+
+      case 'reposts': {
+        return 'Reposts';
+      }
+
+      case 'total_interactions': {
+        return 'Interactions';
+      }
+
+      case 'accounts_engaged': {
+        return 'Accounts Engaged';
+      }
     }
 
     return '';
+  }
+
+  // { dimension value: count } of the first breakdown of an insights metric
+  private breakdownValues(metric: any): Record<string, number> {
+    return (metric?.total_value?.breakdowns?.[0]?.results || []).reduce(
+      (all: Record<string, number>, result: any) => ({
+        ...all,
+        [result.dimension_values?.[0]]: result.value,
+      }),
+      {}
+    );
   }
 
   async analytics(
     id: string,
     token: string,
     date: number,
+    offset = 0,
     type = 'graph.facebook.com'
   ): Promise<AnalyticsData[]> {
     const [accessToken, userToken] = token.split('___');
-    const until = dayjs().startOf('day').unix();
-    const since = dayjs().subtract(date, 'day').unix();
+    // offset moves the window back, its length stays `date` days. No
+    // previous period (analyticsPreviousPeriod): follower_count returns only
+    // the last 30 days.
+    const end = dayjs().subtract(offset, 'day');
+    const until = end.startOf('day').unix();
+    const since = end.subtract(date, 'day').unix();
 
     const firstResponse = await fetch(
       `https://${type}/${META_GRAPH_API_VERSION}/${id}/insights?metric=follower_count,reach&access_token=${accessToken}&period=day&since=${since}&until=${until}`
@@ -1482,7 +1555,43 @@ export class InstagramProvider
     const second = await secondResponse.json();
     this.throwIfCannotFetch(second, secondResponse.status);
     const { data: data2 } = second;
-    const analytics = [];
+
+    // The requests added after the two above never fail the whole answer: a
+    // metric Instagram refuses there must not drop the ones it gave.
+    const data3: any[] = await fetch(
+      `https://${type}/${META_GRAPH_API_VERSION}/${id}/insights?metric_type=total_value&metric=accounts_engaged,reposts,total_interactions&access_token=${accessToken}&period=day&since=${since}&until=${until}`
+    )
+      .then((res) => res.json())
+      .then((res) => (Array.isArray(res?.data) ? res.data : []))
+      .catch(() => []);
+
+    // A breakdown fails the whole request when one of its metrics doesn't
+    // support it, so each split is asked on its own. The follower split is
+    // documented as follow_type for reach and follower_type for views.
+    const breakdown = async (metrics: string, by: string): Promise<any[]> => {
+      try {
+        const res = await (
+          await fetch(
+            `https://${type}/${META_GRAPH_API_VERSION}/${id}/insights?metric_type=total_value&metric=${metrics}&breakdown=${by}&access_token=${accessToken}&period=day&since=${since}&until=${until}`
+          )
+        ).json();
+        return Array.isArray(res?.data) ? res.data : [];
+      } catch (err) {
+        return [];
+      }
+    };
+
+    const [byContentType, reachByFollowers, viewsByFollowers] =
+      await Promise.all([
+        breakdown(
+          'views,reach,total_interactions,likes,comments,shares,saves',
+          'media_product_type'
+        ),
+        breakdown('reach', 'follow_type'),
+        breakdown('views', 'follower_type'),
+      ]);
+
+    const analytics: AnalyticsData[] = [];
 
     analytics.push(
       ...((Array.isArray(data) ? data : []) as any[])
@@ -1516,8 +1625,8 @@ export class InstagramProvider
     );
 
     analytics.push(
-      ...((Array.isArray(data2) ? data2 : []) as any[])
-        .filter((d) => d?.total_value?.value != null)
+      ...([...(Array.isArray(data2) ? data2 : []), ...data3] as any[])
+        .filter((d) => d?.total_value?.value != null && this.setTitle(d.name))
         .map((d: any) => ({
           label: this.setTitle(d.name),
           percentageChange: 5,
@@ -1529,6 +1638,67 @@ export class InstagramProvider
           ],
         }))
     );
+
+    // Each split goes inside the card of its metric. The content type request
+    // makes a card its plain request didn't return: the period's unique
+    // reach, next to the daily average above.
+    const addBreakdowns = (
+      list: any[],
+      label: string,
+      names: Record<string, string>,
+      create: boolean
+    ) => {
+      for (const d of list) {
+        const title = this.setTitle(d?.name);
+        if (!title) {
+          continue;
+        }
+        let card = analytics.find((p) => p.label === title);
+        if (!card && create) {
+          card = {
+            label: title,
+            percentageChange: 5,
+            data: [
+              {
+                total: String(d.total_value?.value || 0),
+                date: dayjs().format('YYYY-MM-DD'),
+              },
+            ],
+          };
+          analytics.push(card);
+        }
+
+        const breakdowns = this.toBreakdown(
+          label,
+          this.breakdownValues(d),
+          names
+        );
+        if (card && breakdowns.length) {
+          card.breakdowns = [...(card.breakdowns || []), ...breakdowns];
+        }
+      }
+    };
+
+    addBreakdowns(
+      byContentType,
+      'Content type',
+      {
+        post: 'Posts',
+        carousel_container: 'Carousels',
+        reel: 'Reels',
+        reels: 'Reels',
+        story: 'Stories',
+        ad: 'Ads',
+      },
+      true
+    );
+
+    const followers = {
+      follower: 'Followers',
+      non_follower: 'Non-followers',
+    };
+    addBreakdowns(reachByFollowers, 'Audience', followers, false);
+    addBreakdowns(viewsByFollowers, 'Audience', followers, false);
 
     return analytics;
   }
@@ -1595,6 +1765,7 @@ export class InstagramProvider
     token: string,
     postId: string,
     date: number,
+    integration?: Integration,
     type = 'graph.facebook.com'
   ): Promise<AnalyticsData[]> {
     const [accessToken, userToken] = token.split('___');
@@ -1602,30 +1773,91 @@ export class InstagramProvider
 
     try {
       // Fetch media insights from Instagram Graph API
-      const insights = async (metrics: string) =>
+      const insights = async (metrics: string, breakdown = '') =>
         (
           await fetch(
-            `https://${type}/${META_GRAPH_API_VERSION}/${postId}/insights?metric=${metrics}&access_token=${accessToken}`
+            `https://${type}/${META_GRAPH_API_VERSION}/${postId}/insights?metric=${metrics}${
+              breakdown ? `&breakdown=${breakdown}` : ''
+            }&access_token=${accessToken}`
           )
         ).json();
-      const first = await insights(INSTAGRAM_POST_METRICS);
+      // A request added for the newer metrics: never fails the base ones.
+      // When Meta refuses a metric in it (#100; a deleted media is #100
+      // subcode 33), it is asked once more with `fallback` when there is
+      // one. An accepted answer, or a token or rate limit error, never is.
+      const optional = async (
+        metrics: string,
+        breakdown = '',
+        fallback = ''
+      ): Promise<any[]> => {
+        try {
+          const answer = await insights(metrics, breakdown);
+          if (
+            fallback &&
+            answer?.error?.code === 100 &&
+            answer.error.error_subcode !== 33
+          ) {
+            return optional(fallback, breakdown);
+          }
+          return Array.isArray(answer?.data) ? answer.data : [];
+        } catch (err) {
+          return [];
+        }
+      };
+
+      // FEED, REELS or STORY: each supports other metrics. Unknown when the
+      // lookup fails, and then the base metrics find a story as before.
+      const media_product_type = await fetch(
+        `https://${type}/${META_GRAPH_API_VERSION}/${postId}?fields=media_product_type&access_token=${accessToken}`
+      )
+        .then((res) => res.json())
+        .then((res) => res?.media_product_type)
+        .catch(() => undefined);
+      let kind: string =
+        media_product_type === 'REELS' || media_product_type === 'STORY'
+          ? media_product_type
+          : 'FEED';
+
+      const first = await insights(
+        kind === 'STORY' ? INSTAGRAM_STORY_METRICS : INSTAGRAM_POST_METRICS
+      );
       let { data } = first;
       // A story: ask again with its own set, as postsAnalytics does.
       if ((first.error?.message || '').indexOf('for this media product type') > -1) {
         ({ data } = await insights(INSTAGRAM_STORY_METRICS));
+        kind = 'STORY';
       }
 
-      if (!data || data.length === 0) {
+      const split = INSTAGRAM_ACTION_SPLITS[kind];
+      const [extra, splitData] = await Promise.all([
+        optional(
+          INSTAGRAM_EXTRA_METRICS[kind],
+          '',
+          INSTAGRAM_EXTRA_FALLBACK[kind]
+        ),
+        split ? optional(split.metric, split.by) : Promise.resolve([]),
+      ]);
+
+      const base = Array.isArray(data) ? data : [];
+      if (!base.length && !extra.length && !splitData.length) {
         return [];
       }
 
       const result: AnalyticsData[] = [];
+      // never the same card twice (a story's base set has its interactions)
+      const seen = (label: string) => result.some((r) => r.label === label);
 
-      for (const metric of data) {
-        const dataPoints = insightTimeSeries(metric.values, today);
+      for (const metric of [...base, ...extra]) {
+        // The newer metrics come as one total_value, the base ones as values
+        const dataPoints = insightTimeSeries(
+          metric.values ||
+            (metric.total_value ? [{ value: metric.total_value.value }] : []),
+          today
+        );
         if (!dataPoints.length) continue;
 
         let label = '';
+        let extraFields: Partial<AnalyticsData> = {};
 
         switch (metric.name) {
           case 'views':
@@ -1655,15 +1887,80 @@ export class InstagramProvider
           case 'total_interactions':
             label = 'Interactions';
             break;
+          case 'reposts':
+            label = 'Reposts';
+            break;
+          case 'follows':
+            label = 'Follows';
+            break;
+          case 'profile_visits':
+            label = 'Profile Visits';
+            break;
+          case 'navigation':
+            label = 'Story Navigation';
+            break;
+          // Watch times come in milliseconds
+          case 'ig_reels_avg_watch_time':
+            label = 'Average Watch Time';
+            extraFields = { average: true, unit: 'seconds' };
+            dataPoints[0].total = String(
+              Math.round(Number(dataPoints[0].total) / 1000)
+            );
+            break;
+          case 'ig_reels_video_view_total_time':
+            label = 'Minutes Watched';
+            dataPoints[0].total = String(
+              Math.round(Number(dataPoints[0].total) / 60000)
+            );
+            break;
+          // A percentage of the plays skipped in the first seconds, kept to
+          // two decimals (a count is rounded to a whole number above)
+          case 'reels_skip_rate':
+            label = 'Skip Rate';
+            extraFields = { average: true, unit: 'percent' };
+            dataPoints[0].total = String(
+              Math.round(
+                Number(metric.values?.[0]?.value ?? metric.total_value?.value) *
+                  100
+              ) / 100
+            );
+            break;
         }
 
-        if (label) {
+        if (label && !seen(label)) {
           result.push({
             label,
             percentageChange: 0,
+            ...extraFields,
             data: dataPoints,
           });
         }
+      }
+
+      // The split goes inside the card of its metric, made when the metric is
+      // only asked with the breakdown (profile activity)
+      for (const metric of splitData) {
+        const breakdowns = this.toBreakdown(
+          'Action',
+          this.breakdownValues(metric),
+          split?.names
+        );
+        if (!split || !breakdowns.length) {
+          continue;
+        }
+
+        let card = result.find((p) => p.label === split.label);
+        if (!card) {
+          card = {
+            label: split.label,
+            percentageChange: 0,
+            data: [
+              { total: String(metric.total_value?.value || 0), date: today },
+            ],
+          };
+          result.push(card);
+        }
+        card.breakdowns = [...(card.breakdowns || []), ...breakdowns];
       }
 
       return result;

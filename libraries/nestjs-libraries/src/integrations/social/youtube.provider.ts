@@ -80,6 +80,8 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 200; // YouTube has strict upload quotas
   identifier = 'youtube';
   analyticsIntervals = [7, 30, 90] as const;
+  // The Analytics API has no lookback limit, so the previous period loads too
+  analyticsPreviousPeriod = true;
   category = 'video' as const;
   name = 'YouTube';
   isBetweenSteps = true;
@@ -1236,11 +1238,15 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
   async analytics(
     id: string,
     accessToken: string,
-    date: number
+    date: number,
+    offset = 0
   ): Promise<AnalyticsData[]> {
     try {
-      const endDate = dayjs().format('YYYY-MM-DD');
-      const startDate = dayjs().subtract(date, 'day').format('YYYY-MM-DD');
+      // offset moves the window back, its length stays `date` days. Both
+      // dates are inclusive, so an earlier window ends the day before.
+      const end = dayjs().subtract(offset ? offset + 1 : 0, 'day');
+      const endDate = end.format('YYYY-MM-DD');
+      const startDate = end.subtract(date, 'day').format('YYYY-MM-DD');
 
       const { client, youtubeAnalytics } = clientAndYoutube();
       client.setCredentials({ access_token: accessToken });
@@ -1311,6 +1317,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
 
       acc.push({
         label: 'Subscribers Lost',
+        lowerIsBetter: true,
         data: mappedData?.map((p: any) => ({
           total: p.subscribersLost,
           date: p.day,

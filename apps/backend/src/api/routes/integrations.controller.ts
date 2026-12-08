@@ -178,6 +178,11 @@ export class IntegrationsController {
             postAnalytics:
               !!findIntegration?.postsAnalytics &&
               !findIntegration.analyticsDisabled?.(),
+            // Whether a published post's Statistics can show the network's
+            // own numbers for it (postAnalytics), not only short link clicks.
+            postStatistics:
+              !!findIntegration?.postAnalytics &&
+              !findIntegration.analyticsDisabled?.(),
             analyticsManualOnly:
               !!findIntegration?.analyticsManualOnly &&
               !!findIntegration?.postsAnalytics &&

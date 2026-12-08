@@ -330,6 +330,8 @@ export interface Integrations {
   stripLinks?: boolean;
   /** `!!provider.comment` — the same signal the post workflow acts on. */
   canComment?: boolean;
+  /** Whether a published post's Statistics can read the network's numbers. */
+  postStatistics?: boolean;
   display: string;
   identifier: string;
   type: string;

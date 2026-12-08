@@ -1,4 +1,5 @@
 import {
+  AnalyticsBreakdown,
   AnalyticsData,
   AuthTokenDetails,
   NormalizedPostMetrics,
@@ -45,6 +46,24 @@ const FACEBOOK_POST_METRICS =
 const FACEBOOK_VIDEO_METRICS =
   'total_video_views,total_video_reactions_by_type_total,fb_reels_total_plays,post_video_likes_by_reaction_type,post_video_social_actions';
 
+// Graph's reaction keys, in the order and with the names Facebook shows them
+const reactionNames = {
+  like: 'Like',
+  love: 'Love',
+  haha: 'Haha',
+  wow: 'Wow',
+  sorry: 'Sad',
+  anger: 'Angry',
+};
+
+// Graph's post_clicks_by_type keys, in a fixed order
+const clickNames = {
+  'link clicks': 'Link clicks',
+  'photo view': 'Photo views',
+  'video play': 'Video plays',
+  'other clicks': 'Other clicks',
+};
+
 // Editing the AI self-disclosure of a Page post only exists from v27.0
 // ("does not apply to older versions"):
 // https://developers.facebook.com/documentation/development/graph-api/changelog/version27.0
@@ -62,6 +81,8 @@ const AI_DISCLOSURE_TIMEOUT = 30_000;
 export class FacebookProvider extends SocialAbstract implements SocialProvider {
   identifier = 'facebook';
   analyticsIntervals = [7, 30, 90] as const;
+  // Page insights keep two years and allow 90 days per since/until request
+  analyticsPreviousPeriod = true;
   category = 'social' as const;
   name = 'Facebook Page';
   isBetweenSteps = true;
@@ -1134,10 +1155,14 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
   async analytics(
     id: string,
     accessToken: string,
-    date: number
+    date: number,
+    offset = 0
   ): Promise<AnalyticsData[]> {
-    const until = dayjs().endOf('day').unix();
-    const since = dayjs().subtract(date, 'day').unix();
+    // offset moves the window back, its length stays `date` days; an earlier
+    // window ends the day before the current one starts
+    const end = dayjs().subtract(offset ? offset + 1 : 0, 'day');
+    const until = end.endOf('day').unix();
+    const since = end.subtract(date, 'day').unix();
 
     // Reach/impression metrics (page_impressions_unique, page_posts_impressions_unique,
     // page_video_views) were deprecated by Meta on 2026-06-15 and now return an
@@ -1242,6 +1267,7 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
 
         let label = '';
         let total = '';
+        let breakdowns: AnalyticsBreakdown[] = [];
 
         switch (metric.name) {
           case 'post_total_media_view_unique':
@@ -1260,6 +1286,7 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
               ).reduce((sum: number, v: number) => sum + v, 0);
               label = 'Clicks by Type';
               total = String(totalClicks);
+              breakdowns = this.toBreakdown('Click type', value, clickNames);
             }
             break;
           case 'post_reactions_by_type_total':
@@ -1270,6 +1297,7 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
               ).reduce((sum: number, v: number) => sum + v, 0);
               label = 'Reactions';
               total = String(totalReactions);
+              breakdowns = this.toBreakdown('Reaction', value, reactionNames);
             }
             break;
         }
@@ -1278,6 +1306,7 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
           result.push({
             label,
             percentageChange: 0,
+            ...(breakdowns.length ? { breakdowns } : {}),
             data: [{ total, date: today }],
           });
         }
@@ -1415,6 +1444,7 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
 
         let label = '';
         let total = '';
+        let breakdowns: AnalyticsBreakdown[] = [];
 
         switch (metric.name) {
           case 'total_video_views':
@@ -1434,6 +1464,7 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
               ).reduce((sum: number, v: number) => sum + v, 0);
               label = 'Reactions';
               total = String(totalReactions);
+              breakdowns = this.toBreakdown('Reaction', value, reactionNames);
             }
             break;
           case 'post_video_social_actions':
@@ -1444,6 +1475,7 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
               ).reduce((sum: number, v: number) => sum + v, 0);
               label = 'Engagement';
               total = String(totalActions);
+              breakdowns = this.toBreakdown('Action', value);
             }
             break;
         }
@@ -1452,6 +1484,7 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
           result.push({
             label,
             percentageChange: 0,
+            ...(breakdowns.length ? { breakdowns } : {}),
             data: [{ total, date: today }],
           });
         }

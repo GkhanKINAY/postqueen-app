@@ -327,11 +327,17 @@ export class InstagramStandaloneProvider
     );
   }
 
-  async analytics(id: string, accessToken: string, date: number) {
+  async analytics(
+    id: string,
+    accessToken: string,
+    date: number,
+    offset = 0
+  ) {
     return instagramProvider.analytics(
       id,
       accessToken,
       date,
+      offset,
       'graph.instagram.com'
     );
   }
@@ -340,13 +346,15 @@ export class InstagramStandaloneProvider
     integrationId: string,
     accessToken: string,
     postId: string,
-    date: number
+    date: number,
+    integration?: Integration
   ) {
     return instagramProvider.postAnalytics(
       integrationId,
       accessToken,
       postId,
       date,
+      integration,
       'graph.instagram.com'
     );
   }
