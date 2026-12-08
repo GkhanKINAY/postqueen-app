@@ -36,7 +36,7 @@ export const AutomationSelect: FC = () => {
   const summary = useAutomationSummary();
   const { integration, value } = useIntegration();
   const existingData = useExistingData();
-  const { data: channels } = useIntegrationList();
+  const { data: channels, isLoading: channelsLoading } = useIntegrationList();
   const { data: types } = useAutomationTypes();
   const { data: automations, mutate } = useAutomations();
   const automationId: string =
@@ -54,12 +54,15 @@ export const AutomationSelect: FC = () => {
         ?.automations || [],
     [channels, integration?.id],
   );
+  // nothing is blocked before the channel list has answered: an empty list
+  // there is "not loaded yet", not "no permissions"
   const blocked = useCallback(
     (automation: AutomationInterface) =>
+      !channelsLoading &&
       [automation.reply.length ? 'reply' : '', automation.dm.length ? 'dm' : '']
         .filter(Boolean)
         .some((action) => !allowed.includes(action)),
-    [allowed],
+    [allowed, channelsLoading],
   );
 
   const list = useMemo(

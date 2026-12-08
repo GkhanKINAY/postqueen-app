@@ -39,7 +39,7 @@ import {
 // admin (the API refuses the rest); everyone else sees them read-only.
 export const useCanManageAutomations = () => {
   const user = useUser();
-  return user?.role === 'ADMIN' || user?.role === 'SUPERADMIN';
+  return ['ADMIN', 'SUPERADMIN'].includes(user?.role!);
 };
 
 // One line about what a comment automation does: its trigger, what it sends
@@ -221,13 +221,19 @@ const AutomationRow: FC<{
   return (
     <div className="flex flex-col gap-[8px] border-b border-pqLine px-[15px] py-[14px] last:border-b-0">
       <div className="flex items-center gap-[11px]">
-        <button
-          type="button"
-          onClick={edit}
-          className="min-w-0 flex-1 truncate text-start text-[13.5px] font-[600] text-pqText hover:underline"
-        >
-          {automation.name}
-        </button>
+        {manage ? (
+          <button
+            type="button"
+            onClick={edit}
+            className="min-w-0 flex-1 truncate text-start text-[13.5px] font-[600] text-pqText hover:underline"
+          >
+            {automation.name}
+          </button>
+        ) : (
+          <span className="min-w-0 flex-1 truncate text-[13.5px] font-[600] text-pqText">
+            {automation.name}
+          </span>
+        )}
         <StatusChip live={activated} />
         {manage && (
           <Slider
