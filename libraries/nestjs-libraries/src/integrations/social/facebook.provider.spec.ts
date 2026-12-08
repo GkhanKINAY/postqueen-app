@@ -214,6 +214,33 @@ describe('Facebook Made with AI', () => {
   });
 });
 
+// "A video story can not exceed 60 seconds"; the composer measured it.
+describe('Facebook story video length', () => {
+  const video = [{ path: 'https://cdn.test/clip.mp4' }];
+
+  it('refuses a story video over 60 seconds before scheduling', async () => {
+    assert.equal(
+      await new FacebookProvider().checkValidity([video], {
+        post_type: 'story',
+        pq_story_video_seconds: { 'https://cdn.test/clip.mp4': 75 },
+      }),
+      'Story video 1 is 75 seconds long. Facebook stories take videos of up to 60 seconds. Trim it, or post it as a video post.'
+    );
+  });
+
+  it('leaves a story that fits, or was never measured, to Facebook', async () => {
+    for (const seconds of [{ 'https://cdn.test/clip.mp4': 59.5 }, undefined]) {
+      assert.equal(
+        await new FacebookProvider().checkValidity([video], {
+          post_type: 'story',
+          pq_story_video_seconds: seconds,
+        }),
+        true
+      );
+    }
+  });
+});
+
 describe('Facebook post metrics availability', () => {
   const provider = new FacebookProvider();
   const hoursAgo = (h: number) => new Date(Date.now() - h * 60 * 60 * 1000);

@@ -195,6 +195,26 @@ describe('composer channel settings controls', () => {
     assert.doesNotMatch(facebook, /disabled=\{isVideo\}/);
   });
 
+  // The server keeps no video length, so the composer measures each story
+  // video and the server refuses one over 60 seconds before scheduling.
+  it('measures story videos on Facebook and Instagram', () => {
+    for (const file of [
+      './facebook/facebook.provider.tsx',
+      './instagram/instagram.collaborators.tsx',
+    ]) {
+      assert.match(
+        read(file),
+        /useStoryVideoSeconds\(postCurrentType === 'story'\)/,
+        file
+      );
+    }
+    const hook = read('./use.story.video.seconds.ts');
+    assert.match(hook, /video\.preload = 'metadata';/);
+    assert.match(hook, /Number\.isFinite\(video\.duration\)/);
+    assert.match(hook, /video\.onloadedmetadata = null;/);
+    assert.match(hook, /setValue\(STORY_VIDEO_SECONDS_SETTING, seconds\)/);
+  });
+
   // Media our generators made ticks the platform's own label, named by the
   // provider on the server (`aiLabelSetting`), so no channel is special-cased
   // here. A box the person clicked keeps their choice, and a post opened for

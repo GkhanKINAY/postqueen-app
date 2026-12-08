@@ -21,6 +21,10 @@ const images = (count: number, ext = 'jpg') =>
   width: 1080,
   height: 1080,
 });
+// A story video's size is read with a HEAD; every file here is small unless
+// a test says otherwise.
+let videoBytes = 1024;
+(InstagramProvider.prototype as any).mediaSize = async () => videoBytes;
 
 const tiles = [
   ['Facebook login', new InstagramProvider()],
@@ -1076,6 +1080,49 @@ describe('Instagram Made with AI', () => {
     assert.match(container, /media_type=CAROUSEL/);
     assert.match(container, /is_ai_generated=true/);
   });
+});
+
+// Story videos: 60 seconds and 100 MB at most, refused by Instagram only
+// when it publishes.
+describe('Instagram story videos, on both tiles', () => {
+  const video = [{ path: 'https://cdn.test/clip.mp4' }];
+  afterEach(() => {
+    videoBytes = 1024;
+  });
+
+  for (const [name, provider] of tiles) {
+    it(`${name}: refuses a story video over 60 seconds, as the composer measured it`, async () => {
+      assert.equal(
+        await provider.checkValidity([video], {
+          post_type: 'story',
+          pq_story_video_seconds: { 'https://cdn.test/clip.mp4': 61 },
+        }, []),
+        'Story video 1 is 61 seconds long. Instagram stories take videos of up to 60 seconds. Trim it, or post it as a reel.'
+      );
+    });
+
+    it(`${name}: refuses a story video over 100 MB`, async () => {
+      videoBytes = 100 * 1024 ** 2 + 1;
+      assert.equal(
+        await provider.checkValidity([[...images(1), ...video]], { post_type: 'story' }, []),
+        'Story video 2 is larger than 100 MB, the most Instagram takes for a story. Use a smaller file, or post it as a reel.'
+      );
+    });
+
+    it(`${name}: takes a story video that fits, one whose size cannot be read, and a large reel`, async () => {
+      assert.equal(await provider.checkValidity([video], { post_type: 'story' }, []), true);
+      videoBytes = 0;
+      assert.equal(await provider.checkValidity([video], { post_type: 'story' }, []), true);
+      videoBytes = 200 * 1024 ** 2;
+      assert.equal(
+        await provider.checkValidity([video], {
+          post_type: 'reel',
+          pq_story_video_seconds: { 'https://cdn.test/clip.mp4': 90 },
+        }, []),
+        true
+      );
+    });
+  }
 });
 
 describe('Instagram Trial Reels', () => {

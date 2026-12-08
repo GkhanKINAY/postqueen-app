@@ -19,6 +19,7 @@ import { FacebookPreview } from '@gitroom/frontend/components/new-launch/provide
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useEffect } from 'react';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
+import { useStoryVideoSeconds } from '@gitroom/frontend/components/new-launch/providers/use.story.video.seconds';
 
 const postType = [
   {
@@ -52,6 +53,8 @@ export const FacebookSettings = () => {
   );
   const aiLabelApplies =
     postCurrentType === 'story' ? storyHasVideo : !isVideo;
+  // A story video over 60 seconds is refused before it is scheduled.
+  useStoryVideoSeconds(postCurrentType === 'story');
   const presetAvailable = postCurrentType !== 'story' && !hasMedia;
   const selectedBg = getPresetBackground(preset);
 

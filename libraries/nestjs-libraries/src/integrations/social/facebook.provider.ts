@@ -33,6 +33,7 @@ import {
 import { DribbbleDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/dribbble.dto';
 import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
+import { storyVideoTooLong } from '@gitroom/helpers/utils/story.video.length';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { createHmac, timingSafeEqual } from 'crypto';
 import {
@@ -149,7 +150,15 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
       if (!firstPost?.length) {
         return 'Story should have at least one media';
       }
-      return true;
+      // "A video story can not exceed 60 seconds", and Facebook says so only
+      // when it publishes: https://developers.facebook.com/docs/page-stories-api
+      return (
+        storyVideoTooLong(settings, firstPost, {
+          network: 'Facebook',
+          maxSeconds: 60,
+          instead: 'video post',
+        }) || true
+      );
     }
     // A video post uploads only the first file, and a photo post would send a
     // video to the photos endpoint, so a mix never publishes as composed.

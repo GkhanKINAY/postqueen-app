@@ -36,6 +36,7 @@ import {
 } from '@gitroom/nestjs-libraries/integrations/automation.decorator';
 import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
+import { storyVideoTooLong } from '@gitroom/helpers/utils/story.video.length';
 
 // A story refuses the post metrics as a whole ("does not support the saved,
 // likes, comments metric for this media product type") and has a set of its own.
@@ -155,18 +156,20 @@ export class InstagramProvider
    * and Instagram's caps of 30 hashtags and 20 @mentions per caption. A story
    * publishes each item as its own story and carries no caption, so neither
    * cap applies to it. Feed photos must also sit between 4:5 and 1.91:1,
-   * which stories and reels do not ask for.
+   * which stories and reels do not ask for. A story video takes at most 60
+   * seconds and 100 MB.
    */
   async checkMediaAndCaption(
     media: ValidityMedia[],
     caption = '',
-    postType?: string
+    postType?: string,
+    settings?: any
   ): Promise<string | true> {
     if (media.some((m) => hasExtension(m?.path, 'bmp'))) {
       return 'Instagram only accepts JPEG images and BMP files cannot be converted, please use a JPEG or PNG';
     }
     if (postType === 'story') {
-      return true;
+      return this.checkStoryVideos(media, settings);
     }
     // IG Media reference (v26.0): "Carousels can have up to 20 total
     // images, videos, or a mix".
@@ -218,6 +221,43 @@ export class InstagramProvider
     return true;
   }
 
+  // Story videos: "60 seconds maximum" and "File size: 100MB maximum"
+  // (https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media),
+  // refused by Instagram only when it publishes. The length is the one the
+  // composer measured (none for an API or agent post); the size is read
+  // with a HEAD capped at 30 seconds, as binary MB, and skipped when it
+  // cannot be read, so a file is never refused that Instagram would take.
+  private async checkStoryVideos(
+    media: ValidityMedia[],
+    settings?: any
+  ): Promise<string | true> {
+    const tooLong = storyVideoTooLong(settings, media, {
+      network: 'Instagram',
+      maxSeconds: 60,
+      instead: 'reel',
+    });
+    if (tooLong) {
+      return tooLong;
+    }
+    const sizes = await Promise.all(
+      media.map((m) =>
+        !hasExtension(m?.path, 'mp4')
+          ? 0
+          : Promise.race([
+              this.mediaSize(m.path).catch(() => 0),
+              new Promise<number>((resolve) =>
+                setTimeout(() => resolve(0), 30_000).unref()
+              ),
+            ])
+      )
+    );
+    const tooBig = sizes.findIndex((size) => size > 100 * 1024 ** 2);
+    if (tooBig > -1) {
+      return `Story video ${tooBig + 1} is larger than 100 MB, the most Instagram takes for a story. Use a smaller file, or post it as a reel.`;
+    }
+    return true;
+  }
+
   override async checkValidity(
     [firstPost]: Array<ValidityMedia[]>,
     settings: any,
@@ -230,7 +270,8 @@ export class InstagramProvider
     const shared = await this.checkMediaAndCaption(
       firstPost,
       caption,
-      settings?.post_type
+      settings?.post_type,
+      settings
     );
     if (shared !== true) {
       return shared;

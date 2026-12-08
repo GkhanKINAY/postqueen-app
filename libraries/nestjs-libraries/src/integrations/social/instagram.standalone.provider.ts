@@ -88,7 +88,8 @@ export class InstagramStandaloneProvider
     const shared = await instagramProvider.checkMediaAndCaption(
       firstPost,
       caption,
-      settings?.post_type
+      settings?.post_type,
+      settings
     );
     if (shared !== true) {
       return shared;
