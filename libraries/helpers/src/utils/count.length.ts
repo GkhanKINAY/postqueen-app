@@ -1,21 +1,59 @@
 // @ts-ignore
 import twitter from 'twitter-text';
 
-// Threads counts its limit in characters (Unicode code points, see
-// countLength), so the preview's crop has to fall after the last whole
-// character that fits in `maxChars`, never inside a surrogate pair.
-const codePointEnd = (text: string, maxChars: number) => {
+// Networks that count their limit character by character, and how. Any other
+// network but X (twitter-text, below) counts UTF-16 units, String.length.
+const PER_CHARACTER: Record<string, { emojiAsUtf8Bytes: boolean }> = {
+  // "Text posts are limited to 500 characters" and "Emojis are counted as
+  // the number of UTF-8 bytes":
+  // https://developers.facebook.com/docs/threads/posts
+  threads: { emojiAsUtf8Bytes: true },
+};
+
+const utf8Bytes = (codePoint: number) =>
+  codePoint < 0x80 ? 1 : codePoint < 0x800 ? 2 : codePoint < 0x10000 ? 3 : 4;
+
+// A pictograph, a skin tone or a flag letter starts or extends an emoji; a
+// joiner, a variation selector, a keycap or a tag only extends one, so the
+// same characters in other scripts still count once.
+const EMOJI = /\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}/u;
+const EMOJI_PART = /[\u200d\ufe0e\ufe0f\u20e3\u{e0020}-\u{e007f}]/u;
+
+// Each character (code point) of the text with what it counts for.
+function* characterWeights(
+  text: string,
+  { emojiAsUtf8Bytes }: { emojiAsUtf8Bytes: boolean }
+) {
+  let inEmoji = false;
+  for (const char of text) {
+    inEmoji =
+      emojiAsUtf8Bytes && (EMOJI.test(char) || (inEmoji && EMOJI_PART.test(char)));
+    yield {
+      char,
+      weight: inEmoji ? utf8Bytes(char.codePointAt(0)!) : 1,
+    };
+  }
+}
+
+// Where the preview's crop falls for a network that counts per character:
+// after the last whole character that fits in `maxChars`, never inside a
+// surrogate pair.
+const characterEnd = (
+  text: string,
+  maxChars: number,
+  counting: { emojiAsUtf8Bytes: boolean }
+) => {
   let chars = 0;
   let index = 0;
-  for (const char of text) {
-    chars += 1;
+  for (const { char, weight } of characterWeights(text, counting)) {
+    chars += weight;
     if (chars > maxChars) {
       return index;
     }
     index += char.length;
   }
-  // Everything fits. An emoji is one character but two UTF-16 units, so the
-  // limit alone can fall short of the text's end.
+  // Everything fits. An emoji is two UTF-16 units, so the limit alone can
+  // fall short of the text's end.
   return Math.max(maxChars, index);
 };
 
@@ -24,10 +62,10 @@ export const textSlicer = (
   end: number,
   text: string
 ): { start: number; end: number } => {
-  if (integrationType === 'threads') {
+  if (PER_CHARACTER[integrationType]) {
     return {
       start: 0,
-      end: codePointEnd(text, end),
+      end: characterEnd(text, end, PER_CHARACTER[integrationType]),
     };
   }
 
@@ -68,8 +106,15 @@ export const countLength = (integrationType: string, text: string): number => {
     return weightedLength(text);
   }
 
-  if (integrationType === 'threads') {
-    return [...text].length;
+  if (PER_CHARACTER[integrationType]) {
+    let length = 0;
+    for (const { weight } of characterWeights(
+      text,
+      PER_CHARACTER[integrationType]
+    )) {
+      length += weight;
+    }
+    return length;
   }
 
   return text.length;

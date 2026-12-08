@@ -26,6 +26,8 @@ import { plugPostText } from '@gitroom/helpers/utils/strip.html.validation';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 import { ThreadsDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/threads.dto';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
+// @ts-ignore
+import twitter from 'twitter-text';
 
 // The error_message values a failed media container reports, from the
 // Threads media container status reference, against the video specs of the
@@ -89,7 +91,7 @@ export class ThreadsProvider extends SocialAbstract implements SocialProvider {
 
   // Each entry is its own Threads post (the first one, then each reply). The
   // 500 limit is not measured here: the generic too-long check already counts
-  // a Threads post in characters (countLength), an emoji as one.
+  // a Threads post in characters (countLength), an emoji as its UTF-8 bytes.
   override async checkValidity(
     posts: Array<ValidityMedia[]>,
     settings: any,
@@ -111,10 +113,21 @@ export class ThreadsProvider extends SocialAbstract implements SocialProvider {
       }
     }
 
+    // "The number of links is restricted to 5 or fewer", and a post with
+    // more fails since 2025-12-22
+    // (https://developers.facebook.com/docs/threads/posts). A bare domain
+    // such as example.com is a link too: twitter-text finds those by their
+    // top-level domain, the pattern any address with a scheme or www.
     for (const text of texts) {
       const links = new Set(
-        (text.match(/(?:https?:\/\/|www\.)[^\s]+/gi) || []).map((link) =>
-          link.toLowerCase()
+        [
+          ...(text.match(/(?:https?:\/\/|www\.)[^\s]+/gi) || []),
+          ...(twitter.extractUrls(text) as string[]),
+        ].map((link) =>
+          link
+            .toLowerCase()
+            .replace(/^https?:\/\//, '')
+            .replace(/[.,;:!?)\]}'"]+$/, '')
         )
       );
       if (links.size > 5) {
@@ -131,7 +144,6 @@ export class ThreadsProvider extends SocialAbstract implements SocialProvider {
         value: string;
       }
     | undefined {
-    console.log(body);
     if (body.includes('Error validating access token')) {
       return { type: 'refresh-token', value: 'Threads access token expired' };
     }
@@ -170,6 +182,14 @@ export class ThreadsProvider extends SocialAbstract implements SocialProvider {
         type: 'retry',
         value:
           'Threads could not find the media container yet, please try again in a few seconds',
+      };
+    }
+    // A post with more than 5 links fails at the container step
+    // (https://developers.facebook.com/docs/threads/posts).
+    if (body.includes('THREADS_API__LINK_LIMIT_EXCEEDED')) {
+      return {
+        type: 'bad-body',
+        value: 'Threads allows up to 5 links per post',
       };
     }
     if (body.includes('text must be at most 500 characters')) {
@@ -880,8 +900,42 @@ export class ThreadsProvider extends SocialAbstract implements SocialProvider {
     this.throwIfCannotFetch(json, response.status);
     const { data } = json;
 
-    return (
-      (Array.isArray(data) ? data : []).map((d: any) => ({
+    // Asked on their own, so a refusal never drops the metrics above: link
+    // clicks over the window (one total per link), and the follower count,
+    // which takes no since/until and so is today's, never an earlier
+    // window's (https://developers.facebook.com/docs/threads/insights).
+    const extra = async (query: string) =>
+      fetch(
+        `https://graph.threads.net/v1.0/${id}/threads_insights?${query}&access_token=${accessToken}`
+      )
+        .then((res) => res.json())
+        .then((res) => (Array.isArray(res?.data) ? res.data : []))
+        .catch(() => [] as any[]);
+    const [clicks, followers] = await Promise.all([
+      extra(`metric=clicks&period=day&since=${since}&until=${until}`),
+      offset ? Promise.resolve([] as any[]) : extra('metric=followers_count'),
+    ]);
+    const totals = [
+      ...clicks
+        .filter((d: any) => Array.isArray(d?.link_total_values))
+        .map((d: any) => ({
+          label: 'Link Clicks',
+          value: d.link_total_values.reduce(
+            (sum: number, link: any) => sum + (Number(link?.value) || 0),
+            0
+          ),
+        })),
+      ...followers
+        .filter((d: any) => d?.total_value?.value != null)
+        .map((d: any) => ({ label: 'Followers', value: d.total_value.value })),
+    ].map(({ label, value }) => ({
+      label,
+      percentageChange: 5,
+      data: [{ total: value, date: end.format('YYYY-MM-DD') }],
+    }));
+
+    return [
+      ...(Array.isArray(data) ? data : []).map((d: any) => ({
         label: capitalize(d.name),
         percentageChange: 5,
         // views comes per day, the others as one total of the period
@@ -893,8 +947,9 @@ export class ThreadsProvider extends SocialAbstract implements SocialProvider {
                 date: dayjs(v.end_time).format('YYYY-MM-DD'),
               }))
             : [],
-      })) || []
-    );
+      })),
+      ...totals,
+    ];
   }
 
   @Plug({
