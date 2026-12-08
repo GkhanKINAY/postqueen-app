@@ -107,6 +107,12 @@ const NEVER_PUBLISHED = [
 // ApplicationFailure typed by its class name.
 const INTERNAL_FAILURE =
   'Something went wrong while sending this post, so it was not published. Try again in a few minutes, and contact support if it keeps happening.';
+// The same, while the run is still publishing again (see
+// ENDS_WITHOUT_ITS_OWN_NOTICE): the post shows as failed on the calendar
+// meanwhile, and "try again" would have its owner post it a second time
+// while the next attempt may already be putting it live.
+const INTERNAL_FAILURE_RETRYING =
+  'Something went wrong while sending this post, and we are trying again. Please do not post it again yourself.';
 const RAW_ERRORS = [
   'TypeError',
   'SyntaxError',
@@ -1217,13 +1223,17 @@ export class PostActivity {
     const live = state === 'ERROR' && !!before?.releaseURL;
 
     const internal = state === 'ERROR' && RAW_ERRORS.includes(cause?.type);
+    // Whether the run that wrote this publishes again after such a failure.
+    const runRetries = !ENDS_WITHOUT_ITS_OWN_NOTICE.includes(
+      this.callerWorkflowType()
+    );
 
     if (lapsed) {
       reason = LAPSED_SUBSCRIPTION;
     } else if (refreshWithoutText) {
       reason = 'Refresh channel needed';
     } else if (internal) {
-      reason = INTERNAL_FAILURE;
+      reason = runRetries ? INTERNAL_FAILURE_RETRYING : INTERNAL_FAILURE;
     }
 
     // The post stays ERROR rather than going back to QUEUE on purpose. A post
@@ -1285,7 +1295,7 @@ export class PostActivity {
     const stillTrying =
       !lapsed &&
       !['bad_body', 'refresh_token'].includes(cause?.type) &&
-      !ENDS_WITHOUT_ITS_OWN_NOTICE.includes(this.callerWorkflowType());
+      runRetries;
     if (alreadyReported || stillTrying) {
       return;
     }
