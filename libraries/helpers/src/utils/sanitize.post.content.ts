@@ -16,14 +16,27 @@ const ALLOWED_TAGS = [
   'img',
 ];
 
+// Data attributes are dropped unless they are listed here. These are the ones
+// the editor's mention writes: data-mention-id and data-mention-label are what
+// publishing reads, the other four are what the editor reads when a saved post
+// is opened again (without them the mention is plain text, and the next save
+// loses its tag).
+const MENTION_ATTR = [
+  'data-mention-id',
+  'data-mention-label',
+  'data-type',
+  'data-id',
+  'data-label',
+  'data-mention-suggestion-char',
+];
+
 const ALLOWED_ATTR = [
   'dir',
   'href',
   'target',
   'rel',
   'class',
-  'data-mention-id',
-  'data-mention-label',
+  ...MENTION_ATTR,
   'src',
   'alt',
 ];
@@ -595,11 +608,15 @@ export const sanitizePostContent = (value: unknown): string => {
     return DOMPurify.sanitize(markup, {
       ALLOWED_TAGS,
       ALLOWED_ATTR,
+      // By default DOMPurify keeps every data-* attribute, whatever the list
+      // above says.
+      ALLOW_DATA_ATTR: false,
       ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|\/|#)/i,
       // An attribute DOMPurify does not know as URI-safe has its value tested
       // against ALLOWED_URI_REGEXP, so without this every dir="auto" the
-      // editor writes would be dropped on save.
-      ADD_URI_SAFE_ATTR: ['dir'],
+      // editor writes, and every mention id and label, would be dropped on
+      // save.
+      ADD_URI_SAFE_ATTR: ['dir', ...MENTION_ATTR],
     });
   } finally {
     DOMPurify.removeHook('uponSanitizeElement', dropImageWithoutUrl);
