@@ -6,6 +6,34 @@ import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { Logo } from '@gitroom/frontend/components/new-layout/logo';
 import { Spinner } from '@gitroom/react/ui/spinner';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { Skeleton } from '@gitroom/react/ui/skeleton';
+import useSWR from 'swr';
+
+// The signed-in person and their active workspace: the grant goes to it
+const useConsentUser = () => {
+  const fetch = useFetch();
+  const load = useCallback(async (path: string) => {
+    return await (await fetch(path)).json();
+  }, []);
+  return useSWR<{ orgId?: string; orgName?: string }>('/user/self', load, {
+    revalidateOnFocus: false,
+  });
+};
+
+// Same key and options as `organization.selector`, so they share one entry
+const useOrganizations = () => {
+  const fetch = useFetch();
+  const load = useCallback(async () => {
+    return await (await fetch('/user/organizations')).json();
+  }, []);
+  return useSWR('organizations', load, {
+    revalidateIfStale: false,
+    revalidateOnFocus: false,
+    refreshWhenOffline: false,
+    refreshWhenHidden: false,
+    revalidateOnReconnect: false,
+  });
+};
 
 export default function OAuthAuthorizePage() {
   const t = useT();
@@ -22,6 +50,12 @@ export default function OAuthAuthorizePage() {
   const redirectUri = searchParams.get('redirect_uri');
   const codeChallenge = searchParams.get('code_challenge');
   const codeChallengeMethod = searchParams.get('code_challenge_method');
+
+  const { data: user } = useConsentUser();
+  const { data: organizations } = useOrganizations();
+  const workspaceId = user?.orgId;
+  const severalWorkspaces =
+    Array.isArray(organizations) && organizations.length > 1;
 
   useEffect(() => {
     if (!clientId || !responseType) {
@@ -73,6 +107,7 @@ export default function OAuthAuthorizePage() {
               client_id: clientId,
               state,
               action,
+              ...(workspaceId ? { organization_id: workspaceId } : {}),
               ...(redirectUri ? { redirect_uri: redirectUri } : {}),
               ...(codeChallenge ? { code_challenge: codeChallenge } : {}),
               ...(codeChallengeMethod
@@ -84,13 +119,23 @@ export default function OAuthAuthorizePage() {
 
         if (result.redirect) {
           window.location.href = result.redirect;
+        } else {
+          setError(result.message || 'Failed to process authorization');
+          setSubmitting(false);
         }
       } catch {
         setError('Failed to process authorization');
         setSubmitting(false);
       }
     },
-    [clientId, state, redirectUri, codeChallenge, codeChallengeMethod]
+    [
+      clientId,
+      state,
+      redirectUri,
+      codeChallenge,
+      codeChallengeMethod,
+      workspaceId,
+    ]
   );
 
   if (loading) {
@@ -206,10 +251,34 @@ export default function OAuthAuthorizePage() {
             </ul>
           </div>
 
+          <div className="rounded-[8px] bg-pqInner shadow-[inset_0_0_0_1px_var(--border)] px-[16px] py-[12px] flex flex-col gap-[4px]">
+            <div className="text-[13px] text-pqMuted">
+              {t(
+                'oauth_consent_workspace',
+                'Access will be granted to this workspace'
+              )}
+            </div>
+            {user?.orgName ? (
+              <div className="text-[15px] font-semibold break-words">
+                {user.orgName}
+              </div>
+            ) : (
+              <Skeleton className="h-[20px] w-[160px] rounded-[4px]" />
+            )}
+            {severalWorkspaces && (
+              <div className="text-[13px] text-pqMuted">
+                {t(
+                  'oauth_consent_workspace_switch',
+                  'To connect another workspace, switch to it in PostQueen and open this page again.'
+                )}
+              </div>
+            )}
+          </div>
+
           <div className="flex flex-col gap-[12px] sm:flex-row">
             <button
               onClick={() => handleAction('approve')}
-              disabled={submitting}
+              disabled={submitting || !workspaceId}
               className="flex-1 min-h-[44px] bg-btnPrimary hover:opacity-90 disabled:opacity-50 text-white rounded-[8px] py-[10px] px-[16px] text-[14px] font-semibold transition-opacity"
             >
               Authorize

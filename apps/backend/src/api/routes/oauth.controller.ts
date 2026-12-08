@@ -196,6 +196,15 @@ export class OAuthAuthorizedController {
       };
     }
 
+    // The consent screen named a workspace; another tab may have switched
+    // the active one since, and the grant would land there instead
+    if (body.organization_id && body.organization_id !== org.id) {
+      throw new HttpException(
+        'The selected workspace changed, reload the page and try again',
+        HttpStatus.CONFLICT
+      );
+    }
+
     const code = await this._oauthService.createAuthorizationCode(
       app.id,
       user.id,
