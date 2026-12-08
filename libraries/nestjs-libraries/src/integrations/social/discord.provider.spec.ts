@@ -159,6 +159,39 @@ describe('Discord publishing only to channels of the connected server', () => {
     assert.deepEqual(requested, ['https://discord.com/api/guilds/guild/channels']);
   });
 
+  it('publishes nothing when Discord does not list the channels', async () => {
+    const realFetch = globalThis.fetch;
+    try {
+      for (const [status, answer, reason] of [
+        // the bot was removed from the server
+        [403, { message: 'Missing Access', code: 50001 }, /cannot see this channel/],
+        [401, { message: '401: Unauthorized', code: 0 }, /PostQueen bot token/],
+      ] as const) {
+        const requested: string[] = [];
+        globalThis.fetch = (async (url: string) => {
+          requested.push(url);
+          return new Response(JSON.stringify(answer), { status });
+        }) as typeof fetch;
+        const provider = new DiscordProvider();
+        const sentTo: string[] = [];
+        (provider as any).sendMessageWithMedia = async (to: string) => {
+          sentTo.push(to);
+          return { id: 'm' };
+        };
+        await assert.rejects(
+          provider.post('guild', 'token', [
+            { id: 'p', message: 'hi', settings: { channel: '111' } },
+          ] as any),
+          (err: any) => err.type === 'bad_body' && reason.test(err.message)
+        );
+        assert.deepEqual(sentTo, []);
+        assert.deepEqual(requested, ['https://discord.com/api/guilds/guild/channels']);
+      }
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
   it('publishes to a text or announcement channel of the server', async () => {
     for (const channel of ['111', '333']) {
       const provider = new DiscordProvider();
@@ -177,12 +210,23 @@ describe('Discord publishing only to channels of the connected server', () => {
   });
 
   it('takes only a numeric channel id in the post settings', async () => {
-    const errors = async (channel: unknown) =>
-      (await validate(plainToInstance(DiscordDto, { channel }))).length;
-    assert.equal(await errors('1234567890123456789'), 0);
-    for (const channel of ['general', '111/messages', '111?x=1', '1'.repeat(21), '']) {
-      assert.ok((await errors(channel)) > 0, channel);
+    // The composer shows the first message, as @hookform/resolvers reads it.
+    const first = async (channel: unknown) => {
+      const [error] = await validate(plainToInstance(DiscordDto, { channel }));
+      return error ? Object.values(error.constraints || {})[0] : undefined;
+    };
+    assert.equal(await first('1234567890123456789'), undefined);
+    for (const channel of ['general', '111/messages', '111?x=1', '1'.repeat(21)]) {
+      assert.equal(
+        await first(channel),
+        'Choose a channel from the list. Through the API, use the numeric channel id from the channels list, not the channel name.',
+        channel
+      );
     }
+    // an empty channel still says it is empty first; class-validator runs
+    // @IsDefined before the rest, so a missing one says so wherever it sits
+    assert.match(String(await first('')), /longer than or equal to 1 characters/);
+    assert.match(String(await first(undefined)), /should not be null or undefined/);
   });
 });
 

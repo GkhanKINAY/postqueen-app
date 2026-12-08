@@ -2,14 +2,16 @@ import { IsDefined, IsString, Matches, MinLength } from 'class-validator';
 import { JSONSchema } from 'class-validator-jsonschema';
 
 export class DiscordDto {
+  // A Discord id (snowflake) is a number of up to 20 digits. class-validator
+  // reports the decorators from the bottom up and the composer shows the first
+  // message, so this one stays on top: an empty channel still says so first.
+  @Matches(/^\d{1,20}$/, {
+    message:
+      'Choose a channel from the list. Through the API, use the numeric channel id from the channels list, not the channel name.',
+  })
   @MinLength(1)
   @IsDefined()
   @IsString()
-  // A Discord id (snowflake) is a number of up to 20 digits.
-  @Matches(/^\d{1,20}$/, {
-    message:
-      'Channel must be the numeric channel id (use the channels list of the channel to find it), not the channel name',
-  })
     @JSONSchema({
     description: 'Channel must be an id',
   })
