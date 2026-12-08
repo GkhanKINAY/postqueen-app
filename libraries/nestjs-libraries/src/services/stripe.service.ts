@@ -1546,6 +1546,12 @@ export class StripeService extends PaymentProviderAbstract {
     const { uniqueId } = event.data.object.metadata as { uniqueId: string };
     const { billing, period } = this.tierOfSubscription(event.data.object);
 
+    // A charge Stripe is retrying: whoever pays it on the invoice page keeps
+    // the card that paid. In the background, as in `deleteSubscription`.
+    if (event.data.object.status === 'past_due') {
+      this.keepCardOfOpenRenewals(event.data.object.id).catch(() => {});
+    }
+
     // Terminal statuses are handled FIRST, before the metadata and card checks
     // below. Both of those exist to decide what to *grant*, and neither has any
     // bearing on taking access away — running them first meant a subscription
@@ -1985,37 +1991,128 @@ export class StripeService extends PaymentProviderAbstract {
           }
           continue;
         }
-        for (const paymentIntent of await this.getInvoicePaymentIntents(
-          invoice.id!
-        )) {
-          // The only statuses Stripe lets the flag be set on;
-          // `requires_action` is where a renewal that needed 3D Secure is left.
-          if (
-            paymentIntent.setup_future_usage ||
-            ![
-              'requires_payment_method',
-              'requires_confirmation',
-              'requires_action',
-            ].includes(paymentIntent.status)
-          ) {
-            continue;
-          }
-          try {
-            await stripe.paymentIntents.update(paymentIntent.id, {
-              setup_future_usage: 'off_session',
-            });
-          } catch (err) {
-            Logger.warn(
-              `[stripe] card of unpaid invoice ${invoice.id} (subscription ${subscriptionId}) not kept: ${
-                (err as Error)?.message || err
-              }`
-            );
-          }
-        }
+        await this.keepCardOfInvoice(invoice.id!, subscriptionId);
       }
     } catch (err) {
       Logger.warn(
         `[stripe] unpaid invoices of ${subscriptionId} not read to keep their card: ${
+          (err as Error)?.message || err
+        }`
+      );
+    }
+  }
+
+  /**
+   * The renewal of a subscription Stripe is still retrying (`past_due`) can be
+   * paid on the hosted invoice page: by a trial locked after its first charge
+   * failed ("Update card and pay"), or by a customer in the retry window. As
+   * for an ended one above, the page keeps the paying card only on request,
+   * so it is flagged here, and `useCardThatPaid` then makes it the
+   * subscription's card. Never throws.
+   */
+  private async keepCardOfOpenRenewals(subscriptionId: string) {
+    try {
+      const invoices = await stripe.invoices.list({
+        subscription: subscriptionId,
+        status: 'open',
+        limit: 100,
+      });
+      for (const invoice of invoices.data) {
+        if (invoice.billing_reason === 'subscription_cycle') {
+          await this.keepCardOfInvoice(invoice.id!, subscriptionId);
+        }
+      }
+    } catch (err) {
+      Logger.warn(
+        `[stripe] open renewals of ${subscriptionId} not read to keep their card: ${
+          (err as Error)?.message || err
+        }`
+      );
+    }
+  }
+
+  /**
+   * Flags an unpaid invoice's payment for off-session use, so the card that
+   * pays it is kept on the customer. A payment already flagged is skipped, so
+   * a redelivered event changes nothing. Never throws.
+   */
+  private async keepCardOfInvoice(invoiceId: string, subscriptionId: string) {
+    const notKept = (err: unknown) =>
+      Logger.warn(
+        `[stripe] card of unpaid invoice ${invoiceId} (subscription ${subscriptionId}) not kept: ${
+          (err as Error)?.message || err
+        }`
+      );
+    let paymentIntents: Stripe.PaymentIntent[];
+    try {
+      paymentIntents = await this.getInvoicePaymentIntents(invoiceId);
+    } catch (err) {
+      notKept(err);
+      return;
+    }
+    for (const paymentIntent of paymentIntents) {
+      // The only statuses Stripe lets the flag be set on;
+      // `requires_action` is where a renewal that needed 3D Secure is left.
+      if (
+        paymentIntent.setup_future_usage ||
+        ![
+          'requires_payment_method',
+          'requires_confirmation',
+          'requires_action',
+        ].includes(paymentIntent.status)
+      ) {
+        continue;
+      }
+      // One refusal does not stop the next.
+      try {
+        await stripe.paymentIntents.update(paymentIntent.id, {
+          setup_future_usage: 'off_session',
+        });
+      } catch (err) {
+        notKept(err);
+      }
+    }
+  }
+
+  /**
+   * After a charge that had failed is paid (on the hosted invoice page, or by
+   * a retry once the customer added a card), the card that paid becomes the
+   * subscription's. Otherwise the next renewal goes back to the card that was
+   * declined: Stripe charges the subscription's own default card first, and
+   * paying an invoice does not change it. Checked in test mode, 2026-12-09.
+   * Never throws: the payment went through either way.
+   */
+  private async useCardThatPaid(
+    invoice: Stripe.Invoice,
+    subscription: Stripe.Subscription
+  ) {
+    const customer =
+      typeof invoice.customer === 'string'
+        ? invoice.customer
+        : invoice.customer?.id;
+    if (
+      !customer ||
+      (invoice.attempt_count ?? 1) < 2 ||
+      subscription.status === 'canceled' ||
+      subscription.metadata?.service !== SUBSCRIPTION_SERVICE_TAG
+    ) {
+      return;
+    }
+    const card = await this.getCardKeptByInvoice(invoice.id!, customer);
+    const current =
+      typeof subscription.default_payment_method === 'string'
+        ? subscription.default_payment_method
+        : subscription.default_payment_method?.id;
+    if (!card || card === current) {
+      return;
+    }
+    try {
+      await stripe.subscriptions.update(subscription.id, {
+        default_payment_method: card,
+      });
+    } catch (err) {
+      Logger.warn(
+        `[stripe] card ${card} that paid invoice ${invoice.id} not made the card of ${subscription.id}: ${
           (err as Error)?.message || err
         }`
       );
@@ -4010,6 +4107,7 @@ export class StripeService extends PaymentProviderAbstract {
     }
 
     await this.resubscribeOnLatePayment(event.data.object, subscription);
+    await this.useCardThatPaid(event.data.object, subscription);
 
     return { ok: true };
   }
