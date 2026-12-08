@@ -200,8 +200,9 @@ describe('Copilot takes JSON only', () => {
   let seen: string[] = [];
 
   before(async () => {
-    process.env.DATABASE_URL ||= 'postgresql://spec:spec@127.0.0.1:1/spec';
-    ({ copilotJsonOnly } = await import('./copilot.controller.ts'));
+    ({ copilotJsonOnly } = await import(
+      '../../services/auth/copilot.json.middleware.ts'
+    ));
     // The order main.ts mounts them in: the content type is checked before
     // the JSON parser, and the route reads the parsed body
     const app = express();

@@ -5,6 +5,7 @@ import { UpdateOAuthAppDto } from '@gitroom/nestjs-libraries/dtos/oauth/update-o
 import { RegisterClientDto } from '@gitroom/nestjs-libraries/dtos/oauth/register-client.dto';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
+import { browserSchemes } from '@gitroom/helpers/auth/browser-schemes';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { OrganizationRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository';
 import {
@@ -43,17 +44,6 @@ const isWebUrl = (url: string) => {
 };
 
 type EmailClaimsApp = Pick<OAuthApp, 'clientId' | 'dynamic' | 'redirectUris'>;
-
-// Schemes a browser would execute instead of navigating away from the
-// consent screen, so they can never be a redirect_uri
-const browserSchemes = [
-  'javascript:',
-  'data:',
-  'blob:',
-  'file:',
-  'vbscript:',
-  'about:',
-];
 
 @Injectable()
 export class OAuthService {

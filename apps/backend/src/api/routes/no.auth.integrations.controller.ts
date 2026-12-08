@@ -100,6 +100,7 @@ export class NoAuthIntegrationsController {
 
     if (!integrationProvider.customFields) {
       await ioRedis.del(`login:${body.state}`);
+      await ioRedis.del(`provider:${body.state}`);
     }
 
     const details = integrationProvider.externalUrl
@@ -389,6 +390,7 @@ export class NoAuthIntegrationsController {
     // wrong, and is spent by the connect that saved a channel
     if (integrationProvider.customFields) {
       await ioRedis.del(`login:${body.state}`);
+      await ioRedis.del(`provider:${body.state}`);
     }
 
     this._refreshIntegrationService

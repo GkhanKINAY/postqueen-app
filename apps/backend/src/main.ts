@@ -23,7 +23,7 @@ import { HttpExceptionFilter } from '@gitroom/nestjs-libraries/services/exceptio
 import { ConfigurationChecker } from '@gitroom/helpers/configuration/configuration.checker';
 import { startMcp } from '@gitroom/nestjs-libraries/chat/start.mcp';
 import { areCookiesSecured } from '@gitroom/helpers/utils/cookies.secured';
-import { copilotJsonOnly } from '@gitroom/backend/api/routes/copilot.controller';
+import { copilotJsonOnly } from '@gitroom/backend/services/auth/copilot.json.middleware';
 
 async function start() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {

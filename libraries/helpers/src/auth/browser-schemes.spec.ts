@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { consentRedirect } from './consent.redirect.ts';
+import { consentRedirect } from './browser-schemes.ts';
 
 // What an OAuth app saved before the server checked its redirect could still
 // send back as the place to go
