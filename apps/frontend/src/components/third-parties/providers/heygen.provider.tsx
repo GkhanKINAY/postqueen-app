@@ -21,6 +21,7 @@ import { object, string } from 'zod';
 import { Select } from '@gitroom/react/form/select';
 import { LoadingComponent } from '@gitroom/frontend/components/layout/loading';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { useToaster } from '@gitroom/react/toaster/toaster';
 
 const SelectAvatarComponent: FC<{
   avatarList: any[];
@@ -109,6 +110,7 @@ type HeygenForm = {
 
 const HeygenProviderComponent = () => {
   const t = useT();
+  const toaster = useToaster();
   const thirdParty = useThirdParty();
   const load = useThirdPartyFunction('EVERYTIME');
   const { data } = useThirdPartyFunctionSWR('LOAD_ONCE', 'avatars');
@@ -170,18 +172,27 @@ const HeygenProviderComponent = () => {
 
     setVoiceLoading(true);
 
-    form.setValue(
-      'voice',
-      (
-        await load('generateVoice', {
-          text: thirdParty.data.map((p) => p.content).join('\n'),
-        })
-      ).voice
-    );
+    // The server takes up to 5,000 characters and charges credits for the
+    // script; a refusal (no credits left) keeps the text already typed.
+    const result = await load('generateVoice', {
+      text: thirdParty.data
+        .map((p) => p.content)
+        .join('\n')
+        .slice(0, 5000),
+    });
 
     setVoiceLoading(false);
+    if (typeof result?.voice !== 'string') {
+      toaster.show(
+        t('heygen_voice_failed', 'Could not write the script'),
+        'warning'
+      );
+      return;
+    }
+
+    form.setValue('voice', result.voice);
     setHideVoiceGenerator(true);
-  }, [thirdParty, form, load, t]);
+  }, [thirdParty, form, load, t, toaster]);
 
   const submit: SubmitHandler<HeygenForm> = useCallback(
     async (params) => {

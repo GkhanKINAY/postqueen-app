@@ -160,10 +160,11 @@ export class PaymentService {
   }
 
   async syncCustomerEmailsAfterSwitch(
-    accounts: { id: string; email: string }[]
+    accounts: { id: string; email: string }[],
+    organizationId?: string
   ) {
     for (const { provider } of this._paymentProviderManager.getProviders()) {
-      await provider.syncCustomerEmailsAfterSwitch(accounts);
+      await provider.syncCustomerEmailsAfterSwitch(accounts, organizationId);
     }
   }
 

@@ -1,4 +1,4 @@
-import { Injectable, NestMiddleware } from '@nestjs/common';
+import { HttpException, Injectable, NestMiddleware } from '@nestjs/common';
 import { Request, Response, NextFunction } from 'express';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { User } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
@@ -10,6 +10,7 @@ import { MastraService } from '@gitroom/nestjs-libraries/chat/mastra.service';
 import { areCookiesSecured } from '@gitroom/helpers/utils/cookies.secured';
 import { effectiveIsTrailing } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 import { setSentryUserContext } from '@gitroom/nestjs-libraries/sentry/initialize.sentry';
+import { isSessionWriteAllowed } from '@gitroom/helpers/auth/same-origin';
 
 export const removeAuth = (res: Response) => {
   res.cookie('auth', '', {
@@ -72,6 +73,12 @@ export class AuthMiddleware implements NestMiddleware {
     const auth = req.cookies.auth || req.headers.auth;
     if (!auth) {
       throw new HttpForbiddenException();
+    }
+    // Before anything runs as the session: a change another site asked for
+    // is refused here, on every authenticated route. A plain 403, not
+    // HttpForbiddenException, which would sign the visitor out.
+    if (!isSessionWriteAllowed(req)) {
+      throw new HttpException('Invalid origin', 403);
     }
     try {
       // Verify the JWT signature only. Never trust authorization-relevant

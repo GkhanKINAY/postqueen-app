@@ -1,7 +1,6 @@
 import { PrismaRepository } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { SetsDto } from '@gitroom/nestjs-libraries/dtos/sets/sets.dto';
-import { v4 as uuidv4 } from 'uuid';
 
 @Injectable()
 export class SetsRepository {
@@ -26,33 +25,50 @@ export class SetsRepository {
     });
   }
 
-  deleteSet(orgId: string, id: string) {
-    return this._sets.model.sets.delete({
+  // Both of these used to answer 500 for an id the organization does not
+  // have (Prisma raises P2025 for a `where` that matches nothing), and saving
+  // with such an id created a set under it. As webhooks.repository.ts does:
+  // 404, scoped to the organization.
+  async deleteSet(orgId: string, id: string) {
+    const { count } = await this._sets.model.sets.deleteMany({
       where: {
         id,
         organizationId: orgId,
       },
     });
+    if (!count) {
+      throw new NotFoundException('Set not found');
+    }
+    return { id };
   }
 
+  // With an id, the set is updated and must exist; without one, it is made.
   async createSet(orgId: string, body: SetsDto) {
-    const { id } = await this._sets.model.sets.upsert({
+    if (!body.id) {
+      const { id } = await this._sets.model.sets.create({
+        data: {
+          organizationId: orgId,
+          name: body.name,
+          content: body.content,
+        },
+        select: { id: true },
+      });
+      return { id };
+    }
+
+    const { count } = await this._sets.model.sets.updateMany({
       where: {
-        id: body.id || uuidv4(),
+        id: body.id,
         organizationId: orgId,
       },
-      create: {
-        id: body.id || uuidv4(),
-        organizationId: orgId,
-        name: body.name,
-        content: body.content,
-      },
-      update: {
+      data: {
         name: body.name,
         content: body.content,
       },
     });
-
-    return { id };
+    if (!count) {
+      throw new NotFoundException('Set not found');
+    }
+    return { id: body.id };
   }
-} 
+}

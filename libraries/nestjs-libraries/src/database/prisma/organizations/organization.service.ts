@@ -13,6 +13,7 @@ import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { Organization, Role, ShortLinkPreference, User } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import { AutopostService } from '@gitroom/nestjs-libraries/database/prisma/autopost/autopost.service';
 import { isEmailActivationRequired } from '@gitroom/helpers/utils/activation.required';
@@ -26,6 +27,9 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/organizations/team-roles';
 
 dayjs.extend(utc);
+
+// How long an invite link works: two days.
+const INVITE_LIFETIME_SECONDS = 2 * 24 * 60 * 60;
 
 @Injectable()
 export class OrganizationService {
@@ -71,23 +75,69 @@ export class OrganizationService {
     return this._organizationRepository.withdrawTrial(orgId);
   }
 
-  addUserToOrg(
+  /**
+   * Joins a workspace through an invite link, once.
+   *
+   * The link is single use: the first accept claims it in Redis for as long
+   * as the link lives, and only a join that did not happen gives it back.
+   * `User.inviteId`, which the repository still checks, held only the last
+   * invite each person accepted, so an older link worked again once its
+   * user had accepted another.
+   *
+   * With billing on, a workspace with no live subscription is on FREE, which
+   * has no team members: the invite was sent under a plan that has since
+   * ended, and accepting it must not add a member.
+   */
+  async acceptInvite(
     userId: string,
-    id: string,
-    orgId: string,
-    role: 'USER' | 'ADMIN'
+    invite: {
+      id: string;
+      orgId: string;
+      role: 'USER' | 'ADMIN';
+      timeLimit?: string;
+    }
   ) {
-    return this._organizationRepository.addUserToOrg(userId, id, orgId, role).catch(
-      (err) => {
-        if (err instanceof Error && err.message === 'EMAIL_ALREADY_IN_ORG') {
-          throw new HttpException(
-            'A member with this email is already in the workspace',
-            409
-          );
-        }
-        throw err;
+    if (isBillingEnabled()) {
+      const tier = await this._organizationRepository.getLiveSubscriptionTier(
+        invite.orgId
+      );
+      if (!pricing[tier || 'FREE']?.team_members) {
+        return false as const;
       }
+    }
+
+    const key = `invite:used:${invite.orgId}:${invite.id}`;
+    const ttl = Math.max(
+      1,
+      invite.timeLimit
+        ? dayjs(invite.timeLimit).diff(dayjs(), 'second')
+        : INVITE_LIFETIME_SECONDS
     );
+    if (!(await ioRedis.set(key, userId, 'EX', ttl, 'NX'))) {
+      return false as const;
+    }
+
+    try {
+      const added = await this._organizationRepository.addUserToOrg(
+        userId,
+        invite.id,
+        invite.orgId,
+        invite.role
+      );
+      if (!added) {
+        await ioRedis.del(key);
+      }
+      return added;
+    } catch (err) {
+      await ioRedis.del(key);
+      if (err instanceof Error && err.message === 'EMAIL_ALREADY_IN_ORG') {
+        throw new HttpException(
+          'A member with this email is already in the workspace',
+          409
+        );
+      }
+      throw err;
+    }
   }
 
   getOrgById(id: string) {
@@ -156,7 +206,9 @@ export class OrganizationService {
       }
     }
 
-    const timeLimit = dayjs().add(2, 'day').format('YYYY-MM-DD HH:mm:ss');
+    const timeLimit = dayjs()
+      .add(INVITE_LIFETIME_SECONDS, 'second')
+      .format('YYYY-MM-DD HH:mm:ss');
     const id = makeId(5);
     // The three fields the invite actually needs, named rather than spread.
     // `{ ...body }` copied whatever else the caller sent: the global
@@ -506,7 +558,8 @@ export class OrganizationService {
       callerUserId,
       targetUserId
     );
-    return { transferred: true };
+    // The new owner, for the caller to move the billing email to
+    return { transferred: true, owner: target.user };
   }
 
   async leaveWorkspace(org: Organization, userId: string) {

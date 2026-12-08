@@ -1105,5 +1105,11 @@
   "comment_automations_not_loaded": "Não foi possível carregar as automações de comentários. Tente novamente.",
   "comment_automations_open": "Abrir automações de comentários",
   "comment_automations_supported_channels": "As automações de comentários funcionam em Páginas do Facebook e no Instagram. Conecte uma delas para começar.",
-  "subtitle_comment_automations": "Responda aos comentários no Facebook e no Instagram"
+  "subtitle_comment_automations": "Responda aos comentários no Facebook e no Instagram",
+  "api_key_rotate_failed": "Não foi possível renovar a chave de API",
+  "heygen_voice_failed": "Não foi possível escrever o roteiro",
+  "webhooks_admin_only": "Somente um administrador deste espaço de trabalho pode adicionar, alterar ou testar webhooks.",
+  "integrations_admin_only": "Somente um administrador deste espaço de trabalho pode adicionar ou remover chaves de API. Você ainda pode usar os serviços conectados no editor e em Mídia.",
+  "shortlink_admin_only": "Somente um administrador deste espaço de trabalho pode alterar isso.",
+  "team_removed_admin_rotate_key": "Membro removido. Administradores podem ver a chave de API do espaço de trabalho, então considere renová-la em Configurações, Chaves de API."
 }

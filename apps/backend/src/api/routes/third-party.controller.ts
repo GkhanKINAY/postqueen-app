@@ -15,6 +15,12 @@ import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { ImportMediaDto } from '@gitroom/nestjs-libraries/dtos/third-party/import-media.dto';
+import { ThirdPartyFunctionDto } from '@gitroom/nestjs-libraries/dtos/third-party/third-party.function.dto';
+import { CheckPolicies } from '@gitroom/backend/services/auth/permissions/permissions.ability';
+import {
+  AuthorizationActions,
+  Sections,
+} from '@gitroom/backend/services/auth/permissions/permission.exception.class';
 
 @ApiTags('Third Party')
 @Controller('/third-party')
@@ -63,7 +69,10 @@ export class ThirdPartyController {
     });
   }
 
+  // Adding, replacing and removing an account's API key is for admins; any
+  // member may use a connected one from the composer and Media.
   @Delete('/:id')
+  @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
   deleteById(
     @GetOrgFromRequest() organization: Organization,
     @Param('id') id: string
@@ -112,7 +121,7 @@ export class ThirdPartyController {
     @GetOrgFromRequest() organization: Organization,
     @Param('id') id: string,
     @Param('functionName') functionName: string,
-    @Body() data: any
+    @Body() data: ThirdPartyFunctionDto
   ) {
     const thirdParty = await this._thirdPartyManager.getIntegrationById(
       organization.id,
@@ -131,30 +140,24 @@ export class ThirdPartyController {
       throw new HttpException('Invalid identifier', 400);
     }
 
-    // `functionName` comes straight off the URL and used to be applied to the
-    // provider instance with no check at all, so the route would call anything
-    // reachable on it — including inherited members — and hand the decrypted
-    // API key over as the first argument. `toString` merely returned a string;
-    // `constructor` and `__proto__` were a 500 with a stack trace. Nothing in
-    // the app asks for those, but the route had no way to say no.
-    //
-    // Resolved against the provider's own prototype rather than a hardcoded
-    // list, so a provider adding a method needs no change here and one
-    // inheriting a method from Object does not accidentally expose it.
-    const instance = thirdPartyInstance.instance as
-      | Record<string, unknown>
-      | undefined;
-    const callable = Object.getOwnPropertyNames(
-      Object.getPrototypeOf(instance || {})
-    ).filter(
-      (name) => name !== 'constructor' && typeof instance?.[name] === 'function'
-    );
-
-    if (!callable.includes(functionName)) {
+    // `functionName` comes straight off the URL and is run with the
+    // decrypted API key as its first argument, so only the methods a
+    // provider marks @DashboardFunction are reachable here. Resolving any
+    // method of the provider's own prototype still let checkConnection,
+    // sendData and importMedia through, past their own routes and checks.
+    if (
+      !this._thirdPartyManager.isDashboardCallable(
+        thirdPartyInstance.instance,
+        functionName
+      )
+    ) {
       throw new HttpException('Unknown function', 400);
     }
 
-    return (instance![functionName] as (key: string, data: any) => unknown)(
+    return this._thirdPartyManager.callFunction(
+      organization.id,
+      thirdPartyInstance.instance,
+      functionName,
       AuthService.fixedDecryption(thirdParty.apiKey),
       data
     );
@@ -208,6 +211,7 @@ export class ThirdPartyController {
   }
 
   @Post('/:identifier')
+  @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
   async addApiKey(
     @GetOrgFromRequest() organization: Organization,
     @Param('identifier') identifier: string,

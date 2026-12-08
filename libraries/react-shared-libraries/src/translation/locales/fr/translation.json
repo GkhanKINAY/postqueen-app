@@ -1105,5 +1105,11 @@
   "comment_automations_not_loaded": "Impossible de charger les automatisations des commentaires. Veuillez réessayer.",
   "comment_automations_open": "Ouvrir les automatisations des commentaires",
   "comment_automations_supported_channels": "Les automatisations des commentaires fonctionnent sur les Pages Facebook et Instagram. Connectez l'une d'elles pour commencer.",
-  "subtitle_comment_automations": "Répondez aux commentaires sur Facebook et Instagram"
+  "subtitle_comment_automations": "Répondez aux commentaires sur Facebook et Instagram",
+  "api_key_rotate_failed": "Impossible de renouveler la clé API",
+  "heygen_voice_failed": "Impossible d'écrire le script",
+  "webhooks_admin_only": "Seul un administrateur de cet espace de travail peut ajouter, modifier ou tester des webhooks.",
+  "integrations_admin_only": "Seul un administrateur de cet espace de travail peut ajouter ou supprimer des clés API. Vous pouvez toujours utiliser les services connectés dans l'éditeur et dans Médias.",
+  "shortlink_admin_only": "Seul un administrateur de cet espace de travail peut modifier ce réglage.",
+  "team_removed_admin_rotate_key": "Membre retiré. Les administrateurs peuvent voir la clé API de l'espace de travail, pensez donc à la renouveler dans Paramètres, Clés API."
 }

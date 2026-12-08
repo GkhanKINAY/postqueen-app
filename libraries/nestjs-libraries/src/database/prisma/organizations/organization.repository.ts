@@ -378,6 +378,7 @@ export class OrganizationRepository {
       data: {
         apiKey: AuthService.fixedEncryption(makeId(20)),
       },
+      select: { id: true },
     });
   }
 
@@ -461,6 +462,20 @@ export class OrganizationRepository {
     });
   }
 
+  // The plan a workspace is on now: a subscription that has been removed is
+  // no plan at all.
+  async getLiveSubscriptionTier(orgId: string) {
+    const org = await this._organization.model.organization.findFirst({
+      where: { id: orgId },
+      select: {
+        subscription: { select: { subscriptionTier: true, deletedAt: true } },
+      },
+    });
+    return org?.subscription && !org.subscription.deletedAt
+      ? org.subscription.subscriptionTier
+      : null;
+  }
+
   async addUserToOrg(
     userId: string,
     id: string,
@@ -505,7 +520,10 @@ export class OrganizationRepository {
       });
 
     // Block invites when the org's plan does not include team members.
-    // Orgs with no subscription row are left alone (FREE path).
+    // Orgs with no subscription row are left alone here, for the platform
+    // admin's add-member tool; an invite link is refused before this on any
+    // workspace without a live plan that has team members
+    // (OrganizationService.acceptInvite).
     const subscribedTier =
       checkForSubscription?.subscription?.subscriptionTier;
     if (

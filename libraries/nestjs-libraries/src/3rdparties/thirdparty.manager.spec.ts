@@ -1,0 +1,179 @@
+import 'reflect-metadata';
+import assert from 'node:assert/strict';
+import { after, before, beforeEach, describe, it } from 'node:test';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { AI_FIXED_CREDIT_COSTS_PROPOSAL } from '../database/prisma/subscriptions/pricing.ts';
+import { ThirdPartyFunctionDto } from '../dtos/third-party/third-party.function.dto.ts';
+
+// POST /third-party/function/:id/:name runs a provider method by name with the
+// account's decrypted API key. Only the methods a provider marks may be run,
+// and one that calls PostQueen's own model is paid from the credits balance.
+
+const KEYS = ['STRIPE_PUBLISHABLE_KEY', 'STRIPE_SECRET_KEY', 'DATABASE_URL'];
+const previous = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
+
+let ThirdPartyManager: any;
+let HeygenProvider: any;
+let ReelFarmProvider: any;
+let CreditsService: any;
+before(async () => {
+  process.env.DATABASE_URL ||= 'postgresql://spec:spec@127.0.0.1:1/spec';
+  ({ ThirdPartyManager } = await import('./thirdparty.manager.ts'));
+  ({ HeygenProvider } = await import('./heygen/heygen.provider.ts'));
+  ({ ReelFarmProvider } = await import('./reelfarm/reelfarm.provider.ts'));
+  ({ CreditsService } = await import(
+    '../database/prisma/credits/credits.service.ts'
+  ));
+});
+after(() => {
+  for (const key of KEYS) {
+    if (previous[key] === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = previous[key];
+    }
+  }
+});
+
+let calls: unknown[][];
+let modelFails: boolean;
+
+beforeEach(() => {
+  calls = [];
+  modelFails = false;
+  // billing on: the credits are metered
+  process.env.STRIPE_PUBLISHABLE_KEY = 'pk_test_unit_never_valid';
+  process.env.STRIPE_SECRET_KEY = 'sk_test_unit_never_valid';
+});
+
+const heygen = () =>
+  new HeygenProvider({
+    generateVoiceFromText: async (text: string) => {
+      calls.push(['model', text]);
+      if (modelFails) {
+        throw new Error('model unavailable');
+      }
+      return 'Hello... there';
+    },
+  });
+
+// The real CreditsService over a ledger that records what it is asked.
+const manager = () =>
+  new ThirdPartyManager(
+    {},
+    {},
+    new CreditsService({
+      subscriptionCreditPricing: async () => 'legacy',
+      spend: async (org: string, spend: any) => {
+        calls.push(['spend', org, spend.key.split(':')[0], spend.amount, spend.action]);
+        return { id: 'ledger-1', charged: true };
+      },
+      refund: async (org: string, key: string) => {
+        calls.push(['refund', org, key.split(':')[0]]);
+        return true;
+      },
+    })
+  );
+
+describe('the third-party methods the dashboard may run', () => {
+  it('are the ones each provider marks', () => {
+    const m = manager();
+    const h = heygen();
+    const r = new ReelFarmProvider();
+    for (const name of ['generateVoice', 'voices', 'avatars']) {
+      assert.equal(m.isDashboardCallable(h, name), true, name);
+    }
+    assert.equal(m.isDashboardCallable(r, 'listMedia'), true);
+  });
+
+  it('leave out the methods that have routes of their own, and anything inherited', () => {
+    const m = manager();
+    for (const provider of [heygen(), new ReelFarmProvider()]) {
+      for (const name of [
+        'checkConnection',
+        'sendData',
+        'importMedia',
+        'constructor',
+        'toString',
+        '__proto__',
+        'hasOwnProperty',
+        'nothing',
+      ]) {
+        assert.equal(m.isDashboardCallable(provider, name), false, name);
+      }
+    }
+  });
+});
+
+describe('a method that calls our model', () => {
+  it('is paid for before the model runs', async () => {
+    const result = await manager().callFunction(
+      'org-1',
+      heygen(),
+      'generateVoice',
+      'heygen-key',
+      { text: 'A post' }
+    );
+    assert.deepEqual(result, { voice: 'Hello... there' });
+    assert.deepEqual(calls, [
+      [
+        'spend',
+        'org-1',
+        'third_party',
+        AI_FIXED_CREDIT_COSTS_PROPOSAL.legacy.autopostText,
+        'third_party_function',
+      ],
+      ['model', 'A post'],
+    ]);
+  });
+
+  it('is handed back when the model fails', async () => {
+    modelFails = true;
+    await assert.rejects(
+      manager().callFunction('org-1', heygen(), 'generateVoice', 'k', {
+        text: 'A post',
+      }),
+      /model unavailable/
+    );
+    assert.deepEqual(
+      calls.map(([what]) => what),
+      ['spend', 'model', 'refund']
+    );
+  });
+
+  it('is free with billing off', async () => {
+    delete process.env.STRIPE_PUBLISHABLE_KEY;
+    delete process.env.STRIPE_SECRET_KEY;
+    await manager().callFunction('org-1', heygen(), 'generateVoice', 'k', {
+      text: 'A post',
+    });
+    assert.deepEqual(calls, [['model', 'A post']]);
+  });
+
+  it('a method on the account’s own key costs nothing', async () => {
+    const provider = new ReelFarmProvider();
+    provider.listMedia = async () => ({ results: [], pages: 1 });
+    // the decorator's metadata is on the prototype, the override on the
+    // instance: still callable, still free
+    await manager().callFunction('org-1', provider, 'listMedia', 'k', {});
+    assert.deepEqual(calls, []);
+  });
+});
+
+describe('the text a method is sent', () => {
+  const check = (body: unknown) =>
+    validate(plainToInstance(ThirdPartyFunctionDto, body));
+
+  it('takes up to 5,000 characters', async () => {
+    assert.deepEqual(await check({ text: 'x'.repeat(5000) }), []);
+    assert.deepEqual(await check({}), []);
+    assert.deepEqual(await check({ page: 2 }), []);
+  });
+
+  it('refuses a longer one', async () => {
+    const errors = await check({ text: 'x'.repeat(5001) });
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].property, 'text');
+  });
+});

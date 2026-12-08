@@ -142,3 +142,56 @@ describe('PermissionsService and the channel limit', { skip: !canLoad }, () => {
     assert.equal(await canAddChannel(permissions(full, 0)), true);
   });
 });
+
+// Billing off lifts the plan's limits, not the roles.
+const can = async (
+  role: 'USER' | 'ADMIN' | 'SUPERADMIN',
+  section: string,
+): Promise<boolean> =>
+  (
+    await permissions(full).check('org', new Date(), role, [
+      [AuthorizationActions.Create, section],
+    ])
+  ).can(AuthorizationActions.Create, section);
+
+describe('PermissionsService and the admin role', { skip: !canLoad }, () => {
+  for (const on of [true, false]) {
+    const mode = on ? 'billing on' : 'billing off';
+
+    it(`refuses a plain member what only an admin may do (${mode})`, async () => {
+      billing(on);
+      assert.equal(await can('USER', Sections.ADMIN), false);
+    });
+
+    it(`lets an admin and the owner act (${mode})`, async () => {
+      billing(on);
+      assert.equal(await can('ADMIN', Sections.ADMIN), true);
+      assert.equal(await can('SUPERADMIN', Sections.ADMIN), true);
+    });
+  }
+
+  it('still grants a member every plan section with billing off', async () => {
+    billing(false);
+    for (const section of [
+      Sections.TEAM_MEMBERS,
+      Sections.WEBHOOKS,
+      Sections.AI,
+      Sections.AUTOPOST,
+    ]) {
+      assert.equal(await can('USER', section), true, section);
+    }
+  });
+
+  it('asks for every section a route names: a member is refused the route', async () => {
+    billing(false);
+    const ability = await permissions(full).check('org', new Date(), 'USER', [
+      [AuthorizationActions.Create, Sections.TEAM_MEMBERS],
+      [AuthorizationActions.Create, Sections.ADMIN],
+    ]);
+    assert.equal(
+      ability.can(AuthorizationActions.Create, Sections.TEAM_MEMBERS),
+      true,
+    );
+    assert.equal(ability.can(AuthorizationActions.Create, Sections.ADMIN), false);
+  });
+});

@@ -79,17 +79,31 @@ export class SettingsController {
     [AuthorizationActions.Create, Sections.TEAM_MEMBERS],
     [AuthorizationActions.Create, Sections.ADMIN]
   )
-  transferOwnership(
+  async transferOwnership(
     @GetOrgFromRequest() org: Organization,
     @GetUserFromRequest() user: User,
     @Body() body: TransferOwnershipDto
   ) {
-    return this._organizationService.transferOwnership(
+    const { owner } = await this._organizationService.transferOwnership(
       org,
       user.id,
       body.userId,
       body.confirm
     );
+    // Receipts and payment reminders follow the owner. The transfer is
+    // already made: a sync that fails is logged, not answered.
+    try {
+      await this._stripeService.syncCustomerEmailsAfterSwitch(
+        [{ id: owner.id, email: owner.email }],
+        org.id
+      );
+    } catch (err) {
+      this._logger.error(
+        `Failed to sync Stripe customer email for org ${org.id}`,
+        err as Error
+      );
+    }
+    return { transferred: true };
   }
 
   @Post('/team/leave')
