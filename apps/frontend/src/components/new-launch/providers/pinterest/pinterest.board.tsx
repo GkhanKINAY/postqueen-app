@@ -31,7 +31,11 @@ export const PinterestBoard: FC<{
     onChange(event);
   };
   useEffect(() => {
-    customFunc.get('boards').then((data) => setOrgs(data));
+    // A list Pinterest refused comes back as false: shown as no boards, as
+    // before, while an agent asking for it is told why.
+    customFunc
+      .get('boards')
+      .then((data) => setOrgs(Array.isArray(data) ? data : []));
     const settings = getValues()[props.name];
     if (settings) {
       setCurrentMedia(settings);

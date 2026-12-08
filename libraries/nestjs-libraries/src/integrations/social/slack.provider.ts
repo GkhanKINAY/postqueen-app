@@ -52,6 +52,15 @@ export const slackSectionBlocks = (text: string) => {
   }));
 };
 
+// A picture as an image block. Its alt_text is required and holds up to
+// 2,000 characters
+// (https://docs.slack.dev/reference/block-kit/blocks/image-block/).
+export const slackImageBlock = (media: { path: string; alt?: string }) => ({
+  type: 'image',
+  image_url: media.path,
+  alt_text: (media.alt || '').slice(0, 2000),
+});
+
 // The most pages of 200 channels read for the channel picker.
 const SLACK_CHANNEL_PAGES = 25;
 
@@ -391,13 +400,7 @@ export class SlackProvider extends SocialAbstract implements SocialProvider {
       icon_url: integration.picture,
       blocks: [
         ...slackSectionBlocks(firstPost.message),
-        ...(firstPost.media?.length
-          ? firstPost.media.map((m) => ({
-              type: 'image',
-              image_url: m.path,
-              alt_text: '',
-            }))
-          : []),
+        ...(firstPost.media?.length ? firstPost.media.map(slackImageBlock) : []),
       ],
     });
     this.checkApiError(posted);
@@ -437,11 +440,7 @@ export class SlackProvider extends SocialAbstract implements SocialProvider {
       blocks: [
         ...slackSectionBlocks(commentPost.message),
         ...(commentPost.media?.length
-          ? commentPost.media.map((m) => ({
-              type: 'image',
-              image_url: m.path,
-              alt_text: '',
-            }))
+          ? commentPost.media.map(slackImageBlock)
           : []),
       ],
     });

@@ -217,7 +217,10 @@ describe('Pinterest alt text', () => {
 
   // The Create Pin body for these attachments, through the whole
   // pending -> arm -> confirm -> create flow of an image pin.
-  const createBody = async (media: { path: string; alt?: string }[]) => {
+  const createBody = async (
+    media: { path: string; alt?: string }[],
+    settings: Record<string, unknown> = {}
+  ) => {
     const provider = new PinterestProvider();
     let body: any;
     globalThis.fetch = (async (url: string, init?: RequestInit) => {
@@ -228,7 +231,7 @@ describe('Pinterest alt text', () => {
       return new Response('{}', { status: 200 });
     }) as typeof fetch;
     const [pending] = await provider.postPending('id', 'token', [
-      { id: 'p', message: 'Hello', settings: { board: 'b1' }, media },
+      { id: 'p', message: 'Hello', settings: { board: 'b1', ...settings }, media },
     ] as any);
     const armed: any = await provider.finalizePost(
       'token',
@@ -261,6 +264,101 @@ describe('Pinterest alt text', () => {
     const body = await createBody([{ path: 'https://cdn.test/a.jpg' }]);
     assert.equal('alt_text' in body, false);
     assert.equal(body.board_id, 'b1');
+  });
+
+  it('declares the Pin AI modified when Made with AI is ticked, and only then', async () => {
+    const image = [{ path: 'https://cdn.test/a.jpg' }];
+    assert.deepEqual((await createBody(image, { made_with_ai: true })).ai_disclosures, {
+      values: ['AI_MODIFIED'],
+    });
+    for (const settings of [{}, { made_with_ai: false }]) {
+      assert.equal('ai_disclosures' in (await createBody(image, settings)), false);
+    }
+  });
+});
+
+// Pinterest's AI label is the composer's tick for media our generators made;
+// the field is new, so the server does not set it on its own.
+describe('Pinterest Made with AI', () => {
+  it('is the label the composer ticks, and is not set on the server', () => {
+    const provider = new PinterestProvider() as any;
+    assert.equal(provider.aiLabelSetting, 'made_with_ai');
+    assert.equal(provider.aiLabelAutoApply, undefined);
+    const component = readFileSync(
+      fileURLToPath(
+        new URL(
+          '../../../../../apps/frontend/src/components/new-launch/providers/pinterest/pinterest.provider.tsx',
+          import.meta.url
+        )
+      ),
+      'utf8'
+    );
+    assert.match(component, /register\('made_with_ai'\)/);
+  });
+});
+
+describe('Pinterest boards', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  it('follows the bookmark to the next page until Pinterest names none', async () => {
+    const asked: string[] = [];
+    const pages: Record<string, unknown> = {
+      '': { items: [{ id: '1', name: 'One' }], bookmark: 'b2' },
+      b2: { items: [{ id: '2', name: 'Two' }], bookmark: 'b3==' },
+      'b3==': { items: [{ id: '3', name: 'Three' }], bookmark: null },
+    };
+    globalThis.fetch = (async (url: string) => {
+      asked.push(String(url));
+      const bookmark = new URL(String(url)).searchParams.get('bookmark') || '';
+      return new Response(JSON.stringify(pages[bookmark]), { status: 200 });
+    }) as typeof fetch;
+    assert.deepEqual(await new PinterestProvider().boards('token'), [
+      { id: '1', name: 'One' },
+      { id: '2', name: 'Two' },
+      { id: '3', name: 'Three' },
+    ]);
+    assert.deepEqual(asked, [
+      'https://api.pinterest.com/v5/boards?page_size=250',
+      'https://api.pinterest.com/v5/boards?page_size=250&bookmark=b2',
+      'https://api.pinterest.com/v5/boards?page_size=250&bookmark=b3%3D%3D',
+    ]);
+  });
+
+  it('stops at the 2,000 boards an account can hold', async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls++;
+      return new Response(
+        JSON.stringify({ items: [{ id: String(calls), name: 'B' }], bookmark: 'more' }),
+        { status: 200 }
+      );
+    }) as typeof fetch;
+    await new PinterestProvider().boards('token');
+    assert.equal(calls, 8);
+  });
+
+  it("tells a personal account why its boards cannot be read, once", async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls++;
+      return new Response(
+        JSON.stringify({
+          code: 403,
+          message: 'PINNER_DATA_ACCESS_DENIED',
+          detail: 'Your application does not have access to read pinner data.',
+        }),
+        { status: 403 }
+      );
+    }) as typeof fetch;
+    await assert.rejects(
+      new PinterestProvider().boards('token'),
+      (err: unknown) =>
+        err instanceof BadBody && /free business account/.test(err.message)
+    );
+    assert.equal(calls, 1);
   });
 });
 

@@ -6,11 +6,23 @@ import { validate } from 'class-validator';
 import { GmbProvider } from './gmb.provider.ts';
 import { GmbSettingsDto } from '../../dtos/posts/providers-settings/gmb.settings.dto.ts';
 
-// Captures the localPosts body instead of calling Google.
-const publish = async (settings: Record<string, any>) => {
+// Captures the localPosts body instead of calling Google. The location's
+// language is read first; `language` is Google's answer to that read.
+const publish = async (
+  settings: Record<string, any>,
+  language: () => Promise<unknown> = async () => ({ languageCode: 'en' })
+) => {
   const provider = new GmbProvider();
   let body: any;
-  (provider as any).fetch = async (_url: string, init: { body: string }) => {
+  (provider as any).fetch = async (url: string, init: { body: string }) => {
+    if (url.startsWith('https://mybusinessbusinessinformation.googleapis.com/')) {
+      assert.equal(
+        url,
+        'https://mybusinessbusinessinformation.googleapis.com/v1/locations/2?readMask=languageCode'
+      );
+      const answer = await language();
+      return { json: async () => answer };
+    }
     body = JSON.parse(init.body);
     return { json: async () => ({ name: 'accounts/1/locations/2/localPosts/3' }) };
   };
@@ -303,5 +315,73 @@ describe('Google Business location picture', () => {
       locationName: 'locations/2',
     });
     assert.equal(info.picture, '');
+  });
+});
+
+describe('Google Business post language', () => {
+  it("is the language the profile was set up in", async () => {
+    const body = await publish({}, async () => ({ languageCode: 'de' }));
+    assert.equal(body.languageCode, 'de');
+  });
+
+  it("stays 'en' when Google does not say, or the read fails", async () => {
+    assert.equal((await publish({}, async () => ({}))).languageCode, 'en');
+    assert.equal(
+      (
+        await publish({}, async () => {
+          throw new Error('403');
+        })
+      ).languageCode,
+      'en'
+    );
+  });
+});
+
+// JPG or PNG, 10 KB to 5 MB, at least 250 px on each side.
+describe('Google Business post photo', () => {
+  const check = (
+    path: string,
+    size: number | (() => Promise<number>),
+    dimensions: { width: number; height: number } | null = { width: 800, height: 600 }
+  ) => {
+    const provider = new GmbProvider() as any;
+    provider.mediaSize = typeof size === 'number' ? async () => size : size;
+    provider.getImageDimensions = async () => {
+      if (!dimensions) {
+        throw new Error('unreadable');
+      }
+      return dimensions;
+    };
+    return provider.checkValidity([[{ path }]], {});
+  };
+
+  it('takes a JPG or PNG of 10 KB to 5 MB, at least 250 px a side', async () => {
+    assert.equal(await check('https://cdn.test/a.jpg', 200_000), true);
+    assert.equal(await check('https://cdn.test/a.png', 5 * 1024 * 1024), true);
+    assert.equal(await check('https://cdn.test/a.jpeg?v=1', 10 * 1024, { width: 250, height: 250 }), true);
+  });
+
+  it('refuses another format, a size out of range or a small photo', async () => {
+    assert.match(String(await check('https://cdn.test/a.webp', 200_000)), /JPG or PNG/);
+    assert.match(String(await check('https://cdn.test/a.gif', 200_000)), /JPG or PNG/);
+    assert.match(String(await check('https://cdn.test/a.jpg', 9_000)), /at least 10 KB/);
+    assert.match(String(await check('https://cdn.test/a.jpg', 6_000_000)), /up to 5 MB/);
+    assert.match(
+      String(await check('https://cdn.test/a.png', 200_000, { width: 1200, height: 240 })),
+      /at least 250 px/
+    );
+  });
+
+  it('leaves to Google what it cannot read', async () => {
+    assert.equal(
+      await check(
+        'https://cdn.test/a.jpg',
+        async () => {
+          throw new Error('no HEAD');
+        },
+        null
+      ),
+      true
+    );
   });
 });

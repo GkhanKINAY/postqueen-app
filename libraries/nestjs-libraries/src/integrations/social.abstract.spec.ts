@@ -459,6 +459,58 @@ describe('resending a failed request', () => {
     assert.equal(calls.count, 2);
   });
 
+  it('resends a 502 or 503 only on a write that carries an Idempotency-Key', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    for (const status of [502, 503]) {
+      const keyed = answer('<html>Bad Gateway</html>', status);
+      await settle(
+        t,
+        new Network().fetch(
+          'https://api.network.test/post',
+          { method: 'POST', headers: { 'Idempotency-Key': 'abc' } },
+          '',
+          2
+        )
+      );
+      assert.equal(keyed.count, 2, String(status));
+
+      const plain = answer('<html>Bad Gateway</html>', status);
+      await assert.rejects(
+        new Network().fetch('https://api.network.test/post', { method: 'POST' }),
+        (err) => err instanceof BadBody
+      );
+      assert.equal(plain.count, 1, String(status));
+    }
+
+    // the first copy may still be running behind a 504
+    const timedOut = answer('<html>Gateway Timeout</html>', 504);
+    await assert.rejects(
+      new Network().fetch('https://api.network.test/post', {
+        method: 'POST',
+        headers: { 'Idempotency-Key': 'abc' },
+      }),
+      (err) => err instanceof BadBody
+    );
+    assert.equal(timedOut.count, 1);
+
+    const streamed = { count: 0 };
+    await settle(
+      t,
+      (new Network() as any).runStreamedUpload(
+        () => {
+          streamed.count++;
+          return Promise.reject({
+            config: { method: 'post', headers: { 'Idempotency-Key': 'abc' } },
+            response: { status: 502, data: '', headers: {} },
+          });
+        },
+        'network',
+        2
+      )
+    );
+    assert.equal(streamed.count, 2);
+  });
+
   it('resends the writes a provider names as safe to send twice, and only those', async (t) => {
     class SafeUploads extends Network {
       protected override resendsServerError(url: string, method: string) {

@@ -203,9 +203,11 @@ export class DiscordProvider extends SocialAbstract implements SocialProvider {
           content: message.replace(/\[\[\[(@.*?)]]]/g, (match, p1) => {
             return `<${p1}>`;
           }),
+          // The description is the file's alt text, up to 1,024 characters
+          // (https://discord.com/developers/docs/resources/message#attachment-object).
           attachments: media?.map((p, index) => ({
             id: index,
-            description: `Picture ${index}`,
+            ...(p.alt ? { description: p.alt.slice(0, 1024) } : {}),
             filename: p.path.split('/').pop(),
           })),
         })

@@ -12,8 +12,10 @@ import {
   BadBody,
   RefreshToken,
   SocialAbstract,
+  stripQuery,
   ValidityMedia,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
+import { lookup } from 'mime-types';
 import * as process from 'node:process';
 import dayjs from 'dayjs';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
@@ -102,6 +104,45 @@ export class GmbProvider extends SocialAbstract implements SocialProvider {
       }
       if (!settings?.eventStartDate || !settings?.eventEndDate) {
         return 'Offer posts require a start and an end date';
+      }
+    }
+
+    // Google takes a photo as JPG or PNG, of 10 KB to 5 MB and at least 250
+    // px on each side (https://support.google.com/business/answer/6103862;
+    // the API: 10,240 bytes and 250 px on the short edge,
+    // https://developers.google.com/my-business/reference/rest/v4/accounts.locations.media).
+    // A photo that cannot be read is left to Google.
+    const photo = items?.[0]?.[0];
+    if (photo?.path) {
+      const type = lookup(stripQuery(photo.path));
+      if (
+        type &&
+        type.startsWith('image/') &&
+        type !== 'image/jpeg' &&
+        type !== 'image/png'
+      ) {
+        return 'Google Business Profile takes JPG or PNG photos. Use a JPG or PNG.';
+      }
+
+      // capped at 30 seconds so a slow host cannot hold up scheduling
+      const size = await Promise.race([
+        this.mediaSize(photo.path).catch(() => 0),
+        new Promise<number>((resolve) =>
+          setTimeout(() => resolve(0), 30_000).unref()
+        ),
+      ]);
+      if (size > 0 && size < 10 * 1024) {
+        return 'Google Business Profile photos must be at least 10 KB. Use a larger photo.';
+      }
+      if (size > 5 * 1024 * 1024) {
+        return 'Google Business Profile photos can be up to 5 MB. Use a smaller photo.';
+      }
+
+      const { width, height } = await this.getImageDimensions(
+        photo.path
+      ).catch(() => ({ width: 0, height: 0 }));
+      if (width > 0 && height > 0 && Math.min(width, height) < 250) {
+        return 'Google Business Profile photos must be at least 250 px on each side. Use a larger photo.';
       }
     }
 
@@ -479,6 +520,37 @@ export class GmbProvider extends SocialAbstract implements SocialProvider {
     };
   }
 
+  // The language the profile was set up in (Location.languageCode,
+  // https://developers.google.com/my-business/reference/businessinformation/rest/v1/accounts.locations#Location),
+  // which is the language its posts are most often written in. 'en', as
+  // before, when it cannot be read: a post is not failed for it.
+  private async locationLanguage(accessToken: string, id: string) {
+    const location = id.split('/locations/')[1];
+    if (!location) {
+      return 'en';
+    }
+    try {
+      const { languageCode } = await (
+        await this.fetch(
+          `https://mybusinessbusinessinformation.googleapis.com/v1/locations/${encodeURIComponent(
+            location
+          )}?readMask=languageCode`,
+          {
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
+          },
+          this.identifier
+        )
+      ).json();
+      return typeof languageCode === 'string' && languageCode
+        ? languageCode
+        : 'en';
+    } catch (err) {
+      return 'en';
+    }
+  }
+
   async post(
     id: string,
     accessToken: string,
@@ -489,7 +561,7 @@ export class GmbProvider extends SocialAbstract implements SocialProvider {
 
     // Build the local post request body
     const postBody: any = {
-      languageCode: 'en',
+      languageCode: await this.locationLanguage(accessToken, id),
       summary: firstPost.message,
       topicType: settings?.topicType || 'STANDARD',
     };

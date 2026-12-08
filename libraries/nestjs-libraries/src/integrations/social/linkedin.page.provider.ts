@@ -14,6 +14,7 @@ import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import {
   LINKEDIN_API_VERSION,
   LinkedinProvider,
+  linkedinCommentMessage,
 } from '@gitroom/nestjs-libraries/integrations/social/linkedin.provider';
 import {
   BadBody,
@@ -24,6 +25,7 @@ import dayjs from 'dayjs';
 import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import { Plug } from '@gitroom/helpers/decorators/plug.decorator';
 import { timer } from '@gitroom/helpers/utils/timer';
+import { plugPostText } from '@gitroom/helpers/utils/strip.html.validation';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
 
 // Lifetime statistics of one post of the Page. The API takes a post by its
@@ -625,10 +627,18 @@ export class LinkedinPageProvider
             date: dateStr,
           });
 
-          all['Unique Impressions'].push({
-            total: current.totalShareStatistics.uniqueImpressionsCount || 0,
-            date: dateStr,
-          });
+          // Statistics of one post come without unique impressions
+          // (https://learn.microsoft.com/en-us/linkedin/marketing/community-management/organizations/share-statistics#retrieve-statistics-for-specific-shares),
+          // and a missing count is not a zero.
+          if (
+            typeof current.totalShareStatistics.uniqueImpressionsCount ===
+            'number'
+          ) {
+            all['Unique Impressions'].push({
+              total: current.totalShareStatistics.uniqueImpressionsCount,
+              date: dateStr,
+            });
+          }
 
           all['Clicks'].push({
             total: current.totalShareStatistics.clickCount || 0,
@@ -886,12 +896,12 @@ export class LinkedinPageProvider
             ...this.restHeaders(integration.token),
             'Content-Type': 'application/json',
           },
+          // Plain text, as a first comment is (see createCommentPost), read
+          // from the plug form the way the other networks' plugs read it
           body: JSON.stringify({
             actor: `urn:li:organization:${integration.internalId}`,
             object: id,
-            message: {
-              text: this.fixText(fields.post),
-            },
+            message: linkedinCommentMessage(plugPostText(fields.post)),
           }),
         }
       );

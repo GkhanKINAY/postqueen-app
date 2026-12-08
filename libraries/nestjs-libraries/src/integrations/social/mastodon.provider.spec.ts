@@ -148,3 +148,77 @@ describe('Mastodon writes resent after a 500', () => {
     assert.equal(provider.resendsServerError('https://mastodon.social/api/v1/statuses', 'POST'), false);
   });
 });
+
+describe('Mastodon visibility', () => {
+  it("sends none for a post or a reply, so the account's default applies", async () => {
+    const forms: FormData[] = [];
+    globalThis.fetch = (async (url: string, init: any = {}) => {
+      if (init.body instanceof FormData) {
+        forms.push(init.body);
+      }
+      return new Response(JSON.stringify({ id: '222' }));
+    }) as typeof fetch;
+
+    const provider = new MastodonProvider();
+    await provider.finalizePost(
+      'tok',
+      { url: 'https://mastodon.social', message: 'Hello', mediaIds: [], idempotencyKey: 'k' },
+      {} as any
+    );
+    await provider.comment(
+      'me',
+      '111',
+      undefined,
+      'tok',
+      [{ id: 'c1', message: 'Thanks!', settings: {}, media: [] }] as any,
+      {} as any
+    );
+
+    assert.equal(forms.length, 2);
+    for (const form of forms) {
+      assert.equal(form.has('visibility'), false);
+    }
+    assert.equal(forms[0].get('status'), 'Hello');
+    assert.equal(forms[1].get('in_reply_to_id'), '111');
+  });
+});
+
+describe('Mastodon status sent again after a gateway error', () => {
+  const finalize = (first: number) => {
+    const calls = { count: 0 };
+    globalThis.fetch = (async () => {
+      calls.count++;
+      return calls.count === 1
+        ? new Response('<html>Gateway</html>', { status: first })
+        : new Response(JSON.stringify({ id: '222' }));
+    }) as typeof fetch;
+    const done = new MastodonProvider().finalizePost(
+      'tok',
+      { url: 'https://mastodon.social', message: 'Hello', mediaIds: [], idempotencyKey: 'k' },
+      {} as any
+    );
+    return { calls, done };
+  };
+
+  it('resends a 502 or 503, which its Idempotency-Key makes safe', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    for (const status of [502, 503]) {
+      const { calls, done } = finalize(status);
+      let settled = false;
+      const result: any = done.finally(() => (settled = true));
+      // move the clock through the wait before the second copy
+      while (!settled) {
+        await new Promise((resolve) => setImmediate(resolve));
+        t.mock.timers.tick(1000);
+      }
+      assert.equal(calls.count, 2, String(status));
+      assert.equal((await result).postId, '222');
+    }
+  });
+
+  it('does not resend a 504, behind which the first copy may still be running', async () => {
+    const { calls, done } = finalize(504);
+    await assert.rejects(done, (err: unknown) => err instanceof BadBody);
+    assert.equal(calls.count, 1);
+  });
+});
