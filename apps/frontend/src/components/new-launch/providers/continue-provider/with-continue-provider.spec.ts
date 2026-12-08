@@ -24,7 +24,22 @@ describe('continue picker multi-select', () => {
       /const itemRole = multi \? 'checkbox' : 'radio';/,
     );
     assert.match(pickerSource, /toggleContinueSelection/);
-    assert.doesNotMatch(pickerSource, /role="radio"/);
+    // never a radio attribute of its own (the keyboard code queries radios)
+    assert.doesNotMatch(pickerSource, /\srole="radio"/);
+  });
+
+  it('gives the one-page radio group one tab stop and arrow keys, as the radio group pattern does', () => {
+    assert.match(pickerSource, /tabIndex: item === radioTabStop \? 0 : -1,/);
+    assert.match(pickerSource, /onKeyDown: moveInRadioGroup,/);
+    for (const key of ['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft']) {
+      assert.match(pickerSource, new RegExp(`${key}: `));
+    }
+    // only options that can be picked, and the move picks the option
+    assert.match(
+      pickerSource,
+      /'button\[role="radio"\]:not\(\[aria-disabled="true"\]\)'/,
+    );
+    assert.match(pickerSource, /next\.focus\(\);\s*next\.click\(\);/);
   });
 
   it('sends every selected Facebook page in one Save', () => {
@@ -110,14 +125,12 @@ describe("continue picker within the plan's room", () => {
   );
 
   it('caps the new pages at the count the server sent, never a page that is a channel already', () => {
+    // the rules themselves are continuePickerCap's, specced on their own
     assert.match(
       pickerSource,
-      /const room = continuePickerRoom\(maxNew, multi \? newPicked : 0\);/,
+      /continuePickerCap\(\{\s*options: selectableData,\s*isConnected,/,
     );
-    assert.match(
-      pickerSource,
-      /room <= 0 &&\s*!isConnected\(item\) &&\s*!itemIsContinueSelected\(item, selection, isSelected\)/,
-    );
+    assert.match(pickerSource, /fitsAlone\(selectableData\[0\]\)/);
     // a capped option says why, and cannot be picked
     assert.match(pickerSource, /aria-disabled=\{capped \|\| undefined\}/);
     assert.match(pickerSource, /'data-tooltip-content': roomHint/);
@@ -149,6 +162,11 @@ describe("continue picker within the plan's room", () => {
       /useSWR\(`\/integrations\/provider\/\$\{continueId\}\/limits`, load/,
     );
     assert.match(dialogSource, /if \(limitsLoading\) \{/);
+    // a second opening waits for the fresh count, not the cached one
+    assert.match(
+      dialogSource,
+      /const limitsLoading = limitsFirstLoad \|\| limitsRefetching;/,
+    );
     // asked again on every opening, never an earlier opening's count
     assert.match(dialogSource, /revalidateOnMount: true,/);
     assert.match(

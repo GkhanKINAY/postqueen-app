@@ -61,3 +61,44 @@ export function selectAllWithinRoom<TItem>(
   );
   return items.filter((item) => !takesRoom(item) || fitting.has(item));
 }
+
+// What the plan's room does to the picker, for the options that can be
+// picked (a disabled one is never one of them) and the current pick:
+// - `room`: how many more new pages fit (Infinity without a limit);
+// - `showRoom`: whether the plan takes fewer new pages than there are, so
+//   the quota line or the note is shown;
+// - `isCapped(item)`: a new page that is not picked and no longer fits;
+// - `fitsAlone(item)`: whether the page fits when it is the only pick;
+// - `nothingFits`: every option is new and none fits.
+// A one-page picker replaces its pick, so only what the plan takes counts.
+export function continuePickerCap<TItem>({
+  options,
+  isConnected,
+  isPicked,
+  maxNew,
+  multi,
+}: {
+  options: TItem[];
+  isConnected: (item: TItem) => boolean;
+  isPicked: (item: TItem) => boolean;
+  maxNew: number | undefined;
+  multi: boolean;
+}) {
+  const newPicked = options.filter(
+    (item) => !isConnected(item) && isPicked(item)
+  ).length;
+  const room = continuePickerRoom(maxNew, multi ? newPicked : 0);
+  const newOptions = options.filter((item) => !isConnected(item)).length;
+  const fitsAlone = (item: TItem) =>
+    isConnected(item) || maxNew === undefined || maxNew >= 1;
+  return {
+    newPicked,
+    room,
+    showRoom: multi && maxNew !== undefined && newOptions > maxNew,
+    isCapped: (item: TItem) =>
+      room <= 0 && !isConnected(item) && !isPicked(item),
+    fitsAlone,
+    nothingFits:
+      options.length > 0 && options.every((item) => !fitsAlone(item)),
+  };
+}

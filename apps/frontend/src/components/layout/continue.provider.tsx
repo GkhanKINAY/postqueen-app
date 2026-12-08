@@ -93,9 +93,15 @@ const ModalContent: FC<{
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   // Without the count the picker takes any number and the save still refuses
-  // what the plan does not, so a failed load only drops the cap
-  const { data: limits, isLoading: limitsLoading } =
-    usePagePickerLimits(continueId);
+  // what the plan does not, so a failed load only drops the cap. A second
+  // opening for the same channel has the first opening's count cached: the
+  // picker waits for the fresh one too (the hook asks again only on mount).
+  const {
+    data: limits,
+    isLoading: limitsFirstLoad,
+    isValidating: limitsRefetching,
+  } = usePagePickerLimits(continueId);
+  const limitsLoading = limitsFirstLoad || limitsRefetching;
 
   // A refused save keeps the dialog open with the server's message, as the
   // picker of the connect page does: the channel still waits for its page,

@@ -476,7 +476,8 @@ export class NoAuthIntegrationsController {
       await ioRedis.del(`continue:${body.state}`);
     }
 
-    // A connect link connects one channel: the channel is saved, so it is spent
+    // A connect link is good for one sign-in that connects a channel: the
+    // channel is saved, so it is spent (the page pick after it goes by the state)
     await this._integrationService.spendConnectLink(body.state);
 
     // The page picker marks the pages that are channels of this workspace

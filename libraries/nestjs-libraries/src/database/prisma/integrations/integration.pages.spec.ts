@@ -614,7 +614,11 @@ describe('IntegrationService.saveProviderPage and the plan', { skip: !canLoadSer
 });
 
 describe('IntegrationService.pagePickerLimits', { skip: !canLoadService }, () => {
-  const limits = (rows: Row[], slots: number | undefined, pageIds: string[]) => {
+  const limits = (
+    rows: Row[],
+    slots: number | undefined,
+    pageIds: string[] | undefined
+  ) => {
     const { service, channelsLeft } = workspace(rows, slots);
     return service.pagePickerLimits('org', 'login-row', pageIds, channelsLeft);
   };
@@ -681,6 +685,24 @@ describe('IntegrationService.pagePickerLimits', { skip: !canLoadService }, () =>
         `room ${room} + 1 of ${slots}`
       );
     }
+  });
+
+  it('tells no more room than the listed pages that are not channels, unless no pages are listed', async () => {
+    const rows = () => [waiting(), channel('c')];
+    // 10 slots, 2 used: room for 9 new pages
+    assert.equal((await limits(rows(), 10, undefined)).maxNew, 9);
+    // one listed page is new: room for 1, whatever the plan has left
+    assert.deepEqual(await limits(rows(), 10, ['c', 'n1', 'n1']), {
+      connectedIds: ['c'],
+      maxNew: 1,
+    });
+    // every listed page is a channel already
+    assert.equal((await limits(rows(), 10, ['c'])).maxNew, 0);
+    // a plan with less room than that is told as it is
+    assert.equal(
+      (await limits(rows(), 3, ['c', 'n1', 'n2', 'n3'])).maxNew,
+      2
+    );
   });
 
   it('gives no room, and so no cap, without a limit (billing off)', async () => {

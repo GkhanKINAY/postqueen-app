@@ -338,7 +338,8 @@ describe('a page save of a signed-in workspace', { skip: !canLoad }, () => {
       await controller.getProviderPageLimits({ id: 'org-1' }, 'row-1'),
       { connectedIds: [], maxNew: 4 }
     );
-    assert.deepEqual(calls[0].slice(0, 3), ['org-1', 'row-1', []]);
+    // no listed pages: the dialog lists them itself, nothing is clamped
+    assert.deepEqual(calls[0].slice(0, 3), ['org-1', 'row-1', undefined]);
     assert.equal(await calls[0][3](), 3);
     assert.deepEqual(counted, ['org-1']);
   });

@@ -1,6 +1,14 @@
 'use client';
 
-import { FC, ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  FC,
+  KeyboardEvent,
+  ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import useSWR from 'swr';
 import clsx from 'clsx';
 import { Button } from '@gitroom/react/form/button';
@@ -12,7 +20,7 @@ import {
 } from './continue-picker.density';
 import {
   asContinueSelectionList,
-  continuePickerRoom,
+  continuePickerCap,
   itemIsContinueSelected,
   selectAllWithinRoom,
   toggleContinueSelection,
@@ -93,6 +101,37 @@ function SelectedMark({ className }: { className?: string }) {
       </svg>
     </span>
   );
+}
+
+// The radio group pattern for a one-page picker: Tab reaches the group once,
+// and the arrow keys move to the next or previous option that can be picked,
+// and pick it. Left and right follow the reading direction.
+function moveInRadioGroup(event: KeyboardEvent<HTMLElement>) {
+  const rtl = getComputedStyle(event.currentTarget).direction === 'rtl';
+  const step = {
+    ArrowDown: 1,
+    ArrowUp: -1,
+    ArrowRight: rtl ? -1 : 1,
+    ArrowLeft: rtl ? 1 : -1,
+  }[event.key];
+  if (!step) {
+    return;
+  }
+  const radios = Array.from(
+    event.currentTarget
+      .closest('[role="radiogroup"]')
+      ?.querySelectorAll<HTMLElement>(
+        'button[role="radio"]:not([aria-disabled="true"])'
+      ) || []
+  );
+  const at = radios.indexOf(event.currentTarget);
+  if (at < 0 || radios.length < 2) {
+    return;
+  }
+  event.preventDefault();
+  const next = radios[(at + step + radios.length) % radios.length];
+  next.focus();
+  next.click();
 }
 
 const gridAvatarClass =
@@ -205,26 +244,20 @@ export function withContinueProvider<TItem, TSelection>(
 
     const chosen = asContinueSelectionList(selection);
 
-    // The plan's room for pages that are not channels yet. A one-page picker
-    // replaces its pick, so only what the plan takes counts there.
-    const newPicked = selectableData.filter(
-      (item) =>
-        !isConnected(item) &&
-        itemIsContinueSelected(item, selection, isSelected)
-    ).length;
-    const room = continuePickerRoom(maxNew, multi ? newPicked : 0);
-    const isCapped = useCallback(
-      (item: TItem) =>
-        room <= 0 &&
-        !isConnected(item) &&
-        !itemIsContinueSelected(item, selection, isSelected),
-      [room, isConnected, selection]
-    );
-    const newOptions = selectableData.filter(
-      (item) => !isConnected(item)
-    ).length;
-    // Said only while the plan takes fewer than the pages there are to add
-    const showRoom = multi && maxNew !== undefined && newOptions > maxNew;
+    // The plan's room for pages that are not channels yet
+    const { newPicked, room, showRoom, isCapped, fitsAlone, nothingFits } =
+      useMemo(
+        () =>
+          continuePickerCap({
+            options: selectableData,
+            isConnected,
+            isPicked: (item: TItem) =>
+              itemIsContinueSelected(item, selection, isSelected),
+            maxNew,
+            multi,
+          }),
+        [selectableData, isConnected, selection, maxNew, multi]
+      );
     // "Unselect one" only once a new page is picked
     const roomHint =
       newPicked > 0 && multi
@@ -238,18 +271,13 @@ export function withContinueProvider<TItem, TSelection>(
           );
     // Nothing that can be picked fits the plan: the landing offers its way
     // back, as it does when some option cannot be picked.
-    const nothingFits =
-      maxNew !== undefined &&
-      maxNew < 1 &&
-      selectableData.length > 0 &&
-      selectableData.every((item) => !isConnected(item));
     const showBack = hasDisabled || nothingFits;
 
     // The only option, when it can be picked.
     const onlyOption =
       filteredData.length === 1 &&
       selectableData.length === 1 &&
-      !(maxNew !== undefined && maxNew < 1 && !isConnected(selectableData[0]))
+      fitsAlone(selectableData[0])
         ? selectableData[0]
         : undefined;
 
@@ -415,8 +443,26 @@ export function withContinueProvider<TItem, TSelection>(
         </span>
       ) : null;
 
-    // A one-page picker is a radio group, any other a group of checkboxes
+    // A one-page picker is a radio group, any other a group of checkboxes.
+    // The radio group has one tab stop: the picked option, or the first that
+    // can be picked.
     const itemRole = multi ? 'checkbox' : 'radio';
+    const pickable = (item: TItem) =>
+      !getDisabledMessage?.(item) && !isCapped(item);
+    const radioTabStop = multi
+      ? undefined
+      : visibleData.find(
+          (item) =>
+            pickable(item) &&
+            itemIsContinueSelected(item, selection, isSelected)
+        ) || visibleData.find(pickable);
+    const radioKeys = (item: TItem) =>
+      multi
+        ? {}
+        : {
+            tabIndex: item === radioTabStop ? 0 : -1,
+            onKeyDown: moveInRadioGroup,
+          };
 
     const saveButton = (
       <Button
@@ -575,6 +621,7 @@ export function withContinueProvider<TItem, TSelection>(
                     role={itemRole}
                     aria-checked={selected}
                     aria-disabled={capped || undefined}
+                    {...radioKeys(item)}
                     key={getItemId(item)}
                     className={clsx(
                       'relative flex min-h-[156px] flex-col items-center justify-center gap-[10px] rounded-pqMd px-[14px] py-[18px] text-center transition-colors',
@@ -708,6 +755,7 @@ export function withContinueProvider<TItem, TSelection>(
                     role={itemRole}
                     aria-checked={selected}
                     aria-disabled={capped || undefined}
+                    {...radioKeys(item)}
                     key={getItemId(item)}
                     className={clsx(
                       'flex w-full items-center gap-[12px] rounded-pqMd px-[14px] py-[10px] text-start transition-colors',

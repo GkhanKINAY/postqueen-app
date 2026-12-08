@@ -80,8 +80,11 @@ export class IntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Param('id') id: string
   ) {
-    return this._integrationService.pagePickerLimits(org.id, id, [], () =>
-      this._permissionsService.channelsLeft(org.id)
+    return this._integrationService.pagePickerLimits(
+      org.id,
+      id,
+      undefined,
+      () => this._permissionsService.channelsLeft(org.id)
     );
   }
 
