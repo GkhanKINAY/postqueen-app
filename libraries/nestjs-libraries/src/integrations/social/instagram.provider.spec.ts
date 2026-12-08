@@ -811,7 +811,7 @@ describe('Instagram Made with AI', () => {
   it('labels a single post and a reel, with either login', async () => {
     for (const host of ['graph.facebook.com', 'graph.instagram.com']) {
       const single = await containers({ made_with_ai: true }, images(1), host);
-      assert.match(single.urls[0], new RegExp(`^https://${host}/`));
+      assert.equal(new URL(single.urls[0]).origin, `https://${host}`);
       assert.match(single.urls[0], /is_ai_generated=true/);
       const reel = await containers(
         { made_with_ai: true, post_type: 'reel' },

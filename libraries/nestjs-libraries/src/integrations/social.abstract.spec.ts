@@ -666,6 +666,25 @@ describe('sizing remote media', () => {
     assert.equal(count, 1);
   });
 
+  // The real fetch this time: the media path is the user's, so the size read
+  // and the whole-file read both ask through the SSRF-safe dispatcher, and a
+  // private address, typed in or resolved from a name, is refused at connect.
+  it('asks through the SSRF guard on both reads', async () => {
+    globalThis.fetch = realFetch;
+    for (const read of [mediaHead, mediaGet]) {
+      for (const target of [
+        'http://127.0.0.1/aB3xY9pQr7.mp4',
+        'http://localhost/aB3xY9pQr7.mp4',
+      ]) {
+        await assert.rejects(read(target, 'network'), (err: unknown) => {
+          failsFor(MEDIA_READ_FAILED)(err);
+          assert.equal(JSON.parse(details(err).json).reason, 'Blocked IP');
+          return true;
+        });
+      }
+    }
+  });
+
   // A resolver reports a passing DNS failure as ENOTFOUND too.
   it('asks once more for any other missing answer, a name that did not resolve included', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });

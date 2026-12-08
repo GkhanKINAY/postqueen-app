@@ -17,6 +17,10 @@ let sent: { url: string; headers: any; body: any }[];
 let warned: string[];
 let answer: () => Response;
 
+// The request sent to this host, matched on the whole host name
+const sentTo = (host: string) =>
+  sent.find((s) => new URL(s.url).hostname === host)!;
+
 // The providers as Nest builds them, without the container
 const service = () =>
   new TrackService(
@@ -166,7 +170,7 @@ describe('the /t allow-list', () => {
       'api.linkedin.com',
       'graph.facebook.com',
     ]);
-    const toMeta = sent.find((s) => s.url.includes('graph.facebook.com'))!;
+    const toMeta = sentTo('graph.facebook.com');
     assert.equal(toMeta.body.data[0].event_name, 'InitiateCheckout');
   });
 
@@ -183,12 +187,12 @@ describe('the /t allow-list', () => {
       identifiers: { twclid: 'tw' },
     });
     assert.equal(sent.length, 2);
-    const toMeta = sent.find((s) => s.url.includes('graph.facebook.com'))!;
+    const toMeta = sentTo('graph.facebook.com');
     assert.deepEqual(toMeta.body.data[0].custom_data, {
       value: 49,
       currency: 'USD',
     });
-    const toX = sent.find((s) => s.url.includes('ads-api.x.com'))!;
+    const toX = sentTo('ads-api.x.com');
     assert.equal(toX.body.conversions[0].price_currency, 'USD');
     // neither platform threw on the currency
     assert.ok(!warned.some((w) => /could not send/.test(w)));
