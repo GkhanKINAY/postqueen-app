@@ -97,6 +97,9 @@ let failPublish: boolean;
 let publishShort: boolean;
 let channels: Record<string, unknown>[];
 let sentTo: string[][];
+let sentPictures: number[][];
+// A network that publishes text only: its checkValidity refuses media.
+let refusesMedia: boolean;
 
 // Every collaborator faked. The AI calls themselves never run: the fake
 // credits service stands in for the work it would have paid for.
@@ -112,9 +115,21 @@ const service = (autopost = rule) =>
       needsPageSelection: IntegrationService.prototype.needsPageSelection,
     },
     {
-      validatePosts: async () => {
+      validatePosts: async (_org: string, list: any[]) => {
         validated += 1;
-        return [{ id: 'ch-1', valid: true, errors: true }];
+        const withMedia = list.some((p) =>
+          p.value.some((v: any) => v.image?.length)
+        );
+        return [
+          {
+            id: 'ch-1',
+            valid: true,
+            errors:
+              refusesMedia && withMedia
+                ? 'Kick chat messages are text only. Remove the media to post to Kick.'
+                : true,
+          },
+        ];
       },
       findFreeDateTime: async () => '2026-10-01T10:00:00',
       createPost: async (_org: string, body: any) => {
@@ -128,6 +143,9 @@ const service = (autopost = rule) =>
         }
         posts.push(body.type);
         sentTo.push(body.posts.map((p: any) => p.integration.id));
+        sentPictures.push(
+          body.posts.map((p: any) => p.value[0].image?.length ?? 0)
+        );
         return [];
       },
     },
@@ -193,6 +211,8 @@ beforeEach(() => {
   publishShort = false;
   channels = [channel];
   sentTo = [];
+  sentPictures = [];
+  refusesMedia = false;
 });
 
 describe('Autopost and credits', { skip: !canLoadService }, () => {
@@ -246,6 +266,21 @@ describe('Autopost and credits', { skip: !canLoadService }, () => {
     assert.deepEqual(notifications, [
       'Autopost saved a draft: not enough credits',
     ]);
+  });
+
+  it('publishes the text alone to a channel that takes no picture', async () => {
+    refusesMedia = true;
+    await run();
+    assert.deepEqual(posts, ['now']);
+    assert.deepEqual(sentPictures, [[0]]);
+    assert.equal(validated, 2);
+  });
+
+  it('keeps the picture for a channel that takes it, asking once', async () => {
+    await run();
+    assert.deepEqual(posts, ['now']);
+    assert.deepEqual(sentPictures, [[1]]);
+    assert.equal(validated, 1);
   });
 
   it('publishes without a picture when the balance runs short on the way', async () => {

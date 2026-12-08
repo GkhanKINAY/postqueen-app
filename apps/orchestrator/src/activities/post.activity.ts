@@ -21,6 +21,7 @@ import { timer } from '@gitroom/helpers/utils/timer';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
 import { WebhooksService } from '@gitroom/nestjs-libraries/database/prisma/webhooks/webhooks.service';
 import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
+import { Context } from '@temporalio/activity';
 import { TypedSearchAttributes } from '@temporalio/common';
 import { WorkflowNotFoundError } from '@temporalio/client';
 import {
@@ -117,6 +118,13 @@ const RAW_ERRORS = [
 // These run after the network accepted the post, so a token that fails in
 // them leaves the outcome unknown rather than unpublished.
 const AFTER_ACCEPTED = ['checkPostStatus', 'finalizePost'];
+
+// Post workflows v1.0.8 and up publish again after a failure that is neither
+// a refusal (bad_body) nor a lost token (refresh_token), writing ERROR on the
+// way, and once every attempt has failed they end with markUnconfirmed and its
+// own notice. An ERROR such a run writes for any other cause is not the end
+// of the post: it may still go out on the next attempt.
+const RETRIES_UNKNOWN_FAILURES = /^postWorkflowV10(?:[89]|\d{2,})$/;
 
 // Drops fields the workflow and downstream activities never read — biggest wins are `error` (grows per retry) and `childrenPost` (Prisma side-loads it on every recursive row).
 function slimPost(post: any) {
@@ -1261,7 +1269,13 @@ export class PostActivity {
       reason === 'This channel cannot post comments' ||
       (err?.cause?.type === 'bad_body' && !lapsed) ||
       refreshFailed;
-    if (alreadyReported) {
+    // Said too early: the run publishes again, and speaks for itself when it
+    // gives up. A lapsed plan is final and keeps its billing notice.
+    const stillTrying =
+      !lapsed &&
+      !['bad_body', 'refresh_token'].includes(cause?.type) &&
+      RETRIES_UNKNOWN_FAILURES.test(this.callerWorkflowType());
+    if (alreadyReported || stillTrying) {
       return;
     }
 
@@ -1362,6 +1376,15 @@ export class PostActivity {
       );
     } catch (e) {
       // Never let the notification take down the state change itself.
+    }
+  }
+
+  // The workflow that ran this activity, or '' outside one.
+  protected callerWorkflowType(): string {
+    try {
+      return Context.current().info.workflowType || '';
+    } catch {
+      return '';
     }
   }
 

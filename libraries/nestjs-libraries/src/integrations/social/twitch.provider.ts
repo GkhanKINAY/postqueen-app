@@ -7,8 +7,12 @@ import {
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import {
   BadBody,
+  hasAttachedMedia,
+  RefreshToken,
   SocialAbstract,
+  ValidityMedia,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import { TwitchDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/twitch.dto';
 import { timer } from '@gitroom/helpers/utils/timer';
@@ -23,6 +27,17 @@ export class TwitchProvider extends SocialAbstract implements SocialProvider {
   editor = 'normal' as const;
   scopes = ['user:write:chat', 'user:read:chat', 'moderator:manage:announcements'];
   dto = TwitchDto;
+
+  // Twitch chat takes text only. Media attached here would be left out of a
+  // message still counted as published, so the post is refused before it is
+  // scheduled.
+  override async checkValidity(
+    posts: Array<ValidityMedia[]>
+  ): Promise<string | true> {
+    return hasAttachedMedia(posts)
+      ? 'Twitch chat messages are text only. Remove the media to post to Twitch.'
+      : true;
+  }
 
   maxLength() {
     return 500; // Twitch chat message max length
@@ -267,12 +282,38 @@ export class TwitchProvider extends SocialAbstract implements SocialProvider {
     return undefined;
   }
 
+  // Twitch requires an app to validate a token it uses at least once an hour
+  // (https://dev.twitch.tv/docs/authentication/validate-tokens/). Asked before
+  // a token is used, when the channel's last check is an hour old. A token
+  // Twitch no longer accepts is refreshed by the workflow before anything is
+  // sent; a check that could not be made is tried on the next use.
+  private async validateHourly(integrationId: string, accessToken: string) {
+    const key = `twitch:token-validated:${integrationId}`;
+    if (await ioRedis.get(key).catch((): null => null)) {
+      return;
+    }
+    const res = await fetch('https://id.twitch.tv/oauth2/validate', {
+      headers: { Authorization: `OAuth ${accessToken}` },
+    }).catch(() => undefined);
+    if (res?.status === 401) {
+      throw new RefreshToken(
+        this.identifier,
+        await res.text().catch(() => '{}'),
+        '{}'
+      );
+    }
+    if (res?.ok) {
+      await ioRedis.set(key, '1', 'EX', 60 * 60).catch((): null => null);
+    }
+  }
+
   async post(
     id: string,
     accessToken: string,
     postDetails: PostDetails[],
     integration: Integration
   ): Promise<PostResponse[]> {
+    await this.validateHourly(integration.id, accessToken);
     await timer(2000);
     const [firstPost] = postDetails;
     const messageType = firstPost.settings?.messageType || 'message';
@@ -317,6 +358,7 @@ export class TwitchProvider extends SocialAbstract implements SocialProvider {
     postDetails: PostDetails[],
     integration: Integration
   ): Promise<PostResponse[]> {
+    await this.validateHourly(integration.id, accessToken);
     await timer(2000);
     const [commentPost] = postDetails;
     const messageType = commentPost.settings?.messageType || 'message';

@@ -30,6 +30,7 @@ import {
   OWN_FAILURE_MESSAGES,
   platformMessage,
   RefreshToken,
+  retryWait,
   SocialAbstract,
   statusMessage,
 } from './social.abstract.ts';
@@ -394,6 +395,216 @@ describe('fetch', () => {
       (failure as BadBody).message,
       'API rate limit exceeded.'
     );
+  });
+});
+
+// Settles `run` while the mocked clock moves `step` ms at a time, and says
+// how many ms passed.
+const settle = async (
+  t: TestContext,
+  run: Promise<unknown>,
+  step = 1000
+) => {
+  let done = false;
+  let elapsed = 0;
+  const finished = run.then(
+    () => (done = true),
+    () => (done = true)
+  );
+  while (!done) {
+    await new Promise((resolve) => setImmediate(resolve));
+    if (done) break;
+    t.mock.timers.tick(step);
+    elapsed += step;
+  }
+  await finished;
+  return elapsed;
+};
+
+describe('resending a failed request', () => {
+  it('never resends an unmapped 500 on a write, which may have posted', async () => {
+    const provider = new Network();
+    const calls = answer('{}', 500);
+    await assert.rejects(
+      provider.fetch('https://api.network.test/post', {
+        method: 'POST',
+        body: '{}',
+      }),
+      (err) => err instanceof BadBody
+    );
+    assert.equal(calls.count, 1);
+  });
+
+  it('resends an unmapped 500 on a read', async (t) => {
+    const provider = new Network();
+    const calls = answer('{}', 500);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    await settle(t, provider.fetch('https://api.network.test/me', {}, '', 2));
+    assert.equal(calls.count, 2);
+  });
+
+  it('resends a write that carries an Idempotency-Key', async (t) => {
+    const provider = new Network();
+    const calls = answer('{}', 500);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    await settle(
+      t,
+      provider.fetch(
+        'https://api.network.test/post',
+        { method: 'POST', headers: { 'Idempotency-Key': 'abc' } },
+        '',
+        2
+      )
+    );
+    assert.equal(calls.count, 2);
+  });
+
+  it('resends the writes a provider names as safe to send twice, and only those', async (t) => {
+    class SafeUploads extends Network {
+      protected override resendsServerError(url: string, method: string) {
+        return method === 'POST' && url.endsWith('/upload');
+      }
+    }
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const uploads = answer('{}', 500);
+    await settle(
+      t,
+      new SafeUploads().fetch('https://api.network.test/upload', { method: 'POST' }, '', 2)
+    );
+    assert.equal(uploads.count, 2);
+
+    const posts = answer('{}', 500);
+    await settle(
+      t,
+      new SafeUploads().fetch('https://api.network.test/post', { method: 'POST' }, '', 2)
+    );
+    assert.equal(posts.count, 1);
+  });
+
+  it('resends an OAuth token request, which publishes nothing', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    for (const body of [
+      new URLSearchParams({ grant_type: 'refresh_token', refresh_token: 'r' }),
+      JSON.stringify({ grant_type: 'refresh_token', refresh_token: 'r' }),
+      (() => {
+        const form = new FormData();
+        form.append('grant_type', 'refresh_token');
+        return form;
+      })(),
+    ]) {
+      const calls = answer('{}', 500);
+      await settle(
+        t,
+        new Network().fetch('https://api.network.test/oauth/token', { method: 'POST', body }, '', 2)
+      );
+      assert.equal(calls.count, 2);
+    }
+  });
+
+  it("waits the platform's Retry-After on a 429, up to 30 seconds", async (t) => {
+    const provider = new Network();
+    for (const [header, waited] of [
+      ['12', 12000],
+      ['3600', 30000],
+    ] as const) {
+      let count = 0;
+      globalThis.fetch = (async () => {
+        count++;
+        return new Response('{}', {
+          status: 429,
+          headers: { 'retry-after': header },
+        });
+      }) as typeof fetch;
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const elapsed = await settle(
+        t,
+        provider.fetch('https://api.network.test/post', { method: 'POST' }, '', 2)
+      );
+      t.mock.timers.reset();
+      assert.equal(count, 2);
+      assert.equal(elapsed, waited);
+    }
+  });
+
+  it('resends a 503 only when it names a Retry-After', async (t) => {
+    const provider = new Network();
+    const plain = answer('{}', 503);
+    await assert.rejects(
+      provider.fetch('https://api.network.test/post', { method: 'POST' }),
+      (err) => err instanceof BadBody
+    );
+    assert.equal(plain.count, 1);
+
+    let count = 0;
+    globalThis.fetch = (async () => {
+      count++;
+      return new Response('{}', {
+        status: 503,
+        headers: { 'retry-after': '2' },
+      });
+    }) as typeof fetch;
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const elapsed = await settle(
+      t,
+      provider.fetch('https://api.network.test/post', { method: 'POST' }, '', 2)
+    );
+    assert.equal(count, 2);
+    assert.equal(elapsed, 2000);
+  });
+
+  it('reads Retry-After as seconds or as a date', () => {
+    const now = Date.parse('2026-12-09T10:00:00Z');
+    assert.equal(retryWait('0', now), 0);
+    assert.equal(retryWait('7', now), 7000);
+    assert.equal(retryWait('Wed, 09 Dec 2026 10:00:20 GMT', now), 20000);
+    assert.equal(retryWait('Wed, 09 Dec 2026 09:00:00 GMT', now), 0);
+    assert.equal(retryWait(null, now), 5000);
+    assert.equal(retryWait('soon', now), 5000);
+  });
+
+  it('applies the same rules to a streamed upload', async (t) => {
+    const provider = new Network();
+    const failing = (method: string, headers: Record<string, string> = {}) => {
+      const calls = { count: 0 };
+      const run = () => {
+        calls.count++;
+        return Promise.reject({
+          config: { method, headers },
+          response: { status: 500, data: {}, headers: {} },
+        });
+      };
+      return { calls, run };
+    };
+
+    const post = failing('post');
+    await assert.rejects(
+      (provider as any).runStreamedUpload(post.run, 'network'),
+      (err) => err instanceof BadBody
+    );
+    assert.equal(post.calls.count, 1);
+
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const keyed = failing('post', { 'Idempotency-Key': 'abc' });
+    await settle(t, (provider as any).runStreamedUpload(keyed.run, 'network', 2));
+    assert.equal(keyed.calls.count, 2);
+
+    const get = failing('get');
+    await settle(t, (provider as any).runStreamedUpload(get.run, 'network', 2));
+    assert.equal(get.calls.count, 2);
+
+    let count = 0;
+    const throttled = () => {
+      count++;
+      return Promise.reject({
+        response: { status: 429, data: {}, headers: { 'retry-after': '9' } },
+      });
+    };
+    const elapsed = await settle(
+      t,
+      (provider as any).runStreamedUpload(throttled, 'network', 2)
+    );
+    assert.equal(count, 2);
+    assert.equal(elapsed, 9000);
   });
 });
 

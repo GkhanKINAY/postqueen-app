@@ -1,5 +1,5 @@
 import {
-  IsBoolean, ValidateIf, IsIn, IsString, MaxLength, IsOptional, IsDefined, IsNumber, Min, Max, ValidateNested, Equals
+  IsBoolean, ValidateIf, IsIn, IsString, MaxLength, IsOptional, IsDefined, IsNumber, Min, Max, ValidateNested, Equals, ValidateBy
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { JSONSchema } from 'class-validator-jsonschema';
@@ -58,6 +58,26 @@ export class TikTokLocation {
   address?: string;
 }
 
+// Written by the composer, which can measure the attached video, when it runs
+// longer than the account's max_video_post_duration_sec (creator_info): the
+// seconds of each, rounded up. The server can read neither, so /posts/valid
+// refuses the post on the composer's word instead of TikTok refusing it at
+// publish time. Like pq_notify, a composer setting: not part of TikTokDto,
+// and absent from posts made through the API or by an agent.
+export const TIKTOK_VIDEO_TOO_LONG_SETTING = 'pq_video_too_long';
+export const tiktokVideoTooLong = (settings: any): string | undefined => {
+  const measured = settings?.[TIKTOK_VIDEO_TOO_LONG_SETTING];
+  if (
+    settings?.content_posting_method === 'UPLOAD' ||
+    !(measured?.duration > 0) ||
+    !(measured?.max > 0) ||
+    measured.duration <= measured.max
+  ) {
+    return undefined;
+  }
+  return `This video is ${measured.duration} seconds long and this TikTok account can post videos of up to ${measured.max} seconds. Trim it or choose a shorter video.`;
+};
+
 // TikTok only honors most of these settings on a DIRECT_POST. With
 // content_posting_method=UPLOAD the media lands in the user's TikTok inbox as a
 // draft, and TikTok's inbox/upload endpoints accept nothing but the title /
@@ -89,9 +109,29 @@ export class TikTokDto {
     { message: 'Choose who can see this video' }
   )
   @IsString({ message: 'Choose who can see this video' })
+  // TikTok refuses branded content that only its creator can see. The
+  // composer takes SELF_ONLY away once Branded content is on; the API and
+  // agents are told here, before the post is scheduled. Judged as the
+  // providers send it: disclose turned off withdraws the brand labels.
+  @ValidateBy({
+    name: 'brandedNotPrivate',
+    validator: {
+      validate: (value, args) => {
+        const o = args?.object as TikTokDto;
+        return !(
+          value === 'SELF_ONLY' &&
+          o?.content_posting_method !== 'UPLOAD' &&
+          o?.disclose !== false &&
+          o?.brand_content_toggle === true
+        );
+      },
+      defaultMessage: () =>
+        'Branded content visibility cannot be set to private. Choose who else can see it, or turn Branded content off',
+    },
+  })
   @JSONSchema({
     description:
-      'Applied only when content_posting_method=DIRECT_POST. Ignored by TikTok on UPLOAD.',
+      'Applied only when content_posting_method=DIRECT_POST. Ignored by TikTok on UPLOAD. Cannot be SELF_ONLY when brand_content_toggle is true.',
   })
   privacy_level:
     | 'PUBLIC_TO_EVERYONE'

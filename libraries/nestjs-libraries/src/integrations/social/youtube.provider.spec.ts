@@ -842,3 +842,36 @@ describe('YouTube thumbnail after processing', () => {
     });
   });
 });
+
+describe('YouTube post statistics', () => {
+  it('shows no Favorites card, whose count YouTube always sends as 0', async () => {
+    const real = google.youtube;
+    (google as any).youtube = () => ({
+      videos: {
+        list: async () => ({
+          data: {
+            items: [
+              {
+                statistics: {
+                  viewCount: '120',
+                  likeCount: '9',
+                  commentCount: '2',
+                  favoriteCount: '0',
+                },
+              },
+            ],
+          },
+        }),
+      },
+    });
+    try {
+      const stats = await provider.postAnalytics('me', 'token', 'video-1', 7);
+      assert.deepEqual(
+        stats.map((row) => row.label),
+        ['Views', 'Likes', 'Comments']
+      );
+    } finally {
+      (google as any).youtube = real;
+    }
+  });
+});

@@ -73,6 +73,12 @@ export class ThreadsProvider extends SocialAbstract implements SocialProvider {
 
   editor = 'normal' as const;
   dto = ThreadsDto;
+  // Creating a container, resent after an unmapped 500: a container stays
+  // invisible until threads_publish, and a spare one is never published.
+  protected override resendsServerError(url: string, method: string) {
+    return method === 'POST' && /\/threads(\?|$)/.test(url);
+  }
+
   maxLength() {
     return 500;
   }

@@ -11,7 +11,10 @@ import {
   mapLinkedInShareStats,
 } from '@gitroom/nestjs-libraries/integrations/social/post-metrics.map';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
-import { LinkedinProvider } from '@gitroom/nestjs-libraries/integrations/social/linkedin.provider';
+import {
+  LINKEDIN_API_VERSION,
+  LinkedinProvider,
+} from '@gitroom/nestjs-libraries/integrations/social/linkedin.provider';
 import {
   BadBody,
   Disconnect,
@@ -22,6 +25,17 @@ import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated
 import { Plug } from '@gitroom/helpers/decorators/plug.decorator';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
+
+// Lifetime statistics of one post of the Page. The API takes a post by its
+// kind: a share URN as `shares`, a ugcPost URN (video and document posts) as
+// `ugcPosts`. Asked as shares, a ugcPost has no statistics.
+// https://learn.microsoft.com/en-us/linkedin/marketing/community-management/organizations/share-statistics
+export const shareStatsUrl = (organizationId: string, postUrn: string) =>
+  `https://api.linkedin.com/rest/organizationalEntityShareStatistics?q=organizationalEntity&organizationalEntity=${encodeURIComponent(
+    `urn:li:organization:${organizationId}`
+  )}&${
+    postUrn.startsWith('urn:li:ugcPost:') ? 'ugcPosts' : 'shares'
+  }=List(${encodeURIComponent(postUrn)})`;
 
 @Rules(
   'LinkedIn can have maximum one attachment when selecting video, when choosing a carousel on LinkedIn minimum amount of attachment must be two, and only pictures, if uploading a video, LinkedIn can have only one attachment'
@@ -155,34 +169,101 @@ export class LinkedinPageProvider
   }
 
   async companies(accessToken: string) {
-    const { elements, ...all } = await (
+    // The versioned API has no decorations, so the Pages this member manages
+    // come in three steps: the role on each (organizationAcls), then their
+    // names (organizationsLookup), then their logos (Images API).
+    // https://learn.microsoft.com/en-us/linkedin/marketing/community-management/organizations/organization-access-control-by-role
+    const { elements } = await (
       await fetch(
-        'https://api.linkedin.com/v2/organizationalEntityAcls?q=roleAssignee&state=APPROVED&projection=(elements*(role,organizationalTarget~(localizedName,vanityName,logoV2(original~:playableStreams))))',
-        {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'X-Restli-Protocol-Version': '2.0.0',
-            'LinkedIn-Version': '202610',
-          },
-        }
+        'https://api.linkedin.com/rest/organizationAcls?q=roleAssignee&state=APPROVED&count=100',
+        { headers: this.restHeaders(accessToken) }
       )
     ).json();
 
-    return (elements || [])
-      .filter(
-        (e: any) =>
-          e['organizationalTarget~'] &&
-          ['ADMINISTRATOR', 'CONTENT_ADMINISTRATOR'].includes(e.role)
+    const ids: string[] = Array.from(
+      new Set(
+        (elements || [])
+          .filter((e: any) =>
+            ['ADMINISTRATOR', 'CONTENT_ADMINISTRATOR'].includes(e?.role)
+          )
+          // LinkedIn's own samples name the field both ways
+          .map((e: any) =>
+            String(e.organization ?? e.organizationTarget ?? '')
+              .split(':')
+              .pop()
+          )
+          .filter((id: string) => this.isPageId(id))
       )
-      .map((e: any) => ({
-        id: e.organizationalTarget.split(':').pop(),
-        page: e.organizationalTarget.split(':').pop(),
-        username: e['organizationalTarget~'].vanityName,
-        name: e['organizationalTarget~'].localizedName,
-        picture:
-          e['organizationalTarget~'].logoV2?.['original~']?.elements?.[0]
-            ?.identifiers?.[0]?.identifier,
-      }));
+    );
+
+    const pages = await this.lookupPages(accessToken, ids);
+    return Promise.all(
+      ids
+        .filter((id) => pages[id])
+        .map(async (id) => ({
+          id,
+          page: id,
+          username: pages[id].vanityName,
+          name: pages[id].localizedName,
+          picture: await this.pageLogo(accessToken, pages[id].logoV2),
+        }))
+    );
+  }
+
+  private restHeaders(accessToken: string) {
+    return {
+      Authorization: `Bearer ${accessToken}`,
+      'X-Restli-Protocol-Version': '2.0.0',
+      'LinkedIn-Version': LINKEDIN_API_VERSION,
+    };
+  }
+
+  // id, localizedName, vanityName and logoV2 of each Page, keyed by id.
+  // organizationsLookup answers a content administrator as well as an
+  // administrator, which the admin-only /organizations does not.
+  // https://learn.microsoft.com/en-us/linkedin/marketing/community-management/organizations/organization-lookup-api
+  private async lookupPages(
+    accessToken: string,
+    ids: string[]
+  ): Promise<Record<string, any>> {
+    if (!ids.length) {
+      return {};
+    }
+    const { results } = await (
+      await fetch(
+        `https://api.linkedin.com/rest/organizationsLookup?ids=List(${ids.join(
+          ','
+        )})`,
+        { headers: this.restHeaders(accessToken) }
+      )
+    ).json();
+    return results || {};
+  }
+
+  // A Page's logo is a media asset URN; the Images API gives its address
+  // (downloadUrl) under the matching image URN. No logo, rather than a
+  // failure, when it cannot be read: the Page still connects.
+  // https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/images-api
+  private async pageLogo(accessToken: string, logo?: { original?: string; cropped?: string }) {
+    const asset = String(logo?.original || logo?.cropped || '').split(':').pop();
+    if (!asset) {
+      return '';
+    }
+    try {
+      const res = await fetch(
+        `https://api.linkedin.com/rest/images/${encodeURIComponent(
+          `urn:li:image:${asset}`
+        )}`,
+        { headers: this.restHeaders(accessToken) }
+      );
+      if (!res.ok) {
+        return '';
+      }
+      const { downloadUrl } = await res.json();
+      return typeof downloadUrl === 'string' ? downloadUrl : '';
+    } catch {
+      return '';
+    }
   }
 
   async reConnect(
@@ -210,24 +291,16 @@ export class LinkedinPageProvider
     if (!this.isPageId(String(pageId))) {
       throw new Error('Invalid LinkedIn page');
     }
-    const data = await (
-      await fetch(
-        `https://api.linkedin.com/v2/organizations/${pageId}?projection=(id,localizedName,vanityName,logoV2(original~:playableStreams))`,
-        {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-        }
-      )
-    ).json();
+    const data = (await this.lookupPages(accessToken, [String(pageId)]))[
+      String(pageId)
+    ];
 
     return {
-      id: data.id,
-      name: data.localizedName,
+      id: data?.id,
+      name: data?.localizedName,
       access_token: accessToken,
-      picture:
-        data?.logoV2?.['original~']?.elements?.[0]?.identifiers?.[0].identifier,
-      username: data.vanityName,
+      picture: data ? await this.pageLogo(accessToken, data.logoV2) : '',
+      username: data?.vanityName,
     };
   }
 
@@ -379,13 +452,13 @@ export class LinkedinPageProvider
     const startDate = end.subtract(date, 'days').unix() * 1000;
 
     const pageStatsResponse = await fetch(
-      `https://api.linkedin.com/v2/organizationPageStatistics?q=organization&organization=${encodeURIComponent(
+      `https://api.linkedin.com/rest/organizationPageStatistics?q=organization&organization=${encodeURIComponent(
         `urn:li:organization:${id}`
       )}&timeIntervals=(timeRange:(start:${startDate},end:${endDate}),timeGranularityType:DAY)`,
       {
         headers: {
           Authorization: `Bearer ${accessToken}`,
-          'Linkedin-Version': '202610',
+          'LinkedIn-Version': LINKEDIN_API_VERSION,
           'X-Restli-Protocol-Version': '2.0.0',
         },
       }
@@ -395,13 +468,13 @@ export class LinkedinPageProvider
     const elements: Root[] = pageStats?.elements || [];
 
     const followerStatsResponse = await fetch(
-      `https://api.linkedin.com/v2/organizationalEntityFollowerStatistics?q=organizationalEntity&organizationalEntity=${encodeURIComponent(
+      `https://api.linkedin.com/rest/organizationalEntityFollowerStatistics?q=organizationalEntity&organizationalEntity=${encodeURIComponent(
         `urn:li:organization:${id}`
       )}&timeIntervals=(timeRange:(start:${startDate},end:${endDate}),timeGranularityType:DAY)`,
       {
         headers: {
           Authorization: `Bearer ${accessToken}`,
-          'Linkedin-Version': '202610',
+          'LinkedIn-Version': LINKEDIN_API_VERSION,
           'X-Restli-Protocol-Version': '2.0.0',
         },
       }
@@ -411,13 +484,13 @@ export class LinkedinPageProvider
     const elements2: Root[] = followerStats?.elements || [];
 
     const shareStatsResponse = await fetch(
-      `https://api.linkedin.com/v2/organizationalEntityShareStatistics?q=organizationalEntity&organizationalEntity=${encodeURIComponent(
+      `https://api.linkedin.com/rest/organizationalEntityShareStatistics?q=organizationalEntity&organizationalEntity=${encodeURIComponent(
         `urn:li:organization:${id}`
       )}&timeIntervals=(timeRange:(start:${startDate},end:${endDate}),timeGranularityType:DAY)`,
       {
         headers: {
           Authorization: `Bearer ${accessToken}`,
-          'Linkedin-Version': '202610',
+          'LinkedIn-Version': LINKEDIN_API_VERSION,
           'X-Restli-Protocol-Version': '2.0.0',
         },
       }
@@ -511,37 +584,33 @@ export class LinkedinPageProvider
     // Fetch lifetime share statistics for the specific post.
     // LinkedIn does not support time-bound statistics for specific share queries,
     // so no timeIntervals is sent and elements come back without a timeRange.
-    const shareStatsUrl = `https://api.linkedin.com/v2/organizationalEntityShareStatistics?q=organizationalEntity&organizationalEntity=${encodeURIComponent(
-      `urn:li:organization:${integrationId}`
-    )}&shares=List(${encodeURIComponent(postId)})`;
-
+    // A refused or failed read throws (this.fetch) rather than coming back
+    // as a post with no activity, which would be kept as zeros.
     const { elements: shareElements }: { elements: PostShareStatElement[] } =
       await (
-        await fetch(shareStatsUrl, {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'LinkedIn-Version': '202610',
-            'X-Restli-Protocol-Version': '2.0.0',
-          },
-        })
+        await this.fetch(
+          shareStatsUrl(integrationId, postId),
+          { headers: this.restHeaders(accessToken) },
+          this.identifier
+        )
       ).json();
 
     // Also fetch social actions (likes, comments, shares) for the specific post
     let socialActions: SocialActionsResponse | null = null;
     try {
-      const socialActionsUrl = `https://api.linkedin.com/v2/socialActions/${encodeURIComponent(
-        postId
-      )}`;
       socialActions = await (
-        await fetch(socialActionsUrl, {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'LinkedIn-Version': '202610',
-            'X-Restli-Protocol-Version': '2.0.0',
-          },
-        })
+        await this.fetch(
+          `https://api.linkedin.com/rest/socialActions/${encodeURIComponent(
+            postId
+          )}`,
+          { headers: this.restHeaders(accessToken) },
+          this.identifier
+        )
       ).json();
     } catch (e) {
+      if (e instanceof RefreshToken || e instanceof Disconnect) {
+        throw e;
+      }
       // Social actions may not be available for all posts
     }
 
@@ -581,8 +650,9 @@ export class LinkedinPageProvider
             date: dateStr,
           });
 
+          // A fraction of impressions, shown as a percentage
           all['Engagement'].push({
-            total: current.totalShareStatistics.engagement || 0,
+            total: (current.totalShareStatistics.engagement || 0) * 100,
             date: dateStr,
           });
         }
@@ -599,20 +669,26 @@ export class LinkedinPageProvider
       }
     );
 
-    // If no time series data but we have social actions, create a single data point
+    // If no time series data but we have social actions, create a single
+    // data point from the counts LinkedIn actually sent: an answer without
+    // likesSummary or commentsSummary says nothing about them.
     if (
       Object.values(analytics).every((arr) => arr.length === 0) &&
       socialActions
     ) {
       const today = dayjs().format('YYYY-MM-DD');
-      analytics['Likes'].push({
-        total: socialActions.likesSummary?.totalLikes || 0,
-        date: today,
-      });
-      analytics['Comments'].push({
-        total: socialActions.commentsSummary?.totalFirstLevelComments || 0,
-        date: today,
-      });
+      if (socialActions.likesSummary) {
+        analytics['Likes'].push({
+          total: socialActions.likesSummary.totalLikes || 0,
+          date: today,
+        });
+      }
+      if (socialActions.commentsSummary) {
+        analytics['Comments'].push({
+          total: socialActions.commentsSummary.totalFirstLevelComments || 0,
+          date: today,
+        });
+      }
     }
 
     // Filter out empty analytics
@@ -622,6 +698,10 @@ export class LinkedinPageProvider
         label,
         data,
         percentageChange: 0,
+        // A rate is averaged over the range, not added up, as on the Page
+        ...(label === 'Engagement'
+          ? { average: true, unit: 'percent' as const }
+          : {}),
       }));
 
     return result as any;
@@ -636,35 +716,23 @@ export class LinkedinPageProvider
 
     for (const postId of platformPostIds) {
       try {
-        const shareStatsUrl = `https://api.linkedin.com/v2/organizationalEntityShareStatistics?q=organizationalEntity&organizationalEntity=${encodeURIComponent(
-          `urn:li:organization:${integrationId}`
-        )}&shares=List(${encodeURIComponent(postId)})`;
-
         const { elements: shareElements }: { elements: PostShareStatElement[] } =
           await (
-            await this.fetch(shareStatsUrl, {
-              headers: {
-                Authorization: `Bearer ${accessToken}`,
-                'LinkedIn-Version': '202610',
-                'X-Restli-Protocol-Version': '2.0.0',
-              },
-            }, this.identifier)
+            await this.fetch(
+              shareStatsUrl(integrationId, postId),
+              { headers: this.restHeaders(accessToken) },
+              this.identifier
+            )
           ).json();
 
         let socialActions: SocialActionsResponse | null = null;
         try {
           socialActions = await (
             await this.fetch(
-              `https://api.linkedin.com/v2/socialActions/${encodeURIComponent(
+              `https://api.linkedin.com/rest/socialActions/${encodeURIComponent(
                 postId
               )}`,
-              {
-                headers: {
-                  Authorization: `Bearer ${accessToken}`,
-                  'LinkedIn-Version': '202610',
-                  'X-Restli-Protocol-Version': '2.0.0',
-                },
-              },
+              { headers: this.restHeaders(accessToken) },
               this.identifier
             )
           ).json();
@@ -713,24 +781,23 @@ export class LinkedinPageProvider
     id: string,
     fields: { likesAmount: string }
   ) {
-    const {
-      likesSummary: { totalLikes },
-    } = await (
+    // LinkedIn leaves likesSummary out of a post nobody has liked yet
+    const { likesSummary } = await (
       await this.fetch(
-        `https://api.linkedin.com/v2/socialActions/${encodeURIComponent(id)}`,
+        `https://api.linkedin.com/rest/socialActions/${encodeURIComponent(id)}`,
         {
           method: 'GET',
           headers: {
             'X-Restli-Protocol-Version': '2.0.0',
             'Content-Type': 'application/json',
-            'LinkedIn-Version': '202610',
+            'LinkedIn-Version': LINKEDIN_API_VERSION,
             Authorization: `Bearer ${integration.token}`,
           },
         }
       )
     ).json();
 
-    if (totalLikes >= +fields.likesAmount) {
+    if ((likesSummary?.totalLikes ?? 0) >= +fields.likesAmount) {
       await timer(2000);
       await this.fetch(`https://api.linkedin.com/rest/posts`, {
         body: JSON.stringify({
@@ -752,7 +819,7 @@ export class LinkedinPageProvider
         headers: {
           'X-Restli-Protocol-Version': '2.0.0',
           'Content-Type': 'application/json',
-          'LinkedIn-Version': '202610',
+          'LinkedIn-Version': LINKEDIN_API_VERSION,
           Authorization: `Bearer ${integration.token}`,
         },
       });
@@ -791,34 +858,33 @@ export class LinkedinPageProvider
     id: string,
     fields: { likesAmount: string; post: string }
   ) {
-    const {
-      likesSummary: { totalLikes },
-    } = await (
+    // LinkedIn leaves likesSummary out of a post nobody has liked yet
+    const { likesSummary } = await (
       await this.fetch(
-        `https://api.linkedin.com/v2/socialActions/${encodeURIComponent(id)}`,
+        `https://api.linkedin.com/rest/socialActions/${encodeURIComponent(id)}`,
         {
           method: 'GET',
           headers: {
             'X-Restli-Protocol-Version': '2.0.0',
             'Content-Type': 'application/json',
-            'LinkedIn-Version': '202610',
+            'LinkedIn-Version': LINKEDIN_API_VERSION,
             Authorization: `Bearer ${integration.token}`,
           },
         }
       )
     ).json();
 
-    if (totalLikes >= fields.likesAmount) {
+    if ((likesSummary?.totalLikes ?? 0) >= +fields.likesAmount) {
       await timer(2000);
       await this.fetch(
-        `https://api.linkedin.com/v2/socialActions/${decodeURIComponent(
+        `https://api.linkedin.com/rest/socialActions/${encodeURIComponent(
           id
         )}/comments`,
         {
           method: 'POST',
           headers: {
+            ...this.restHeaders(integration.token),
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${integration.token}`,
           },
           body: JSON.stringify({
             actor: `urn:li:organization:${integration.internalId}`,

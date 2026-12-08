@@ -39,7 +39,11 @@ describe('TikTok commercial content disclosure', () => {
     for (const brands of [
       { brand_organic_toggle: true },
       { brand_content_toggle: true, privacy_level: 'FOLLOWER_OF_CREATOR' },
-      { brand_organic_toggle: true, brand_content_toggle: true },
+      {
+        brand_organic_toggle: true,
+        brand_content_toggle: true,
+        privacy_level: 'PUBLIC_TO_EVERYONE',
+      },
     ]) {
       assert.deepEqual(await messages({ disclose: true, ...brands }), []);
     }
@@ -78,5 +82,33 @@ describe('TikTok settings schema shown to API and MCP callers', () => {
     assert.equal(schema.properties.disclose.enum, undefined);
     assert.equal(schema.properties.disclose.const, undefined);
     assert.ok(!(schema.required || []).includes('disclose'));
+  });
+});
+
+describe('TikTok branded content privacy', () => {
+  const refused =
+    'Branded content visibility cannot be set to private. Choose who else can see it, or turn Branded content off';
+
+  it('refuses branded content only its creator would see, from the API as from the composer', async () => {
+    assert.ok((await messages({ brand_content_toggle: true })).includes(refused));
+    assert.ok(
+      (await messages({ disclose: true, brand_content_toggle: true })).includes(refused)
+    );
+  });
+
+  it('allows it to anyone else, and a private post that is not branded', async () => {
+    assert.deepEqual(
+      await messages({ brand_content_toggle: true, privacy_level: 'MUTUAL_FOLLOW_FRIENDS' }),
+      []
+    );
+    assert.deepEqual(await messages({ brand_organic_toggle: true }), []);
+  });
+
+  it('leaves alone a withdrawn disclosure and Upload mode, where no label is sent', async () => {
+    assert.deepEqual(await messages({ disclose: false, brand_content_toggle: true }), []);
+    assert.deepEqual(
+      await messages({ brand_content_toggle: true, content_posting_method: 'UPLOAD' }),
+      []
+    );
   });
 });

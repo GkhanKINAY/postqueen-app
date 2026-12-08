@@ -19,6 +19,14 @@ import { WhopDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings
 import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
 
+// The Whop API version every /api/v1 call is pinned to. 2025-01-01 is the
+// behaviour this provider was written against, and what a request without
+// the header gets when nothing else is pinned; pinned, a new Whop default
+// cannot change it. Later versions rename companies to accounts and reshape
+// the Files API, so moving on is a change of its own.
+// https://docs.whop.com/developer/api/versioning
+const WHOP_API_VERSION = '2025-01-01';
+
 export class WhopProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 3; // Whop limits are per token
   identifier = 'whop';
@@ -189,6 +197,7 @@ export class WhopProvider extends SocialAbstract implements SocialProvider {
         'https://api.whop.com/api/v1/companies?first=50',
         {
           headers: {
+            'Api-Version-Date': WHOP_API_VERSION,
             Authorization: `Bearer ${accessToken}`,
           },
         }
@@ -223,6 +232,7 @@ export class WhopProvider extends SocialAbstract implements SocialProvider {
         `https://api.whop.com/api/v1/forums?company_id=${params.id}&first=50`,
         {
           headers: {
+            'Api-Version-Date': WHOP_API_VERSION,
             Authorization: `Bearer ${accessToken}`,
           },
         }
@@ -263,6 +273,7 @@ export class WhopProvider extends SocialAbstract implements SocialProvider {
           {
             method: 'POST',
             headers: {
+              'Api-Version-Date': WHOP_API_VERSION,
               Authorization: `Bearer ${accessToken}`,
               'Content-Type': 'application/json',
             },
@@ -316,6 +327,7 @@ export class WhopProvider extends SocialAbstract implements SocialProvider {
               `https://api.whop.com/api/v1/files/${createFileResponse.id}`,
               {
                 headers: {
+                  'Api-Version-Date': WHOP_API_VERSION,
                   Authorization: `Bearer ${accessToken}`,
                 },
               },
@@ -364,6 +376,7 @@ export class WhopProvider extends SocialAbstract implements SocialProvider {
         {
           method: 'POST',
           headers: {
+            'Api-Version-Date': WHOP_API_VERSION,
             Authorization: `Bearer ${accessToken}`,
             'Content-Type': 'application/json',
           },
@@ -410,6 +423,7 @@ export class WhopProvider extends SocialAbstract implements SocialProvider {
         {
           method: 'POST',
           headers: {
+            'Api-Version-Date': WHOP_API_VERSION,
             Authorization: `Bearer ${accessToken}`,
             'Content-Type': 'application/json',
           },

@@ -252,3 +252,56 @@ describe('Google Business Profile errors', () => {
     );
   });
 });
+
+describe('Google Business location picture', () => {
+  it("reads the location's profile photo from the v4 media list", async (t) => {
+    const realFetch = globalThis.fetch;
+    t.after(() => {
+      globalThis.fetch = realFetch;
+    });
+    const asked: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      asked.push(String(url));
+      return new Response(
+        JSON.stringify(
+          String(url).includes('/media')
+            ? {
+                mediaItems: [
+                  { mediaFormat: 'PHOTO', googleUrl: 'https://lh3.test/cover', locationAssociation: { category: 'COVER' } },
+                  { mediaFormat: 'PHOTO', googleUrl: 'https://lh3.test/profile', locationAssociation: { category: 'PROFILE' } },
+                ],
+              }
+            : { title: 'PostQueen Cafe' }
+        )
+      );
+    }) as typeof fetch;
+
+    const info = await new GmbProvider().fetchPageInformation('token', {
+      id: 'accounts/1/locations/2',
+      accountName: 'accounts/1',
+      locationName: 'locations/2',
+    });
+    assert.equal(info.picture, 'https://lh3.test/profile');
+    assert.equal(info.name, 'PostQueen Cafe');
+    assert.ok(
+      asked.includes('https://mybusiness.googleapis.com/v4/accounts/1/locations/2/media?pageSize=100')
+    );
+  });
+
+  it('leaves the picture empty when Google refuses the media list', async (t) => {
+    const realFetch = globalThis.fetch;
+    t.after(() => {
+      globalThis.fetch = realFetch;
+    });
+    globalThis.fetch = (async (url: string) =>
+      String(url).includes('/media')
+        ? new Response(JSON.stringify({ error: { code: 403 } }), { status: 403 })
+        : new Response(JSON.stringify({ title: 'PostQueen Cafe' }))) as typeof fetch;
+    const info = await new GmbProvider().fetchPageInformation('token', {
+      id: 'accounts/1/locations/2',
+      accountName: 'accounts/1',
+      locationName: 'locations/2',
+    });
+    assert.equal(info.picture, '');
+  });
+});

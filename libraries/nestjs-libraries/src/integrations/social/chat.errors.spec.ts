@@ -1,11 +1,12 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { afterEach, describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it } from 'node:test';
 import { SlackProvider } from './slack.provider.ts';
 import { DiscordProvider } from './discord.provider.ts';
 import { WhopProvider } from './whop.provider.ts';
 import { MeweProvider } from './mewe.provider.ts';
 import { TwitchProvider } from './twitch.provider.ts';
+import { KickProvider } from './kick.provider.ts';
 import { MoltbookProvider } from './moltbook.provider.ts';
 import { FarcasterProvider } from './farcaster.provider.ts';
 import { VkProvider } from './vk.provider.ts';
@@ -350,6 +351,16 @@ describe('MeWe refusals', () => {
 });
 
 describe('Twitch refusals', () => {
+  // Twitch's hourly token check answers before every first use
+  const realFetch = globalThis.fetch;
+  beforeEach(() => {
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ client_id: 'c', expires_in: 3600 }))) as typeof fetch;
+  });
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
   class StubbedTwitchProvider extends TwitchProvider {
     bodies: any[] = [];
     constructor(private readonly reply: unknown) {
@@ -459,5 +470,76 @@ describe('Unmapped chat refusals', () => {
       type: 'bad-body',
       value: "Farcaster refused PostQueen's API access. Please contact support.",
     });
+  });
+});
+
+// A text-only network that was handed media used to publish the text and
+// leave the media out, and still call the post published.
+describe('text-only networks refuse attached media before scheduling', () => {
+  const picture = [{ path: 'https://uploads.postqueen.ai/a.png' }];
+  for (const [name, make] of [
+    ['Kick', () => new KickProvider()],
+    ['Twitch', () => new TwitchProvider()],
+    ['Moltbook', () => new MoltbookProvider()],
+  ] as const) {
+    it(name, async () => {
+      const provider = make();
+      assert.equal(await provider.checkValidity([[], []], {}, []), true);
+      const refusal = await provider.checkValidity([picture], {}, []);
+      assert.equal(typeof refusal, 'string');
+      assert.match(refusal as string, new RegExp(name));
+      // in a comment too
+      assert.equal(
+        typeof (await provider.checkValidity([[], picture], {}, [])),
+        'string'
+      );
+    });
+  }
+});
+
+describe('Twitch hourly token check', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  class SendingTwitchProvider extends TwitchProvider {
+    sent = 0;
+    override async fetch() {
+      this.sent++;
+      return {
+        json: async () => ({
+          data: [{ message_id: '5b5c1e4a-7a0e-4d8c-9a2e-0f8f2d6c1a11', is_sent: true }],
+        }),
+      } as Response;
+    }
+  }
+
+  it('checks a token before using it, then not again within the hour', async () => {
+    const validated: string[] = [];
+    globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+      validated.push(`${url} ${(init.headers as Record<string, string>).Authorization}`);
+      return new Response(JSON.stringify({ client_id: 'c', expires_in: 3600 }));
+    }) as typeof fetch;
+    const provider = new SendingTwitchProvider();
+    const channel = { ...integration, id: 'twitch-hourly-1' };
+
+    await provider.post('1', 'token', post(), channel);
+    await provider.post('1', 'token', post(), channel);
+    assert.deepEqual(validated, ['https://id.twitch.tv/oauth2/validate OAuth token']);
+    assert.equal(provider.sent, 2);
+  });
+
+  it('has a token Twitch no longer accepts refreshed, sending nothing', async () => {
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ status: 401, message: 'invalid access token' }), {
+        status: 401,
+      })) as typeof fetch;
+    const provider = new SendingTwitchProvider();
+    await assert.rejects(
+      provider.post('1', 'token', post(), { ...integration, id: 'twitch-hourly-2' }),
+      (err) => err instanceof RefreshToken
+    );
+    assert.equal(provider.sent, 0);
   });
 });

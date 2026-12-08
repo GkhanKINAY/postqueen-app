@@ -18,13 +18,22 @@ import {
   SocialAbstract,
   ValidityMedia,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
-import { TikTokDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/tiktok.dto';
+import {
+  TikTokDto,
+  tiktokVideoTooLong,
+} from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/tiktok.dto';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
 import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
+
+// Who sees a photo post: the person's choice, or only them when none came
+// with it (a post made through the API or by an agent), as TikTok's own
+// provider does. Never public by default.
+const photoPrivacy = (settings?: { privacy_level?: string }) =>
+  settings?.privacy_level || 'SELF_ONLY';
 
 @Rules(
   [
@@ -79,11 +88,16 @@ export class TiktokBusinessProvider
   }
 
   override async checkValidity(
-    items: Array<ValidityMedia[]>
+    items: Array<ValidityMedia[]>,
+    settings?: any
   ): Promise<string | true> {
     const [firstItems] = items ?? [];
     if ((firstItems?.length ?? 0) === 0) {
       return 'No video / images selected';
+    }
+    const tooLong = tiktokVideoTooLong(settings);
+    if (tooLong) {
+      return tooLong;
     }
     if (
       (firstItems?.length ?? 0) > 1 &&
@@ -720,8 +734,7 @@ export class TiktokBusinessProvider
         ...(isDraft
           ? { is_draft: true }
           : {
-              privacy_level:
-                firstPost.settings.privacy_level || 'PUBLIC_TO_EVERYONE',
+              privacy_level: photoPrivacy(firstPost.settings),
               disable_comment: !this.assetBoolean(firstPost.settings.comment),
               // TikTok's own recommended-music flag is only a fallback for
               // when no track could be picked from the trending list.
@@ -1304,7 +1317,7 @@ export class TiktokBusinessProvider
     if (
       !draft &&
       publishId.indexOf('p_pub_') === 0 &&
-      ['SELF_ONLY', 'MUTUAL_FOLLOW_FRIENDS'].includes(settings?.privacy_level)
+      ['SELF_ONLY', 'MUTUAL_FOLLOW_FRIENDS'].includes(photoPrivacy(settings))
     ) {
       return { unavailable: true as const };
     }

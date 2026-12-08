@@ -6,8 +6,10 @@ import {
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
+import { ApplicationFailure } from '@temporalio/activity';
 import {
   BadBody,
+  PublishedWithError,
   RefreshToken,
   SocialAbstract,
   ValidityMedia,
@@ -319,42 +321,65 @@ export class LemmyProvider extends SocialAbstract implements SocialProvider {
 
     const valueArray: PostResponse[] = [];
 
-    for (const lemmy of firstPost.settings.subreddit) {
-      const { post_view } = await (
-        await this.fetch(service + '/api/v3/post', {
-          // @ts-ignore - undici-only option; blocks SSRF to internal IPs
-          dispatcher: getSsrfSafeDispatcher(),
-          body: JSON.stringify({
-            community_id: +lemmy.value.id,
-            name: lemmy.value.title,
-            body: firstPost.message,
-            ...(lemmy.value.url
-              ? {
-                  url:
-                    lemmy.value.url.indexOf('http') === -1
-                      ? `https://${lemmy.value.url}`
-                      : lemmy.value.url,
-                }
-              : {}),
-            ...(firstPost.media?.length
-              ? { custom_thumbnail: firstPost.media[0].path }
-              : {}),
-            nsfw: false,
-          }),
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${jwt}`,
-            'Content-Type': 'application/json',
-          },
-        })
-      ).json();
+    const communities = firstPost.settings.subreddit;
+    for (const lemmy of communities) {
+      try {
+        const { post_view } = await (
+          await this.fetch(service + '/api/v3/post', {
+            // @ts-ignore - undici-only option; blocks SSRF to internal IPs
+            dispatcher: getSsrfSafeDispatcher(),
+            body: JSON.stringify({
+              community_id: +lemmy.value.id,
+              name: lemmy.value.title,
+              body: firstPost.message,
+              ...(lemmy.value.url
+                ? {
+                    url:
+                      lemmy.value.url.indexOf('http') === -1
+                        ? `https://${lemmy.value.url}`
+                        : lemmy.value.url,
+                  }
+                : {}),
+              ...(firstPost.media?.length
+                ? { custom_thumbnail: firstPost.media[0].path }
+                : {}),
+              nsfw: false,
+            }),
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${jwt}`,
+              'Content-Type': 'application/json',
+            },
+          })
+        ).json();
 
-      valueArray.push({
-        postId: post_view.post.id,
-        releaseURL: service + '/post/' + post_view.post.id,
-        id: firstPost.id,
-        status: 'published',
-      });
+        valueArray.push({
+          postId: post_view.post.id,
+          releaseURL: service + '/post/' + post_view.post.id,
+          id: firstPost.id,
+          status: 'published',
+        });
+      } catch (err) {
+        // Once a community has the post, publishing it again would post it
+        // there twice. Whatever the next community answered, the run ends
+        // here as a refusal, keeping the links of those that have it.
+        if (!valueArray.length) {
+          throw err;
+        }
+        const reason =
+          err instanceof ApplicationFailure ? err.message : '';
+        throw new PublishedWithError(
+          this.identifier,
+          firstPost.id,
+          valueArray.map((p) => String(p.postId)).join(','),
+          valueArray.map((p) => p.releaseURL).join(','),
+          `Lemmy published the post in ${valueArray.length} of ${
+            communities.length
+          } communities, then stopped${
+            reason ? `: ${reason}` : '.'
+          } It was not sent again, so no community has it twice.`
+        );
+      }
     }
 
     return [

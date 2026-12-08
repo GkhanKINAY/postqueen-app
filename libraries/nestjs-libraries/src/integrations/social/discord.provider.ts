@@ -14,6 +14,17 @@ import { DiscordDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-setti
 import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
 import FormDataUpload from 'form-data';
 
+// Discord's newest API version. The unversioned /api still answers as the
+// deprecated v6 (https://discord.com/developers/docs/reference#api-versioning).
+const DISCORD_API = 'https://discord.com/api/v10';
+
+// The User-Agent Discord asks every bot request for, and may refuse one
+// without (https://discord.com/developers/docs/reference#user-agent).
+const discordUserAgent = () =>
+  `DiscordBot (https://postqueen.ai, ${
+    process.env.NEXT_PUBLIC_APP_VERSION || '1.0'
+  })`;
+
 // A 50035 (Invalid Form Body) says what was wrong per field, nested under
 // the field's path: { content: { _errors: [{ code, message }] } }.
 const firstFormError = (errors: any): string | undefined => {
@@ -47,13 +58,14 @@ export class DiscordProvider extends SocialAbstract implements SocialProvider {
 
   async refreshToken(refreshToken: string): Promise<AuthTokenDetails> {
     const { access_token, expires_in, refresh_token } = await (
-      await this.fetch('https://discord.com/api/oauth2/token', {
+      await this.fetch(`${DISCORD_API}/oauth2/token`, {
         method: 'POST',
         body: new URLSearchParams({
           refresh_token: refreshToken,
           grant_type: 'refresh_token',
         }),
         headers: {
+          'User-Agent': discordUserAgent(),
           'Content-Type': 'application/x-www-form-urlencoded',
           Authorization: `Basic ${Buffer.from(
             process.env.DISCORD_CLIENT_ID +
@@ -65,8 +77,9 @@ export class DiscordProvider extends SocialAbstract implements SocialProvider {
     ).json();
 
     const { application } = await (
-      await this.fetch('https://discord.com/api/oauth2/@me', {
+      await this.fetch(`${DISCORD_API}/oauth2/@me`, {
         headers: {
+          'User-Agent': discordUserAgent(),
           Authorization: `Bearer ${access_token}`,
         },
       })
@@ -110,7 +123,7 @@ export class DiscordProvider extends SocialAbstract implements SocialProvider {
     refresh?: string;
   }) {
     const { access_token, expires_in, refresh_token, scope, guild } = await (
-      await this.fetch('https://discord.com/api/oauth2/token', {
+      await this.fetch(`${DISCORD_API}/oauth2/token`, {
         method: 'POST',
         body: new URLSearchParams({
           code: params.code,
@@ -118,6 +131,7 @@ export class DiscordProvider extends SocialAbstract implements SocialProvider {
           redirect_uri: `${process.env.FRONTEND_URL}/integrations/social/discord`,
         }),
         headers: {
+          'User-Agent': discordUserAgent(),
           'Content-Type': 'application/x-www-form-urlencoded',
           Authorization: `Basic ${Buffer.from(
             process.env.DISCORD_CLIENT_ID +
@@ -131,8 +145,9 @@ export class DiscordProvider extends SocialAbstract implements SocialProvider {
     this.checkScopes(this.scopes, scope.split(' '));
 
     const { application } = await (
-      await this.fetch('https://discord.com/api/oauth2/@me', {
+      await this.fetch(`${DISCORD_API}/oauth2/@me`, {
         headers: {
+          'User-Agent': discordUserAgent(),
           Authorization: `Bearer ${access_token}`,
         },
       })
@@ -152,8 +167,9 @@ export class DiscordProvider extends SocialAbstract implements SocialProvider {
   @Tool({ description: 'Channels', dataSchema: [] })
   async channels(accessToken: string, params: any, id: string) {
     const list = await (
-      await this.fetch(`https://discord.com/api/guilds/${id}/channels`, {
+      await this.fetch(`${DISCORD_API}/guilds/${id}/channels`, {
         headers: {
+          'User-Agent': discordUserAgent(),
           Authorization: `Bot ${process.env.DISCORD_BOT_TOKEN_ID}`,
         },
       })
@@ -207,10 +223,11 @@ export class DiscordProvider extends SocialAbstract implements SocialProvider {
       }
 
       const { data } = await this.getSsrfSafeAxios().post(
-        `https://discord.com/api/channels/${channel}/messages`,
+        `${DISCORD_API}/channels/${channel}/messages`,
         form,
         {
           headers: {
+            'User-Agent': discordUserAgent(),
             ...form.getHeaders(),
             Authorization: `Bot ${process.env.DISCORD_BOT_TOKEN_ID}`,
           },
@@ -284,10 +301,11 @@ export class DiscordProvider extends SocialAbstract implements SocialProvider {
     if (!lastCommentId) {
       const { id: threadId } = await (
         await this.fetch(
-          `https://discord.com/api/channels/${channel}/messages/${postId}/threads`,
+          `${DISCORD_API}/channels/${channel}/messages/${postId}/threads`,
           {
             method: 'POST',
             headers: {
+              'User-Agent': discordUserAgent(),
               Authorization: `Bot ${process.env.DISCORD_BOT_TOKEN_ID}`,
               'Content-Type': 'application/json',
             },
@@ -319,9 +337,10 @@ export class DiscordProvider extends SocialAbstract implements SocialProvider {
 
   async changeNickname(id: string, accessToken: string, name: string) {
     await (
-      await this.fetch(`https://discord.com/api/guilds/${id}/members/@me`, {
+      await this.fetch(`${DISCORD_API}/guilds/${id}/members/@me`, {
         method: 'PATCH',
         headers: {
+          'User-Agent': discordUserAgent(),
           Authorization: `Bot ${process.env.DISCORD_BOT_TOKEN_ID}`,
           'Content-Type': 'application/json',
         },
@@ -343,8 +362,9 @@ export class DiscordProvider extends SocialAbstract implements SocialProvider {
     integration: Integration
   ) {
     const allRoles = await (
-      await this.fetch(`https://discord.com/api/guilds/${id}/roles`, {
+      await this.fetch(`${DISCORD_API}/guilds/${id}/roles`, {
         headers: {
+          'User-Agent': discordUserAgent(),
           Authorization: `Bot ${process.env.DISCORD_BOT_TOKEN_ID}`,
           'Content-Type': 'application/json',
         },
@@ -359,11 +379,12 @@ export class DiscordProvider extends SocialAbstract implements SocialProvider {
 
     const list = await (
       await this.fetch(
-        `https://discord.com/api/guilds/${id}/members/search?query=${encodeURIComponent(
+        `${DISCORD_API}/guilds/${id}/members/search?query=${encodeURIComponent(
           data.query
         )}`,
         {
           headers: {
+            'User-Agent': discordUserAgent(),
             Authorization: `Bot ${process.env.DISCORD_BOT_TOKEN_ID}`,
             'Content-Type': 'application/json',
           },

@@ -355,33 +355,10 @@ export class GmbProvider extends SocialAbstract implements SocialProvider {
               const locationId = location.name.replace('locations/', '');
               const fullResourceName = `${accountName}/locations/${locationId}`;
 
-              // Get profile photo if available
-              let photoUrl = '';
-              try {
-                const mediaResponse = await fetch(
-                  `https://mybusinessbusinessinformation.googleapis.com/v1/${location.name}/media`,
-                  {
-                    headers: {
-                      Authorization: `Bearer ${accessToken}`,
-                    },
-                  }
-                );
-                const mediaData = await mediaResponse.json();
-                if (mediaData.mediaItems && mediaData.mediaItems.length > 0) {
-                  const profilePhoto = mediaData.mediaItems.find(
-                    (m: any) =>
-                      m.mediaFormat === 'PHOTO' &&
-                      m.locationAssociation?.category === 'PROFILE'
-                  );
-                  if (profilePhoto?.googleUrl) {
-                    photoUrl = profilePhoto.googleUrl;
-                  } else if (mediaData.mediaItems[0]?.googleUrl) {
-                    photoUrl = mediaData.mediaItems[0].googleUrl;
-                  }
-                }
-              } catch {
-                // Ignore media fetch errors
-              }
+              const photoUrl = await this.profilePhoto(
+                accessToken,
+                fullResourceName
+              );
 
               allLocations.push({
                 // id is the full resource path for the v4 API: accounts/{accountId}/locations/{locationId}
@@ -415,6 +392,37 @@ export class GmbProvider extends SocialAbstract implements SocialProvider {
     return allLocations;
   }
 
+  // A location's profile photo, or its first photo, or none. The Business
+  // Information API (v1) has no way to read media (only media.upload), so it
+  // is read from My Business v4, which lists a location's media under its
+  // full name, accounts/{accountId}/locations/{locationId}. LOGO is the old
+  // name of PROFILE.
+  // https://developers.google.com/my-business/reference/rest/v4/accounts.locations.media/list
+  private async profilePhoto(accessToken: string, location: string) {
+    try {
+      const mediaResponse = await fetch(
+        `https://mybusiness.googleapis.com/v4/${location}/media?pageSize=100`,
+        {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+        }
+      );
+      if (!mediaResponse.ok) {
+        return '';
+      }
+      const { mediaItems = [] } = await mediaResponse.json();
+      const profilePhoto = mediaItems.find(
+        (m: any) =>
+          m.mediaFormat === 'PHOTO' &&
+          ['PROFILE', 'LOGO'].includes(m.locationAssociation?.category)
+      );
+      return profilePhoto?.googleUrl || mediaItems[0]?.googleUrl || '';
+    } catch {
+      return '';
+    }
+  }
+
   async fetchPageInformation(
     accessToken: string,
     data: { id: string; accountName: string; locationName: string }
@@ -432,33 +440,7 @@ export class GmbProvider extends SocialAbstract implements SocialProvider {
     );
     const locationData = await locationResponse.json();
 
-    // Try to get profile photo
-    let photoUrl = '';
-    try {
-      const mediaResponse = await fetch(
-        `https://mybusinessbusinessinformation.googleapis.com/v1/${data.locationName}/media`,
-        {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-        }
-      );
-      const mediaData = await mediaResponse.json();
-      if (mediaData.mediaItems && mediaData.mediaItems.length > 0) {
-        const profilePhoto = mediaData.mediaItems.find(
-          (m: any) =>
-            m.mediaFormat === 'PHOTO' &&
-            m.locationAssociation?.category === 'PROFILE'
-        );
-        if (profilePhoto?.googleUrl) {
-          photoUrl = profilePhoto.googleUrl;
-        } else if (mediaData.mediaItems[0]?.googleUrl) {
-          photoUrl = mediaData.mediaItems[0].googleUrl;
-        }
-      }
-    } catch {
-      // Ignore media fetch errors
-    }
+    const photoUrl = await this.profilePhoto(accessToken, data.id);
 
     return {
       // Return the full resource path as id (for v4 Local Posts API)

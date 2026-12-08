@@ -248,3 +248,29 @@ describe('the comment automations webhook', { skip: !canLoad }, () => {
     assert.equal(sent.status, 404);
   });
 });
+
+describe('the /p/:id share page', { skip: !canLoad }, () => {
+  it('answers how the post was made, for its badge, and still no settings or errors', async () => {
+    const posts = {
+      getPublicPreview: async () => [
+        {
+          id: 'p1',
+          content: 'Hello',
+          publishDate: '2026-12-09T10:00:00.000Z',
+          releaseURL: '',
+          state: 'QUEUE',
+          image: '[]',
+          creationMethod: 'MCP',
+          settings: '{"board":"secret"}',
+          error: 'raw error',
+          organizationId: 'org-1',
+        },
+      ],
+    };
+    const [post] = await new PublicController({}, {}, posts, {}, {}, {}, {}, {}).getPreview('p1');
+    assert.equal(post.creationMethod, 'MCP');
+    for (const hidden of ['settings', 'error', 'organizationId']) {
+      assert.equal(hidden in post, false, hidden);
+    }
+  });
+});

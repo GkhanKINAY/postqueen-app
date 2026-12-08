@@ -4,6 +4,7 @@ import { afterEach, describe, it } from 'node:test';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { MastodonProvider } from './mastodon.provider.ts';
 import { MastodonCustomProvider } from './mastodon.custom.provider.ts';
+import { BadBody, MEDIA_NOT_FOUND } from '../social.abstract.ts';
 
 const realFetch = globalThis.fetch;
 let asked: { url: string; auth?: string; dispatcher: unknown }[] = [];
@@ -89,5 +90,61 @@ describe('Mastodon post statistics', () => {
       asked.map((a) => a.url),
       ['https://mastodon.social/api/v1/statuses/111']
     );
+  });
+});
+
+describe('Mastodon publishing', () => {
+  it('fails the post for good when its media is gone, sending nothing', async () => {
+    const calls: string[] = [];
+    globalThis.fetch = (async (url: string, init: any = {}) => {
+      calls.push(`${init.method || 'GET'} ${url}`);
+      return new Response('', { status: 404 });
+    }) as typeof fetch;
+
+    await assert.rejects(
+      new MastodonProvider().uploadFile(
+        'https://mastodon.social',
+        'https://uploads.postqueen.test/gone.png',
+        'tok'
+      ),
+      (err: unknown) => err instanceof BadBody && err.message === MEDIA_NOT_FOUND
+    );
+    assert.ok(!calls.some((call) => call.includes('/api/')));
+  });
+
+  it('sends each reply with an Idempotency-Key that a retry repeats', async () => {
+    const keys: string[] = [];
+    globalThis.fetch = (async (url: string, init: any = {}) => {
+      keys.push(new Headers(init.headers).get('idempotency-key') || '');
+      return new Response(JSON.stringify({ id: '222' }));
+    }) as typeof fetch;
+
+    const reply = (message: string, parent = '111') =>
+      new MastodonProvider().comment(
+        'me',
+        parent,
+        undefined,
+        'tok',
+        [{ id: 'c1', message, settings: {}, media: [] }] as any,
+        {} as any
+      );
+    await reply('Thanks!');
+    await reply('Thanks!');
+    await reply('Thanks, edited');
+    await reply('Thanks!', '999');
+
+    assert.ok(keys.every(Boolean));
+    assert.equal(keys[0], keys[1]);
+    assert.notEqual(keys[0], keys[2]);
+    assert.notEqual(keys[0], keys[3]);
+  });
+});
+
+describe('Mastodon writes resent after a 500', () => {
+  it('resends a media upload, never a status', () => {
+    const provider = new MastodonProvider() as any;
+    assert.equal(provider.resendsServerError('https://mastodon.social/api/v2/media', 'POST'), true);
+    assert.equal(provider.resendsServerError('https://mastodon.social/api/v1/media', 'POST'), true);
+    assert.equal(provider.resendsServerError('https://mastodon.social/api/v1/statuses', 'POST'), false);
   });
 });

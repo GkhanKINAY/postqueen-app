@@ -1,6 +1,8 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { InstagramProvider } from './instagram.provider.ts';
@@ -858,5 +860,52 @@ describe('Instagram Made with AI', () => {
     } as any);
     assert.match(container, /media_type=CAROUSEL/);
     assert.match(container, /is_ai_generated=true/);
+  });
+});
+
+describe('Instagram Trial Reels', () => {
+  const video = [{ path: 'https://cdn.test/clip.mp4' }];
+
+  for (const [name, provider] of tiles) {
+    it(`${name}: refuses a Trial Reel posted as a Story`, async () => {
+      assert.equal(
+        await provider.checkValidity([video], { post_type: 'story', is_trial_reel: true }, []),
+        'Trial Reels cannot be posted as Stories'
+      );
+      assert.equal(
+        await provider.checkValidity([video], { post_type: 'reel', is_trial_reel: true }, []),
+        true
+      );
+    });
+  }
+
+  // A single video sent as a post goes out as a Reel, so the composer opens
+  // it as one instead of clearing the Reel-only settings it carries.
+  it('opens a single video sent as a post with Reel settings as a Reel', () => {
+    const component = readFileSync(
+      fileURLToPath(
+        new URL(
+          '../../../../../apps/frontend/src/components/new-launch/providers/instagram/instagram.collaborators.tsx',
+          import.meta.url
+        )
+      ),
+      'utf8'
+    );
+    assert.match(component, /setValue\('post_type', 'reel', \{ shouldDirty: false \}\)/);
+    // once, when the composer opens: afterwards Post stays the person's choice
+    assert.match(component, /opening &&\s+postCurrentType === 'post'/);
+  });
+});
+
+describe('Instagram and Threads writes resent after a 500', () => {
+  it('resends creating a container, never publishing it', async () => {
+    const { ThreadsProvider } = await import('./threads.provider.ts');
+    const instagram = new InstagramProvider() as any;
+    assert.equal(instagram.resendsServerError('https://graph.facebook.com/v25.0/1/media?image_url=x', 'POST'), true);
+    assert.equal(instagram.resendsServerError('https://graph.facebook.com/v25.0/1/media_publish?creation_id=2', 'POST'), false);
+    const threads = new ThreadsProvider() as any;
+    assert.equal(threads.resendsServerError('https://graph.threads.net/v1.0/1/threads?media_type=TEXT', 'POST'), true);
+    assert.equal(threads.resendsServerError('https://graph.threads.net/v1.0/me/threads', 'POST'), true);
+    assert.equal(threads.resendsServerError('https://graph.threads.net/v1.0/1/threads_publish?creation_id=2', 'POST'), false);
   });
 });

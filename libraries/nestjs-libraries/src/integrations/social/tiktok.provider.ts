@@ -21,7 +21,10 @@ import {
   ValidityMedia,
   rangeReadFailure,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
-import { TikTokDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/tiktok.dto';
+import {
+  TikTokDto,
+  tiktokVideoTooLong,
+} from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/tiktok.dto';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { setHeartbeatDetails } from '@gitroom/nestjs-libraries/temporal/temporal.heartbeat';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
@@ -86,11 +89,16 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
   }
 
   override async checkValidity(
-    items: Array<ValidityMedia[]>
+    items: Array<ValidityMedia[]>,
+    settings?: any
   ): Promise<string | true> {
     const [firstItems] = items ?? [];
     if ((firstItems?.length ?? 0) === 0) {
       return 'No video / images selected';
+    }
+    const tooLong = tiktokVideoTooLong(settings);
+    if (tooLong) {
+      return tooLong;
     }
     if (
       (firstItems?.length ?? 0) > 1 &&
@@ -1536,38 +1544,39 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
       return [];
     }
 
-    if (kind === 'publish') {
-      const { publicPostId } = this.parsePublishStatus(
-        await (
-          await fetch(
-            'https://open.tiktokapis.com/v2/post/publish/status/fetch/',
-            {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json; charset=UTF-8',
-                Authorization: `Bearer ${accessToken}`,
-              },
-              body: JSON.stringify({
-                publish_id: postId,
-              }),
-            }
-          )
-        ).text()
-      );
-
-      if (!publicPostId) {
-        return [];
-      }
-
-      postId = publicPostId;
-      if (classifyTikTokPostId(postId) !== 'video') {
-        return [];
-      }
-    }
-
     try {
+      if (kind === 'publish') {
+        const { publicPostId } = this.parsePublishStatus(
+          await (
+            await this.fetch(
+              'https://open.tiktokapis.com/v2/post/publish/status/fetch/',
+              {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json; charset=UTF-8',
+                  Authorization: `Bearer ${accessToken}`,
+                },
+                body: JSON.stringify({
+                  publish_id: postId,
+                }),
+              },
+              this.identifier
+            )
+          ).text()
+        );
+
+        if (!publicPostId) {
+          return [];
+        }
+
+        postId = publicPostId;
+        if (classifyTikTokPostId(postId) !== 'video') {
+          return [];
+        }
+      }
+
       // Query video details using the video ID
-      const response = await fetch(
+      const response = await this.fetch(
         'https://open.tiktokapis.com/v2/video/query/?fields=id,like_count,comment_count,share_count,view_count',
         {
           method: 'POST',
@@ -1580,7 +1589,8 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
               video_ids: [postId],
             },
           }),
-        }
+        },
+        this.identifier
       );
 
       const data = await response.json();
@@ -1626,6 +1636,11 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
 
       return result;
     } catch (err) {
+      // A token TikTok refused is refreshed and the read asked again by the
+      // caller; anything else is no statistics this time, and none cached.
+      if (err instanceof RefreshToken || err instanceof Disconnect) {
+        throw err;
+      }
       console.error('Error fetching TikTok post analytics:', err);
       return [];
     }

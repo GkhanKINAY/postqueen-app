@@ -24,6 +24,20 @@ import { Readable } from 'stream';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
 import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
 
+// The Marketing API version every /rest call sends. LinkedIn serves each
+// version for at least a year: 202610 until 2027-10-15
+// (https://learn.microsoft.com/en-us/linkedin/marketing/versioning,
+// https://learn.microsoft.com/en-us/linkedin/marketing/integrations/migrations).
+export const LINKEDIN_API_VERSION = '202610';
+
+// What the person is told when LinkedIn refuses a comment PostQueen adds under
+// a post it published: the post is live, only the comment is missing. LinkedIn
+// files comments under its Community Management permissions
+// (https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/comments-api),
+// so this is not the Page-admin refusal a post gets.
+export const LINKEDIN_COMMENT_REFUSED =
+  'LinkedIn did not let PostQueen add this comment. The post itself is live, so add the comment on LinkedIn.';
+
 // Travels through the workflow history between postPending, checkPostStatus
 // and finalizePost - keep it small JSON (media urns and the post content, never
 // buffers).
@@ -116,6 +130,16 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
       return 'Comments can only contain text.';
     }
     return true;
+  }
+
+  // Upload steps, resent after an unmapped 500: an asset registered or sent
+  // twice is never posted on its own. LinkedIn's only PUTs here send a file
+  // to the upload address it gave.
+  protected override resendsServerError(url: string, method: string) {
+    return (
+      method === 'PUT' ||
+      /[?&]action=(initializeUpload|finalizeUpload)\b/.test(url)
+    );
   }
 
   override handleErrors(
@@ -318,13 +342,15 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
 
     const { elements } = await (
       await fetch(
-        `https://api.linkedin.com/v2/organizations?q=vanityName&vanityName=${getCompanyVanity[1]}`,
+        `https://api.linkedin.com/rest/organizations?q=vanityName&vanityName=${encodeURIComponent(
+          getCompanyVanity[1]
+        )}`,
         {
           method: 'GET',
           headers: {
             'Content-Type': 'application/json',
             'X-Restli-Protocol-Version': '2.0.0',
-            'LinkedIn-Version': '202610',
+            'LinkedIn-Version': LINKEDIN_API_VERSION,
             Authorization: `Bearer ${token}`,
           },
         }
@@ -380,7 +406,7 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
           headers: {
             'Content-Type': 'application/json',
             'X-Restli-Protocol-Version': '2.0.0',
-            'LinkedIn-Version': '202610',
+            'LinkedIn-Version': LINKEDIN_API_VERSION,
             Authorization: `Bearer ${accessToken}`,
           },
           body: JSON.stringify({
@@ -428,7 +454,7 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
             method: 'PUT',
             headers: {
               'X-Restli-Protocol-Version': '2.0.0',
-              'LinkedIn-Version': '202610',
+              'LinkedIn-Version': LINKEDIN_API_VERSION,
               Authorization: `Bearer ${accessToken}`,
               'Content-Type': 'application/octet-stream',
             },
@@ -456,7 +482,7 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
           method: 'PUT',
           headers: {
             'X-Restli-Protocol-Version': '2.0.0',
-            'LinkedIn-Version': '202610',
+            'LinkedIn-Version': LINKEDIN_API_VERSION,
             Authorization: `Bearer ${accessToken}`,
             ...(isPdf ? { 'Content-Type': 'application/pdf' } : {}),
           },
@@ -485,7 +511,7 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
           }),
           headers: {
             'X-Restli-Protocol-Version': '2.0.0',
-            'LinkedIn-Version': '202610',
+            'LinkedIn-Version': LINKEDIN_API_VERSION,
             'Content-Type': 'application/json',
             Authorization: `Bearer ${accessToken}`,
           },
@@ -538,7 +564,7 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
           method: 'GET',
           headers: {
             'X-Restli-Protocol-Version': '2.0.0',
-            'LinkedIn-Version': '202610',
+            'LinkedIn-Version': LINKEDIN_API_VERSION,
             'Content-Type': 'application/json',
             Authorization: `Bearer ${accessToken}`,
           },
@@ -813,7 +839,7 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
     const response = await this.fetch(`https://api.linkedin.com/rest/posts`, {
       method: 'POST',
       headers: {
-        'LinkedIn-Version': '202610',
+        'LinkedIn-Version': LINKEDIN_API_VERSION,
         'X-Restli-Protocol-Version': '2.0.0',
         'Content-Type': 'application/json',
         Authorization: `Bearer ${accessToken}`,
@@ -843,27 +869,39 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
     const actor =
       type === 'personal' ? `urn:li:person:${id}` : `urn:li:organization:${id}`;
 
-    const response = await this.fetch(
-      `https://api.linkedin.com/rest/socialActions/${encodeURIComponent(
-        parentPostId
-      )}/comments`,
-      {
-        method: 'POST',
-        headers: {
-          'LinkedIn-Version': '202610',
-          'X-Restli-Protocol-Version': '2.0.0',
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${accessToken}`,
-        },
-        body: JSON.stringify({
-          actor,
-          object: parentPostId,
-          message: {
-            text: this.fixText(post.message),
+    const body = JSON.stringify({
+      actor,
+      object: parentPostId,
+      message: {
+        text: this.fixText(post.message),
+      },
+    });
+    let response: Response;
+    try {
+      response = await this.fetch(
+        `https://api.linkedin.com/rest/socialActions/${encodeURIComponent(
+          parentPostId
+        )}/comments`,
+        {
+          method: 'POST',
+          headers: {
+            'LinkedIn-Version': LINKEDIN_API_VERSION,
+            'X-Restli-Protocol-Version': '2.0.0',
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
           },
-        }),
+          body,
+        }
+      );
+    } catch (err) {
+      // handleErrors reads ACCESS_DENIED as a post refused on the Page; on
+      // a comment under our own post it is the comment that was refused.
+      const json = String((err as any)?.details?.[0]?.json ?? '');
+      if (err instanceof BadBody && json.indexOf('ACCESS_DENIED') > -1) {
+        throw new BadBody(this.identifier, json, body, LINKEDIN_COMMENT_REFUSED);
       }
-    );
+      throw err;
+    }
 
     const { object } = await response.json();
     return object;
@@ -1253,7 +1291,7 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
       headers: {
         'X-Restli-Protocol-Version': '2.0.0',
         'Content-Type': 'application/json',
-        'LinkedIn-Version': '202610',
+        'LinkedIn-Version': LINKEDIN_API_VERSION,
         Authorization: `Bearer ${integration.token}`,
       },
     });
@@ -1267,16 +1305,19 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
     ],
   })
   override async mention(token: string, data: { query: string }) {
+    // The versioned API has no decorations (`logoV2(original~...)`), and a
+    // Page's logo can be read only by its admins (Images API), so a Page
+    // found here shows its name without a logo.
     const { elements } = await (
       await this.fetch(
-        `https://api.linkedin.com/v2/organizations?q=vanityName&vanityName=${encodeURIComponent(
+        `https://api.linkedin.com/rest/organizations?q=vanityName&vanityName=${encodeURIComponent(
           data.query
-        )}&projection=(elements*(id,localizedName,logoV2(original~:playableStreams)))`,
+        )}`,
         {
           headers: {
             'X-Restli-Protocol-Version': '2.0.0',
             'Content-Type': 'application/json',
-            'LinkedIn-Version': '202610',
+            'LinkedIn-Version': LINKEDIN_API_VERSION,
             Authorization: `Bearer ${token}`,
           },
         }
@@ -1286,12 +1327,10 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
     // LinkedIn lets an app keep a company Page's name and logo for at most 30
     // days when that company has not connected to it, and the mention cache
     // never expires, so these are looked up fresh each time instead.
-    return elements.map((p: any) => ({
+    return (elements || []).map((p: any) => ({
       id: String(p.id),
       label: p.localizedName,
-      image:
-        p.logoV2?.['original~']?.elements?.[0]?.identifiers?.[0]?.identifier ||
-        '',
+      image: '',
       doNotCache: true,
     }));
   }

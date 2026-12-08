@@ -5,6 +5,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { LemmyProvider } from './lemmy.provider.ts';
+import { BadBody, PublishedWithError } from '../social.abstract.ts';
 import { LemmySettingsDto } from '../../dtos/posts/providers-settings/lemmy.dto.ts';
 
 describe('Lemmy cover image', () => {
@@ -123,6 +124,76 @@ describe('Lemmy post statistics', () => {
     assert.deepEqual(
       await new LemmyProvider().postAnalytics!('me', 'jwt', '11', 7, integration()),
       []
+    );
+  });
+});
+
+describe('Lemmy in several communities', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  const integration = () => {
+    process.env.JWT_SECRET ||= 'test-secret';
+    return {
+      customInstanceDetails: AuthService.fixedEncryption(
+        JSON.stringify({ service: 'https://lemmy.test', identifier: 'me', password: 'p' })
+      ),
+    } as any;
+  };
+  const post = (communities: number[]) =>
+    [
+      {
+        id: 'p1',
+        message: 'Hello',
+        media: [],
+        settings: {
+          subreddit: communities.map((id) => ({
+            value: { id: String(id), title: 'A title', subreddit: `c${id}` },
+          })),
+        },
+      },
+    ] as any;
+  // Logs in, posts to community 1, and refuses community 2.
+  const lemmy = () => {
+    const posted: number[] = [];
+    globalThis.fetch = (async (url: string, init: any) => {
+      if (String(url).endsWith('/user/login')) {
+        return new Response(JSON.stringify({ jwt: 'jwt' }));
+      }
+      const { community_id } = JSON.parse(init.body);
+      if (community_id === 2) {
+        return new Response(JSON.stringify({ error: 'community_ban' }), { status: 400 });
+      }
+      posted.push(community_id);
+      return new Response(JSON.stringify({ post_view: { post: { id: 100 + community_id } } }));
+    }) as typeof fetch;
+    return posted;
+  };
+
+  it('fails for good once a community has the post, keeping its link', async () => {
+    const posted = lemmy();
+    await assert.rejects(
+      new LemmyProvider().post('me', '', post([1, 2, 3]), integration()),
+      (err: unknown) => {
+        assert.ok(err instanceof PublishedWithError);
+        assert.equal(err.nonRetryable, true);
+        assert.equal(err.releaseId, '101');
+        assert.equal(err.releaseURL, 'https://lemmy.test/post/101');
+        assert.match(err.message, /1 of 3 communities/);
+        return true;
+      }
+    );
+    // community 3 is never tried, and community 1 never gets it twice
+    assert.deepEqual(posted, [1]);
+  });
+
+  it('leaves a refusal of the first community to the usual handling', async () => {
+    lemmy();
+    await assert.rejects(
+      new LemmyProvider().post('me', '', post([2, 1]), integration()),
+      (err: unknown) => err instanceof BadBody
     );
   });
 });

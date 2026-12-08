@@ -193,7 +193,13 @@ export class PinterestProvider
   }
 
   async refreshToken(refreshToken: string): Promise<AuthTokenDetails> {
-    const { access_token, expires_in } = await (
+    // Pinterest's continuous refresh tokens come back renewed on every
+    // refresh, and the one sent in stops being the one to keep: storing the
+    // old one again disconnects the channel when it runs out. Its own expiry
+    // (refresh_token_expires_in) is not stored: the channel row has a column
+    // for the access token's expiry only, and a refresh that fails asks for a
+    // reconnect either way.
+    const { access_token, expires_in, refresh_token } = await (
       await fetch(this.apiUrl('/oauth/token'), {
         method: 'POST',
         headers: {
@@ -224,7 +230,7 @@ export class PinterestProvider
       id: id,
       name: username,
       accessToken: access_token,
-      refreshToken: refreshToken,
+      refreshToken: refresh_token || refreshToken,
       expiresIn: expires_in,
       picture: profile_image || '',
       username,

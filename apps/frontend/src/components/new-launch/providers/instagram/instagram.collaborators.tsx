@@ -4,7 +4,8 @@ import {
   PostComment,
   withProvider,
 } from '@gitroom/frontend/components/new-launch/providers/high.order.provider';
-import { FC, useEffect } from 'react';
+import { FC, useEffect, useRef } from 'react';
+import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 import { FormChoice } from '@gitroom/react/form/form.choice';
 import { Checkbox } from '@gitroom/react/form/checkbox';
 import { useSettings } from '@gitroom/frontend/components/launches/helpers/use.values';
@@ -30,19 +31,48 @@ const InstagramCollaborators: FC<{
   values?: any;
 }> = () => {
   const t = useT();
-  const { watch, register, setValue } = useSettings();
-  const { integration } = useIntegration();
+  const { watch, register, setValue, getValues } = useSettings();
+  const { integration, value } = useIntegration();
   const postCurrentType = watch('post_type');
   const isTrialReel = watch('is_trial_reel');
+  const audio = watch('audio');
   // The Audio API is only available with Facebook Login, not Instagram Login
   const supportsAudio = integration?.identifier === 'instagram';
   const isReel = postCurrentType === 'reel';
+  const media = value?.[0]?.image ?? [];
+  const singleVideo = media.length === 1 && hasExtension(media[0]?.path, 'mp4');
 
+  // A single video sent as a post is published as a Reel, and a post made
+  // through the API or by an agent can carry the Reel-only settings that way.
+  // When the composer opens on one, it shows as the Reel it is instead of
+  // losing them; once open, the type is the person's to choose.
+  const opened = useRef(false);
   useEffect(() => {
-    if (!isReel && isTrialReel) {
+    const opening = !opened.current;
+    opened.current = true;
+    if (
+      opening &&
+      postCurrentType === 'post' &&
+      singleVideo &&
+      (isTrialReel || audio?.id)
+    ) {
+      setValue('post_type', 'reel', { shouldDirty: false });
+      return;
+    }
+    // Read from the form rather than this render, which may predate the
+    // switch above
+    if (getValues('post_type') !== 'reel' && getValues('is_trial_reel')) {
       setValue('is_trial_reel', false);
     }
-  }, [isReel, isTrialReel, setValue]);
+  }, [
+    isReel,
+    isTrialReel,
+    audio?.id,
+    postCurrentType,
+    singleVideo,
+    getValues,
+    setValue,
+  ]);
 
   return (
     <>

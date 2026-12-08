@@ -86,6 +86,28 @@ describe('Pinterest API host', () => {
     ]);
   });
 
+  it('keeps the refresh token Pinterest renews on a refresh', async () => {
+    delete process.env.PINTEREST_API_URL;
+    const refreshed = await new PinterestProvider().refreshToken('old');
+    assert.equal(refreshed.refreshToken, 'refresh');
+    assert.equal(refreshed.accessToken, 'token');
+  });
+
+  it('keeps the one it has when a refresh sends none back', async () => {
+    delete process.env.PINTEREST_API_URL;
+    globalThis.fetch = (async (url: string) =>
+      new Response(
+        JSON.stringify(
+          String(url).includes('/oauth/token')
+            ? { access_token: 'token', expires_in: 3600 }
+            : { id: 'u1', username: 'forcegamesco', profile_image: '' }
+        ),
+        { status: 200 }
+      )) as typeof fetch;
+    const refreshed = await new PinterestProvider().refreshToken('old');
+    assert.equal(refreshed.refreshToken, 'old');
+  });
+
   it('has no API address written out anywhere else in the provider', () => {
     const source = readFileSync(
       fileURLToPath(new URL('./pinterest.provider.ts', import.meta.url)),

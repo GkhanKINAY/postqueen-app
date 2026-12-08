@@ -39,6 +39,12 @@ export type ValidityMedia = {
   alt?: string;
 };
 
+// For a network that publishes text only: true when the post or any of its
+// comments has media attached, which that network would leave out of a post
+// still counted as published. Its checkValidity refuses the post instead.
+export const hasAttachedMedia = (posts: Array<ValidityMedia[]> = []) =>
+  (posts || []).some((media) => (media?.length ?? 0) > 0);
+
 // Temporal serializes the whole ApplicationFailure (message + details) into the
 // workflow history and ships it over gRPC, which has a hard frame limit (4MB by
 // default). Provider error messages/bodies can be huge (full HTML error pages,
@@ -420,9 +426,105 @@ function safeStringify(obj: any) {
   });
 }
 
+// How long fetch and runStreamedUpload wait before they ask again: what the
+// platform's Retry-After says (RFC 9110 10.2.3: delay-seconds or an
+// HTTP-date), never more than 30 seconds, and 5 seconds when it says nothing
+// we can read. A wait the platform asks for past the cap is cut short rather
+// than skipped: the attempt is still made, as before.
+export const RETRY_WAIT_DEFAULT_MS = 5000;
+export const RETRY_WAIT_MAX_MS = 30_000;
+export function retryWait(
+  retryAfter: string | null | undefined,
+  now = Date.now()
+): number {
+  const value = (retryAfter ?? '').trim();
+  if (!value) {
+    return RETRY_WAIT_DEFAULT_MS;
+  }
+  if (/^\d+$/.test(value)) {
+    return Math.min(Number(value) * 1000, RETRY_WAIT_MAX_MS);
+  }
+  const at = Date.parse(value);
+  if (Number.isNaN(at)) {
+    return RETRY_WAIT_DEFAULT_MS;
+  }
+  return Math.min(Math.max(at - now, 0), RETRY_WAIT_MAX_MS);
+}
+
+// Methods that create nothing when sent twice (RFC 9110 9.2.2 lists PUT and
+// DELETE as idempotent too, but the platforms' PUTs here include publish
+// calls, so only reads count).
+const SAFE_METHODS = ['GET', 'HEAD'];
+
+// A request's or an answer's header, in any of the shapes they come in here:
+// Headers and AxiosHeaders (both case-insensitive), [name, value] pairs, or
+// a plain object.
+const headerValue = (headers: any, name: string): string | null => {
+  if (!headers) {
+    return null;
+  }
+  if (typeof headers.get === 'function') {
+    const value = headers.get(name);
+    return value == null ? null : String(value);
+  }
+  const entries: [string, unknown][] = Array.isArray(headers)
+    ? headers
+    : Object.entries(headers);
+  const found = entries.find(([key]) => key.toLowerCase() === name);
+  return found?.[1] == null ? null : String(found[1]);
+};
+const hasHeader = (headers: unknown, name: string) =>
+  headerValue(headers, name) !== null;
+
+// An OAuth token request (its address or body names a grant_type): sent
+// twice, it publishes nothing, and a refresh that failed on a passing 500
+// would otherwise disconnect the channel.
+const isTokenRequest = (url: string, body: unknown) => {
+  if (/[?&]grant_type=/.test(url)) {
+    return true;
+  }
+  if (typeof body === 'string') {
+    return body.indexOf('grant_type') > -1;
+  }
+  if (body instanceof URLSearchParams || body instanceof FormData) {
+    return body.has('grant_type');
+  }
+  return false;
+};
+
 export abstract class SocialAbstract {
   abstract identifier: string;
   maxConcurrentJob = 1;
+
+  // A write of this provider that a person never sees when it is sent twice,
+  // so an unmapped 500 on it is resent: an upload step or a draft container
+  // made before the call that publishes. The answer depends on the address,
+  // which handleErrors never sees. Nothing, unless a provider names them.
+  protected resendsServerError(url: string, method: string): boolean {
+    return false;
+  }
+
+  // An unmapped 500 says nothing about whether the platform acted on the
+  // request, so fetch and runStreamedUpload resend it only when that cannot
+  // make a second post: a GET or HEAD, a request that carries an
+  // Idempotency-Key, an OAuth token request, or a write the provider names
+  // (resendsServerError). A mapped 'retry' from handleErrors is resent
+  // either way: the mapping is the provider's word that nothing was created.
+  private mayResendServerError(request: {
+    url?: string;
+    method?: string;
+    headers?: unknown;
+    body?: unknown;
+  }) {
+    const method = (request.method || 'GET').toUpperCase();
+    const url = request.url || '';
+    return (
+      SAFE_METHODS.includes(method) ||
+      hasHeader(request.headers, 'idempotency-key') ||
+      isTokenRequest(url, request.body) ||
+      this.resendsServerError(url, method)
+    );
+  }
 
   public handleErrors(
     body: string,
@@ -888,15 +990,27 @@ export abstract class SocialAbstract {
       const json =
         (typeof data === 'string' ? data : safeStringify(data || {})) || '{}';
       const handleError = this.handleErrors(json, status);
+      // axios keeps the request on `config` and the answer's headers on
+      // `response.headers`; a thrown { response } without a `config` counts
+      // as a write to an unknown address.
+      const retryAfter = headerValue(err.response.headers, 'retry-after');
 
       if (
         totalRetries <= 2 &&
         (status === 429 ||
-          (status === 500 && !handleError) ||
+          (status === 503 && retryAfter !== null) ||
+          (status === 500 &&
+            !handleError &&
+            this.mayResendServerError({
+              url: err.config?.url,
+              method: err.config?.method || 'POST',
+              headers: err.config?.headers,
+              body: err.config?.data,
+            })) ||
           handleError?.type === 'retry' ||
           (!handleError && /rate[ _-]?limit/i.test(json)))
       ) {
-        await timer(5000);
+        await timer(retryWait(retryAfter));
         return this.runStreamedUpload(func, identifier, totalRetries + 1);
       }
 
@@ -1040,14 +1154,26 @@ export abstract class SocialAbstract {
     // other: a mapped reason, a 401 or a disconnect on the final attempt
     // used to surface as "Unknown Error". A mapped refresh or disconnect
     // also wins over a body that merely mentions a rate limit.
+    // An unmapped 500 is resent only where a second copy cannot be made (see
+    // mayResendServerError); a 503 only when it names a Retry-After,
+    // which says the request was not taken.
+    const retryAfter = headerValue(request.headers, 'retry-after');
     if (
       totalRetries <= 2 &&
       (request.status === 429 ||
-        (request.status === 500 && !handleError) ||
+        (request.status === 503 && retryAfter !== null) ||
+        (request.status === 500 &&
+          !handleError &&
+          this.mayResendServerError({
+            url,
+            method: options.method,
+            headers: options.headers,
+            body: options.body,
+          })) ||
         handleError?.type === 'retry' ||
         (!handleError && /rate[ _-]?limit/i.test(json)))
     ) {
-      await timer(5000);
+      await timer(retryWait(retryAfter));
       return this.fetch(
         url,
         options,

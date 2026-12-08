@@ -1,7 +1,10 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { HashnodeProvider } from './hashnode.provider.ts';
+import { HashnodeSettingsDto } from '../../dtos/posts/providers-settings/hashnode.settings.dto.ts';
 
 /**
  * Hashnode moved its GraphQL API and put every call behind the Pro plan
@@ -288,5 +291,23 @@ describe('Hashnode post statistics', () => {
     assert.deepEqual(await new HashnodeProvider().postAnalytics!('me', 'tok', 'p1', 7), []);
     answer({ errors: [{ message: PRO_MESSAGE }], data: null });
     assert.deepEqual(await new HashnodeProvider().postAnalytics!('me', 'tok', 'p1', 7), []);
+  });
+});
+
+describe('Hashnode tags', () => {
+  const errorsFor = async (count: number) =>
+    (
+      await validate(
+        plainToInstance(HashnodeSettingsDto, {
+          title: 'A title long enough',
+          publication: 'pub-1',
+          tags: Array.from({ length: count }, (_, i) => ({ value: `t${i}`, label: `Tag ${i}` })),
+        }) as object
+      )
+    ).flatMap((e) => Object.values(e.constraints || {}));
+
+  it('takes up to the 15 tags publishPost allows', async () => {
+    assert.deepEqual(await errorsFor(15), []);
+    assert.deepEqual(await errorsFor(16), ['Hashnode takes at most 15 tags']);
   });
 });

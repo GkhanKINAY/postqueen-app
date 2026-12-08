@@ -1,5 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -138,7 +140,7 @@ describe('Discord publishing only to channels of the connected server', () => {
         ] as any)
       );
       assert.deepEqual(sentTo, []);
-      assert.deepEqual(requested, ['https://discord.com/api/guilds/guild/channels']);
+      assert.deepEqual(requested, ['https://discord.com/api/v10/guilds/guild/channels']);
     });
   }
 
@@ -156,7 +158,7 @@ describe('Discord publishing only to channels of the connected server', () => {
         {} as any
       )
     );
-    assert.deepEqual(requested, ['https://discord.com/api/guilds/guild/channels']);
+    assert.deepEqual(requested, ['https://discord.com/api/v10/guilds/guild/channels']);
   });
 
   it('publishes nothing when Discord does not list the channels', async () => {
@@ -185,7 +187,7 @@ describe('Discord publishing only to channels of the connected server', () => {
           (err: any) => err.type === 'bad_body' && reason.test(err.message)
         );
         assert.deepEqual(sentTo, []);
-        assert.deepEqual(requested, ['https://discord.com/api/guilds/guild/channels']);
+        assert.deepEqual(requested, ['https://discord.com/api/v10/guilds/guild/channels']);
       }
     } finally {
       globalThis.fetch = realFetch;
@@ -237,7 +239,7 @@ describe('Discord member search', () => {
     await provider.mention('token', { query: 'ana&limit=1000' }, 'guild', {} as any);
     assert.ok(
       requested.includes(
-        'https://discord.com/api/guilds/guild/members/search?query=ana%26limit%3D1000'
+        'https://discord.com/api/v10/guilds/guild/members/search?query=ana%26limit%3D1000'
       ),
       requested.join('\n')
     );
@@ -251,5 +253,38 @@ describe('Discord refusing the bot token', () => {
     );
     assert.equal(answer?.type, 'bad-body');
     assert.match(String(answer?.value), /PostQueen bot token/);
+  });
+});
+
+describe('Discord API version', () => {
+  it('calls v10 with the User-Agent Discord asks bots for, on every request', async () => {
+    const provider = new DiscordProvider();
+    const seen: { url: string; agent?: string }[] = [];
+    (provider as any).fetch = async (url: string, init: RequestInit = {}) => {
+      seen.push({ url, agent: (init.headers as Record<string, string>)?.['User-Agent'] });
+      return { json: async () => [{ id: 111, name: 'general', type: 0 }] };
+    };
+    process.env.NEXT_PUBLIC_APP_VERSION = '3.6.190';
+    try {
+      await provider.channels('', {}, 'guild');
+    } finally {
+      delete process.env.NEXT_PUBLIC_APP_VERSION;
+    }
+    assert.deepEqual(seen, [
+      {
+        url: 'https://discord.com/api/v10/guilds/guild/channels',
+        agent: 'DiscordBot (https://postqueen.ai, 3.6.190)',
+      },
+    ]);
+
+    const source = readFileSync(
+      fileURLToPath(new URL('./discord.provider.ts', import.meta.url)),
+      'utf8'
+    );
+    assert.doesNotMatch(source, /discord\.com\/api\/(?!v10)/);
+    assert.equal(
+      source.match(/headers: \{/g)?.length,
+      source.match(/'User-Agent': discordUserAgent\(\)/g)?.length
+    );
   });
 });

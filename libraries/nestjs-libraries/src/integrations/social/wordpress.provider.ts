@@ -23,13 +23,17 @@ import mime from 'mime-types';
 
 const WORDPRESS_USER_AGENT = 'PostQueen/1.0 (+https://postqueen.ai)';
 
+// The statuses a post can be given, in the composer's order.
+const WORDPRESS_STATUSES = ['publish', 'draft', 'pending', 'private'];
+
 // WordPress sites often print a PHP notice, or a plugin its own output, around
 // the JSON (`<b>Notice</b>: ... on line 12<br />{"id":12,...}`), so the object
-// is read from the first `{` to the last `}` instead of from the whole text.
-// Undefined when there is still no object to read.
-const readWordpressJson = (text: string): any => {
-  const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
+// is read from the first `{` to the last `}` instead of from the whole text,
+// and a list (categories, tags) from the first `[` to the last `]`.
+// Undefined when there is still nothing to read.
+const readWordpressJson = (text: string, list = false): any => {
+  const start = text.indexOf(list ? '[' : '{');
+  const end = text.lastIndexOf(list ? ']' : '}');
   if (start === -1 || end < start) {
     return undefined;
   }
@@ -38,6 +42,19 @@ const readWordpressJson = (text: string): any => {
   } catch (err) {
     return undefined;
   }
+};
+
+// The site address without the trailing slashes people paste it with, which
+// built `https://site.com//wp-json/...`. Channels connected before the address
+// was trimmed at connect still carry them in their stored token. A loop
+// rather than /\/+$/: that pattern backtracks quadratically on a long run of
+// slashes that is not at the end.
+const wordpressSite = (domain: string) => {
+  let site = (domain || '').trim();
+  while (site.endsWith('/')) {
+    site = site.slice(0, -1);
+  }
+  return site;
 };
 
 // The post types a site's /types answer lists, by the rest_base a post of
@@ -178,14 +195,7 @@ export class WordpressProvider
       password: string;
     };
 
-    // Normalize the domain - users often paste it with surrounding whitespace
-    // or a trailing slash, which would otherwise build `https://site.com//wp-json/...`.
-    // A loop rather than /\/+$/: that pattern backtracks quadratically on a
-    // long run of slashes that is not at the end.
-    let domain = body.domain.trim();
-    while (domain.endsWith('/')) {
-      domain = domain.slice(0, -1);
-    }
+    const domain = wordpressSite(body.domain);
 
     const auth = Buffer.from(`${body.username}:${body.password}`).toString(
       'base64'
@@ -287,7 +297,7 @@ export class WordpressProvider
   // use a plain `fetch` (with the SSRF guard) rather than `this.fetch`, which
   // calls `Context.current()` and throws outside an activity. This mirrors how
   // `authenticate` issues its request.
-  private async wpGet(token: string, path: string) {
+  private async wpGet(token: string, path: string, list = false) {
     const body = JSON.parse(Buffer.from(token, 'base64').toString()) as {
       domain: string;
       username: string;
@@ -298,7 +308,7 @@ export class WordpressProvider
       'base64'
     );
 
-    const response = await fetch(`${body.domain}${path}`, {
+    const response = await fetch(`${wordpressSite(body.domain)}${path}`, {
       headers: {
         Authorization: `Basic ${auth}`,
         'User-Agent': WORDPRESS_USER_AGENT,
@@ -307,7 +317,9 @@ export class WordpressProvider
       dispatcher: getSsrfSafeDispatcher(),
     });
 
-    return response.json();
+    // Read like every other answer here, so a PHP notice printed around the
+    // JSON leaves the list readable instead of empty
+    return readWordpressJson(await response.text(), list);
   }
 
   @Tool({
@@ -325,7 +337,8 @@ export class WordpressProvider
   async categoriesList(token: string) {
     const categories = await this.wpGet(
       token,
-      '/wp-json/wp/v2/categories?per_page=100'
+      '/wp-json/wp/v2/categories?per_page=100',
+      true
     );
 
     return (Array.isArray(categories) ? categories : []).map(
@@ -341,12 +354,37 @@ export class WordpressProvider
     dataSchema: [],
   })
   async tagsList(token: string) {
-    const tags = await this.wpGet(token, '/wp-json/wp/v2/tags?per_page=100');
+    const tags = await this.wpGet(
+      token,
+      '/wp-json/wp/v2/tags?per_page=100',
+      true
+    );
 
     return (Array.isArray(tags) ? tags : []).map((tag: any) => ({
       id: tag.id,
       name: tag.name,
     }));
+  }
+
+  // The statuses the connected account may give a post. Publish, a scheduled
+  // post and Private need WordPress's publish_posts capability, which a
+  // Contributor does not have: WordPress refuses those with
+  // rest_cannot_publish. Any logged-in user may read its own capabilities
+  // with context=edit. Every status when they cannot be read, as before.
+  // https://developer.wordpress.org/rest-api/reference/users/
+  // https://wordpress.org/documentation/article/roles-and-capabilities/
+  async publishStatuses(token: string) {
+    const me = await this.wpGet(
+      token,
+      '/wp-json/wp/v2/users/me?context=edit'
+    ).catch((): undefined => undefined);
+    const capabilities = me?.capabilities;
+    if (!isPlainObject(capabilities) || capabilities.publish_posts) {
+      return WORDPRESS_STATUSES;
+    }
+    return WORDPRESS_STATUSES.filter((status) =>
+      ['draft', 'pending'].includes(status)
+    );
   }
 
   async post(
@@ -370,7 +408,7 @@ export class WordpressProvider
     // the answers below, so a site that prints a PHP notice still publishes.
     const type = postDetails?.[0]?.settings?.type;
     const typesText = await (
-      await this.fetch(`${body.domain}/wp-json/wp/v2/types`, {
+      await this.fetch(`${wordpressSite(body.domain)}/wp-json/wp/v2/types`, {
         headers: {
           Authorization: `Basic ${auth}`,
           'User-Agent': WORDPRESS_USER_AGENT,
@@ -415,7 +453,7 @@ export class WordpressProvider
       );
 
       const mediaText = await (
-        await this.fetch(`${body.domain}/wp-json/wp/v2/media`, {
+        await this.fetch(`${wordpressSite(body.domain)}/wp-json/wp/v2/media`, {
           method: 'POST',
           headers: {
             Authorization: `Basic ${auth}`,
@@ -453,7 +491,7 @@ export class WordpressProvider
 
     const submitText = await (
       await this.fetch(
-        `${body.domain}/wp-json/wp/v2/${type}`,
+        `${wordpressSite(body.domain)}/wp-json/wp/v2/${type}`,
         {
           headers: {
             Authorization: `Basic ${auth}`,

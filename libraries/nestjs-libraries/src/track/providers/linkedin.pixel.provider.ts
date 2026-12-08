@@ -7,6 +7,7 @@ import {
   PixelProvider,
   PixelProviderAbstract,
 } from '@gitroom/nestjs-libraries/track/pixel.provider.interface';
+import { LINKEDIN_API_VERSION } from '@gitroom/nestjs-libraries/integrations/social/linkedin.provider';
 
 // LinkedIn Conversions API, authenticated with the access token Campaign
 // Manager generates for a direct integration (Signals manager > Sources >
@@ -69,7 +70,7 @@ export class LinkedInPixelProvider extends PixelProviderAbstract {
             Authorization: `Bearer ${process.env.LINKEDIN_PIXEL_ACCESS_TOKEN}`,
             'Content-Type': 'application/json',
             // the version the LinkedIn channel providers call /rest with
-            'LinkedIn-Version': '202610',
+            'LinkedIn-Version': LINKEDIN_API_VERSION,
             'X-Restli-Protocol-Version': '2.0.0',
           },
           body: JSON.stringify({

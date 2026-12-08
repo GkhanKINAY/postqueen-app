@@ -38,6 +38,12 @@ export class MeweProvider extends SocialAbstract implements SocialProvider {
     };
   }
 
+  // A photo upload, resent after an unmapped 500: a photo no post uses is
+  // never shown.
+  protected override resendsServerError(url: string, method: string) {
+    return method === 'POST' && url.endsWith('/api/dev/photo/upload');
+  }
+
   maxLength() {
     return 63206;
   }
@@ -257,6 +263,11 @@ export class MeweProvider extends SocialAbstract implements SocialProvider {
 
       if (!uploadResponse.ok) {
         throw {
+          // the request, as axios gives it, for runStreamedUpload
+          config: {
+            method: 'post',
+            url: `${this.meweHost}/api/dev/photo/upload`,
+          },
           response: {
             status: uploadResponse.status,
             data: await uploadResponse.text().catch(() => '{}'),

@@ -1394,14 +1394,8 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
         });
       }
 
-      if (stats.favoriteCount !== undefined) {
-        result.push({
-          label: 'Favorites',
-          percentageChange: 0,
-          data: [{ total: String(stats.favoriteCount), date: today }],
-        });
-      }
-
+      // No Favorites card: favoriteCount is deprecated and always 0
+      // (https://developers.google.com/youtube/v3/docs/videos#statistics.favoriteCount).
       return result;
     } catch (err: any) {
       // Expired or revoked token, checkPostAnalytics refreshes it and retries once

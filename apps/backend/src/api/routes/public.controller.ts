@@ -164,6 +164,8 @@ export class PublicController {
         releaseURL: p.releaseURL,
         state: p.state,
         image: p.image,
+        // WEB, API, MCP, AUTOPOST or CLI: the page's badge, as upstream shows it
+        creationMethod: p.creationMethod,
         ...(p.integration
           ? {
               integration: {

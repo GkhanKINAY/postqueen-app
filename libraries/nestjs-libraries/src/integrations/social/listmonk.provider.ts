@@ -1,5 +1,9 @@
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
-import { SocialAbstract } from '../social.abstract';
+import {
+  hasAttachedMedia,
+  SocialAbstract,
+  ValidityMedia,
+} from '../social.abstract';
 import {
   AnalyticsData,
   AuthTokenDetails,
@@ -27,6 +31,17 @@ export class ListmonkProvider extends SocialAbstract implements SocialProvider {
   scopes = [] as string[];
   editor = 'html' as const;
   dto = ListmonkDto;
+
+  // ListMonk sends pictures inside the content. Attachments would be left
+  // out of a campaign still counted as published, so the post is refused
+  // before it is scheduled.
+  override async checkValidity(
+    posts: Array<ValidityMedia[]>
+  ): Promise<string | true> {
+    return hasAttachedMedia(posts)
+      ? 'ListMonk does not send attachments. Put the pictures inside the content instead.'
+      : true;
+  }
 
   maxLength() {
     return 100000000;

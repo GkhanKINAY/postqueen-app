@@ -7,8 +7,10 @@ import {
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import {
   BadBody,
+  hasAttachedMedia,
   RefreshToken,
   SocialAbstract,
+  ValidityMedia,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { tags } from '@gitroom/nestjs-libraries/integrations/social/hashnode.tags';
 import { jsonToGraphQLQuery } from 'json-to-graphql-query';
@@ -38,6 +40,17 @@ export class HashnodeProvider extends SocialAbstract implements SocialProvider {
   isBetweenSteps = false;
   scopes = [] as string[];
   editor = 'markdown' as const;
+  // Hashnode takes its pictures as the cover image (settings) or inside the
+  // article's Markdown. Attached media would be left out of an article still
+  // counted as published, so the post is refused before it is scheduled.
+  override async checkValidity(
+    posts: Array<ValidityMedia[]>
+  ): Promise<string | true> {
+    return hasAttachedMedia(posts)
+      ? 'Hashnode does not take attached media. Set a cover image in the Hashnode settings, or put the picture in the article text.'
+      : true;
+  }
+
   maxLength() {
     return 10000;
   }
