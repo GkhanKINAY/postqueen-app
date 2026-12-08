@@ -3715,24 +3715,21 @@ export class StripeService extends PaymentProviderAbstract {
         }
       }
 
-      // A switch to yearly ends the discounts it does not keep first, on its
-      // own, like automatic tax above: the year is billed the moment the
-      // price changes (at once, or when a trial ends) with whatever discount
-      // the subscription still holds. Should the year's invoice then be
-      // declined, the month runs on without them: put back, a repeating
-      // coupon would start its whole duration again. A failure here stops
-      // the change rather than bill the year at a monthly discount.
-      if (yearly !== undefined) {
-        await stripe.subscriptions.update(current.id, { discounts: yearly });
-      }
-
       // An upgrade is applied only once it is paid. With the default
       // `allow_incomplete` Stripe switched the price even when the upgrade
       // invoice was declined, and the higher tier was granted for the whole
       // retry window. `pending_if_incomplete` keeps the old price until the
       // invoice is paid, and the webhook grants from the price actually billed.
       // Metadata cannot ride on a pending update, so it is written after.
+      // A switch to yearly drops the discounts it does not keep in the same
+      // update: the year is billed without them, and a declined year leaves
+      // the month running with them. Ended first and on their own, as they
+      // were, a declined year cost the customer the rest of the retention
+      // offer, which put back would start its whole duration again. Stripe
+      // holds `discounts` in the pending update until the invoice is paid
+      // (checked in test mode, 2026-12-09).
       const updated = await stripe.subscriptions.update(current.id, {
+        ...(yearly !== undefined ? { discounts: yearly } : {}),
         ...(change === 'upgrade'
           ? {
               payment_behavior: 'pending_if_incomplete' as const,
