@@ -3385,6 +3385,8 @@ describe('the next charge', () => {
       trialing: false,
       amount: null,
       nextCharge: null,
+      tier: 'PRO',
+      period: 'MONTHLY',
     });
   });
 
@@ -3402,6 +3404,8 @@ describe('the next charge', () => {
       trialing: true,
       amount: null,
       nextCharge: null,
+      tier: 'PRO',
+      period: 'MONTHLY',
     });
   });
 
@@ -3421,6 +3425,8 @@ describe('the next charge', () => {
       trialing: false,
       amount: null,
       nextCharge: null,
+      tier: 'PRO',
+      period: 'MONTHLY',
     });
   });
 
@@ -3436,6 +3442,8 @@ describe('the next charge', () => {
       trialing: false,
       amount: null,
       nextCharge: null,
+      tier: null,
+      period: null,
     });
 
     subs = [sub('sub_cancel_at', 100, { cancel_at: 5_000, items: period(5_000) })];
@@ -3444,6 +3452,8 @@ describe('the next charge', () => {
       trialing: false,
       amount: null,
       nextCharge: null,
+      tier: null,
+      period: null,
     });
   });
 
@@ -3454,6 +3464,8 @@ describe('the next charge', () => {
       trialing: false,
       amount: null,
       nextCharge: null,
+      tier: null,
+      period: null,
     });
 
     orgCustomer = '';
@@ -3463,6 +3475,8 @@ describe('the next charge', () => {
       trialing: false,
       amount: null,
       nextCharge: null,
+      tier: null,
+      period: null,
     });
     assert.equal(called('subscriptions.list').length, 0);
   });
@@ -3472,7 +3486,8 @@ describe('the next charge', () => {
       saved = Object.getPrototypeOf(probe.invoices).createPreview;
       fake(probe.invoices, {
         createPreview: record('invoices.createPreview', () => ({
-          total: 58_280,
+          total: 60_280,
+          amount_due: 58_280,
         })),
       });
     });
@@ -3504,7 +3519,10 @@ describe('the next charge', () => {
         renewsAt: 5_000,
         trialing: false,
         amount: 470,
+        // what the invoice will take: the customer's Stripe balance is off it
         nextCharge: 582.8,
+        tier: 'PRO',
+        period: 'YEARLY',
       });
       assert.equal(called('invoices.createPreview').length, 1);
     });

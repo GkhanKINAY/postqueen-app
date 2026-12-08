@@ -123,13 +123,24 @@ export abstract class PaymentProviderAbstract {
   // always the catalog's (a price changed in place keeps the subscriptions
   // made before it on the old one). `nextCharge` is what the next payment
   // will actually take, tax and discounts included. Both null when unknown.
+  // `tier` and `period` name the plan those figures are for, so a screen that
+  // has just changed plan never puts the old plan's price on the new one.
   async getRenewalDate(organizationId: string): Promise<{
     renewsAt: number | null;
     trialing: boolean;
     amount: number | null;
     nextCharge: number | null;
+    tier: string | null;
+    period: 'MONTHLY' | 'YEARLY' | null;
   }> {
-    return { renewsAt: null, trialing: false, amount: null, nextCharge: null };
+    return {
+      renewsAt: null,
+      trialing: false,
+      amount: null,
+      nextCharge: null,
+      tier: null,
+      period: null,
+    };
   }
 
   // Post-checkout poll: is this subscription id active for the org

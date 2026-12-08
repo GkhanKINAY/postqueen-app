@@ -80,6 +80,8 @@ const useRenewal = (enabled: boolean) => {
     trialing: boolean;
     amount: number | null;
     nextCharge: number | null;
+    tier: string | null;
+    period: 'MONTHLY' | 'YEARLY' | null;
   } | null> => {
     // customFetch resolves a 4xx/5xx; a failed read shows no date, never a
     // wrong one.
@@ -740,19 +742,28 @@ export const MainBillingComponent: FC<{
   const { data: renewal } = useRenewal(
     !!subscription?.id && !subscription?.cancelAt && !user?.isLifetime
   );
+  // Stripe's prices, only while they are for the plan on screen: right after
+  // a plan change the card already shows the new plan, and the answer still
+  // holds the old plan's price until it is read again. Until then, the
+  // catalog's.
+  const stripePrice =
+    renewal?.tier === subscription?.subscriptionTier &&
+    renewal?.period === subscription?.period
+      ? renewal
+      : undefined;
   // What the subscription costs each period, and what it costs once the
   // retention coupon is taken off it. Only the discount banner reads these.
   // The subscription's own period, not the toggle's: the coupon is on its
   // invoice. Stripe's price once it has answered, the catalog's until then: a
   // catalog price changed in place never reaches a running subscription.
   const currentPrice = useMemo(() => {
-    if (typeof renewal?.amount === 'number') return renewal.amount;
+    if (typeof stripePrice?.amount === 'number') return stripePrice.amount;
     const tier = pricing[subscription?.subscriptionTier!];
     if (!tier) return 0;
     return subscription?.period === 'YEARLY'
       ? tier.year_price
       : tier.month_price;
-  }, [subscription, renewal]);
+  }, [subscription, stripePrice]);
   const discountedPrice = useMemo(() => {
     const off = (currentPrice * (100 - (props.discount?.percentOff || 0))) / 100;
     // Whole dollars stay whole — "$10" reads as a price, "$10.00" as a receipt.
@@ -774,14 +785,14 @@ export const MainBillingComponent: FC<{
   // location yet), the plan's own price at the subscription's own period, not
   // whichever period the toggle shows.
   const trialPrice = useMemo(() => {
-    const charge = renewal?.nextCharge ?? renewal?.amount;
+    const charge = stripePrice?.nextCharge ?? stripePrice?.amount;
     if (typeof charge === 'number') return charge;
     const tier = pricing[subscription?.subscriptionTier!];
     if (!tier) return 0;
     return subscription?.period === 'YEARLY'
       ? tier.year_price
       : tier.month_price;
-  }, [subscription, renewal]);
+  }, [subscription, stripePrice]);
   const renewsOn = renewal?.renewsAt
     ? fromUtc(renewal.renewsAt * 1000).format('D MMM, YYYY')
     : null;
@@ -1555,8 +1566,8 @@ export const MainBillingComponent: FC<{
               const listPrice =
                 monthlyOrYearly === 'on' ? values.year_price : values.month_price;
               const cardPrice =
-                on && typeof renewal?.amount === 'number'
-                  ? renewal.amount
+                on && typeof stripePrice?.amount === 'number'
+                  ? stripePrice.amount
                   : listPrice;
               // A founding member inside the trial: their tier's card wears the
               // LIFETIME dress regardless of the period toggle, the way the

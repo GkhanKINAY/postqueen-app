@@ -2823,9 +2823,12 @@ export class StripeService extends PaymentProviderAbstract {
    * (PRO yearly went 470 -> 396 that way), and the screens that read the
    * catalog then quoted a price nobody was charged. `amount` is the plan's own
    * price each period, before tax and discounts, so it compares with the
-   * catalog; `nextCharge` is the next invoice's total, with VAT and any
-   * coupon, which is what "your first payment" really is. A preview Stripe
-   * refuses (no tax location yet) is null, never a guess.
+   * catalog; `nextCharge` is what the next invoice will take, with VAT and
+   * any coupon, less any balance the customer has with Stripe, which is what
+   * "your first payment" really is. A preview Stripe refuses (no tax
+   * location yet) is null, never a guess. `tier` and `period` say which plan
+   * these are for: right after a plan change the screen may still hold the
+   * old answer, and must not show it on the new plan.
    */
   override async getRenewalDate(organizationId: string) {
     const customer = await this.getCustomerByOrganizationId(organizationId);
@@ -2837,7 +2840,14 @@ export class StripeService extends PaymentProviderAbstract {
       subscription.cancel_at_period_end ||
       subscription.cancel_at
     ) {
-      return { renewsAt: null, trialing: false, amount: null, nextCharge: null };
+      return {
+        renewsAt: null,
+        trialing: false,
+        amount: null,
+        nextCharge: null,
+        tier: null,
+        period: null,
+      };
     }
     const trialing = subscription.status === 'trialing';
     const item = subscription.items.data[0];
@@ -2847,16 +2857,19 @@ export class StripeService extends PaymentProviderAbstract {
         customer: customer!,
         subscription: subscription.id,
       });
-      nextCharge = preview.total / 100;
+      nextCharge = preview.amount_due / 100;
     } catch (err) {
       /* no preview: the screens fall back to the plan's own price */
     }
+    const { billing, period } = this.tierOfSubscription(subscription);
     return {
       renewsAt:
         (trialing ? subscription.trial_end : item?.current_period_end) || null,
       trialing,
       amount: this.planAmountOf(subscription),
       nextCharge,
+      tier: billing || null,
+      period: period || null,
     };
   }
 
