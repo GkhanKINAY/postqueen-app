@@ -170,7 +170,7 @@ export const readEmailContent = (html: string): EmailContent | null => {
 
 export type NoticeType = 'success' | 'fail' | 'info';
 
-/** One entry of the hourly publishing summary (digestEmailWorkflowV2). */
+/** One entry of the hourly publishing summary (digestEmailWorkflowV2 and V3). */
 export interface DigestItem {
   title: string;
   message: string;

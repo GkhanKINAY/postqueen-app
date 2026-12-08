@@ -1016,6 +1016,6 @@
   "review_ask_stop_title": "レビューの依頼を停止しますか？",
   "review_ask_stop_body": "アプリでもメールでも、今後はお願いしません。",
   "review_ask_stop_done": "完了しました。今後レビューをお願いすることはありません。",
-  "review_ask_link_invalid": "このリンクは使用できなくなりました。",
+  "review_ask_link_invalid": "このリンクは使用できなくなりました",
   "review_ask_opening": "レビューページを開いています"
 }

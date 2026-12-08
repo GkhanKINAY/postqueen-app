@@ -1016,6 +1016,6 @@
   "review_ask_stop_title": "Ne plus me demander d'avis ?",
   "review_ask_stop_body": "Nous ne vous le demanderons plus, ni dans l'application ni par e-mail.",
   "review_ask_stop_done": "C'est fait. Nous ne vous demanderons plus d'avis.",
-  "review_ask_link_invalid": "Ce lien ne fonctionne plus.",
+  "review_ask_link_invalid": "Ce lien ne fonctionne plus",
   "review_ask_opening": "Ouverture de la page d'avis"
 }

@@ -730,6 +730,7 @@ export class UsersRepository {
     await this._user.model.user.updateMany({
       where: {
         id: userId,
+        deletedAt: null,
         [field]: null,
       },
       data: {

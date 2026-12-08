@@ -28,33 +28,3 @@ export const reviewAskUrl = (setting = process.env.REVIEW_ASK_URL) => {
 };
 
 export const isReviewAskEnabled = () => !!reviewAskUrl();
-
-// Review sites by a label of their host, so country hosts match too
-// (uk.trustpilot.com, capterra.co.uk).
-const REVIEW_SITES: Record<string, string> = {
-  trustpilot: 'Trustpilot',
-  g2: 'G2',
-  capterra: 'Capterra',
-  getapp: 'GetApp',
-  softwareadvice: 'Software Advice',
-  trustradius: 'TrustRadius',
-  producthunt: 'Product Hunt',
-  saashub: 'SaaSHub',
-  alternativeto: 'AlternativeTo',
-};
-
-/**
- * The name the copy gives the review site, read from the URL's host. Null for
- * a host it does not know, and the copy then names no site.
- */
-export const reviewAskPlatform = (url: string) => {
-  try {
-    const labels = new URL(url).hostname.toLowerCase().split('.');
-    const site = labels.find((label) =>
-      Object.prototype.hasOwnProperty.call(REVIEW_SITES, label),
-    );
-    return site ? REVIEW_SITES[site] : null;
-  } catch {
-    return null;
-  }
-};

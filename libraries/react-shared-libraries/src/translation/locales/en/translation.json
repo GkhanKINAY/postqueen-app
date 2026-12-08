@@ -1495,6 +1495,6 @@
   "review_ask_stop_title": "Stop asking me for a review?",
   "review_ask_stop_body": "We will stop asking, in the app and in your emails.",
   "review_ask_stop_done": "Done. We won't ask you for a review again.",
-  "review_ask_link_invalid": "This link no longer works.",
+  "review_ask_link_invalid": "This link no longer works",
   "review_ask_opening": "Opening the review page"
 }

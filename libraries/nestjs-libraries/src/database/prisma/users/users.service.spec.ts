@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { beforeEach, describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it } from 'node:test';
 import dayjs from 'dayjs';
 import { UsersService } from './users.service.ts';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
@@ -391,6 +391,10 @@ describe('the review ask', () => {
     askReads = 0;
     claimWins = true;
   });
+  afterEach(restoreAskEnv);
+
+  // The 404 the public route answers with.
+  const notFound = (err: any) => err?.getStatus?.() === 404;
 
   for (const [name, value] of [
     ['unset', undefined],
@@ -414,10 +418,10 @@ describe('the review ask', () => {
       assert.equal(await service.claimReviewAskEmail('u1'), null);
       await service.setReviewAsk('u1', { action: 'review' });
       const { action, body } = linkOf(signed.link.url);
-      assert.equal(await service.reviewAskLinkOpened(action, body), null);
-      assert.equal(
-        await service.reviewAskLinkOpened('stop', linkOf(signed.stop.url).body),
-        null
+      await assert.rejects(service.reviewAskLinkOpened(action, body), notFound);
+      await assert.rejects(
+        service.reviewAskLinkOpened('stop', linkOf(signed.stop.url).body),
+        notFound
       );
       assert.equal(askReads, 0);
       assert.deepEqual(askWrites, []);
@@ -457,6 +461,19 @@ describe('the review ask', () => {
       linkOf(block.link.url).body.sig,
       linkOf(block.stop.url).body.sig
     );
+  });
+
+  it('names the review sites it knows by their host', async () => {
+    for (const [url, site] of [
+      ['https://www.trustpilot.com/evaluate/example.com', 'Trustpilot'],
+      ['https://uk.trustpilot.com/review/example.com', 'Trustpilot'],
+      ['https://www.g2.com/products/example/reviews', 'G2'],
+      ['https://www.capterra.co.uk/p/1/example', 'Capterra'],
+      ['https://www.producthunt.com/products/example', 'Product Hunt'],
+    ]) {
+      process.env.REVIEW_ASK_URL = url;
+      assert.equal(((await asker().getReviewAsk('u1')) as any).platform, site);
+    }
   });
 
   it('names no site for a host it does not know', async () => {
@@ -584,7 +601,10 @@ describe('the review ask', () => {
       await asker().reviewAskLinkOpened('review', { ...review, user: 'u2' }),
       { url: 'https://www.trustpilot.com/review/example.com' }
     );
-    assert.equal(await asker().reviewAskLinkOpened('close', review), null);
+    await assert.rejects(
+      asker().reviewAskLinkOpened('close', review),
+      notFound
+    );
     assert.deepEqual(askWrites, []);
   });
 

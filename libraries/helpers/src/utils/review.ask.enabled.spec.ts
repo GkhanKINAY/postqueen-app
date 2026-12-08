@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import {
-  isReviewAskEnabled,
-  reviewAskPlatform,
-  reviewAskUrl,
-} from './review.ask.enabled.ts';
+import { isReviewAskEnabled, reviewAskUrl } from './review.ask.enabled.ts';
 import { ConfigurationChecker } from '../configuration/configuration.checker.ts';
 
 const previous = process.env.REVIEW_ASK_URL;
@@ -49,30 +45,6 @@ describe('REVIEW_ASK_URL', () => {
       process.env.REVIEW_ASK_URL = value;
       assert.equal(isReviewAskEnabled(), false, value);
     }
-  });
-
-  it('names the review sites it knows by their host', () => {
-    assert.equal(
-      reviewAskPlatform('https://www.trustpilot.com/evaluate/x'),
-      'Trustpilot',
-    );
-    assert.equal(
-      reviewAskPlatform('https://uk.trustpilot.com/review/x'),
-      'Trustpilot',
-    );
-    assert.equal(
-      reviewAskPlatform('https://www.g2.com/products/x/reviews'),
-      'G2',
-    );
-    assert.equal(
-      reviewAskPlatform('https://www.capterra.co.uk/p/1/x'),
-      'Capterra',
-    );
-    assert.equal(
-      reviewAskPlatform('https://www.producthunt.com/products/x'),
-      'Product Hunt',
-    );
-    assert.equal(reviewAskPlatform('https://reviews.example.org/x'), null);
   });
 
   it('is reported once by the configuration check when set but unusable', () => {

@@ -35,7 +35,7 @@ interface VariableContextInterface {
    * does the calendar mount the review ask banner, which asks the backend
    * whether this person is due.
    */
-  reviewAskEnabled?: boolean;
+  reviewAskEnabled: boolean;
   passwordlessLogin: boolean;
   /** Solana wallet sign-in. Separate from billing; off unless WALLET_LOGIN. */
   walletLogin: boolean;

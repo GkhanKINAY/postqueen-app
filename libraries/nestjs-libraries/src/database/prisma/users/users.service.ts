@@ -24,12 +24,8 @@ import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { isWalletLoginEnabled } from '@gitroom/helpers/utils/wallet.login';
 import { NewsletterService } from '@gitroom/nestjs-libraries/newsletter/newsletter.service';
 import { STRIPE_PROVIDER } from '@gitroom/nestjs-libraries/services/payment/payment.providers';
-import {
-  reviewAskPlatform,
-  reviewAskUrl,
-} from '@gitroom/helpers/utils/review.ask.enabled';
+import { reviewAskUrl } from '@gitroom/helpers/utils/review.ask.enabled';
 import dayjs from 'dayjs';
-import { createHmac, hkdfSync } from 'crypto';
 import {
   canCompleteSetPasswordWithToken,
   canUnlinkIdentity,
@@ -41,11 +37,44 @@ import {
   normalizeEmail,
 } from '@gitroom/helpers/auth/account-security';
 
+/**
+ * The review ask, on upstream's rules (88de107f3): asked first 30 days after
+ * sign-up, then by the digest email at most every 30 days and 3 times a year,
+ * until the person clicks through or says "Don't ask me again". Everyone is on
+ * the same schedule, whatever their posts did: review sites do not allow
+ * asking only the customers who are happy. Off unless REVIEW_ASK_URL holds an
+ * https address.
+ */
+const REVIEW_ASK = { firstDays: 30, intervalDays: 30, maxPerYear: 3 };
+
 const REVIEW_ASK_FIELD = {
   review: 'reviewClickedAt',
   stop: 'reviewOptOutAt',
   close: 'reviewBannerClosedAt',
 } as const;
+
+// Review sites by a label of their host, so country hosts match too
+// (uk.trustpilot.com, capterra.co.uk). Any other host gets copy that names no
+// site.
+const REVIEW_SITES: Record<string, string> = {
+  trustpilot: 'Trustpilot',
+  g2: 'G2',
+  capterra: 'Capterra',
+  getapp: 'GetApp',
+  softwareadvice: 'Software Advice',
+  trustradius: 'TrustRadius',
+  producthunt: 'Product Hunt',
+  saashub: 'SaaSHub',
+  alternativeto: 'AlternativeTo',
+};
+
+const reviewSite = (url: string) => {
+  const label = new URL(url).hostname
+    .toLowerCase()
+    .split('.')
+    .find((part) => Object.prototype.hasOwnProperty.call(REVIEW_SITES, part));
+  return label ? REVIEW_SITES[label] : null;
+};
 
 @Injectable()
 export class UsersService {
@@ -416,74 +445,36 @@ export class UsersService {
     return { kind: payload.kind };
   }
 
-  /**
-   * The review ask, on upstream's rules (88de107f3): asked first 30 days
-   * after sign-up, then by the digest email at most every 30 days and 3 times
-   * a year, until the person clicks through or says "Don't ask me again".
-   * Everyone is on the same schedule, whatever their posts did: review sites
-   * do not allow asking only the customers who are happy. Off unless
-   * REVIEW_ASK_URL holds an https address.
-   */
-  private reviewAskSettings() {
-    const url = reviewAskUrl();
-    return {
-      url,
-      platform: url ? reviewAskPlatform(url) : null,
-      firstDays: 30,
-      intervalDays: 30,
-      maxPerYear: 3,
-    };
-  }
-
-  // The email links work without a session, so each carries a signature of
-  // the user and its action, under a key derived for this purpose alone:
-  // nothing else JWT_SECRET signs can stand in for it, nor it for anything.
-  private reviewAskSignature(userId: string, action: 'review' | 'stop') {
-    const key = Buffer.from(
-      hkdfSync(
-        'sha256',
-        process.env.JWT_SECRET!,
-        '',
-        'postqueen review ask link',
-        32
-      )
-    );
-    return createHmac('sha256', key)
-      .update(`${action}:${userId}`)
-      .digest('base64url');
-  }
-
   private reviewAskLink(userId: string, action: 'review' | 'stop') {
     const params = new URLSearchParams({
       user: userId,
-      sig: this.reviewAskSignature(userId, action),
+      sig: AuthService.signLink('review ask', `${action}:${userId}`),
     });
     return `${process.env.FRONTEND_URL}/review-ask/${action}?${params}`;
   }
 
   // Neither clicked through nor stopped, and old enough to be asked.
   private reviewAskOpen(
-    user: Awaited<ReturnType<UsersRepository['getReviewAsk']>>,
-    firstDays: number
+    user: Awaited<ReturnType<UsersRepository['getReviewAsk']>>
   ): user is NonNullable<typeof user> {
     return (
       !!user &&
       !user.reviewClickedAt &&
       !user.reviewOptOutAt &&
-      dayjs(user.createdAt).add(firstDays, 'day').isBefore(dayjs())
+      dayjs(user.createdAt).add(REVIEW_ASK.firstDays, 'day').isBefore(dayjs())
     );
   }
 
   /** The banner above the calendar, until it is clicked, stopped or closed. */
   async getReviewAsk(userId: string) {
-    const { url, platform, firstDays } = this.reviewAskSettings();
+    const url = reviewAskUrl();
     if (!url) {
       return { show: false };
     }
 
     const user = await this._usersRepository.getReviewAsk(userId);
-    return this.reviewAskOpen(user, firstDays) && !user.reviewBannerClosedAt
-      ? { show: true, url, platform }
+    return this.reviewAskOpen(user) && !user.reviewBannerClosedAt
+      ? { show: true, url, platform: reviewSite(url) }
       : { show: false };
   }
 
@@ -499,17 +490,18 @@ export class UsersService {
 
   /**
    * Sent by the page a review ask email link opens, rather than done on the
-   * link itself: mail scanners open every link of an email. Null when there
-   * is nothing to open, which the controller answers with a 404.
+   * link itself: mail scanners open every link of an email. A 404 while the
+   * ask is off.
    */
   async reviewAskLinkOpened(action: string, body: ReviewAskLinkDto) {
-    const { url } = this.reviewAskSettings();
+    const url = reviewAskUrl();
     if (!url || (action !== 'review' && action !== 'stop')) {
-      return null;
+      throw new HttpException('Not found', 404);
     }
 
-    const valid = AuthService.safeEqual(
-      this.reviewAskSignature(body.user, action),
+    const valid = AuthService.verifyLink(
+      'review ask',
+      `${action}:${body.user}`,
       body.sig
     );
     if (valid) {
@@ -529,20 +521,22 @@ export class UsersService {
    * throws: the digest goes out either way.
    */
   async claimReviewAskEmail(userId: string): Promise<EmailBlock | null> {
-    const { url, platform, firstDays, intervalDays, maxPerYear } =
-      this.reviewAskSettings();
+    const url = reviewAskUrl();
     if (!url) {
       return null;
     }
 
     try {
       const user = await this._usersRepository.getReviewAsk(userId);
-      if (!this.reviewAskOpen(user, firstDays)) {
+      if (!this.reviewAskOpen(user)) {
         return null;
       }
 
       const lastAsked = user.reviewAskedAt ? dayjs(user.reviewAskedAt) : null;
-      if (lastAsked && lastAsked.add(intervalDays, 'day').isAfter(dayjs())) {
+      if (
+        lastAsked &&
+        lastAsked.add(REVIEW_ASK.intervalDays, 'day').isAfter(dayjs())
+      ) {
         return null;
       }
 
@@ -551,7 +545,7 @@ export class UsersService {
         lastAsked && lastAsked.add(1, 'year').isAfter(dayjs())
           ? user.reviewAskCount
           : 0;
-      if (count >= maxPerYear) {
+      if (count >= REVIEW_ASK.maxPerYear) {
         return null;
       }
 
@@ -565,14 +559,15 @@ export class UsersService {
         return null;
       }
 
+      const site = reviewSite(url);
       return {
         type: 'ask',
         title: 'How is PostQueen working for you?',
-        text: platform
-          ? `We’d love an honest review on ${platform}. It takes about 2 minutes.`
+        text: site
+          ? `We’d love an honest review on ${site}. It takes about 2 minutes.`
           : 'We’d love an honest review. It takes about 2 minutes.',
         link: {
-          label: platform ? `Review us on ${platform}` : 'Write a review',
+          label: site ? `Review us on ${site}` : 'Write a review',
           url: this.reviewAskLink(userId, 'review'),
         },
         stop: {

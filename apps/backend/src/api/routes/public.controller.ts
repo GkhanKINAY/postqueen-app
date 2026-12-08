@@ -4,7 +4,6 @@ import {
   Controller,
   Get,
   HttpCode,
-  HttpException,
   Param,
   Post,
   Query,
@@ -150,15 +149,11 @@ export class PublicController {
   @Throttle({ default: { limit: 120, ttl: 3600000 } })
   @HttpCode(200)
   @Post('/review-ask/:action')
-  async reviewAskLink(
+  reviewAskLink(
     @Param('action') action: string,
     @Body() body: ReviewAskLinkDto
   ) {
-    const opened = await this._usersService.reviewAskLinkOpened(action, body);
-    if (!opened) {
-      throw new HttpException('Not found', 404);
-    }
-    return opened;
+    return this._usersService.reviewAskLinkOpened(action, body);
   }
 
   @Get(`/posts/:id/comments`)

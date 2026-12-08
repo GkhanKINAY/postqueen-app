@@ -19,17 +19,22 @@ interface ReviewAsk {
 
 const useReviewAsk = () => {
   const fetch = useFetch();
-  return useSWR<ReviewAsk>(
-    '/user/review-ask',
-    async () => {
-      return (await fetch('/user/review-ask')).json();
-    },
-    {
-      revalidateOnFocus: false,
-      revalidateOnReconnect: false,
-      revalidateIfStale: false,
-    },
-  );
+
+  const load = useCallback(async () => {
+    const response = await fetch('/user/review-ask');
+    if (!response.ok) {
+      throw new Error('Failed to load the review ask');
+    }
+    return response.json();
+  }, [fetch]);
+
+  return useSWR<ReviewAsk>('/user/review-ask', load, {
+    // An answer that failed shows no banner; retrying would only repeat it.
+    shouldRetryOnError: false,
+    revalidateOnFocus: false,
+    revalidateOnReconnect: false,
+    revalidateIfStale: false,
+  });
 };
 
 const StarIcon = () => (
