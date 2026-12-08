@@ -124,7 +124,7 @@ a failed comment marking the comment instead of the root post, no "Already
 posted" error on a run that finds the post already published, and a single
 failure for a channel whose setup was never finished. We have since written
 v1.0.10 through v1.0.12 ourselves (October 2026: v1.0.12, `postWorkflowV1012`,
-is the one running, still after the November 2026 sync). So upstream's next
+is the one running, still after the December 2026 sync). So upstream's next
 post workflow becomes our **v1.0.13**:
 take only the newest, adapt the three lines above, carry our own changes into
 it (the header comments of v1.0.9 to v1.0.12 list them), and move both call
@@ -720,12 +720,395 @@ Lessons, in the order they cost time:
   or a fixture under the same file name read each other's output. Give each
   PR its own subfolder.
 
+## December 2026: what happened
+
+Watermark: set by the `-s ours` merge PR.
+
+**96 commits past the watermark (`44df988cb..74534b681`, merges not counted):
+62 taken or adapted, 12 already here, 22 skipped.** Several of the 62 were
+taken only in part; the parts left out are named in the paragraph after the
+already-here table. All 62 are named by their full hash in a commit message on
+`main`. Two upstream commits that landed after `74534b681` are taken in a
+follow-up (below), so the watermark is a later upstream head than the end of
+this range.
+
+As in November, every commit was triaged against `origin/main` before anything
+was picked, by four read-only agents over consecutive ranges (1 to 24, 25 to
+44, 45 to 71, 72 to 96). The owner's word for this sync was to follow upstream
+by default and let Claude decide, keeping security fixes, behaviour-neutral
+hardening of ours, the earlier owner decisions (Slack private channels, the
+cancellation feedback step, the republish guard, no LeadJourney, no staff
+credit grant) and the fork rules. Three things the owner settled directly:
+tracking pixels like upstream, comment automations taken switched off, and
+the review ask built now and switched off. Each PR was written by its own
+agent in its own worktree and reviewed, before it merged, by an agent that did
+not write it.
+
+Upstream published nine advisories on 2026-12-01. Three were closed here
+already: GHSA-wwhf-37f4-qvmv (tag edits), GHSA-p4x5-q7x2-fwgv (login and
+register error responses) and GHSA-p9hv-vqgm-29jj (the AI credits race). The
+other six were open here in whole or in part and are fixed in v3.6.180:
+GHSA-f54r-x899-cm8j (social sign-in), GHSA-5p8c-ff57-jhw8 (the sanitizer's
+`data-*` attributes; the tooltip that reached them upstream is not rendered
+here), GHSA-x3p8-v79m-6r68 (editor previews), GHSA-3v4v-qc6v-4v7c (Discord),
+GHSA-px3j-4c85-c42f (Telegram) and GHSA-qvhq-8w7p-6qp5 (WordPress). Upstream's
+own audit of 2026-12-07 (`e8e01dfa4`, `6e0a37db9`), not published as
+advisories when this sync started, went out in v3.6.180 and v3.6.181.
+
+Security went out first, in v3.6.180 (#441, #442, #443):
+
+- #442: GHSA-f54r. A social sign-in that still needs the company form no
+  longer hands the provider's token to the browser and takes it back. The
+  client holds a server-issued handle instead (`makeId(64)`, an hour in
+  Redis, single use: deleted once the sign-in or the registration has gone
+  through). Beyond upstream, `POST /auth/login` refuses every provider except
+  `LOCAL`, and `POST /auth/register` refuses `GOOGLE` and `APPLE`; no client
+  of ours sends either. A read-only look at production found no sign the hole
+  had been used, so no sessions were ended.
+- #441: Discord publishes only to text and announcement channels of the
+  connected server; Telegram connects only the chat that posted the server's
+  own connect word; WordPress publishes only under the site's own post types;
+  the post sanitizer drops `data-*` attributes other than the mention's; the
+  composer previews escape post text before adding their markup; and
+  `stripHtmlValidation` escapes `<` and `>` inside attribute values and
+  comments (`ccbc0f00b`). The provider checks run at publish or connect time,
+  so they cover the dashboard, the public API, MCP and auto-post alike, and
+  every refusal is a typed `BadBody`.
+- #443: OAuth app redirects must be full http(s) addresses, a static app with
+  any other redirect is refused at authorize, and the consent page never
+  follows a script address. The consent page names the workspace and the
+  server answers 409 when the active workspace changed (`e2c1ad22c`). Each
+  connect state remembers the provider it was issued for, a credential
+  provider's connect needs a live state and spends it, and a credential, web3
+  or custom-instance connect cannot replace another provider's channel with
+  the same id. Copilot answers 415 to a POST that is not JSON, the super-admin
+  API counts only a superuser who owns the workspace, `/public/stream` streams
+  only this server's own files, and `/oauth/authorize` and
+  `/user/approved-apps` answer with selected fields. Dependencies (`7edebd847`):
+  `ws` ^8.23.1, `dompurify` ^3.5.1, `cross-spawn` overrides, plus a `terser`
+  override and three entries in `.github/osv-known.txt` for advisories
+  published since the scan last passed.
+
+Then v3.6.181:
+
+- #444: a stale `showorg` or impersonation cookie answers 403 with `reload`
+  instead of running the request in another workspace (`cb40ba13a`,
+  `615bbd6d5`). From `6e0a37db9`: the session cookie wins over an `auth`
+  header, `?loggedAuth=` is read only on `/provider/` pages, every page sends
+  `frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`, a password reset
+  link works once, an email sign-up always validates its address and
+  password, and the Chrome extension sends refreshed cookies only to the
+  backend it was built for (version 2.0.2; the store upload is the owner's).
+- #445: the plan's channel limit is checked where a channel is saved, not
+  only where its link is made: at the OAuth callback (the enterprise route
+  included) and in the page picker's save (at most 100 pages, refused before
+  any write), with the public page save throttled per IP. The Configure
+  Channel dialog shows a refused save instead of closing (`cc51a3bc9`).
+
+Everything else is in v3.6.182:
+
+- #446 analytics: the previous period on the headline tiles of Facebook,
+  Threads, YouTube and LinkedIn Page, breakdown panels, "More metrics" and
+  period totals; post statistics for Bluesky, Mastodon, Lemmy, Hashnode,
+  Dev.to, VK, Tumblr and Listmonk (Farcaster's too, dormant with Farcaster);
+  more Instagram post metrics; X reads its metrics from the timeline instead
+  of a second lookup that failed above 100 posts; and the hour's post
+  analytics cache is read again. `integrationAnalyticsTool` returns the new
+  fields. The UI is drawn in our design.
+- #447 post search: `GET /posts/search` and a search dialog from the
+  calendar's toolbar.
+- #448 fixes: TikTok's token expiry as TikTok gives it, Image Text Slides
+  bounded to 3 to 5 slides, an accessible shared Slider, `auth_type=rerequest`
+  on the Facebook Login dialogs, the user ID on the account page for
+  Farcaster, wallet and SSO sign-ups, Pinterest alt text, a page picture that
+  storage refuses no longer breaking the avatar, a YouTube Short's thumbnail
+  set after processing, refresh tokens for static OAuth apps, `Post.publishedAt`
+  (migration `20261208120000_post_published_at`, additive; nothing reads it
+  yet), and the frontend reporting `SENTRY_ENVIRONMENT`.
+- #449 multi-page picker: the picker marks pages that are channels already and
+  stops new picks at what the plan has left, the Configure Channel dialog asks
+  `GET /integrations/provider/:id/limits`, and connect links take
+  `allowMultiple` (public API and `integrationConnectTool`; the MCP tool count
+  is unchanged).
+- #450 pixels, switched off: X pixel and Conversions API, LinkedIn Insight
+  Tag and Conversions API, the sign-up sent from the server with the hashed
+  email, InitiateCheckout on the trial form, and CDN fallbacks for the Meta
+  pixel and Google Tag Manager.
+- #451 comment automations, switched off: a public reply and a private
+  message on a matching comment, for Facebook Pages and Instagram (migration
+  `20261208130000_comment_automations`, additive).
+- #452 fixes: a queued post moved with "update" is re-armed for its new date,
+  a team invite whose email could not be queued answers with the link, the
+  music pickers play the attached track, and an Instagram (Standalone) scope
+  failure logs which account the token belongs to.
+- #453: the container build reads its tag as data, checks it and quotes it
+  (the idea of `0600c4385`).
+- #454 review ask, switched off: a banner above the calendar and a block at
+  the bottom of the hourly digest email (migration
+  `20261208180000_user_review_ask`, additive).
+
+Taken in a follow-up: `d3eff9ce8` (reset, activation and session tokens told
+apart) and `6ffa0bbbd` (the public API key accepted with a `Bearer` prefix;
+written in August, landed upstream on 2026-12-08), on the branch
+`sync/upstream-2026-12-token-types`, for v3.6.183.
+
+Where ours differs from upstream's, on purpose (keep these in later syncs):
+
+- **Sanitizer and previews (#441).** The sanitizer keeps the six attributes
+  TipTap 3's mention writes and reads back (`MENTION_ATTR`). Upstream keeps
+  two, which would turn a saved mention into plain text when the post is
+  opened again. The previews read post text through `previewText`, so plain
+  text from the API or MCP is decoded like editor content before it is
+  escaped, and the escaping covers our own `threads.preview.tsx` and the
+  channel name in the Instagram preview. `escapeAttributes` reads a comment up
+  to its end instead of watching quotes in it; upstream's emptied the text
+  after a comment holding a lone `"`.
+- **Providers (#441).** WordPress reads its post types at publish time through
+  `readWordpressJson`, so sites that print PHP notices before their JSON keep
+  publishing. Telegram's pairing is written where our `getBotId` spends its
+  `telegram:connect:<word>` record.
+- **Sign-in (#442, #444).** The provider-token handle is single use (upstream's
+  lives for its hour), stored under its sha256 like connect links, and checked
+  for its shape before the lookup. The login and register refusals above are
+  ours. `POST /auth/login` and `POST /auth/register` take JSON only, read with
+  `req.is('application/json')` as the Copilot gate does. Every check of
+  `NOT_SECURED` goes through `areCookiesSecured()`, so `NOT_SECURED=false`
+  means secured; `cb40ba13a` and our own sign-in state check had read any
+  value, `false` included, as not secured. Upstream's always-true `if (!organization)` is
+  `if (!setOrg)` here.
+- **Sessions and frames (#444).** No `sessionsValidAfter` column: upstream's
+  column is our existing `sessionsNotBefore`, which a reset now moves. No frame
+  exception for upstream's docs site; nothing of ours frames the app from
+  another origin. The extension pins its backend to the build-time
+  `NEXT_PUBLIC_BACKEND_URL` instead of a fixed origin list.
+- **Channel limits (#445).** Our picker reuses the login's row for the first
+  page and saves every page or none, so upstream's check per page became one
+  count before any write. For each workspace, that count and its save take a
+  turn through a short-lived Redis key, so two saves finishing together
+  cannot both take the last slot; a reconnect takes no slot and skips the
+  turn. A disconnected or removed channel counts as new, because saving the
+  page brings it back. A page save keeps a channel switched off by hand off;
+  one a plan change switched off comes back only when the plan has room. The
+  public API reconnect (`?refresh=` with a row id) is found by either id, so a
+  workspace at its limit can reconnect through the API.
+- **Connect links (#449).** A link made from v3.6.182 on allows one page
+  unless `allowMultiple` is true, but a link stored without the field keeps
+  several pages, as it did before; upstream set one page whenever the value
+  was not true. A connect-link visitor gets `maxNew` clamped to their own
+  listed pages that are not channels, so the picker never tells them how many
+  slots the plan has left.
+- **Analytics (#446).** X stays manual-only and 7 days, and never enters the
+  previous-period path, because every read is billed. `analyticsIntervals`
+  stays (upstream's `analyticsDays()` is not taken), and rates keep our
+  `average` plus `unit`, not upstream's `ratio`. Tumblr sets upstream's
+  `noRefreshBeforeCall`, honoured here only before post statistics. The post
+  cache stores only answers that have metrics, and a cached empty answer is a
+  miss.
+- **Post search (#447).** Every query, thread roots included, is scoped to the
+  workspace, its live channels and the picked customer and channels. Keywords
+  are 2 to 200 characters, the route has its own throttle, `<br>` and `</p>`
+  become a space before the markup is stripped, entities are decoded once,
+  and İ matches as the database matches it. The keyword escaping of
+  `c00481725` was measured before it was taken (see the lessons).
+- **Fixes (#448, #452).** Auto-plug text posts as written on X, Bluesky and
+  Threads (`plugPostText`) and is capped at `MAX_PLUG_FIELD_LENGTH`, both
+  ours. `Post.publishedAt` is also cleared on reschedule and on unschedule to
+  draft. `SENTRY_ENVIRONMENT` was added to the frontend only, with scrubbing
+  and sampling unchanged. `publishedText` is the one place stored content
+  becomes a channel's message: it undoes the HTML escapes once for channels
+  that do not take HTML, so plain API text posts as sent. `changeDate`
+  re-arms only a queued, not deleted, first post of its thread, and only if
+  the row is still queued after the update. The calendar offers "Just update"
+  only where the server accepts it (`canJustUpdateDate`), and a month-view
+  drop never lands in the past (`monthDropAt`).
+- **Pixels (#450).** `/t` keeps our `BROWSER_EVENTS` allow-list (ViewContent
+  and InitiateCheckout only), with bounded values and a per-IP throttle;
+  upstream's refactor called `track()` from `/t` directly. CompleteRegistration
+  comes only from account creation, StartTrial and Purchase only from the
+  Stripe webhooks. `@ClientIp()`, never `@RealIP()`. Our Meta Conversions API
+  without the business SDK moved unchanged into `FacebookPixelProvider`, and
+  logs carry platform error codes, never an answer. Pages whose address
+  carries a secret load no ads tag (`untracked.pages.ts`,
+  `useTrackingAllowed()`). X runs with `hide_page_location` and its automatic
+  page reading off, Meta with `autoConfig` false. LinkedIn's Conversions API
+  sends `202610`, the version our LinkedIn providers use. Cookie domains come
+  from `FRONTEND_URL`.
+- **Comment automations (#451).** One fail-closed switch,
+  `AUTOMATIONS_VERIFY_TOKEN`: empty means off everywhere, and every connect
+  dialog then asks for exactly the permissions it asked for before. The new
+  permissions are requested only while automations are on. The new screens
+  say "Comment automations", because "Automations" alone already labels the
+  Plugs panel here, and there is no rail item: the way in is Channels → a Facebook
+  or Instagram channel → Automations, which links to `/automations`. Create,
+  edit, switch and delete need a workspace admin when billing is on. The quota
+  is per plan, `AUTOMATION_RUNS_PROPOSAL` (CREATOR 1,000, GROWTH 3,000, PRO
+  10,000, ULTIMATE 30,000, FREE 0), a proposal the owner sets before switching
+  on, gated on `isBillingEnabled()`. The cleanup workflow starts only under
+  `RUN_CRON` and with automations on. Instagram Login falls back to comments
+  only when Instagram refuses the messages field. Granted scopes travel with
+  the connect save like `platformUserId`. The scope refill of older channels
+  is not taken (skip table).
+- **Review ask (#454).** The switch is `REVIEW_ASK_URL`, an https review page;
+  empty or anything else is fully off. Never billing or `IS_GENERAL`
+  (upstream's `STRIPE_PUBLISHABLE_KEY` is also true on a self-hosted install
+  with its own Stripe). Upstream's `digest.email.workflow.v2.ts` has the file
+  and export name of our own, different, v2, so ours is
+  `digestEmailWorkflowV3` (`digest_email_v3_<org>`) built on our v2, plus a
+  new activity method, `claimReviewAskEmail`. The hand-over is by signal
+  routing: `NotificationService` now signal-with-starts v3, so an item
+  signalled before the deploy is sent by v2 at the end of its open hour, every
+  later item by v3, none twice and none lost. Links are signed with a key
+  derived for this purpose (HKDF) over the action and the user, and the email
+  block is an `EmailBlock` in our email design, not appended HTML.
+
+Switched off until the owner turns them on:
+
+- **Comment automations (#451).**
+  1. `AUTOMATIONS_VERIFY_TOKEN` on the backend, the orchestrator and the
+     frontend (compose lines in postqueen-deploy). Optionally
+     `AUTOMATIONS_WEBHOOKS_ONLY=true` first, to verify the callbacks before
+     App Review: only the webhooks answer, nothing else changes.
+  2. Meta app (Facebook Login): the Webhooks product; the Page object
+     subscribed to `feed` and `messages` with callback
+     `<backend>/public/automations/facebook`, the Instagram object to
+     `comments` and `messages` with callback
+     `<backend>/public/automations/instagram`, verify token =
+     `AUTOMATIONS_VERIFY_TOKEN`. Add Messenger and Instagram messaging.
+  3. Instagram Login app: webhooks to `<backend>/public/automations/instagram`,
+     fields `comments` and `messages`, the same verify token.
+  4. App Review for `pages_manage_metadata`, `pages_messaging`,
+     `instagram_manage_messages` and `instagram_business_manage_messages`.
+     Instagram accounts allow access to messages (Connected tools) for
+     private replies.
+  5. Set the real `automation_runs` per plan, then clear
+     `AUTOMATIONS_WEBHOOKS_ONLY`. Existing channels reconnect to grant the new
+     permissions; the Channels panel offers it.
+  6. The privacy policy and terms name replies and private messages sent on a
+     customer's behalf, the 90-day run log and the STOP opt-out.
+- **Pixels (#450).** Consent comes first: the app has no consent gate, the
+  same as for the Meta pixel already here, and naming a pixel in the policy is
+  not consent for visitors in the EU. The owner decides on consent (a banner,
+  or keeping the ids off) before any id goes live. Then the privacy and cookie
+  policies on the site name each pixel, its cookies and the server events.
+  The new variables get compose lines, empty by default:
+  `NEXT_PUBLIC_X_PIXEL`, `NEXT_PUBLIC_X_PIXEL_EVENTS`, `X_PIXEL_ACCESS_TOKEN`,
+  `NEXT_PUBLIC_LINKEDIN_PIXEL`, `NEXT_PUBLIC_LINKEDIN_PIXEL_EVENTS`,
+  `LINKEDIN_PIXEL_ACCESS_TOKEN`, `LINKEDIN_PIXEL_API_EVENTS`. The ids are read
+  at runtime, so setting one in `deploy.env` and restarting is enough. Note
+  that `NEXT_PUBLIC_FACEBOOK_PIXEL` or `NEXT_PUBLIC_GTM_ID` set on a server now
+  loads the script from Meta's or Google's CDN, because the image carries no
+  `/f.js` or `/g.js`. The site's links into the app should carry the click ids
+  (`fbclid`, `twclid`, `li_fat_id`).
+- **Review ask (#454).**
+  1. The compose line `REVIEW_ASK_URL: ${REVIEW_ASK_URL:-}` (empty).
+  2. Once PostQueen has a review profile: `REVIEW_ASK_URL=https://<the review
+     page>` in `deploy.env`, then `deploy.sh`. Nothing else.
+  3. Optional housekeeping, at least a day after the v3.6.182 deploy and never
+     while an older image is live: the v2 digests left waiting hold nothing
+     and can be ended. Count them first with `temporal workflow count` and the
+     same query, then
+     `temporal workflow terminate --query "WorkflowType='digestEmailWorkflowV2' AND ExecutionStatus='Running'" --reason "replaced by digestEmailWorkflowV3"`.
+
+Found during the sync and fixed, ours rather than upstream's:
+
+- A workspace at its channel limit could not reconnect a channel through the
+  public API, and a page save switched on a channel that was off whatever the
+  plan said (#445).
+- An empty provider identity from Farcaster or the wallet was accepted on the
+  sign-in paths (#444).
+- Plain text from the public API or MCP holding `<` or `&` posted with HTML
+  escapes, and the length check counted them (#452). Auto-plug text had no
+  length limit and posted `&amp;` on X, Bluesky and Threads (#448).
+- The posts side panel showed raw entities, and a month-view drop on today's
+  cell after noon published a queued post at once (#452).
+- The Telegram connect logged the whole chat answer; it logs the chat's id
+  and type now (#443).
+
+Left for later:
+
+- In the page picker, a page that is another provider's channel (the same
+  Instagram account under both Instagram logins) is neither marked nor capped;
+  the save refuses it, as before (#449). From before the sync: the Configure
+  Channel dialog hides every page whose id is any channel's internal id, so a
+  Tumblr primary blog named like the login cannot be picked there.
+- Accounts opened through Google, Apple or the emailed code never go through
+  `/auth/register`, so they send no CompleteRegistration (#450). None did
+  before.
+- Our other `contains` searches (media, channels, admin) still read `%` and
+  `_` as wildcards, as post search did before `c00481725`. Low impact.
+- `/third-party/function` could be limited further (`checkConnection`,
+  `sendData` and `importMedia` stay callable); the optional tightening of
+  `6e0a37db9` was not taken.
+- The `#ae8afc` mention colour in the eight composer previews is still a
+  literal; moving it to a token is a separate change (#441).
+- LinkedIn first comments on `202610` without the `*_feed` scopes, which
+  upstream says comment calls now need, are still to be seen on a real post.
+
+**No post workflow came in.** `postWorkflowV1012` is still the one running,
+and upstream's next post workflow would still become our v1.0.13 (see
+September above). No workflow file on `main` changed. Three are new files:
+`automationWorkflow` and `automationCleanupWorkflow` (#451) and
+`digestEmailWorkflowV3` (#454). Activity code: a new `automation.activity.ts`,
+a new `EmailActivity.claimReviewAskEmail`, and `post.activity.ts` building
+its messages with `publishedText` inside the existing methods, with no
+parameter change (#452). A queued post moved with "update" is re-armed through
+the existing start of `postWorkflowV1012`.
+
+Lessons:
+
+- **Read an advisory against our own callers, not against upstream's note.**
+  GHSA-f54r reached further here than upstream's note said, through code only
+  this fork has. The fix went out as a hotfix ahead of everything else, and
+  also refuses two request shapes no client of ours sends (#442).
+- **Upstream reused one of our workflow names.** `88de107f3`'s
+  `digest.email.workflow.v2.ts` exports `digestEmailWorkflowV2`, the file and
+  export of our own, different, v2. Compare every new upstream workflow with
+  ours by file and export name before porting it. And a digest never ends (it
+  continues as new each hour), so "start v3 once no v2 runs" would never start
+  it: send new signals to the new version and let the old one drain.
+- **The independent review found real problems in most PRs.** Among them: a
+  Reposts card that would have been drawn from Instagram's shares (#446), ads
+  tags on pages whose address carries a secret (#450), sanitizing auto-plug
+  text, which would have changed what LinkedIn pages post (#448), "Just
+  update" offered where the server refuses it (#452), the composer's
+  automation select showing none over a post that has one (#451), the page
+  picker dialog showing an earlier opening's count (#449), and a moved thread
+  listed twice in search (#447). Keep the review step for every sync PR.
+- **Prove that a switched-off feature changes nothing, by comparing with
+  `main`.** Automations: Channels, Add Channel, the composer and Settings
+  compared pixel by pixel, and the exact permissions of every connect dialog.
+  Pixels: the hosts contacted, scripts, cookies and request body keys of a
+  production build in a browser. Review ask: v2's and v3's rendered emails for
+  the same hour. Reading the code was not enough to say "dormant".
+- **Count on production, read-only, before a security merge.** Queued Discord
+  and WordPress posts, Telegram chats in more than one workspace, static OAuth
+  apps whose redirect is not a web address, and workspaces past their channel
+  limit were each counted before the PR that could refuse them merged, so
+  every "could break" was known before it shipped. The numbers stay out of
+  this file.
+- **Parallel PRs collide on append-only files, and on each other's lists.**
+  Locale catalogs, `i18n.lock`, `docs/ui-migration-log.md` and the migration
+  baselines kept both sides on every merge of `main`, as in November. One
+  collision was not textual: #450 lists the pages whose address carries a
+  secret, and #454 added one (`/review-ask/[action]`, signed links), which
+  joined the list in `9853c5942`. The spec that walks every page asks for any
+  page with a value in its path, which is what makes such a list hold.
+- **Prisma 7's `contains` does not escape `%`, `_` or `\`.** Measured on a
+  scratch database (Prisma 7.9.1, PostgreSQL 17): `mode: 'insensitive'` sends
+  `ILIKE` with the value as it is, so `50%` also found `500`. Upstream's
+  escaping (`c00481725`) was taken after that measurement; had Prisma escaped,
+  it would have escaped twice.
+
 ## Where the sync currently stands
 
-**Synced through `44df988cb` (2026-11-24), and merged.** Everything upstream had
-written by that commit is either in this tree or listed below with a reason,
-and `main` has that commit as an ancestor through a `-s ours` merge (#432,
-see "Next time"). The previous watermarks were `a5affe62c` (2026-10-24),
+Watermark: set by the `-s ours` merge PR.
+
+The December range ends at `74534b681` (2026-12-08), and the two upstream
+commits after it are taken in a follow-up (see December), so the watermark is
+a later upstream head. Everything upstream had written by that commit is
+either in this tree or listed below with a reason, and `main` has that commit
+as an ancestor through a `-s ours` merge (see "Next time"). The previous
+watermarks were `44df988cb` (2026-11-24, #432), `a5affe62c` (2026-10-24),
 `91c91f633` (2026-10-09), `374fb202` (2026-09-25),
 `60431b08` (the same day, before
 three late commits), `5ff9e0b2` (2026-09-22, the first one merged that way),
@@ -764,7 +1147,7 @@ Skipped, deliberately:
 | `b08bad843` `169c66aae` `fffe4faf6` `adf1a8f50` | Calendar card visuals (green frame, red delete, icon order); the calendar cards here are ours |
 | `c9138d355` `f28c25221` | AgentMedia, removed from this fork |
 | `0cf459623` `277d3620a` `fa4722990` `3b36d5ed2` | Tags that only steer Sentry's report dialog, which this fork does not show, and a toast key the adapted uploader fix does not use |
-| `273c7b504` | Streak checks by last publish date. Posts have no published-at column (`publishDate` is the scheduled time), so a late post could end a live streak; needs that column first |
+| `273c7b504` | Streak checks by last publish date. Posts have no published-at column (`publishDate` is the scheduled time), so a late post could end a live streak; needs that column first. The column came with #448 in December (`Post.publishedAt`, set from then on, never backfilled), so this can be reconsidered |
 | `c8bf9d8f4` `e333f75bd` | Curating post errors at read time by parsing stored JSON; this fork stores the extracted text at write time, so parsing would hide every message |
 | `e5f6fff33` `3205ce10e` | An MCP video-cover attachment and its revert; net zero. Upstream re-landed it as `b318a6a5a`, taken in October (#397) |
 | `791d42c48` | Renames a settings tab to "Agents / Dev"; this fork's nav keeps Developers |
@@ -793,6 +1176,19 @@ Skipped, deliberately:
 | `951cb5e45` | Owner: the republish guard stays; publishing a published post again still needs `republish: true` |
 | `4b7b9901a` `e5ba6362e` | Owner: LeadJourney, not taken |
 | `de62bd9d8` | Owner: a staff tool that grants AI image and video credits, not taken |
+| `20fa3491b` (December) | Escapes Reddit's preview; Reddit was removed from this fork |
+| `fbd3c9ec0` `b2c656118` | Staff tools that grant and reset clipping minutes. They extend upstream's credit grant (`de62bd9d8`, declined by the owner) and superadmin reset (`4c5d42a92`, skipped), neither of which is here |
+| `02a41c24a` | A staff AI credit usage table in the impersonation menu, built on the same declined grant modal, with new `Credits.mediaId` and `Credits.source` columns; our credits v2 ledger keeps such details in `meta` |
+| `d0da916b3` `d3bbca92d` `06e64d391` | A loading fix and two restyles inside upstream's automations screens; ours are drawn in this fork's design (#451) |
+| `3349231e4` `6b1c05cf6` | Read the granted permissions of Meta channels connected before comment automations existed. No such token can hold the new permissions, so every Facebook and Instagram channel reconnects for automations anyway |
+| `343535ace` | A fix to upstream's rail item; this fork's rail is its own |
+| `c60708995` | Chooses which page gets the login's own row in upstream's row-copy picker. Ours gives the first page the login's row and checks the page cap first (#445) |
+| `7ca86653f` | Reports a multi-page save where every page failed. Ours saves every page or none, and shows the error before the picker |
+| `121190358` `9100d79e7` | Empty commits |
+| `ac36d5a6a` `f4d8f6aab` `455cfa637` `c7ded1076` `eb14d73b6` | Upstream's CI: a runner setting for private copies, CodeQL in public repositories only, the removal of two workflows we never took, and their release-from-tag flow |
+| `d23311257` | Hides the Agents / Dev tab from the User role. Here API Keys and Developers show to every role on purpose: members see the key masked, and Developers does not call the admin endpoint |
+| `c94eee8c5` | Moves image generation from `chatgpt-image-latest` to `gpt-image-2.6-sunburst`. This fork left `chatgpt-image-latest` in October for `gpt-image-2.5-flare`, which still works; sunburst measured the same price and about twice as slow, and its strength is editing, which nothing here does |
+| `74534b681` | Logs the text of every Telegram `/connect` message a poll did not match. Here that text can be another workspace's pending connect word, which must stay out of logs; connecting Telegram is also deferred here |
 
 Already here, or empty once picked (second sync):
 
@@ -833,6 +1229,17 @@ Already here, or empty once picked (second sync):
 | `a4b92f2a0` | `5b2136dfe` already stores generator images before they enter the graph state |
 | `1bf6d7665` | Puts back the TikTok Business scope list `2a86ee059` deleted. That deletion was left out when `2a86ee059` was taken (#437), so the list never left |
 | `82121e28c` | Deleted channels already return nothing on every analytics path before a refresh, and Facebook already skips the stored-expiry refresh (`tokenNeverExpires`, since v3.6.121). Instagram keeps its expiry on purpose: its user token, which expires after 60 days, is what audio search and the blocked-publish check use |
+| `f01b86359` (December, GHSA-wwhf-37f4-qvmv) | Tag edits have been scoped to the organization since `9c5ea9aee` |
+| `816216a9f` `21fb75d34` (GHSA-p4x5-q7x2-fwgv) | Login and register errors already go out as plain text (`0045c940c`), and both sign-in DTOs already check the provider against the enum |
+| `088145811` (GHSA-p9hv-vqgm-29jj) | Credits v2 checks the balance and writes the charge under one advisory lock |
+| `1b73cfad3` | Stripe's API version has been pinned to `2026-02-25.clover` since `02ceff2f7` |
+| `241cecdad` | The billing history icon is already shown only on the paywall, for admins with a billing customer |
+| `8f1fcfb66` | Our rail item already truncates a long label |
+| `e28bac568` | `saveProviderPage` already refuses another provider's page with a 400, before any write (#419) |
+| `3b5c87b54` | `Window.fbq` is declared globally here instead of ignored |
+| `885053277` | Both LinkedIn providers already send `LinkedIn-Version: 202610` on every `/rest` call (`91bd55315`); upstream moved from 202601 to 202611. A bump can wait until LinkedIn retires 202610 |
+| `23f9c85fb` | Role changes already exist (`PATCH /settings/team/:id`, `changeTeamRole`, ownership transfer); only upstream's email to the member is not here |
+| `e00e53770` | Every post create path already resolves its channels with `getIntegrationByIdNotDeleted` |
 
 Also left out of commits that were otherwise taken: `chatgpt-app-submission.json`
 (`61cc2d47`, `50b171e6`, `88332766`), upstream's ChatGPT app-directory listing
@@ -849,6 +1256,30 @@ strings of `337cff8b2`; the onboarding modal and launches menu hunks of
 `fe82ea298`; and, of `bc0bd2df2`, the removal of `@tailwindcss/postcss` (the
 frontend's PostCSS config uses it), of the `fast-xml-parser` override and of
 `@typescript-eslint/parser`.
+
+In December: Reddit's parts of `a82b172da` and its `analyticsDays()`; the
+`post.analytics.tool.ts` hunks of `a82b172da` and `7c96f7813` (our
+`analyticsPostTool` reads stored snapshots); of `7c96f7813`,
+`GET /analytics/:integration/posts`, `getChannelPostsAnalytics` and the UI
+files (redrawn in our design), and the
+UI hunks of `4d513f10f`; of `b643351d7`, its UI files and rail item, and the
+Sentry change of `67a464935`; of `aaf9f4f44`, everything but the Slider (#448)
+and the DTO's `activated` (#451); of `c86a5ecd5`, the `multiAdd` flag, the
+row copies and the per-page partial failure (ours saves every page or none),
+with the same parts of `1da137687` and `1d2c42e77`; of `e09a35a7b`, the
+role-change email (we send none); of `6e0a37db9`, `canSeeApiKey` (our debug
+API answers only for the calling organization), the agent-chat escape and
+the PoliciesGuard prefix (neither problem exists here), the
+`/third-party/function` tightening, the `sessionsValidAfter` column and the
+docs-site frame exception; of `0600c4385`, publishing only from public
+repositories and their image name; of `52ccf484e`, its date-picker icon,
+customer selector arrow and `SearchIcon`; of `8cd3af502`, the
+`LINKEDIN_API_VERSION` constant (ours stays 202610); of `88de107f3`, the
+postiz.com review page, the `STRIPE_PUBLISHABLE_KEY` switch, the HTML appended
+to the digest, its `digest.email.workflow.v2.ts` and its `isGeneralServerSide()`
+page title; of `cb3a48478` and `8cd3af502`, their postiz.com and postiz.co
+comments; and the deletion of `public/f.js` in `d4e8e4d6f`, done here in July
+(`b94c08160`).
 
 **Media is a permanent divergence (2026-09-18).** This fork has no Transloadit:
 no `transloadit` / `@uppy/transloadit` package, no `TRANSLOADIT_*` env, no
