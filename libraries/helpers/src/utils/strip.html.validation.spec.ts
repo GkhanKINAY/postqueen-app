@@ -492,6 +492,8 @@ describe("stripHtmlValidation 'none' preview text", () => {
       // what is sent or mailed: unchanged
       'libraries/nestjs-libraries/src/integrations/social/x.provider.ts': { all: 1, preview: 0 },
       'apps/orchestrator/src/activities/post.activity.ts': { all: 1, preview: 0 },
+      // searched for a keyword, never shown
+      'apps/frontend/src/components/launches/automation.select.component.tsx': { all: 1, preview: 0 },
     });
   });
 

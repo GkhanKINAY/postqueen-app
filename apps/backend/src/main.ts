@@ -24,6 +24,7 @@ import { ConfigurationChecker } from '@gitroom/helpers/configuration/configurati
 import { startMcp } from '@gitroom/nestjs-libraries/chat/start.mcp';
 import { areCookiesSecured } from '@gitroom/helpers/utils/cookies.secured';
 import { copilotJsonOnly } from '@gitroom/backend/services/auth/copilot.json.middleware';
+import { automationsRawBody } from '@gitroom/backend/services/auth/automations.raw.body.middleware';
 
 async function start() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -87,6 +88,8 @@ async function start() {
   app.use(['/copilot/{*splat}', '/posts'], (req: any, res: any, next: any) => {
     json({ limit: '50mb' })(req, res, next);
   });
+
+  app.use('/public/automations', automationsRawBody);
 
   app.use(cookieParser());
   app.use(

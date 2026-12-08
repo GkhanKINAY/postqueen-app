@@ -50,6 +50,8 @@ export const ORGANIZATION_PURGE_STEPS = [
   { step: 'webhooks', model: 'Webhooks' },
   { step: 'plugs', model: 'Plugs' },
   { step: 'plugData', model: 'ExisingPlugData' },
+  { step: 'automationRuns', model: 'AutomationRun' },
+  { step: 'automations', model: 'Automation' },
   { step: 'media', model: 'Media', files: true },
   { step: 'customers', model: 'Customer' },
   { step: 'tags', model: 'Tags' },
@@ -118,6 +120,8 @@ export const PURGE_KEEP: Record<string, string> = {
   User: 'Tombstone: keeps comments and legacy marketplace rows pointing at a row with no name, email or provider id.',
   Integration:
     'Tombstone: keeps the md5 of rootInternalId that the trial check reads across organizations. Name, profile, picture, platform user id and credentials are scrubbed.',
+  AutomationOptOut:
+    "A commenter's STOP to comment automations, keyed by the page and the commenter's platform id, not by organization. Kept so the person gets no automated message again when the page is connected anew.",
   UsedCodes:
     'Billing markers keyed by Stripe invoice and session ids, read by the founding-fee logic. No personal data.',
   MessagesGroup:

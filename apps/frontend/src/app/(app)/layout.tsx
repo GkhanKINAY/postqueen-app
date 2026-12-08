@@ -29,6 +29,7 @@ import {
   THEME_COOKIE,
 } from '@gitroom/frontend/components/layout/theme';
 import { isBillingEnabled } from '@gitroom/helpers/utils/billing.enabled';
+import { automationsEnabled } from '@gitroom/helpers/utils/automations.enabled';
 import { isAiEnabled } from '@gitroom/helpers/utils/ai.enabled';
 import { isClippingEnabled } from '@gitroom/helpers/utils/clipping.enabled';
 import { isShortLinkEnabled } from '@gitroom/helpers/utils/short.link.enabled';
@@ -149,6 +150,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           billingEnabled={isBillingEnabled()}
           aiEnabled={isAiEnabled()}
           clippingEnabled={isClippingEnabled()}
+          automations={automationsEnabled()}
           shortLinkEnabled={isShortLinkEnabled()}
           emailEnabled={isEmailEnabled()}
           productNewsEnabled={isProductNewsEnabled()}

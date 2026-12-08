@@ -150,6 +150,7 @@ export class NoAuthIntegrationsController {
       username,
       additionalSettings,
       platformUserId,
+      scopes,
       // eslint-disable-next-line no-async-promise-executor
     } = await new Promise<AuthTokenDetails>(async (res) => {
       try {
@@ -193,6 +194,8 @@ export class NoAuthIntegrationsController {
               platformUserId: auth.platformUserId,
               refreshToken: auth.refreshToken,
               expiresIn: auth.expiresIn,
+              // and so are the permissions that login granted
+              scopes: auth.scopes,
             });
           } catch (err: any) {
             return res({
@@ -405,7 +408,10 @@ export class NoAuthIntegrationsController {
           (integrationProvider.oneTimeToken &&
           !(refresh && integrationProvider.reConnect)
           ? String(id)
-          : undefined)
+          : undefined),
+        // not a token renewal
+        undefined,
+        scopes
       );
     const createUpdate = (await isNewChannel())
       ? await this._integrationService.withChannelSlots(

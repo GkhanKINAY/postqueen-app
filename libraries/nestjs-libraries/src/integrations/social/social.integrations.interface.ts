@@ -259,6 +259,7 @@ export type AuthTokenDetails = {
    * it. Optional; a provider without callbacks leaves it out.
    */
   platformUserId?: string;
+  scopes?: string[]; // The permissions the user granted, when the platform reports them
   additionalSettings?: {
     title: string;
     description: string;
@@ -511,6 +512,9 @@ export interface SocialProvider
    */
   isPageId?: (internalId: string) => boolean;
   scopes: string[];
+  // Asked for at connect only when automations are on (see requestedScopes),
+  // never required: a connect without them still works
+  optionalScopes?: string[];
   externalUrl?: (
     url: string,
   ) => Promise<{ client_id: string; client_secret: string }>;
@@ -541,4 +545,46 @@ export interface SocialProvider
   verifyPlatformCallback?(
     signedRequest: string,
   ): Promise<{ platformUserId: string } | null>;
+  // Automations: the platform webhooks of comments and messages
+  automationWebhookGroup?: string; // Providers with the same group share one webhook callback and take each other's deliveries, so they must read the same payload format (Meta apps have a single Instagram callback for Facebook Login and Instagram Login)
+  automationVerification?(
+    request: AutomationWebhookRequest
+  ): Promise<string | boolean>; // GET: the challenge to answer or false, POST: whether the signature is valid
+  automationEvents?(payload: any): AutomationEvent[]; // Every comment and message of one webhook delivery
+  subscribeToAutomations?(integration: Integration): Promise<void>; // Without it the platform sends no webhook for this channel
+  automationCommentExists?(
+    integration: Integration,
+    comment: AutomationComment
+  ): Promise<boolean>; // Asked before answering: the comment is still there, from that person, on that post and recent. A forged or replayed webhook is never answered
+}
+
+export interface AutomationWebhookRequest {
+  method: string;
+  query: Record<string, any>;
+  headers: Record<string, any>;
+  body?: any;
+  rawBody?: Buffer;
+}
+
+export type AutomationEvent =
+  | {
+      type: 'comment';
+      accountId: string; // The channel's internalId
+      postIds: string[]; // The releaseIds the commented post can be stored with
+      commentId: string;
+      senderId: string;
+      senderName?: string;
+      text: string;
+    }
+  | {
+      type: 'message';
+      accountId: string;
+      senderId: string;
+      text: string;
+    };
+
+export interface AutomationComment {
+  id: string;
+  postId: string;
+  senderId: string;
 }

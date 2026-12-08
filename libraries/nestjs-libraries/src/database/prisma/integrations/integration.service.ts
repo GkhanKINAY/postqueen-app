@@ -343,7 +343,8 @@ export class IntegrationService implements OnModuleInit {
     customInstanceDetails?: string,
     platformUserId?: string,
     rootInternalId?: string,
-    expectedRootInternalId?: string | null
+    expectedRootInternalId?: string | null,
+    scopes?: string[]
   ) {
     // Pictures already on Cloudflare Images are kept as they are. The host is
     // compared as a hostname: a URL that merely contains the name somewhere is
@@ -388,7 +389,30 @@ export class IntegrationService implements OnModuleInit {
       customInstanceDetails,
       platformUserId,
       rootInternalId,
-      expectedRootInternalId
+      expectedRootInternalId,
+      scopes
+    );
+  }
+
+  // The permissions a channel has: the ones it was connected with, or for
+  // channels connected before they were saved, the provider's required ones
+  // (a connect without them fails)
+  getGrantedScopes(
+    integration: Pick<Integration, 'scopes' | 'providerIdentifier'>
+  ) {
+    try {
+      const scopes = JSON.parse(integration.scopes || 'null');
+      if (Array.isArray(scopes)) {
+        return scopes as string[];
+      }
+    } catch (err) {
+      /** not a list **/
+    }
+
+    return (
+      this._integrationManager.getSocialIntegration(
+        integration.providerIdentifier
+      )?.scopes || []
     );
   }
 
@@ -1488,6 +1512,10 @@ export class IntegrationService implements OnModuleInit {
             // picked it goes with it.
             ...(getIntegration.platformUserId
               ? { platformUserId: getIntegration.platformUserId }
+              : {}),
+            // and so do the permissions of the login that picked it
+            ...(getIntegration.scopes
+              ? { scopes: getIntegration.scopes }
               : {}),
           },
           getIntegration,

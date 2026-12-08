@@ -45,3 +45,7 @@ export * from './analytics.sync.workflow.v1';
 export * from './posting.cap.workflow.v1';
 export * from './clipping.workflow';
 export * from './account.purge.workflow.v1';
+// Comment automations: one workflow per channel, and a daily cleanup
+// started only while comment automations are on.
+export * from './automation.workflow';
+export * from './automation.cleanup.workflow';

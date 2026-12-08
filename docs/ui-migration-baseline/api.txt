@@ -18,6 +18,8 @@
 /auth/oauth/GOOGLE
 /auth/oauth/WALLET
 /auth/resend-activation
+/automations/${automation.id}
+/automations/${automation.id}/activate
 /autopost
 /autopost/${data.id}
 /autopost/${data.id}/active

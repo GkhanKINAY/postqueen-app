@@ -41,6 +41,8 @@ export class AccountPurgeRepository {
     private _webhooks: PrismaRepository<'webhooks'>,
     private _plugs: PrismaRepository<'plugs'>,
     private _exisingPlugData: PrismaRepository<'exisingPlugData'>,
+    private _automationRun: PrismaRepository<'automationRun'>,
+    private _automation: PrismaRepository<'automation'>,
     private _media: PrismaRepository<'media'>,
     private _customer: PrismaRepository<'customer'>,
     private _sets: PrismaRepository<'sets'>,
@@ -413,6 +415,34 @@ export class AccountPurgeRepository {
       () => this._exisingPlugData.model.exisingPlugData.count({ where }),
       () =>
         this._exisingPlugData.model.exisingPlugData.deleteMany({
+          where,
+          limit: PURGE_BATCH,
+        })
+    );
+  }
+
+  // Comment automations: the run log (what commenters wrote) first, then the
+  // automations it points at.
+  purgeAutomationRuns(orgId: string, apply: boolean) {
+    const where: Prisma.AutomationRunWhereInput = { organizationId: orgId };
+    return this.step(
+      apply,
+      () => this._automationRun.model.automationRun.count({ where }),
+      () =>
+        this._automationRun.model.automationRun.deleteMany({
+          where,
+          limit: PURGE_BATCH,
+        })
+    );
+  }
+
+  purgeAutomations(orgId: string, apply: boolean) {
+    const where: Prisma.AutomationWhereInput = { organizationId: orgId };
+    return this.step(
+      apply,
+      () => this._automation.model.automation.count({ where }),
+      () =>
+        this._automation.model.automation.deleteMany({
           where,
           limit: PURGE_BATCH,
         })

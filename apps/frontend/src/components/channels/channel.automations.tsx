@@ -178,9 +178,11 @@ export const ChannelAutomations: FC<{ integration: any }> = ({
   } = useSWR(match ? `plugs-${integration.id}` : null, loadActive);
 
   // Catalog is `@Plug` metadata, not the channel list. Only X, LinkedIn Page,
-  // Threads, and Bluesky ship plugs — Facebook / Instagram / Instagram
-  // Standalone / YouTube correctly have no Automations panel. Off + "Set up
-  // plug" is opt-in; connect does not activate a plug.
+  // Threads, and Bluesky ship plugs; Facebook / Instagram / Instagram
+  // Standalone / YouTube have no plug rows here (Facebook and Instagram get
+  // their comment automations block from ChannelCommentAutomations, while
+  // those are on). Off + "Set up plug" is opt-in; connect does not activate
+  // a plug.
   if (!match?.plugs?.length) {
     return null;
   }

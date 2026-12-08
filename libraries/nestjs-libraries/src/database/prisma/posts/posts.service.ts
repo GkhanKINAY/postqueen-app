@@ -98,6 +98,7 @@ import {
   sanitizePostContent,
 } from '@gitroom/helpers/utils/sanitize.post.content';
 import { CreatePublicCommentDto } from '@gitroom/nestjs-libraries/dtos/comments/add.comment.dto';
+import { AutomationService } from '@gitroom/nestjs-libraries/database/prisma/automations/automation.service';
 
 type PostWithConditionals = Post & {
   integration?: Integration;
@@ -123,7 +124,8 @@ export class PostsService {
     private _refreshIntegrationService: RefreshIntegrationService,
     private _subscriptionService: SubscriptionService,
     private _organizationService: OrganizationService,
-    private _creditsService: CreditsService
+    private _creditsService: CreditsService,
+    private _automationService: AutomationService
   ) {}
 
   /**
@@ -1058,7 +1060,14 @@ export class PostsService {
       ),
       integrationPicture: posts[0]?.integration?.picture,
       integration: posts[0].integrationId,
-      settings: JSON.parse(posts[0].settings || '{}'),
+      // the editor keeps the comment automation with the channel's settings,
+      // it is taken out of them again when the post is saved
+      settings: {
+        ...JSON.parse(posts[0].settings || '{}'),
+        ...(posts[0].automationId
+          ? { automationId: posts[0].automationId }
+          : {}),
+      },
     };
   }
 
@@ -1866,6 +1875,23 @@ export class PostsService {
     // Links the channels saved together, so the editor opens them as one
     // post. A post that already has a batch keeps it (see the repository).
     const batchId = uuidv4();
+
+    // A comment automation of another organization or platform is never
+    // attached, and one deleted since the editor loaded the post is removed.
+    // While comment automations are off, none is attached at all.
+    for (const post of body.posts) {
+      if (
+        post.automationId &&
+        !(await this._automationService.canAttach(
+          orgId,
+          post.automationId,
+          (post.settings as any)?.__type
+        ))
+      ) {
+        post.automationId = '';
+      }
+    }
+
     for (const post of body.posts) {
       const { posts, previousPost } =
         await this._postRepository.createOrUpdatePost(
@@ -1916,6 +1942,15 @@ export class PostsService {
             err
           );
         });
+      }
+
+      // The platform sends the comments only to a subscribed channel: saving
+      // a post is also the moment to renew a subscription the platform
+      // dropped.
+      if (post.automationId) {
+        this._automationService
+          .subscribeIntegration(orgId, post.integration.id)
+          .catch(() => {});
       }
 
       // After the workflow has started, and never able to fail the save: a

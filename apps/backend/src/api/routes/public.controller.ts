@@ -7,6 +7,7 @@ import {
   Param,
   Post,
   Query,
+  RawBodyRequest,
   Req,
   Res,
   StreamableFile,
@@ -41,6 +42,7 @@ import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/us
 import { EmailUnsubscribeDto } from '@gitroom/nestjs-libraries/dtos/users/email.unsubscribe.dto';
 import { ReviewAskLinkDto } from '@gitroom/nestjs-libraries/dtos/users/review-ask.dto';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
+import { AutomationService } from '@gitroom/nestjs-libraries/database/prisma/automations/automation.service';
 
 const pump = promisify(pipeline);
 
@@ -55,7 +57,8 @@ export class PublicController {
     private _subscriptionService: SubscriptionService,
     private _platformCallbacksService: PlatformCallbacksService,
     private _abuseGuardService: AbuseGuardService,
-    private _usersService: UsersService
+    private _usersService: UsersService,
+    private _automationService: AutomationService
   ) {}
   @Post('/agent')
   async createAgent(@Body() body: { text: string; apiKey: string }) {
@@ -67,6 +70,68 @@ export class PublicController {
       return;
     }
     return this._agentGraphInsertService.newPost(body.text);
+  }
+
+  // Comment automations: the platform checks the callback when its webhooks
+  // are subscribed. Refused while comment automations are off.
+  @Get('/automations/:platform')
+  async verifyAutomationWebhook(
+    @Param('platform') platform: string,
+    @Req() req: RawBodyRequest<Request>,
+    @Res() res: Response
+  ) {
+    const verification = await this._automationService.verifyWebhook(
+      platform,
+      req
+    );
+    if (typeof verification !== 'string') {
+      return res.status(403).send();
+    }
+
+    return res.status(200).type('text/plain').send(verification);
+  }
+
+  // Comments and messages of the channels, signed by the platform. Nothing
+  // of the delivery is logged: it holds people's comments.
+  @Post('/automations/:platform')
+  async automationWebhook(
+    @Param('platform') platform: string,
+    @Req() req: RawBodyRequest<Request>,
+    @Res() res: Response
+  ) {
+    if (!this._automationService.receivesWebhooks(platform)) {
+      return res.status(404).send();
+    }
+
+    if ((await this._automationService.verifyWebhook(platform, req)) !== true) {
+      // a wrong app secret would drop every event without a trace
+      this._automationService.logRejectedWebhook().catch(() => {});
+      return res.status(403).send();
+    }
+
+    // parsed only once the signature is valid
+    let payload: any;
+    try {
+      payload = JSON.parse(req.rawBody!.toString('utf8'));
+    } catch (err) {
+      return res.status(400).send();
+    }
+
+    try {
+      return res
+        .status(200)
+        .json(await this._automationService.processWebhook(platform, payload));
+    } catch (err) {
+      // the platform delivers the events again
+      // the error's name and code only: a database error repeats the
+      // values it was given, a commenter's name and text
+      console.error(
+        `[automations] could not queue a webhook of ${platform}:`,
+        (err as any)?.name,
+        (err as any)?.code || ''
+      );
+      return res.status(500).send();
+    }
   }
 
   /**

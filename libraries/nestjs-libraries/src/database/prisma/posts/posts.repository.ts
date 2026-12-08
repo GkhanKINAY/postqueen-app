@@ -1189,6 +1189,13 @@ export class PostsRepository {
         }
       }
 
+      // Only the first post of the thread is commented on, so only it
+      // carries the comment automation. Left as it is when the caller sends
+      // none (PostsService.createPost checked the one it sends).
+      const automation =
+        !posts.length && body.automationId !== undefined
+          ? { automationId: body.automationId || null }
+          : {};
       const updateData = (type: 'create' | 'update') => ({
         publishDate: dayjs.utc(date).toDate(),
         integration: {
@@ -1229,6 +1236,7 @@ export class PostsRepository {
             }),
         image: JSON.stringify(value.image),
         settings: JSON.stringify(body.settings),
+        ...automation,
         organization: {
           connect: {
             id: orgId,

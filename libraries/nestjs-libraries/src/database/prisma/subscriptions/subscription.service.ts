@@ -88,6 +88,11 @@ export class SubscriptionService {
     return { start: date.subtract(1, 'month'), end: date };
   }
 
+  /** Where this month's quotas count from: the same month as above. */
+  currentPeriodStart(anchor: Date | string) {
+    return this.monthlyWindow(anchor).start;
+  }
+
   /**
    * The month of a period that today is in, ending no later than the period
    * does. Each month starts on the period's day of the month, the way Stripe

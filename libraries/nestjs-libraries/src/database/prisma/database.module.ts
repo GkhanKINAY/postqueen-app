@@ -69,6 +69,8 @@ import { PlatformCallbacksRepository } from '@gitroom/nestjs-libraries/database/
 import { PlatformCallbacksService } from '@gitroom/nestjs-libraries/database/prisma/platform-callbacks/platform-callbacks.service';
 import { NoticesRepository } from '@gitroom/nestjs-libraries/database/prisma/notices/notices.repository';
 import { NoticesService } from '@gitroom/nestjs-libraries/database/prisma/notices/notices.service';
+import { AutomationRepository } from '@gitroom/nestjs-libraries/database/prisma/automations/automation.repository';
+import { AutomationService } from '@gitroom/nestjs-libraries/database/prisma/automations/automation.service';
 
 @Global()
 @Module({
@@ -147,6 +149,8 @@ import { NoticesService } from '@gitroom/nestjs-libraries/database/prisma/notice
     PlatformCallbacksService,
     NoticesRepository,
     NoticesService,
+    AutomationRepository,
+    AutomationService,
   ],
   get exports() {
     return this.providers;

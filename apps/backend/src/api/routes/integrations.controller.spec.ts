@@ -193,7 +193,9 @@ describe('the channel list', { skip: !canLoad }, () => {
         needsPageSelection: IntegrationService.prototype.needsPageSelection,
       },
       {},
-      {}
+      {},
+      {},
+      { channelActions: () => [] }
     );
 
     const { integrations } = await controller.getIntegrationList({

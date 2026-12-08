@@ -22,6 +22,8 @@ import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import useSWR from 'swr';
 import { InternalChannels } from '@gitroom/frontend/components/launches/internal.channels';
+import { AutomationSelect } from '@gitroom/frontend/components/launches/automation.select.component';
+import { useAutomationTypes } from '@gitroom/frontend/components/automations/use.automations';
 import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import { ChannelAvatar, channelPlatformLabel } from '@gitroom/frontend/components/new-launch/channel.avatar';
@@ -229,6 +231,14 @@ export const withProvider = function <T extends object>(params: {
         // and the settings pane reflows on every tab change.
         keepPreviousData: true,
       }
+    );
+
+    // The platform can answer the comments of the post with a comment
+    // automation. Never while comment automations are off: the types are
+    // not loaded then.
+    const { data: automationTypes } = useAutomationTypes();
+    const hasAutomations = !!automationTypes?.some(
+      (p) => p.identifier === selectedIntegration.integration.identifier
     );
 
     const value = useMemo(() => {
@@ -445,7 +455,9 @@ export const withProvider = function <T extends object>(params: {
               )}
                 </div>
               )}
-            {(SettingsComponent || !!data?.internalPlugs?.length) &&
+            {(SettingsComponent ||
+              !!data?.internalPlugs?.length ||
+              hasAutomations) &&
               createPortal(
                 current ? (
                   // Same FormProvider as the global cards. Switching the
@@ -458,6 +470,7 @@ export const withProvider = function <T extends object>(params: {
                     className="flex flex-col gap-[16px] rounded-[14px] bg-pqInner p-[14px] shadow-[inset_0_0_0_1px_var(--border)]"
                   >
                     {SettingsComponent && <SettingsComponent />}
+                    {hasAutomations && !dummy && <AutomationSelect />}
                     {!!data?.internalPlugs?.length && !dummy && (
                       <InternalChannels plugs={data?.internalPlugs} />
                     )}
@@ -499,6 +512,7 @@ export const withProvider = function <T extends object>(params: {
                       )}
                     >
                       {SettingsComponent && <SettingsComponent />}
+                      {hasAutomations && !dummy && <AutomationSelect />}
                       {!!data?.internalPlugs?.length && !dummy && (
                         <InternalChannels plugs={data?.internalPlugs} />
                       )}
@@ -511,6 +525,7 @@ export const withProvider = function <T extends object>(params: {
               )}
             {current &&
               !SettingsComponent &&
+              !hasAutomations &&
               createPortal(
                 <style>{`#wrapper-settings {display: none !important;} #social-empty {display: block !important;}`}</style>,
                 document.querySelector('#social-settings') ||
