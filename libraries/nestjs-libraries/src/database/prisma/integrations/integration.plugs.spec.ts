@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { afterEach, before, beforeEach, describe, it } from 'node:test';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { stripHtmlValidation } from '../../../../../helpers/src/utils/strip.html.validation.ts';
+import { plugPostText } from '../../../../../helpers/src/utils/strip.html.validation.ts';
 import {
   MAX_PLUG_FIELD_LENGTH,
   PlugDto,
@@ -47,7 +47,7 @@ const network = {
   creditCost: (op: any) => {
     if (op.type === 'plug-trigger') {
       priced = op.fields;
-      stripHtmlValidation('normal', op.fields.post || '', true);
+      plugPostText(op.fields.post || '');
     }
     return 0;
   },
@@ -57,7 +57,7 @@ const network = {
     fields: Record<string, string>
   ) => {
     received = fields;
-    stripHtmlValidation('normal', fields.post, true);
+    plugPostText(fields.post);
     return true;
   },
 };

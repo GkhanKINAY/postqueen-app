@@ -7,7 +7,9 @@ import { parseFragment } from 'parse5';
 import { escape } from 'lodash';
 import {
   hasHtmlTag,
+  plugPostText,
   previewText,
+  startsWithBlockTag,
   stripHtmlValidation,
 } from './strip.html.validation.ts';
 import { countLength } from './count.length.ts';
@@ -763,6 +765,27 @@ describe('previewText', () => {
         '<p dir="auto">hi <span class="mention" data-mention-id="1" data-mention-label="x">&lt;img src="https://example.com/a.png"&gt;</span></p>'
       ),
       { text: 'hi <img src="https://example.com/a.png">', tags: ['span'] }
+    );
+  });
+});
+
+describe('plug text', () => {
+  it('is HTML only when it opens with a block tag, as the rich editor writes it', () => {
+    for (const html of ['<p>a</p>', '  <ul><li>a</li></ul>', '<H2>a</H2>']) {
+      assert.equal(startsWithBlockTag(html), true, html);
+    }
+    for (const text of ['Tom & Jerry', 'Use code <SAVE10>', '<3 all', '<me>']) {
+      assert.equal(startsWithBlockTag(text), false, text);
+    }
+  });
+
+  it('goes out as written when it is plain, and converted when it is HTML', () => {
+    assert.equal(plugPostText('Tom & Jerry'), 'Tom & Jerry');
+    assert.equal(plugPostText('Use code <SAVE10>'), 'Use code <SAVE10>');
+    assert.equal(plugPostText('Thanks <3\nsee you'), 'Thanks <3\nsee you');
+    assert.equal(
+      plugPostText('<p>Tom &amp; Jerry</p><p>second</p>'),
+      'Tom & Jerry\nsecond'
     );
   });
 });
