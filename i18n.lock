@@ -834,3 +834,8 @@ checksums:
     search_posts_keep_looking: d30e778ca590550fe8f92ab864532da3
     search_posts_no_results_hint: 8e7bf7396baec8bc13d8b5f2ee54fa13
     clear_search: 0ee4a80abe134b7edd90c74f03638877
+    page_already_connected: 2ab2655bdc0d7b4413032c54ce742c4e
+    channels_left_on_plan: 07c05540aa23d8735f35b7110513d0e8
+    no_channels_left_for_page: a70cb4833378b4f4c3d08854596b3aea
+    select_one_page_or_account: 21a7dd182bf52e2eed873bef1c9f072f
+    no_channels_left_on_plan: 4f9c4ee220746178c4bf108f25088e7f

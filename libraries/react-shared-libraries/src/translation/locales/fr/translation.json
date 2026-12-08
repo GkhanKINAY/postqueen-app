@@ -1001,5 +1001,10 @@
   "search_posts_failed": "Impossible de rechercher dans vos publications, veuillez réessayer",
   "search_posts_keep_looking": "Aucun résultat pour l'instant. Il reste des publications plus anciennes à parcourir.",
   "search_posts_no_results_hint": "Essayez d'autres mots ou effacez les filtres.",
-  "clear_search": "Effacer la recherche"
+  "clear_search": "Effacer la recherche",
+  "page_already_connected": "Déjà connecté",
+  "channels_left_on_plan": "Canaux restants dans l’abonnement : {{count}}",
+  "no_channels_left_for_page": "Il ne reste plus de canal dans l’abonnement pour une autre page. Désélectionnez-en une pour en choisir une autre.",
+  "select_one_page_or_account": "Sélectionnez la page ou le compte {{provider}} à connecter.",
+  "no_channels_left_on_plan": "Il ne reste plus de canal dans l’abonnement pour une nouvelle page."
 }

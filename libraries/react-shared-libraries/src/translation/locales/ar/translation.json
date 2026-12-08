@@ -1001,5 +1001,10 @@
   "search_posts_failed": "تعذّر البحث في منشوراتك، يرجى المحاولة مرة أخرى",
   "search_posts_keep_looking": "لا توجد نتائج حتى الآن. ما زالت هناك منشورات أقدم للبحث فيها.",
   "search_posts_no_results_hint": "جرّب كلمات أخرى، أو امسح عوامل التصفية.",
-  "clear_search": "مسح البحث"
+  "clear_search": "مسح البحث",
+  "page_already_connected": "متصل بالفعل",
+  "channels_left_on_plan": "القنوات المتبقية في الخطة: {{count}}",
+  "no_channels_left_for_page": "لم تتبقَّ في الخطة قنوات لصفحة أخرى. ألغِ تحديد صفحة لاختيار صفحة مختلفة.",
+  "select_one_page_or_account": "اختر صفحة أو حساب {{provider}} الذي تريد ربطه.",
+  "no_channels_left_on_plan": "لم تتبقَّ في الخطة قنوات لصفحة جديدة."
 }

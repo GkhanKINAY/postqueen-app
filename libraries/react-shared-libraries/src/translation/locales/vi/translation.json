@@ -1001,5 +1001,10 @@
   "search_posts_failed": "Không thể tìm bài đăng của bạn, vui lòng thử lại",
   "search_posts_keep_looking": "Chưa có kết quả khớp. Vẫn còn các bài đăng cũ hơn để tìm.",
   "search_posts_no_results_hint": "Hãy thử từ khóa khác hoặc xóa bộ lọc.",
-  "clear_search": "Xóa tìm kiếm"
+  "clear_search": "Xóa tìm kiếm",
+  "page_already_connected": "Đã kết nối",
+  "channels_left_on_plan": "Số kênh còn lại trong gói: {{count}}",
+  "no_channels_left_for_page": "Gói không còn kênh cho một trang khác. Hãy bỏ chọn một trang để chọn trang khác.",
+  "select_one_page_or_account": "Chọn trang hoặc tài khoản {{provider}} mà bạn muốn kết nối.",
+  "no_channels_left_on_plan": "Gói không còn kênh cho một trang mới."
 }

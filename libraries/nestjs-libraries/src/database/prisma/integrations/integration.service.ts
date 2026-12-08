@@ -1518,6 +1518,58 @@ export class IntegrationService implements OnModuleInit {
     return { success: true, id: ids[ids.length - 1], ids };
   }
 
+  // What the page picker of the login row `id` may offer, counted as
+  // savePickedPages counts a save. `connectedIds`: the pages among `pageIds`
+  // that a live channel of the same provider has already, so picking one
+  // reconnects it and takes no slot. `maxNew`: how many of the other pages
+  // one save takes, left out when the plan has no limit. While the login's
+  // row is live the first page takes over its slot, so one new page always
+  // fits then. With the listed pages, `maxNew` is at most how many of them
+  // are not channels: more could never be picked, and a connect link's
+  // visitor, who may not belong to the workspace, learns no more of its plan
+  // than that. Page ids and a count only. Without `pageIds` (the Configure
+  // Channel dialog, which lists the pages itself) nothing is marked or
+  // clamped.
+  async pagePickerLimits(
+    org: string,
+    id: string,
+    pageIds: string[] | undefined,
+    // As for saveProviderPage: the plan is read by the backend
+    channelsLeft: () => Promise<number | undefined>
+  ): Promise<{ connectedIds: string[]; maxNew?: number }> {
+    const login =
+      await this._integrationRepository.getIntegrationByIdNotDeleted(org, id);
+    if (!login) {
+      throw new HttpException('Integration not found', HttpStatus.NOT_FOUND);
+    }
+
+    const listed = new Set((pageIds || []).map(String));
+    const connectedIds = listed.size
+      ? (await this._integrationRepository.getIntegrationsList(org))
+          .filter(
+            (channel) =>
+              listed.has(channel.internalId) &&
+              channel.id !== id &&
+              !channel.refreshNeeded &&
+              channel.providerIdentifier === login.providerIdentifier
+          )
+          .map((channel) => channel.internalId)
+      : [];
+
+    const left = await channelsLeft();
+    if (left === undefined) {
+      return { connectedIds };
+    }
+    const loginSlot = login.refreshNeeded ? 0 : 1;
+    const maxNew = Math.max(loginSlot, left + loginSlot);
+    return {
+      connectedIds,
+      maxNew: pageIds
+        ? Math.min(maxNew, listed.size - connectedIds.length)
+        : maxNew,
+    };
+  }
+
   // Connect links (public API and MCP): the link opens a PostQueen page that
   // explains what connecting the channel means, and only from there is the
   // person sent to the platform. Like the invite links of the add-channel
@@ -1528,13 +1580,15 @@ export class IntegrationService implements OnModuleInit {
   // server-side, so whoever opens it can add a channel to that workspace
   // only, and only while its plan has room (checked again when they
   // continue). A refused or cancelled consent can be tried again within the
-  // hour; a connected channel spends the link.
+  // hour; a connected channel spends the link. `allowMultiple` lets the page
+  // picker that follows the sign-in take several pages; without it, one.
   async createConnectLink(
     org: Parameters<IntegrationService['assertConnectAllowed']>[1] & {
       id: string;
     },
     integration: string,
-    redirectUrl?: string
+    redirectUrl?: string,
+    allowMultiple?: boolean
   ) {
     if (
       !this._integrationManager
@@ -1573,6 +1627,7 @@ export class IntegrationService implements OnModuleInit {
         redirectTo: redirectUrl
           ? this.connectLinkRedirectHost(redirectUrl)
           : undefined,
+        allowMultiple: !!allowMultiple,
       }),
       'EX',
       3600
@@ -1623,6 +1678,8 @@ export class IntegrationService implements OnModuleInit {
           integration: string;
           redirectUrl?: string;
           redirectTo?: string;
+          // Absent on a link made before it existed
+          allowMultiple?: boolean;
         } | null)
       : null;
     if (
@@ -1662,7 +1719,8 @@ export class IntegrationService implements OnModuleInit {
   // expires or a channel is connected through it, so a cancelled sign-in can
   // be tried again
   async startConnectLink(token: string) {
-    const { org, integration, redirectUrl } = await this.loadConnectLink(token);
+    const { org, integration, redirectUrl, allowMultiple } =
+      await this.loadConnectLink(token);
     const provider = this._integrationManager.getSocialIntegration(integration);
 
     try {
@@ -1683,6 +1741,12 @@ export class IntegrationService implements OnModuleInit {
         // Not `redirect:`, which the connect callback follows on its own:
         // this one is only offered as a button on the confirmation
         await ioRedis.set(`continue:${state}`, redirectUrl, 'EX', 3600);
+      }
+      // The page picker after the sign-in takes one page, and so does its
+      // save. A link made before allowMultiple existed has none stored and
+      // keeps what every link did then: several pages.
+      if (allowMultiple === false) {
+        await ioRedis.set(`singlePage:${state}`, '1', 'EX', 3600);
       }
 
       return { url };

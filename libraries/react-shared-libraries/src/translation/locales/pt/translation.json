@@ -1001,5 +1001,10 @@
   "search_posts_failed": "Não foi possível pesquisar suas publicações, tente novamente",
   "search_posts_keep_looking": "Nenhum resultado ainda. Ainda há publicações mais antigas para pesquisar.",
   "search_posts_no_results_hint": "Tente outras palavras ou limpe os filtros.",
-  "clear_search": "Limpar pesquisa"
+  "clear_search": "Limpar pesquisa",
+  "page_already_connected": "Já conectado",
+  "channels_left_on_plan": "Canais restantes no plano: {{count}}",
+  "no_channels_left_for_page": "Não há mais canais no plano para outra página. Desmarque uma para escolher outra.",
+  "select_one_page_or_account": "Selecione a página ou conta de {{provider}} que você quer conectar.",
+  "no_channels_left_on_plan": "Não há mais canais no plano para uma nova página."
 }
