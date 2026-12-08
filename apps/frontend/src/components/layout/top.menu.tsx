@@ -62,7 +62,7 @@ const NavIcon: FC<{ d: string; d2?: string }> = ({ d, d2 }) => (
 );
 
 export const useMenuItem = () => {
-  const { isGeneral } = useVariables();
+  const { isGeneral, automations } = useVariables();
   const t = useT();
 
   // The design's first nav group carries no heading.
@@ -219,6 +219,15 @@ export const useMenuItem = () => {
   // Title still needs a menu entry so the page heading resolves. Affiliate
   // moved to the user menu (same URL / billing / role gates).
   const pageOnlyMenu = [
+    {
+      // Reached from Channels → Automations, never from the rail; the entry
+      // only names the page, and is hidden while comment automations are off.
+      name: t('comment_automations', 'Comment automations'),
+      icon: <NavIcon d="M20 11.5a7.5 7.5 0 0 1-11 6.6L4 19.5l1.4-4.6A7.5 7.5 0 1 1 20 11.5Z" />,
+      path: '/automations',
+      hide: !automations,
+      requireOrg: true,
+    },
     {
       name: t('auto_plugs', 'Auto-Plugs'),
       icon: <NavIcon d="M13.2 2.5 5 13.6h6.2l-1 7.9 8.2-11.3h-6.1l1-7.7Z" />,

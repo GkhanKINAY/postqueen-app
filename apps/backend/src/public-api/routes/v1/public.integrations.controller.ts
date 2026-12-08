@@ -210,9 +210,10 @@ export class PublicIntegrationsController {
       {
         ...rawBody,
         // A time per channel is a dashboard feature (upstream a194e3f4); the
-        // public API keeps one date for the whole request.
+        // public API keeps one date for the whole request. Comment
+        // automations are not part of the public API yet.
         posts: Array.isArray(rawBody?.posts)
-          ? rawBody.posts.map((post: any) => omit(post, 'date'))
+          ? rawBody.posts.map((post: any) => omit(post, 'date', 'automationId'))
           : rawBody?.posts,
       },
       org.id,

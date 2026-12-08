@@ -395,6 +395,8 @@ export class IntegrationRepository {
       ...(template.platformUserId
         ? { platformUserId: template.platformUserId }
         : {}),
+      // the permissions of the login that picked the page
+      ...(template.scopes ? { scopes: template.scopes } : {}),
       inBetweenSteps: false,
       refreshNeeded: false,
       disconnectedAt: null,
@@ -538,7 +540,9 @@ export class IntegrationRepository {
     rootInternalId?: string,
     // Set by a token renewal: the root the channel was read with. The
     // renewal is stored only while the channel still has it.
-    expectedRootInternalId?: string | null
+    expectedRootInternalId?: string | null,
+    // The permissions the login granted, as the platform reported them
+    scopes?: string[]
   ) {
     // An offset of 0 (UTC, or London in winter) is a real offset. Tested
     // for truthiness it fell through to the column default, 02:00, 06:40 and
@@ -590,6 +594,13 @@ export class IntegrationRepository {
         ? { platformUserId }
         : providerChanges
         ? { platformUserId: null }
+        : {}),
+      // Neither do the permissions, which another provider's login never
+      // granted to this one.
+      ...(scopes
+        ? { scopes: JSON.stringify(scopes) }
+        : providerChanges
+        ? { scopes: null }
         : {}),
       type: type as any,
       ...(!refresh
@@ -718,6 +729,7 @@ export class IntegrationRepository {
         rootInternalId: rootInternalId || internalId,
         ...(customInstanceDetails ? { customInstanceDetails } : {}),
         ...(platformUserId ? { platformUserId } : {}),
+        ...(scopes ? { scopes: JSON.stringify(scopes) } : {}),
         additionalSettings: additionalSettings
           ? JSON.stringify(additionalSettings)
           : '[]',

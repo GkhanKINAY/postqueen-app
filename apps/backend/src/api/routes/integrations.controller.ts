@@ -39,6 +39,7 @@ import {
 import { uniqBy } from 'lodash';
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
 import { PermissionsService } from '@gitroom/backend/services/auth/permissions/permissions.service';
+import { AutomationService } from '@gitroom/nestjs-libraries/database/prisma/automations/automation.service';
 
 @ApiTags('Integrations')
 @Controller('/integrations')
@@ -48,7 +49,8 @@ export class IntegrationsController {
     private _integrationService: IntegrationService,
     private _postService: PostsService,
     private _refreshIntegrationService: RefreshIntegrationService,
-    private _permissionsService: PermissionsService
+    private _permissionsService: PermissionsService,
+    private _automationService: AutomationService
   ) {}
 
   // The guard skips this route (permissions.guard.ts): the first page takes
@@ -189,6 +191,9 @@ export class IntegrationsController {
               !findIntegration.analyticsDisabled?.(),
             customer: p.customer,
             additionalSettings: p.additionalSettings || '[]',
+            // the comment automation actions this channel's permissions
+            // allow, none while comment automations are off
+            automations: this._automationService.channelActions(p),
           };
         })
       ),

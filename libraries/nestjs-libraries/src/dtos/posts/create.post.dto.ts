@@ -87,6 +87,12 @@ export class Post {
   @IsDateString()
   date?: string;
 
+  // the comment automation that answers the comments of this post, empty
+  // removes it
+  @IsOptional()
+  @IsString()
+  automationId?: string;
+
   @ValidateIf((o) => o.type !== 'draft')
   @ValidateNested()
   @Type(() => EmptySettings, {

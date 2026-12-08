@@ -30,6 +30,7 @@ import {
 import { AddEditModal } from '@gitroom/frontend/components/new-launch/add.edit.modal';
 import { CalendarWeekProvider } from '@gitroom/frontend/components/launches/calendar.context';
 import { ChannelAutomations } from '@gitroom/frontend/components/channels/channel.automations';
+import { ChannelCommentAutomations } from '@gitroom/frontend/components/automations/channel.comment.automations';
 import { CustomerModal } from '@gitroom/frontend/components/launches/customer.modal';
 import { BotPicture } from '@gitroom/frontend/components/launches/bot.picture';
 import {
@@ -1761,6 +1762,11 @@ export const ChannelsComponent: FC = () => {
             <ChannelCounts integrationId={current.id} />
 
             <ChannelAutomations integration={current} />
+
+            <ChannelCommentAutomations
+              integration={current}
+              reconnect={reconnect}
+            />
 
             <PublishingOptions integration={current} mutate={mutate} />
 

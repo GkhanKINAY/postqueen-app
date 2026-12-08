@@ -86,6 +86,7 @@ import { useCalendar } from '@gitroom/frontend/components/launches/calendar.cont
 import { useClickOutside } from '@mantine/hooks';
 import { useAnchoredPopover } from '@gitroom/frontend/components/layout/use.anchored.popover';
 import { Spinner } from '@gitroom/react/ui/spinner';
+import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validation';
 import { isUnconfirmedPostError } from '@gitroom/helpers/utils/post.error.message';
 import { MediaSettingsSection } from '@gitroom/frontend/components/new-launch/media.settings.section';
@@ -180,6 +181,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
   const ref = useRef(null);
   const existingData = useExistingData();
   const copilotThread = useComposerThread();
+  const { automations } = useVariables();
   const [loading, setLoading] = useState(false);
   const [postNowOpen, setPostNowOpen] = useState(false);
   const [notifyOnPublish, setNotifyOnPublish] = useState(() =>
@@ -1052,42 +1054,49 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
           ? { [PQ_AI_THREAD_SETTING]: copilotThread.threadId }
           : {};
 
-      const posts = allValues.map((post: any) => ({
-        integration: {
-          id: post.id,
-        },
-        // Every channel of a post being edited updates its own post, at its
-        // own time when it has one.
-        group:
-          existingPosts.find((p) => p.integration === post.id)?.group || group,
-        ...(channelDates[post.id]
-          ? {
-              date: channelDates[post.id]
-                .utc()
-                .format('YYYY-MM-DDTHH:mm:ss'),
-            }
-          : {}),
-        settings: {
-          ...(post.settings || {}),
-          [PQ_NOTIFY_SETTING]: notifyOnPublish,
-          ...copilotThreadSetting,
-        },
-        value: post.values.map((value: any) => ({
-          ...(value.id ? { id: value.id } : {}),
-          content: value.content,
-          delay: value.delay || 0,
-          image:
-            (value?.media || []).map(
-              ({ id, path, alt, thumbnail, thumbnailTimestamp }: any) => ({
-                id,
-                path,
-                alt,
-                thumbnail,
-                thumbnailTimestamp,
-              })
-            ) || [],
-        })),
-      }));
+      const posts = allValues.map((post: any) => {
+        // The comment automation is saved on the post, not with its
+        // settings. Only sent while comment automations are on, so the
+        // request stays what it was otherwise.
+        const { automationId, ...settings } = post.settings || {};
+        return {
+          integration: {
+            id: post.id,
+          },
+          // Every channel of a post being edited updates its own post, at its
+          // own time when it has one.
+          group:
+            existingPosts.find((p) => p.integration === post.id)?.group || group,
+          ...(channelDates[post.id]
+            ? {
+                date: channelDates[post.id]
+                  .utc()
+                  .format('YYYY-MM-DDTHH:mm:ss'),
+              }
+            : {}),
+          ...(automations ? { automationId: automationId || '' } : {}),
+          settings: {
+            ...settings,
+            [PQ_NOTIFY_SETTING]: notifyOnPublish,
+            ...copilotThreadSetting,
+          },
+          value: post.values.map((value: any) => ({
+            ...(value.id ? { id: value.id } : {}),
+            content: value.content,
+            delay: value.delay || 0,
+            image:
+              (value?.media || []).map(
+                ({ id, path, alt, thumbnail, thumbnailTimestamp }: any) => ({
+                  id,
+                  path,
+                  alt,
+                  thumbnail,
+                  thumbnailTimestamp,
+                })
+              ) || [],
+          })),
+        };
+      });
 
       if (!dummy) {
         const validResponse = await fetch('/posts/valid', {
@@ -1482,6 +1491,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
       confirmPublishCredits,
       // Start over gives the rail a new thread id; the post saves that one.
       copilotThread,
+      automations,
     ]
   );
 

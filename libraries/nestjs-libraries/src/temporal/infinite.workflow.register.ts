@@ -1,6 +1,7 @@
 import { Global, Injectable, Module, OnModuleInit } from '@nestjs/common';
 import { TemporalService } from 'nestjs-temporal-core';
 import { accountPurgeMode } from '@gitroom/helpers/utils/account.purge.mode';
+import { automationsEnabled } from '@gitroom/helpers/utils/automations.enabled';
 
 @Injectable()
 export class InfiniteWorkflowRegister implements OnModuleInit {
@@ -84,6 +85,22 @@ export class InfiniteWorkflowRegister implements OnModuleInit {
           });
       } catch (err) {
         // Already running, as above.
+      }
+
+      // Comment automations: closes stuck runs, keeps the run log 90 days
+      // and renews the channels' webhook subscriptions, once a day. Only
+      // while comment automations are on; nothing starts otherwise.
+      if (automationsEnabled()) {
+        try {
+          await this._temporalService.client
+            ?.getRawClient()
+            ?.workflow?.start('automationCleanupWorkflow', {
+              workflowId: 'automation-cleanup-workflow',
+              taskQueue: 'main',
+            });
+        } catch (err) {
+          // Already running, as above.
+        }
       }
     }
 

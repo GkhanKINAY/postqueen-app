@@ -51,6 +51,10 @@ export const Title = () => {
     '/analytics': t('subtitle_analytics', 'How your channels are performing'),
     '/media': t('subtitle_media', 'Every asset in one place'),
     '/plugs': t('subtitle_plugs', 'Automations that run after publishing'),
+    '/automations': t(
+      'subtitle_comment_automations',
+      'Answer the comments on Facebook and Instagram'
+    ),
     '/third-party': t(
       'subtitle_integrations',
       'Extend PostQueen with other tools'

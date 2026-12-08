@@ -347,6 +347,10 @@ export class AccountPurgeService {
         return repository.purgePlugs(orgId, apply);
       case 'plugData':
         return repository.purgePlugData(orgId, apply);
+      case 'automationRuns':
+        return repository.purgeAutomationRuns(orgId, apply);
+      case 'automations':
+        return repository.purgeAutomations(orgId, apply);
       case 'media':
         return this.withFiles(orgId, apply, call, {
           page: (after, take) => repository.mediaWithFiles(orgId, after, take),

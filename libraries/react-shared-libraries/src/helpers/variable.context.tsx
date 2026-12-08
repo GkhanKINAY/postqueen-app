@@ -13,6 +13,12 @@ interface VariableContextInterface {
    */
   clippingEnabled: boolean;
   /**
+   * Comment automations are on for this deployment (`automationsEnabled`).
+   * Off, nothing of them shows: no Channels panel, no page, no composer
+   * picker.
+   */
+  automations?: boolean;
+  /**
    * A link shortener is configured (`isShortLinkEnabled`). Without one the
    * backend never shortens a link and has no clicks to report, so the
    * shortlink preference and the short link statistics are not offered.
@@ -113,6 +119,7 @@ const VariableContext = createContext({
   billingEnabled: false,
   aiEnabled: false,
   clippingEnabled: false,
+  automations: false,
   shortLinkEnabled: false,
   emailEnabled: false,
   productNewsEnabled: false,

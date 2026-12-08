@@ -32,6 +32,11 @@ export interface PricingInnerInterface {
    * CLIPPING_MINUTES_PROPOSAL.
    */
   clipping_minutes: number;
+  /**
+   * People a plan's comment automations can answer a month: one run is one
+   * person answered on one post. See AUTOMATION_RUNS_PROPOSAL.
+   */
+  automation_runs: number;
   public_api: boolean;
   webhooks: number;
   autoPost: boolean;
@@ -55,6 +60,23 @@ export const CLIPPING_MINUTES_PROPOSAL = {
   PRO: 300,
   ULTIMATE: 600,
 };
+/**
+ * PROPOSAL, NOT DECIDED: the owner sets these before comment automations are
+ * switched on.
+ *
+ * Upstream ships 1,000 / 3,000 / 10,000 / 30,000 runs on its four
+ * plans. They are mapped here by rung, cheapest to dearest, like
+ * CLIPPING_MINUTES_PROPOSAL; retired tiers take the numbers of the tier that
+ * replaced them. Nothing meters them while automations are off
+ * (`automationsEnabled`) or billing is (`isBillingEnabled`), and the plan
+ * cards do not show them.
+ */
+export const AUTOMATION_RUNS_PROPOSAL = {
+  CREATOR: 1000,
+  GROWTH: 3000,
+  PRO: 10000,
+  ULTIMATE: 30000,
+};
 export const pricing: PricingInterface = {
   FREE: {
     current: 'FREE',
@@ -75,6 +97,7 @@ export const pricing: PricingInterface = {
     autoPost: false,
     generate_videos: 0,
     clipping_minutes: 0,
+    automation_runs: 0,
   },
   // Current sellable tiers (CREATOR / GROWTH / PRO / ULTIMATE).
   // Retired STANDARD / TEAM / LEGACY_ULTIMATE rows below keep old prices so any
@@ -106,6 +129,7 @@ export const pricing: PricingInterface = {
     autoPost: true,
     generate_videos: 3,
     clipping_minutes: CLIPPING_MINUTES_PROPOSAL.CREATOR,
+    automation_runs: AUTOMATION_RUNS_PROPOSAL.CREATOR,
   },
   GROWTH: {
     current: 'GROWTH',
@@ -126,6 +150,7 @@ export const pricing: PricingInterface = {
     autoPost: true,
     generate_videos: 10,
     clipping_minutes: CLIPPING_MINUTES_PROPOSAL.GROWTH,
+    automation_runs: AUTOMATION_RUNS_PROPOSAL.GROWTH,
   },
   PRO: {
     current: 'PRO',
@@ -151,6 +176,7 @@ export const pricing: PricingInterface = {
     autoPost: true,
     generate_videos: 30,
     clipping_minutes: CLIPPING_MINUTES_PROPOSAL.PRO,
+    automation_runs: AUTOMATION_RUNS_PROPOSAL.PRO,
   },
   ULTIMATE: {
     current: 'ULTIMATE',
@@ -176,6 +202,7 @@ export const pricing: PricingInterface = {
     autoPost: true,
     generate_videos: 60,
     clipping_minutes: CLIPPING_MINUTES_PROPOSAL.ULTIMATE,
+    automation_runs: AUTOMATION_RUNS_PROPOSAL.ULTIMATE,
   },
 
   // --- retired: kept so existing subscriptions still resolve ---------------
@@ -200,6 +227,7 @@ export const pricing: PricingInterface = {
     autoPost: true,
     generate_videos: 3,
     clipping_minutes: CLIPPING_MINUTES_PROPOSAL.CREATOR,
+    automation_runs: AUTOMATION_RUNS_PROPOSAL.CREATOR,
   },
   TEAM: {
     current: 'TEAM',
@@ -221,6 +249,7 @@ export const pricing: PricingInterface = {
     autoPost: true,
     generate_videos: 10,
     clipping_minutes: CLIPPING_MINUTES_PROPOSAL.GROWTH,
+    automation_runs: AUTOMATION_RUNS_PROPOSAL.GROWTH,
   },
   // The tier upstream sold as ULTIMATE before the fork. Renamed so the top
   // plan could take the name (migration 20260924120000).
@@ -244,6 +273,7 @@ export const pricing: PricingInterface = {
     autoPost: true,
     generate_videos: 60,
     clipping_minutes: CLIPPING_MINUTES_PROPOSAL.ULTIMATE,
+    automation_runs: AUTOMATION_RUNS_PROPOSAL.ULTIMATE,
   },
 };
 
