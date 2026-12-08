@@ -67,6 +67,8 @@
 # @graphql-tools/utils 12, past both of its advisories. The Teams channel's
 # optional Microsoft peers are held at 1.10 or later, whose msal-node is 7;
 # nothing installs them now, so msal-node is gone. glob 13 moved to 13.0.7.
+# Three entries stopped appearing and are gone: msal-node's and the two of
+# @graphql-tools/utils. 26 findings down to 23, none new.
 # @ag-ui/mastra 1.1 -> @ai-sdk/ui-utils 1.2 pins provider-utils 2; there is no
 # 2.x fix, and ui-utils does not use the affected response handlers.
 @ai-sdk/provider-utils GHSA-866g-f22w-33x8
