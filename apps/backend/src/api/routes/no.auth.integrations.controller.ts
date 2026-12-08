@@ -30,7 +30,10 @@ import {
 } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
 import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
-import { effectiveIsTrailing } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
+import {
+  effectiveIsTrailing,
+  pricing,
+} from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 import { PlatformCallbackDto } from '@gitroom/nestjs-libraries/dtos/integrations/platform.callback.dto';
 import { PlatformCallbacksService } from '@gitroom/nestjs-libraries/database/prisma/platform-callbacks/platform-callbacks.service';
@@ -510,14 +513,20 @@ export class NoAuthIntegrationsController {
       throw new HttpException('Organization not found', HttpStatus.NOT_FOUND);
     }
 
-    const org = await this._organizationService.getOrgById(organization);
+    const org = await this._organizationService.getOrgByIdWithSubscription(
+      organization
+    );
     if (!org) {
       throw new HttpException('Organization not found', HttpStatus.NOT_FOUND);
     }
 
     // As on the signed-in route: every page past the first is counted
-    return this._integrationService.saveProviderPage(org.id, id, body, () =>
-      this._permissionsService.channelsLeft(org.id)
+    return this._integrationService.saveProviderPage(
+      org.id,
+      id,
+      body,
+      () => this._permissionsService.channelsLeft(org.id),
+      org.subscription?.totalChannels || pricing.FREE.channel
     );
   }
 

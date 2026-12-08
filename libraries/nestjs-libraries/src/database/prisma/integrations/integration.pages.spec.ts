@@ -239,28 +239,44 @@ describe('IntegrationService.saveProviderPage', { skip: !canLoadService }, () =>
 // takes `slots`. `channelsLeft` answers as PermissionsService.channelsLeft
 // does, from the live channels saved by the time it is asked (undefined
 // slots: billing off, no limit); a write takes a moment, as a database
-// write does.
+// write does. `enabled` records what each write was allowed to switch back
+// on, and a row that may be switched on is.
 type Row = {
   id: string;
   internalId: string;
   providerIdentifier: string;
   inBetweenSteps?: boolean;
   refreshNeeded?: boolean;
+  disabled?: boolean;
+  autoDisabledAt?: Date | null;
   deletedAt?: Date | null;
 };
 const workspace = (rows: Row[], slots?: number) => {
   const writes: string[] = [];
+  const enabled: Record<string, boolean> = {};
   const fetched: unknown[] = [];
   const live = () => rows.filter((row) => !row.deletedAt);
+  const switchOn = (row: Row | undefined, mayEnable: boolean) => {
+    if (row?.disabled && row.autoDisabledAt && mayEnable) {
+      Object.assign(row, { disabled: false, autoDisabledAt: null });
+    }
+  };
   const service = new IntegrationService(
     {
+      getIntegrationsList: async () => live(),
       getIntegrationByIdNotDeleted: async (_org: string, id: string) =>
         live().find((row) => row.id === id) ?? null,
       getIntegrationByInternalId: async (_org: string, internalId: string) =>
         live().find((row) => row.internalId === internalId) ?? null,
       checkForDeletedOnceAndUpdate: async () => undefined,
-      updateIntegration: async (id: string, params: Record<string, any>) => {
+      updateIntegration: async (
+        id: string,
+        params: Record<string, any>,
+        _read: unknown,
+        mayEnable: boolean
+      ) => {
         await wait(5);
+        enabled[params.internalId] = mayEnable;
         const row = live().find((r) => r.id === id && r.inBetweenSteps);
         if (!row) {
           return null;
@@ -268,6 +284,7 @@ const workspace = (rows: Row[], slots?: number) => {
         const earlier = live().find(
           (r) => r.internalId === params.internalId && r.id !== id
         );
+        switchOn(earlier || row, mayEnable);
         if (earlier) {
           row.deletedAt = new Date();
           Object.assign(earlier, { refreshNeeded: false });
@@ -283,10 +300,13 @@ const workspace = (rows: Row[], slots?: number) => {
       },
       createExtraProviderPage: async (
         template: Row,
-        page: { internalId: string }
+        page: { internalId: string },
+        mayEnable: boolean
       ) => {
         await wait(5);
+        enabled[page.internalId] = mayEnable;
         const earlier = rows.find((r) => r.internalId === page.internalId);
+        switchOn(earlier, mayEnable);
         if (earlier) {
           Object.assign(earlier, { deletedAt: null, refreshNeeded: false });
         } else {
@@ -330,10 +350,11 @@ const workspace = (rows: Row[], slots?: number) => {
         'org',
         login,
         { pages: pages.map((page) => ({ page })) },
-        channelsLeft
+        channelsLeft,
+        slots ?? 0
       )
       .catch((err: unknown) => ({ failed: err }));
-  return { save, writes, fetched, rows, service };
+  return { save, writes, enabled, fetched, rows, service };
 };
 
 // The row a Facebook login left waiting for its pages, and a page channel
@@ -554,6 +575,143 @@ describe('IntegrationService.saveProviderPage and the plan', { skip: !canLoadSer
       assert.equal(await service.withChannelSlots('org', async () => 'saved'), 'saved');
     });
     assert.equal(held.size, 0);
+  });
+});
+
+describe('IntegrationService.saveProviderPage and channels switched off', { skip: !canLoadService }, () => {
+  const downgraded = (internalId: string) =>
+    channel(internalId, {
+      disabled: true,
+      autoDisabledAt: new Date('2026-11-01T00:00:00Z'),
+    });
+  const byHand = (internalId: string) =>
+    channel(internalId, { disabled: true, autoDisabledAt: null });
+  const isOff = (rows: Row[], internalId: string) =>
+    !!rows.find((row) => row.internalId === internalId && !row.deletedAt)
+      ?.disabled;
+
+  it('keeps a page a downgrade switched off, off while the plan has no channel to switch on', async () => {
+    // two channels on, the login's row included, of two
+    const { save, enabled, rows, writes } = workspace(
+      [waiting(), channel('a'), downgraded('p2')],
+      2
+    );
+
+    await withTurns(async () => {
+      await save('login-row', ['p1', 'p2']);
+    });
+
+    assert.deepEqual(writes, ['page:p1', 'extra:p2']);
+    assert.equal(enabled.p2, false);
+    assert.equal(isOff(rows, 'p2'), true);
+  });
+
+  it('switches it back on while enableChannel would', async () => {
+    const { save, enabled, rows } = workspace(
+      [waiting(), channel('a'), downgraded('p2')],
+      3
+    );
+
+    await withTurns(async () => {
+      await save('login-row', ['p1', 'p2']);
+    });
+
+    assert.equal(enabled.p2, true);
+    assert.equal(isOff(rows, 'p2'), false);
+  });
+
+  it('switches on no more than the plan has room for, page by page', async () => {
+    const { save, enabled, rows } = workspace(
+      [waiting(), downgraded('p2'), downgraded('p3')],
+      2
+    );
+
+    await withTurns(async () => {
+      await save('login-row', ['p1', 'p2', 'p3']);
+    });
+
+    assert.deepEqual([enabled.p2, enabled.p3], [true, false]);
+    assert.deepEqual([isOff(rows, 'p2'), isOff(rows, 'p3')], [false, true]);
+  });
+
+  it('applies the same to the first page, landing on a channel that is off', async () => {
+    const { save, enabled } = workspace([waiting(), downgraded('p1')], 1);
+
+    await withTurns(async () => {
+      await save('login-row', ['p1']);
+    });
+
+    // the login's row is still on when the first page is saved
+    assert.equal(enabled.p1, false);
+  });
+
+  it('keeps a page switched off by hand, off', async () => {
+    const { save, enabled, rows } = workspace(
+      [waiting(), byHand('p2')],
+      10
+    );
+
+    await withTurns(async () => {
+      await save('login-row', ['p1', 'p2']);
+    });
+
+    assert.equal(enabled.p2, false);
+    assert.equal(isOff(rows, 'p2'), true);
+  });
+
+  it('switches a page a downgrade switched off back on when billing is off', async () => {
+    const keys = ['STRIPE_PUBLISHABLE_KEY', 'STRIPE_SECRET_KEY'];
+    const before = keys.map((key) => process.env[key]);
+    keys.forEach((key) => delete process.env[key]);
+    try {
+      const { save, enabled } = workspace([waiting(), downgraded('p2')]);
+      await save('login-row', ['p1', 'p2']);
+      assert.equal(enabled.p2, true);
+    } finally {
+      keys.forEach((key, i) =>
+        before[i] === undefined ? undefined : (process.env[key] = before[i])
+      );
+    }
+  });
+});
+
+describe('IntegrationService.enableChannel', { skip: !canLoadService }, () => {
+  const enabling = (on: number) => {
+    const switchedOn: string[] = [];
+    const service = new IntegrationService(
+      {
+        getIntegrationsList: async () => [
+          ...Array.from({ length: on }, (_, i) => ({ id: `on-${i}`, disabled: false })),
+          { id: 'off', disabled: true },
+        ],
+        enableChannel: async (_org: string, id: string) => {
+          switchedOn.push(id);
+        },
+      },
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {}
+    );
+    return { service, switchedOn };
+  };
+
+  it('switches a channel on below the plan, and refuses with a 402 at it', async () => {
+    await withTurns(async () => {
+      const below = enabling(1);
+      await below.service.enableChannel('org', 2, 'off');
+      assert.deepEqual(below.switchedOn, ['off']);
+
+      const at = enabling(2);
+      await assert.rejects(
+        at.service.enableChannel('org', 2, 'off'),
+        (err: any) => err?.getStatus?.() === 402
+      );
+      assert.deepEqual(at.switchedOn, []);
+    });
   });
 });
 

@@ -1039,14 +1039,20 @@ export class IntegrationService implements OnModuleInit {
     return this._integrationRepository.disableChannel(org, id);
   }
 
-  async enableChannel(org: string, totalChannels: number, id: string) {
+  // How many more channels the plan lets be switched on: with billing, the
+  // channels that are on stay below its channel count. Without, any number.
+  private async channelsToSwitchOn(org: string, totalChannels: number) {
+    if (!isBillingEnabled()) {
+      return Infinity;
+    }
     const integrations = (
       await this._integrationRepository.getIntegrationsList(org)
     ).filter((f) => !f.disabled);
-    if (
-      isBillingEnabled() &&
-      integrations.length >= totalChannels
-    ) {
+    return totalChannels - integrations.length;
+  }
+
+  async enableChannel(org: string, totalChannels: number, id: string) {
+    if ((await this.channelsToSwitchOn(org, totalChannels)) <= 0) {
       // The same answer the connect flow gets from the channel policy, so the
       // dashboard shows the limit and the way to billing. A plain Error was a
       // 500 with no message.
@@ -1288,7 +1294,9 @@ export class IntegrationService implements OnModuleInit {
     data: any,
     // How many more channels the workspace's plan takes, undefined for no
     // limit. The plan is read by the backend's PermissionsService.
-    channelsLeft: () => Promise<number | undefined>
+    channelsLeft: () => Promise<number | undefined>,
+    // The plan's channel count, as enableChannel gets it
+    totalChannels: number
   ) {
     const getIntegration =
       await this._integrationRepository.getIntegrationByIdNotDeleted(org, id);
@@ -1360,7 +1368,14 @@ export class IntegrationService implements OnModuleInit {
     }
 
     return this.withChannelSlots(org, () =>
-      this.savePickedPages(org, id, getIntegration, pages, channelsLeft)
+      this.savePickedPages(
+        org,
+        id,
+        getIntegration,
+        pages,
+        channelsLeft,
+        totalChannels
+      )
     );
   }
 
@@ -1372,7 +1387,8 @@ export class IntegrationService implements OnModuleInit {
     id: string,
     getIntegration: Integration,
     pages: FetchPageInformationResult[],
-    channelsLeft: () => Promise<number | undefined>
+    channelsLeft: () => Promise<number | undefined>,
+    totalChannels: number
   ) {
     // A page that is already another provider's channel here is left alone
     // (only a channel of the same provider is taken over), so it is refused
@@ -1381,6 +1397,8 @@ export class IntegrationService implements OnModuleInit {
     // takes one too, since saving the page brings it back. So does a page
     // this login's own row has, which moves on to the first page.
     let newPages = 0;
+    // The row each page lands on, when it lands on one that is there now
+    const takenOver: Array<Integration | null> = [];
     for (const page of pages) {
       const other = await this._integrationRepository.getIntegrationByInternalId(
         org,
@@ -1398,6 +1416,7 @@ export class IntegrationService implements OnModuleInit {
       if (!other || other.id === id || other.refreshNeeded) {
         newPages++;
       }
+      takenOver.push(other && other.id !== id ? other : null);
     }
 
     // The first page takes this login's own row, which holds a slot already
@@ -1413,11 +1432,22 @@ export class IntegrationService implements OnModuleInit {
         throw new HttpException(CHANNEL_LIMIT_REACHED, HttpStatus.BAD_REQUEST);
       }
     }
+    // The first page lands on the login's own row unless a channel has it
+    takenOver[0] = takenOver[0] || login;
 
     const ids: string[] = [];
     for (let i = 0; i < pages.length; i++) {
       const page = pages[i];
       await this.checkForDeletedOnceAndUpdate(org, String(page.id));
+      // A channel a downgrade switched off comes back on only while
+      // enableChannel would switch it on now; one switched off by hand stays
+      // off (IntegrationRepository.switchedOn). Either way the page is saved,
+      // as a reconnect saves a channel that is off, and the Channels list
+      // shows it off.
+      const mayEnable =
+        !!takenOver[i]?.disabled &&
+        !!takenOver[i]?.autoDisabledAt &&
+        (await this.channelsToSwitchOn(org, totalChannels)) > 0;
 
       if (i === 0) {
         const updated = await this._integrationRepository.updateIntegration(
@@ -1450,7 +1480,8 @@ export class IntegrationService implements OnModuleInit {
               ? { platformUserId: getIntegration.platformUserId }
               : {}),
           },
-          getIntegration
+          getIntegration,
+          mayEnable
         );
         // The channel became another one while its page was looked up.
         if (!updated) {
@@ -1468,7 +1499,8 @@ export class IntegrationService implements OnModuleInit {
           internalId: String(page.id),
           token: page.access_token,
           username: page.username,
-        }
+        },
+        mayEnable
       );
       ids.push(extra.id);
     }

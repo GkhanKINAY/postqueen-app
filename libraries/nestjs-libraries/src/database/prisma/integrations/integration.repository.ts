@@ -190,11 +190,26 @@ export class IntegrationRepository {
   // runs in between, and a channel that became another one meanwhile (another
   // provider, another id) must not get the picked page and its token. Answers
   // null when nothing was written.
+  // A channel that was switched off stays off when a page pick takes it
+  // over, as it does on a reconnect (createOrUpdateIntegration never touches
+  // it): one switched off by hand always, one a downgrade switched off
+  // unless the caller found the plan lets it back on (`mayEnable`, the check
+  // of IntegrationService.enableChannel). Any other row is switched on.
+  private switchedOn(
+    row: Partial<Pick<Integration, 'disabled' | 'autoDisabledAt'>>,
+    mayEnable: boolean
+  ) {
+    return row.disabled && (!row.autoDisabledAt || !mayEnable)
+      ? {}
+      : { disabled: false, autoDisabledAt: null };
+  }
+
   async updateIntegration(
     id: string,
     params: Partial<Integration>,
     read: Pick<Integration, 'providerIdentifier' | 'internalId'> &
-      Partial<Pick<Integration, 'inBetweenSteps'>>
+      Partial<Pick<Integration, 'inBetweenSteps'>>,
+    mayEnable = false
   ) {
     if (
       params.picture &&
@@ -228,7 +243,12 @@ export class IntegrationRepository {
 
     const picked = await this._integration.model.integration.findFirst({
       where: stillPicked,
-      select: { providerIdentifier: true, picture: true },
+      select: {
+        providerIdentifier: true,
+        picture: true,
+        disabled: true,
+        autoDisabledAt: true,
+      },
     });
 
     if (!picked) {
@@ -248,7 +268,7 @@ export class IntegrationRepository {
         internalId: params.internalId,
         providerIdentifier: picked.providerIdentifier,
       },
-      select: { id: true, picture: true },
+      select: { id: true, picture: true, disabled: true, autoDisabledAt: true },
     });
     const current = existing ? existing : picked;
 
@@ -282,12 +302,10 @@ export class IntegrationRepository {
         : stillPicked,
       data: {
         ...params,
-        disabled: false,
-        // Reconnecting is the user putting the channel back into service, so
-        // the stamp goes with it. Otherwise a live row keeps a mark that says
-        // "the system switched this off", which is not true of anything the
-        // enable query looks at today but is a trap for whoever reads it next.
-        autoDisabledAt: null,
+        // Switched on with its stamp cleared, unless it stays off (above).
+        // A live row must not keep a mark that says "the system switched
+        // this off" once it is on again.
+        ...this.switchedOn(current, mayEnable),
         deletedAt: null,
         // The page was just picked with fresh credentials, so the channel no
         // longer waits for its person, and the hourly run must not erase it.
@@ -329,7 +347,9 @@ export class IntegrationRepository {
       internalId: string;
       token: string;
       username?: string;
-    }
+    },
+    // A row a downgrade switched off may be switched back on (switchedOn)
+    mayEnable = false
   ) {
     const params: Partial<Integration> = {
       picture: page.picture,
@@ -359,7 +379,7 @@ export class IntegrationRepository {
         internalId: page.internalId,
         providerIdentifier: template.providerIdentifier,
       },
-      select: { id: true },
+      select: { id: true, disabled: true, autoDisabledAt: true },
     });
 
     const shared = {
@@ -376,8 +396,6 @@ export class IntegrationRepository {
       refreshNeeded: false,
       disconnectedAt: null,
       dataErasedAt: null,
-      disabled: false,
-      autoDisabledAt: null,
       deletedAt: null,
     };
 
@@ -388,6 +406,7 @@ export class IntegrationRepository {
         },
         data: {
           ...shared,
+          ...this.switchedOn(existing, mayEnable),
           internalId: page.internalId,
           providerIdentifier: template.providerIdentifier,
           type: template.type,
@@ -401,6 +420,7 @@ export class IntegrationRepository {
     return this._integration.model.integration.create({
       data: {
         ...shared,
+        disabled: false,
         organizationId: template.organizationId,
         type: template.type,
         providerIdentifier: template.providerIdentifier,

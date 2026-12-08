@@ -754,7 +754,7 @@ describe('the channel limit when the callback saves a channel', { skip: !canLoad
 });
 
 describe("a connect link's page save", { skip: !canLoad }, () => {
-  it('hands the save a count of the channels the plan has left', async () => {
+  it("hands the save a count of the channels the plan has left, and the plan's channel count", async () => {
     ioRedis.get = async (key: string) =>
       ({ 'organization:state-1': 'org-1' } as Record<string, string>)[key] ??
       null;
@@ -769,7 +769,12 @@ describe("a connect link's page save", { skip: !canLoad }, () => {
         },
       },
       {},
-      { getOrgById: async () => ({ id: 'org-1' }) },
+      {
+        getOrgByIdWithSubscription: async () => ({
+          id: 'org-1',
+          subscription: { totalChannels: 7 },
+        }),
+      },
       {},
       {
         channelsLeft: async (org: string) => {
@@ -785,6 +790,7 @@ describe("a connect link's page save", { skip: !canLoad }, () => {
     assert.deepEqual(calls[0].slice(0, 3), ['org-1', 'row-1', body]);
     assert.equal(await calls[0][3](), 3);
     assert.deepEqual(counted, ['org-1']);
+    assert.equal(calls[0][4], 7);
   });
 
   it('is capped per IP like starting the link', () => {

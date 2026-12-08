@@ -54,7 +54,7 @@ describe('the trial lock reads one derived flag', () => {
     for (const source of [middleware, connect, clipping, integrations]) {
       assert.match(
         source,
-        /import \{ effectiveIsTrailing \} from '@gitroom\/nestjs-libraries\/database\/prisma\/subscriptions\/pricing';/
+        /import \{[^}]*\beffectiveIsTrailing\b[^}]*\} from '@gitroom\/nestjs-libraries\/database\/prisma\/subscriptions\/pricing';/
       );
     }
     assert.doesNotMatch(middleware, /const effectiveIsTrailing =/);

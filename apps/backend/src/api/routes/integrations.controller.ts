@@ -61,8 +61,14 @@ export class IntegrationsController {
     @Param('id') id: string,
     @Body() body: any
   ) {
-    return this._integrationService.saveProviderPage(org.id, id, body, () =>
-      this._permissionsService.channelsLeft(org.id)
+    return this._integrationService.saveProviderPage(
+      org.id,
+      id,
+      body,
+      () => this._permissionsService.channelsLeft(org.id),
+      // As /enable reads it
+      // @ts-ignore
+      org?.subscription?.totalChannels || pricing.FREE.channel
     );
   }
 
