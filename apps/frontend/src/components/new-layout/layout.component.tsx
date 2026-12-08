@@ -28,11 +28,7 @@ import { NetworkErrorBridge } from '@gitroom/frontend/components/layout/network-
 import { ShowPostSelector } from '@gitroom/frontend/components/post-url-selector/post.url.selector';
 import { ContinueProvider } from '@gitroom/frontend/components/layout/continue.provider';
 import { InviteNotice } from '@gitroom/frontend/components/layout/invite.notice';
-import {
-  aiAvailable,
-  ContextWrapper,
-} from '@gitroom/frontend/components/layout/user.context';
-import { CopilotKit } from '@copilotkit/react-core';
+import { ContextWrapper } from '@gitroom/frontend/components/layout/user.context';
 import { MantineWrapper } from '@gitroom/react/helpers/mantine.wrapper';
 import { Impersonate } from '@gitroom/frontend/components/layout/impersonate';
 import { AnnouncementBanner } from '@gitroom/frontend/components/layout/announcement.banner';
@@ -376,18 +372,14 @@ const LayoutBody = ({
   // Same shape /user/self returns — ContextWrapper narrows it for the tree.
   user: any;
 }) => {
-  const { backendUrl, billingEnabled, isGeneral, aiEnabled } = useVariables();
+  const { billingEnabled, isGeneral } = useVariables();
   const searchParams = useSearchParams();
   const pathname = usePathname();
 
-  // Two ways /copilot/chat refuses: no OPENAI_API_KEY is a plain 503, and a
-  // tier without AI is now a 402. CopilotKit reads either as a Network
-  // CombinedError and Next overlays it on every page, so skip the provider
-  // unless this account can actually use the route. Every consumer of the
-  // provider reads the same answer through useAiAvailable, which is what keeps
-  // a Copilot hook from mounting with nothing above it.
-  const aiOk = aiAvailable(user, aiEnabled, billingEnabled);
-
+  // No CopilotKit provider here: the Copilot page and the composer mount
+  // their own (on /copilot/agent), each behind useAiAvailable. The one that
+  // was here served only the CopilotTextarea fields, whose AI help sends
+  // nothing since CopilotKit 1.72.
   const chrome = (
     <MantineWrapper>
       <ToolTip />
@@ -445,21 +437,7 @@ const LayoutBody = ({
 
   return (
     <ContextWrapper user={user}>
-      <ViewportProvider>
-        {aiOk ? (
-          <CopilotKit
-            credentials="include"
-            runtimeUrl={backendUrl + '/copilot/chat'}
-            useSingleEndpoint={true}
-            showDevConsole={false}
-            enableInspector={false}
-          >
-            {chrome}
-          </CopilotKit>
-        ) : (
-          chrome
-        )}
-      </ViewportProvider>
+      <ViewportProvider>{chrome}</ViewportProvider>
     </ContextWrapper>
   );
 };

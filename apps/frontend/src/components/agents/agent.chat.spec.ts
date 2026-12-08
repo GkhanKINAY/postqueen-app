@@ -311,3 +311,35 @@ describe('AI Copilot draft preview card', () => {
     assert.match(css, /The rail root also carries `\.agent`/);
   });
 });
+
+// /copilot/agent refuses a longer message with a 413 that CopilotKit shows
+// nowhere, so every Copilot input stops at the limit where it is seen. The
+// Copilot page, its sidebar input and the composer rail all type into
+// AutoResizingTextarea.
+describe('Copilot message length', () => {
+  it('caps every Copilot input at the length the server takes', () => {
+    const textarea = readFileSync(
+      fileURLToPath(new URL('./agent.textarea.tsx', import.meta.url)),
+      'utf8'
+    );
+    const shared = readFileSync(
+      fileURLToPath(
+        new URL(
+          '../../../../../libraries/helpers/src/utils/copilot.context.ts',
+          import.meta.url
+        )
+      ),
+      'utf8'
+    );
+    assert.match(textarea, /maxLength=\{COPILOT_MESSAGE_MAX_CHARS\}/);
+    // A paste the cap cuts says so.
+    assert.match(textarea, /onPaste=\{/);
+    assert.match(textarea, /t\(\s*'copilot_message_paste_cut'/);
+    assert.match(textarea, /"warning"/);
+    assert.match(shared, /export const COPILOT_MESSAGE_MAX_CHARS = 20000;/);
+    assert.match(
+      shared,
+      /COPILOT_MESSAGE_WIRE_MAX_CHARS = COPILOT_MESSAGE_MAX_CHARS \+ 5000/
+    );
+  });
+});

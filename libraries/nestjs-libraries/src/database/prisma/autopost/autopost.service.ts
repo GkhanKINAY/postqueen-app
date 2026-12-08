@@ -22,6 +22,7 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 import { CreditsService } from '@gitroom/nestjs-libraries/database/prisma/credits/credits.service';
 import { OpenaiService } from '@gitroom/nestjs-libraries/openai/openai.service';
+import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 import { createHash } from 'crypto';
 import { isBillingEnabled } from '@gitroom/helpers/utils/billing.enabled';
@@ -90,7 +91,8 @@ export class AutopostService {
     private _notificationService: NotificationService,
     private _creditsService: CreditsService,
     private _openaiService: OpenaiService,
-    private _integrationManager: IntegrationManager
+    private _integrationManager: IntegrationManager,
+    private _mediaService: MediaService
   ) {}
 
   async stopAll(org: string) {
@@ -496,6 +498,24 @@ export class AutopostService {
           return this.storage.uploadSimple('data:image/png;base64,' + image);
         }
       );
+
+      // In the media library, marked as made with AI, as the generator's
+      // pictures are: the post then names a media row (createPost matches it
+      // by path), and a network that takes the label on the server
+      // (`aiLabelAutoApply`) gets it. A row that cannot be written costs the
+      // label, never the picture.
+      await this._mediaService
+        .saveGeneratedFile(
+          state.body.organizationId,
+          image.split('/').pop()!,
+          image
+        )
+        .catch((err) =>
+          console.error(
+            `[autopost] could not add the picture to the media library`,
+            err
+          )
+        );
 
       return { ...state, image };
     } catch (err) {

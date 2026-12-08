@@ -73,7 +73,7 @@ export const CopilotCreditsChip: FC<{ className?: string }> = ({
 };
 
 /**
- * A run `/copilot/chat` or `/copilot/agent` refused for credits: a 402 with
+ * A run `/copilot/agent` refused for credits: a 402 with
  * `code: 'insufficient_credits'`. CopilotKit hands the HTTP error on with its
  * status and parsed body.
  */

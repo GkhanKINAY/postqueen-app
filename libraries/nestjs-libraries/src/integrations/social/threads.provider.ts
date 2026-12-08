@@ -72,6 +72,7 @@ export class ThreadsProvider extends SocialAbstract implements SocialProvider {
   refreshCron = true;
 
   editor = 'normal' as const;
+  aiLabelSetting = 'made_with_ai';
   dto = ThreadsDto;
   // Creating a container, resent after an unmapped 500: a container stays
   // invisible until threads_publish, and a spare one is never published.

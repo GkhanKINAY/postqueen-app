@@ -1,4 +1,7 @@
 import React, { useRef, useEffect, forwardRef, useImperativeHandle } from "react";
+import { COPILOT_MESSAGE_MAX_CHARS } from "@gitroom/helpers/utils/copilot.context";
+import { useToaster } from "@gitroom/react/toaster/toaster";
+import { useT } from "@gitroom/react/translation/get.transation.service.client";
 
 interface AutoResizingTextareaProps {
   maxRows?: number;
@@ -33,6 +36,8 @@ const AutoResizingTextarea = forwardRef<HTMLTextAreaElement, AutoResizingTextare
     ref,
   ) => {
     const internalTextareaRef = useRef<HTMLTextAreaElement>(null);
+    const toaster = useToaster();
+    const t = useT();
 
     useImperativeHandle(ref, () => internalTextareaRef.current as HTMLTextAreaElement);
 
@@ -75,6 +80,28 @@ const AutoResizingTextarea = forwardRef<HTMLTextAreaElement, AutoResizingTextare
         onCompositionStart={onCompositionStart}
         onCompositionEnd={onCompositionEnd}
         placeholder={placeholder}
+        // The server refuses a longer message (`assertRun`), and CopilotKit
+        // shows that refusal nowhere: the cap is here, where it is seen. A
+        // paste the cap cuts says so instead of losing its end quietly.
+        maxLength={COPILOT_MESSAGE_MAX_CHARS}
+        onPaste={(event) => {
+          const field = event.currentTarget;
+          const kept =
+            field.value.length - (field.selectionEnd - field.selectionStart);
+          if (
+            kept + event.clipboardData.getData("text").length >
+            COPILOT_MESSAGE_MAX_CHARS
+          ) {
+            toaster.show(
+              // Single quotes: the i18n check reads only single-quoted keys.
+              t(
+                'copilot_message_paste_cut',
+                'AI Copilot messages can be up to 20,000 characters, so the pasted text was cut.'
+              ),
+              "warning"
+            );
+          }
+        }}
         style={{
           overflow: "auto",
           resize: "none",

@@ -167,8 +167,14 @@ export class AgentGraphService {
     return { fresearch: content };
   }
 
+  // The categories, topics and hooks come from the popular posts table. With
+  // nothing in it there is nothing to classify into, and asking the model to
+  // pick one of no categories was a paid call that answered nothing.
   async findCategories(state: WorkflowChannelsState) {
     const allCategories = await this._postsService.findAllExistingCategories();
+    if (allCategories.length === 0) {
+      return { category: null };
+    }
     const structuredOutput = model.withStructuredOutput(category);
     const { category: outputCategory } = await ChatPromptTemplate.fromTemplate(
       `
@@ -189,6 +195,9 @@ export class AgentGraphService {
   }
 
   async findTopic(state: WorkflowChannelsState) {
+    if (!state.category) {
+      return { topic: null };
+    }
     const allTopics = await this._postsService.findAllExistingTopicsOfCategory(
       state?.category!
     );
@@ -216,6 +225,9 @@ export class AgentGraphService {
   }
 
   async findPopularPosts(state: WorkflowChannelsState) {
+    if (!state.category) {
+      return { popularPosts: [] };
+    }
     const popularPosts = await this._postsService.findPopularPosts(
       state.category!,
       state.topic
@@ -405,7 +417,7 @@ export class AgentGraphService {
           // Already in storage (see `generatePictures`); only the library
           // row is missing.
           const name = p.image.split('/').pop()!;
-          const uploadWithId = await this._mediaService.saveFile(
+          const uploadWithId = await this._mediaService.saveGeneratedFile(
             state.orgId,
             name,
             p.image

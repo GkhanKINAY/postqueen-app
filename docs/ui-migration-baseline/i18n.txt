@@ -1580,6 +1580,7 @@ continue_with_farcaster
 continue_with_google
 continue_with_wallet
 continue_without_set
+copilot_message_paste_cut
 copilot_name
 copilot_out_of_credits
 copilot_step_analytics

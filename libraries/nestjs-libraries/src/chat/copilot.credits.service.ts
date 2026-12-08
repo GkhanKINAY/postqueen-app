@@ -1,6 +1,16 @@
-import { HttpException, Injectable, Logger } from '@nestjs/common';
+import {
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 import { CreditsService } from '@gitroom/nestjs-libraries/database/prisma/credits/credits.service';
+import type { AgentMemoryOption } from '@mastra/core/agent';
 import { getAuth } from '@gitroom/nestjs-libraries/chat/async.storage';
+import {
+  COPILOT_MESSAGE_MAX_CHARS,
+  COPILOT_MESSAGE_WIRE_MAX_CHARS,
+} from '@gitroom/helpers/utils/copilot.context';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { isBillingEnabled } from '@gitroom/helpers/utils/billing.enabled';
 import {
@@ -26,6 +36,18 @@ type ModelStep = {
 // The CopilotKit runtime methods that run a model. `info`, `agent/connect`
 // (a thread's history replayed) and `agent/stop` cost nothing.
 const MODEL_METHODS = ['agent/run', 'agent/suggest', 'transcribe'];
+
+/** The text of a message as AG-UI sends it: a string, or parts with text. */
+const messageText = (content: unknown): number =>
+  typeof content === 'string'
+    ? content.length
+    : Array.isArray(content)
+    ? content.reduce(
+        (sum, part) =>
+          sum + (typeof part?.text === 'string' ? part.text.length : 0),
+        0
+      )
+    : 0;
 
 /**
  * Copilot and the MCP agent on the credits balance: who a run is charged to,
@@ -61,12 +83,39 @@ export class CopilotCreditsService {
    */
   async assertRun(organizationId: string, body: any) {
     const kind = this.runKind(body);
-    if (kind !== 'free') {
-      await this._creditsService.assertLlmTurn(
-        organizationId,
-        kind === 'continuation'
+    if (kind === 'free') {
+      return;
+    }
+    // The turn's own messages: the person's after the last answer. The client
+    // sends the whole thread, but what came before that answer was read on
+    // an earlier turn (and a thread from before this limit keeps working);
+    // several new messages at once are all read now. The rest of a turn,
+    // after a frontend tool, adds no message of the person's.
+    const messages = Array.isArray(body?.body?.messages)
+      ? body.body.messages
+      : [];
+    const lastAnswer = messages
+      .map((message: any) => message?.role)
+      .lastIndexOf('assistant');
+    if (
+      messages.some(
+        (message: any, index: number) =>
+          index > lastAnswer &&
+          message?.role === 'user' &&
+          messageText(message?.content) > COPILOT_MESSAGE_WIRE_MAX_CHARS
+      )
+    ) {
+      throw new HttpException(
+        `This message is too long for the AI assistant. Keep it under ${COPILOT_MESSAGE_MAX_CHARS.toLocaleString(
+          'en-US'
+        )} characters.`,
+        HttpStatus.PAYLOAD_TOO_LARGE
       );
     }
+    await this._creditsService.assertLlmTurn(
+      organizationId,
+      kind === 'continuation'
+    );
   }
 
   /**
@@ -95,7 +144,8 @@ export class CopilotCreditsService {
    * Charged per call rather than once at the end: a run stopped by the person
    * ends without its usage, and one that fails ends without the end callback
    * at all, and the calls before either are paid for all the same. The title
-   * Mastra generates afterwards does not go through here and is not charged.
+   * Mastra generates afterwards does not go through here and is not charged;
+   * a composer thread makes none (see `memory` below).
    *
    * An empty balance is refused before the run. The app's Copilot is refused
    * by its controller before the stream starts, so this is for MCP, where the
@@ -122,6 +172,19 @@ export class CopilotCreditsService {
       : undefined;
 
     return {
+      // A thread's title is one more model call after the first reply,
+      // which nothing charges. The Copilot page lists its chats by title;
+      // nothing shows a composer thread's, so the composer makes none.
+      // Mastra deep-merges these options into the run's own: the thread and
+      // resource come from the CopilotKit bridge, so only `options` is set
+      // here, which the type, written for a whole memory option, does not see.
+      ...(requestContext.get('surface' as never) === 'composer'
+        ? {
+            memory: {
+              options: { generateTitle: false },
+            } as unknown as AgentMemoryOption,
+          }
+        : {}),
       // Without a cap Mastra's loop runs until the model stops calling
       // tools, which a model retrying a failing draft never does. A normal
       // turn is three or four steps; image and analytics flows a few more.

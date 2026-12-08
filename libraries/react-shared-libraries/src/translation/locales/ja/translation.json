@@ -1117,5 +1117,6 @@
   "team_removed_admin_rotate_key": "メンバーを削除しました。管理者はワークスペースの API キーを閲覧できるため、設定の API キーからキーの更新を検討してください。",
   "invite_for_other_email": "この招待は別のメールアドレスに送信されました。ワークスペースに参加するには、そのアドレスでサインインしてください。",
   "search_media_by_name": "ファイル名で検索",
-  "no_media_match_search": "検索に一致するメディアはありません"
+  "no_media_match_search": "検索に一致するメディアはありません",
+  "copilot_message_paste_cut": "AI Copilot へのメッセージは最大 20,000 文字です。貼り付けたテキストは切り詰められました。"
 }

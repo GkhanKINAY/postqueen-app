@@ -124,6 +124,7 @@ export class InstagramProvider
   // before it is handed over (posts.service updateMedia).
   convertToJPEG = true;
   editor = 'normal' as const;
+  aiLabelSetting = 'made_with_ai';
   dto = InstagramDto;
   // Creating a container, resent after an unmapped 500: a container stays
   // invisible until media_publish, and a spare one is never published.

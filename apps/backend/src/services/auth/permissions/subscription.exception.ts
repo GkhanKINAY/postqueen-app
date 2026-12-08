@@ -78,8 +78,8 @@ const getErrorMessage = (error: {
         default:
           return 'Your subscription does not include Auto Post. Please upgrade your subscription to post from a feed automatically.';
       }
-    // Reached once /copilot/chat started carrying a policy. Every other AI
-    // route already threw this section and landed on the blank dialog.
+    // Thrown by the Copilot routes and every other AI route for a tier
+    // without AI, which used to land on a blank dialog.
     case Sections.AI:
       switch (error.action) {
         default:

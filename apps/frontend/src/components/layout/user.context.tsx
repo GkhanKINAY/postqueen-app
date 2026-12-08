@@ -108,29 +108,15 @@ export const useRevalidateIdentity = () => {
 };
 
 /**
- * Whether Copilot may be mounted for this account.
- *
- * `aiEnabled` alone was not enough. It only says the installation has an
- * OpenAI key, and every AI route except `/copilot/chat` already answered 402
- * to a tier without AI — so on a billing-enabled install a FREE user reaching
- * `/agents` mounted the provider against a route that refused them, and got
- * the CombinedError the flag was introduced to prevent. Now that
- * `/copilot/chat` carries the same policy, the mount has to know about the
- * tier too.
- *
- * Both forms exist because the two provider sites sit above `ContextWrapper`
- * and hold the raw `/user/self` payload, where `tier` is still a string. Take
- * the hook anywhere inside the tree.
+ * Whether Copilot may be mounted for this account: the installation has an
+ * OpenAI key and the tier includes AI. Every AI route answers 402 to a tier
+ * without it, and a CopilotKit provider mounted against a route that refuses
+ * reads that as a CombinedError, so the providers (the Copilot page, the
+ * composer) and every Copilot hook ask this first.
  *
  * With billing off, `permissions.service.ts` grants every policy, so this must
  * not withhold anything either — self-hosters have no tier to be on.
  */
-export const aiAvailable = (
-  user: { tier?: AnyTier } | undefined,
-  aiEnabled: boolean,
-  billingEnabled: boolean
-) => !!aiEnabled && (!billingEnabled || !!pricing[user?.tier!]?.ai);
-
 export const useAiAvailable = () => {
   const user = useUser();
   const { aiEnabled, billingEnabled } = useVariables();

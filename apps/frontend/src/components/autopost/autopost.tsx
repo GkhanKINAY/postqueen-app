@@ -19,12 +19,10 @@ import { useIntegrationList } from '@gitroom/frontend/components/launches/helper
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import clsx from 'clsx';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
-import { CopilotTextarea } from '@copilotkit/react-textarea';
 import { Slider } from '@gitroom/react/form/slider';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useRouter } from 'next/navigation';
 import { SettingsPaneEditor } from '@gitroom/frontend/components/settings/settings-pane-editor';
-import { useAiAvailable } from '@gitroom/frontend/components/layout/user.context';
 import { Skeleton } from '@gitroom/react/ui/skeleton';
 export const Autopost: FC = () => {
   const fetch = useFetch();
@@ -471,7 +469,6 @@ export const AddOrEditWebhook: FC<{
   const { data, reload, onCancel } = props;
   const fetch = useFetch();
   const t = useT();
-  const aiOk = useAiAvailable();
   const options = getOptions(t);
   const optionsChoose = getOptionsChoose(t);
   const postImmediately = getPostImmediately(t);
@@ -891,40 +888,19 @@ export const AddOrEditWebhook: FC<{
                     {t('post_content', 'Post content')}
                   </div>
                   <div className="overflow-hidden rounded-[10px] bg-pqTableHeader shadow-[inset_0_0_0_1px_var(--border)] focus-within:shadow-[inset_0_0_0_1px_var(--brand)]">
-                    {aiOk ? (
-                      <CopilotTextarea
-                        disableBranding={true}
-                        className={clsx(
-                          '!min-h-28 !max-h-56 !bg-transparent p-[10px_12px] text-[14px] leading-[1.55] text-pqText outline-none overflow-x-hidden placeholder:text-pqSoft'
-                        )}
-                        value={content}
-                        onChange={(e) => {
-                          form.setValue('content', e.target.value);
-                        }}
-                        placeholder={t(
-                          'write_your_post_placeholder',
-                          'Write your post...'
-                        )}
-                        autosuggestionsConfig={{
-                          textareaPurpose: `Assist me in writing social media post`,
-                          chatApiConfigs: {},
-                        }}
-                      />
-                    ) : (
-                      <textarea
-                        className={clsx(
-                          '!min-h-28 !max-h-56 !bg-transparent p-[10px_12px] text-[14px] leading-[1.55] text-pqText outline-none overflow-x-hidden placeholder:text-pqSoft w-full resize-none border-0'
-                        )}
-                        value={content}
-                        onChange={(e) => {
-                          form.setValue('content', e.target.value);
-                        }}
-                        placeholder={t(
-                          'write_your_post_placeholder',
-                          'Write your post...'
-                        )}
-                      />
-                    )}
+                    <textarea
+                      className={clsx(
+                        '!min-h-28 !max-h-56 !bg-transparent p-[10px_12px] text-[14px] leading-[1.55] text-pqText outline-none overflow-x-hidden placeholder:text-pqSoft block w-full resize-none border-0'
+                      )}
+                      value={content}
+                      onChange={(e) => {
+                        form.setValue('content', e.target.value);
+                      }}
+                      placeholder={t(
+                        'write_your_post_placeholder',
+                        'Write your post...'
+                      )}
+                    />
                   </div>
                 </div>
               )}
