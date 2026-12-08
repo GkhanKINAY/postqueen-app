@@ -410,6 +410,13 @@ export interface SocialProvider
    * platform rejects still goes through refresh as before.
    */
   cannotRefreshToken?: boolean;
+  /**
+   * Whether postAnalytics reads without the channel's token (with the app's
+   * own key), so a token past its stored expiry is not refreshed before a
+   * post's statistics are read: the refresh would only rotate the token, and
+   * a refused one would flag the channel and email its person to reconnect.
+   */
+  noRefreshBeforeCall?: boolean;
   // A message for the person whose channel could not be refreshed, when the
   // provider recognises why (e.g. a policy on their side they can change).
   refreshErrorMessage?(err: any): string | undefined;

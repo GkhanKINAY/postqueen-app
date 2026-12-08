@@ -10,6 +10,7 @@ import clsx from 'clsx';
 import {
   AnalyticsMetric,
   formatMetricValue,
+  isDailySeries,
   metricValue,
 } from '@gitroom/frontend/components/platform-analytics/analytics-metric';
 import { AnalyticsBreakdowns } from '@gitroom/frontend/components/platform-analytics/analytics.breakdowns';
@@ -130,7 +131,12 @@ export const StatisticsModal: FC<{
                   {analyticsData.map((series: AnalyticsData, index: number) => {
                     const colorVariants = ['purple', 'green', 'blue'] as const;
                     const color = colorVariants[index % colorVariants.length];
-                    const hasLine = (series.data || []).length >= 1;
+                    // As in the channel view: one point is a period total
+                    // (an average, a level), not a line with a lone dot
+                    const hasLine = isDailySeries(series);
+                    const hasValue =
+                      (series.data || []).length > 0 ||
+                      series.total !== undefined;
                     return (
                       <div
                         key={`analytics-${series.label}-${index}`}
@@ -170,7 +176,11 @@ export const StatisticsModal: FC<{
                           </div>
                         ) : (
                           <div className="px-[16px] pb-[16px] pt-[8px] text-[13px] text-pqMuted">
-                            {t('no_data_in_this_period', 'No data in this period')}
+                            {!hasValue
+                              ? t('no_data_in_this_period', 'No data in this period')
+                              : series.aggregation === 'latest'
+                                ? t('analytics_latest_value', 'Latest value')
+                                : t('analytics_period_total', 'Total for the period')}
                           </div>
                         )}
                       </div>

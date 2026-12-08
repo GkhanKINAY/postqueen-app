@@ -92,6 +92,9 @@ export class TumblrProvider extends SocialAbstract implements SocialProvider {
   name = 'Tumblr';
   isBetweenSteps = true;
   scopes = ['write', 'offline_access'];
+  // postAnalytics reads with the app API key, refreshing the short-lived user
+  // token for it would only rotate it
+  noRefreshBeforeCall = true;
   editor = 'normal' as const;
   dto = TumblrDto;
 

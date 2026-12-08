@@ -1711,9 +1711,9 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     token = '',
     page = 1,
   ): Promise<TweetV2[]> => {
-    // Each post comes with its metrics, so no lookup by ids follows: that
-    // second read was billed again for every post, and X refuses more than
-    // 100 ids in one lookup.
+    // Each post comes with its metrics, so no lookup by ids follows: it was a
+    // second request for posts just read (X bills a post once per UTC day,
+    // so it cost nothing more), and X refuses more than 100 ids in one.
     const tweets = await client.v2.userTimeline(id, {
       'tweet.fields': ['public_metrics'],
       'user.fields': [],

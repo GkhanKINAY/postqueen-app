@@ -493,14 +493,18 @@ export class PostsService {
     const getIntegrationData = forceRefresh
       ? null
       : await ioRedis.get(`integration:${orgId}:${post.id}:${date}`);
-    if (getIntegrationData) {
-      return this._integrationService.withPeriodTotals(
-        JSON.parse(getIntegrationData)
-      );
+    const cached = getIntegrationData ? JSON.parse(getIntegrationData) : null;
+    // Earlier versions cached an empty answer too, an outage's included:
+    // that is no answer, so the platform is asked again
+    if (Array.isArray(cached) && cached.length) {
+      return this._integrationService.withPeriodTotals(cached);
     }
 
+    // A provider that reads post statistics without the token never needs it
+    // refreshed first; a retry after a refused token still refreshes
     if (
-      this._refreshIntegrationService.isExpired(getIntegration) ||
+      (this._refreshIntegrationService.isExpired(getIntegration) &&
+        !integrationProvider.noRefreshBeforeCall) ||
       forceRefresh
     ) {
       const data = await this._refreshIntegrationService.refresh(

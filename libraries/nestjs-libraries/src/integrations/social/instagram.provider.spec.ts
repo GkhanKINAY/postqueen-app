@@ -421,6 +421,87 @@ describe('Instagram story metrics', () => {
       }
     });
 
+    it(`${name}: asks a reel for its watch time alone when the newer metrics are refused`, async () => {
+      const g = graph(
+        (id, metrics) =>
+          metrics.includes('saved')
+            ? [200, postData]
+            : metrics.includes('reels_skip_rate')
+              ? [400, { error: { message: '(#100) metric[4] must be one of...', code: 100 } }]
+              : [
+                  200,
+                  {
+                    data: [
+                      { name: 'ig_reels_avg_watch_time', total_value: { value: 8600 } },
+                      { name: 'ig_reels_video_view_total_time', total_value: { value: 120000 } },
+                    ],
+                  },
+                ],
+        'REELS'
+      );
+      try {
+        const series = await provider.postAnalytics!('ig', 'token', 'reel1', 7);
+        assert.deepEqual(g.asked, [
+          'reel1:media_product_type',
+          'reel1:views,reach,saved,likes,comments,shares',
+          'reel1:reposts,total_interactions,ig_reels_avg_watch_time,ig_reels_video_view_total_time,reels_skip_rate',
+          'reel1:ig_reels_avg_watch_time,ig_reels_video_view_total_time',
+        ]);
+        assert.deepEqual(
+          series.map((s) => [s.label, s.data[0].total]),
+          [
+            ['Views', '125'],
+            ['Likes', '5'],
+            ['Comments', '1'],
+            ['Average Watch Time', '9'],
+            ['Minutes Watched', '2'],
+          ]
+        );
+      } finally {
+        g.restore();
+      }
+    });
+
+    it(`${name}: asks the watch time once only, refused again or not`, async () => {
+      const g = graph(
+        (id, metrics) =>
+          metrics.includes('saved')
+            ? [200, postData]
+            : [400, { error: { message: '(#100) metric[0] must be one of...', code: 100 } }],
+        'REELS'
+      );
+      try {
+        const series = await provider.postAnalytics!('ig', 'token', 'reel1', 7);
+        assert.equal(g.asked.length, 4);
+        assert.deepEqual(
+          series.map((s) => s.label),
+          ['Views', 'Likes', 'Comments']
+        );
+      } finally {
+        g.restore();
+      }
+    });
+
+    it(`${name}: never asks again for a reel when the refusal is not about a metric`, async () => {
+      for (const error of [
+        { message: 'Error validating access token', code: 190 },
+        { message: 'Application request limit reached', code: 4 },
+        { message: 'Object with ID does not exist', code: 100, error_subcode: 33 },
+      ]) {
+        const g = graph(
+          (id, metrics) =>
+            metrics.includes('saved') ? [200, postData] : [400, { error }],
+          'REELS'
+        );
+        try {
+          await provider.postAnalytics!('ig', 'token', 'reel1', 7);
+          assert.equal(g.asked.length, 3, error.message);
+        } finally {
+          g.restore();
+        }
+      }
+    });
+
     it(`${name}: keeps a post's metrics when the newer ones are refused`, async () => {
       const g = graph(
         (id, metrics) =>

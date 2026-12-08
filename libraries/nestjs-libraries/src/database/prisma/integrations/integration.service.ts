@@ -1651,11 +1651,12 @@ export class IntegrationService implements OnModuleInit {
 
         // The same window one period earlier, for the comparison: only when
         // the provider can load it, for a range the app offers, and when
-        // there is something to compare. Otherwise no comparison.
+        // there is something to compare (a metric with a point; metrics that
+        // all came back empty are nothing). Otherwise no comparison.
         const previousAnalytics =
           integrationProvider.analyticsPreviousPeriod &&
           !integrationProvider.analyticsManualOnly &&
-          loadAnalytics?.length &&
+          loadAnalytics?.some((metric) => metric?.data?.length) &&
           (integrationProvider.analyticsIntervals || []).includes(days)
             ? await integrationProvider
                 .analytics(
@@ -1750,8 +1751,11 @@ export class IntegrationService implements OnModuleInit {
 
       const before = days ? this.periodTotal(comparable) : undefined;
       // The days compared, as the platform dated them (a provider's window
-      // can end a day early, and late days are left out above)
-      const compared = comparable?.data || [];
+      // can end a day early, and late days are left out above). A single
+      // point is a total for the whole window (Threads likes) carrying one
+      // date, so that window is the one worked out from today.
+      const compared =
+        comparable?.data?.length > 1 ? comparable.data : [];
 
       return {
         ...metric,

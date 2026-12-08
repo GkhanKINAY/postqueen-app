@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as nodeModule from 'node:module';
 import { tmpdir } from 'node:os';
 import { afterEach, before, beforeEach, describe, it } from 'node:test';
+import dayjs from 'dayjs';
 
 // As in create.post.spec.ts: tsx follows tsconfig's mapping of `file-type`
 // and `mime` to their declarations, so the code the service and the
@@ -281,6 +282,35 @@ describe(
       assert.deepEqual(reads, [7]);
     });
 
+    it('reads one period only when every metric came back without a point', async () => {
+      const analytics = providers.youtube.analytics;
+      providers.youtube.analytics = async (
+        _: string,
+        __: string,
+        days: number,
+        offset?: number
+      ) => {
+        reads.push(days);
+        offsets.push(offset);
+        return [
+          { label: 'Views', data: [] },
+          { label: 'Likes', data: [] },
+        ];
+      };
+      try {
+        const result = await service().checkAnalytics(
+          { id: 'org-j' },
+          'yt-1',
+          '30'
+        );
+        assert.deepEqual(reads, [30]);
+        assert.deepEqual(offsets, [undefined]);
+        assert.ok(result.every((metric: any) => !metric.previous));
+      } finally {
+        providers.youtube.analytics = analytics;
+      }
+    });
+
     it('keeps the current period when the earlier one fails', async () => {
       const analytics = providers.youtube.analytics;
       providers.youtube.analytics = async (
@@ -333,6 +363,25 @@ describe(
       assert.equal(count.total, '6');
       assert.equal(rate.total, '1.67');
       assert.equal(level.total, '100');
+    });
+
+    it('dates a single total of the earlier period by its window, not by its one point', () => {
+      // Threads sends likes as one total for the window, dated on its last day
+      const [likes] = service().withPeriodTotals(
+        [{ label: 'Likes', data: [point('12', '2026-12-08')] }],
+        [{ label: 'Likes', data: [point('9', '2026-11-30')] }],
+        7
+      );
+      assert.equal(likes.previous.total, '9');
+      assert.notEqual(likes.previous.from, likes.previous.to);
+      assert.equal(
+        likes.previous.from,
+        dayjs().subtract(14, 'day').format('YYYY-MM-DD')
+      );
+      assert.equal(
+        likes.previous.to,
+        dayjs().subtract(7, 'day').format('YYYY-MM-DD')
+      );
     });
 
     it('changes nothing when it runs again on its own answer', () => {

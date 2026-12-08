@@ -60,6 +60,11 @@ describe('Tumblr post statistics', () => {
     );
   });
 
+  it('asks for no token refresh before that read (posts.analytics.spec.ts)', () => {
+    // the user token lives about 42 minutes and the read never sends it
+    assert.equal(new TumblrProvider().noRefreshBeforeCall, true);
+  });
+
   it('keeps the notes count when the notes read fails', async () => {
     process.env.TUMBLR_CLIENT_ID = 'app-key';
     answer({ response: { posts: [{ id: '77', note_count: 14 }] } }, { meta: { status: 404 } }, 404);

@@ -38,6 +38,12 @@ const INSTAGRAM_EXTRA_METRICS: Record<string, string> = {
   STORY: 'follows,profile_visits,navigation',
   FEED: 'reposts,total_interactions,follows,profile_visits',
 };
+// Asked once more on their own when Meta refuses the set above: the
+// long-standing metrics of the media type, so a newer one Meta does not
+// accept for a media never takes them down with it.
+const INSTAGRAM_EXTRA_FALLBACK: Record<string, string> = {
+  REELS: 'ig_reels_avg_watch_time,ig_reels_video_view_total_time',
+};
 // The one metric of each media type that Instagram splits by action, asked
 // on its own since only that metric supports the breakdown. A reel has none.
 const INSTAGRAM_ACTION_SPLITS: Record<
@@ -1772,11 +1778,25 @@ export class InstagramProvider
             }&access_token=${accessToken}`
           )
         ).json();
-      // A request added for the newer metrics: never fails the base ones
-      const optional = async (metrics: string, breakdown = '') => {
+      // A request added for the newer metrics: never fails the base ones.
+      // When Meta refuses a metric in it (#100; a deleted media is #100
+      // subcode 33), it is asked once more with `fallback` when there is
+      // one. An accepted answer, or a token or rate limit error, never is.
+      const optional = async (
+        metrics: string,
+        breakdown = '',
+        fallback = ''
+      ): Promise<any[]> => {
         try {
-          const { data } = await insights(metrics, breakdown);
-          return Array.isArray(data) ? data : [];
+          const answer = await insights(metrics, breakdown);
+          if (
+            fallback &&
+            answer?.error?.code === 100 &&
+            answer.error.error_subcode !== 33
+          ) {
+            return optional(fallback, breakdown);
+          }
+          return Array.isArray(answer?.data) ? answer.data : [];
         } catch (err) {
           return [];
         }
@@ -1807,7 +1827,11 @@ export class InstagramProvider
 
       const split = INSTAGRAM_ACTION_SPLITS[kind];
       const [extra, splitData] = await Promise.all([
-        optional(INSTAGRAM_EXTRA_METRICS[kind]),
+        optional(
+          INSTAGRAM_EXTRA_METRICS[kind],
+          '',
+          INSTAGRAM_EXTRA_FALLBACK[kind]
+        ),
         split ? optional(split.metric, split.by) : Promise.resolve([]),
       ]);
 

@@ -121,12 +121,14 @@ describe('Post analytics answered within the hour', { skip: !canLoadService }, (
   const reader = (
     calls: string[],
     answer: () => Promise<any[]>,
-    expired = false
+    expired = false,
+    provider: Record<string, unknown> = {}
   ) =>
     new PostsService(
       { getPostById: async () => post({ id: 'post-2' }) },
       {
         getSocialIntegration: () => ({
+          ...provider,
           postAnalytics: async (...args: any[]) => {
             calls.push(`read ${args[2]} ${args[3]} ${args[4]?.id}`);
             return answer();
@@ -185,5 +187,43 @@ describe('Post analytics answered within the hour', { skip: !canLoadService }, (
       JSON.parse(await ioRedis.get('integration:org-c2:post-2:7')),
       result
     );
+  });
+
+  it('asks the platform again when the hour holds an empty answer', async () => {
+    // earlier versions cached [] for an outage too
+    await ioRedis.set('integration:org-c3:post-2:7', JSON.stringify([]));
+    const calls: string[] = [];
+    const result = await reader(calls, async () => views).checkPostAnalytics(
+      'org-c3',
+      'post-2',
+      7
+    );
+    assert.deepEqual(calls, ['read VIDEO1 7 ch-1']);
+    assert.deepEqual(result, [{ ...views[0], total: '40' }]);
+    assert.deepEqual(
+      JSON.parse(await ioRedis.get('integration:org-c3:post-2:7')),
+      result
+    );
+  });
+
+  it('never refreshes an expired token first for a provider that reads without it', async () => {
+    const calls: string[] = [];
+    const result = await reader(calls, async () => views, true, {
+      noRefreshBeforeCall: true,
+    }).checkPostAnalytics('org-c4', 'post-2', 7);
+    assert.deepEqual(calls, ['read VIDEO1 7 ch-1']);
+    assert.deepEqual(result, [{ ...views[0], total: '40' }]);
+
+    // every other provider still refreshes it first, and stops when it fails
+    const others: string[] = [];
+    assert.deepEqual(
+      await reader(others, async () => views, true).checkPostAnalytics(
+        'org-c5',
+        'post-2',
+        7
+      ),
+      []
+    );
+    assert.deepEqual(others, ['refresh']);
   });
 });
