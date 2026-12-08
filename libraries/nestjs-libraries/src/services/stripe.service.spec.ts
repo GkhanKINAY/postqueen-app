@@ -2181,6 +2181,303 @@ describe('a plan change', () => {
       fake(probe.subscriptionSchedules, { create: saved[0], update: saved[1] });
     }
   });
+
+  // The retention offer (half off for three months, monthly plans only) and
+  // a coupon that never ends, as Stripe lists them with the coupon expanded.
+  const retention = {
+    id: 'di_retention',
+    source: {
+      coupon: {
+        id: 'PQ_RETENTION_50',
+        duration: 'repeating',
+        duration_in_months: 3,
+      },
+    },
+  };
+  const forever = {
+    id: 'di_forever',
+    source: { coupon: { id: 'FRIENDS', duration: 'forever' } },
+  };
+  const subscribeTo = (billing: string, period: 'MONTHLY' | 'YEARLY') =>
+    service().subscribe(
+      'unique',
+      'org1',
+      'user1',
+      { billing, period } as any,
+      false,
+    );
+  // Schedules faked for the downgrades at renewal below.
+  const withSchedules = async (
+    update: (id: string, body: any) => unknown,
+    run: () => Promise<void>,
+  ) => {
+    const methods = Object.getPrototypeOf(probe.subscriptionSchedules);
+    const saved = [methods.create, methods.update];
+    fake(probe.subscriptionSchedules, {
+      create: record('subscriptionSchedules.create', () => ({
+        id: 'sub_sched_new',
+        phases: [{ start_date: 100 }],
+        current_phase: { start_date: 100 },
+      })),
+      update: record('subscriptionSchedules.update', update),
+    });
+    try {
+      await run();
+    } finally {
+      fake(probe.subscriptionSchedules, { create: saved[0], update: saved[1] });
+    }
+  };
+
+  it('shows no price when the preview fails, not $0', async (t) => {
+    t.mock.method(Logger, 'error', () => undefined);
+    subs = [on('GROWTH', 'MONTHLY')];
+    const saved = Object.getPrototypeOf(probe.invoices).createPreview;
+    fake(probe.invoices, {
+      createPreview: async () => {
+        throw new Error('customer_tax_location_invalid');
+      },
+    });
+    try {
+      assert.deepEqual(await preview('PRO', 'MONTHLY'), { price: null });
+    } finally {
+      fake(probe.invoices, { createPreview: saved });
+    }
+  });
+
+  it('previews a switch to yearly without a monthly-only discount', async () => {
+    const previewed = () => called('invoices.createPreview').at(-1)![0] as any;
+
+    subs = [
+      on('GROWTH', 'MONTHLY', { discounts: [retention, forever] as any }),
+    ];
+    await preview('PRO', 'YEARLY');
+    assert.deepEqual(previewed().discounts, [{ discount: 'di_forever' }]);
+
+    subs = [on('GROWTH', 'MONTHLY', { discounts: [retention] as any })];
+    await preview('GROWTH', 'YEARLY');
+    assert.equal(previewed().discounts, '');
+
+    // A monthly upgrade keeps it, and so does one with nothing to drop.
+    await preview('PRO', 'MONTHLY');
+    assert.equal('discounts' in previewed(), false);
+    subs = [on('GROWTH', 'MONTHLY', { discounts: [forever] as any })];
+    await preview('PRO', 'YEARLY');
+    assert.equal('discounts' in previewed(), false);
+  });
+
+  it('ends a monthly-only discount before a switch to yearly is charged, and keeps it on a monthly change', async () => {
+    localPlan = { subscriptionTier: 'GROWTH' };
+    const tax = { automatic_tax: { enabled: true } as any };
+
+    subs = [
+      on('GROWTH', 'MONTHLY', {
+        discounts: [retention, forever] as any,
+        ...tax,
+      }),
+    ];
+    await subscribeTo('GROWTH', 'YEARLY');
+    const drop = updates().findIndex((b) => 'discounts' in b);
+    const change = updates().findIndex((b) => b.items);
+    assert.ok(drop >= 0 && drop < change);
+    assert.deepEqual(updates()[drop], {
+      discounts: [{ discount: 'di_forever' }],
+    });
+
+    // In a trial too: the year is billed when it ends.
+    calls = [];
+    subs = [
+      on('GROWTH', 'MONTHLY', {
+        status: 'trialing',
+        discounts: [retention] as any,
+        ...tax,
+      }),
+    ];
+    await subscribeTo('PRO', 'YEARLY');
+    assert.deepEqual(
+      updates().find((b) => 'discounts' in b),
+      { discounts: '' },
+    );
+
+    calls = [];
+    subs = [on('GROWTH', 'MONTHLY', { discounts: [retention] as any, ...tax })];
+    await upgrade();
+    assert.ok(updates().some((b) => b.items));
+    assert.equal(updates().filter((b) => 'discounts' in b).length, 0);
+  });
+
+  it('starts a yearly price at renewal without a monthly-only discount', async () => {
+    localPlan = { subscriptionTier: 'GROWTH' };
+    const phases = () =>
+      (called('subscriptionSchedules.update').at(-1) as any[])[1].phases;
+    await withSchedules(
+      () => ({}),
+      async () => {
+        subs = [on('GROWTH', 'MONTHLY', { discounts: [retention] as any })];
+        await subscribeTo('CREATOR', 'YEARLY');
+        // The month already running keeps it; the year does not.
+        assert.deepEqual(phases()[0].discounts, [{ discount: 'di_retention' }]);
+        assert.equal(phases()[1].discounts, '');
+
+        subs = [on('GROWTH', 'MONTHLY', { discounts: [retention] as any })];
+        await subscribeTo('CREATOR', 'MONTHLY');
+        assert.deepEqual(phases()[1].discounts, [{ discount: 'di_retention' }]);
+      },
+    );
+  });
+
+  it('leaves a cancellation in place when the upgrade asked for is declined', async () => {
+    subs = [
+      on('GROWTH', 'MONTHLY', {
+        cancel_at_period_end: true,
+        automatic_tax: { enabled: true } as any,
+      }),
+    ];
+    localPlan = { subscriptionTier: 'GROWTH' };
+    const saved = Object.getPrototypeOf(probe.subscriptions).update;
+    fake(probe.subscriptions, {
+      update: record('subscriptions.update', (id, body) =>
+        body.items
+          ? {
+              id,
+              pending_update: { expires_at: 1 },
+              latest_invoice: {
+                hosted_invoice_url: 'https://invoice.stripe.test/in_up',
+              },
+            }
+          : subs.find((s) => s.id === id),
+      ),
+    });
+    try {
+      assert.deepEqual(await upgrade(), {
+        portal: 'https://invoice.stripe.test/in_up',
+      });
+      assert.ok(updates().every((b) => !('cancel_at_period_end' in b)));
+    } finally {
+      fake(probe.subscriptions, { update: saved });
+    }
+  });
+
+  it('lifts a cancellation with a change that goes through', async () => {
+    localPlan = { subscriptionTier: 'GROWTH' };
+    const cancelled = {
+      cancel_at_period_end: true,
+      automatic_tax: { enabled: true } as any,
+    };
+
+    // A paid upgrade: after it, with the bookkeeping.
+    subs = [on('GROWTH', 'MONTHLY', cancelled)];
+    await upgrade();
+    const change = updates().findIndex((b) => b.items);
+    assert.ok(
+      updates()
+        .slice(0, change)
+        .every((b) => !('cancel_at_period_end' in b)),
+    );
+    const after = updates().slice(change + 1);
+    assert.equal(after.length, 1);
+    assert.equal(after[0].cancel_at_period_end, false);
+    assert.ok(after[0].metadata);
+
+    // In a trial: with the change itself.
+    calls = [];
+    subs = [on('GROWTH', 'MONTHLY', { ...cancelled, status: 'trialing' })];
+    await upgrade();
+    assert.equal(updates().find((b) => b.items).cancel_at_period_end, false);
+  });
+
+  it('sets a cancellation again when the downgrade it was lifted for fails', async (t) => {
+    t.mock.method(Logger, 'error', () => undefined);
+    subs = [on('GROWTH', 'MONTHLY', { cancel_at_period_end: true })];
+    localPlan = { subscriptionTier: 'GROWTH' };
+    const portal = Object.getPrototypeOf(probe.billingPortal.sessions).create;
+    fake(probe.billingPortal.sessions, {
+      create: async () => ({ url: 'https://billing.stripe.test/portal' }),
+    });
+    try {
+      await withSchedules(
+        () => {
+          throw new Error('schedule refused');
+        },
+        async () => {
+          assert.deepEqual(await subscribeTo('CREATOR', 'MONTHLY'), {
+            portal: 'https://billing.stripe.test/portal',
+          });
+        },
+      );
+      assert.deepEqual(
+        calls
+          .map(({ method, args }) =>
+            method === 'subscriptions.update'
+              ? `update cancel_at_period_end=${(args[1] as any).cancel_at_period_end}`
+              : method,
+          )
+          .filter(
+            (step) =>
+              step.startsWith('update') ||
+              step.startsWith('subscriptionSchedules'),
+          ),
+        [
+          'update cancel_at_period_end=false',
+          'subscriptionSchedules.create',
+          'subscriptionSchedules.update',
+          'subscriptionSchedules.release',
+          'update cancel_at_period_end=true',
+        ],
+      );
+      assert.deepEqual(called('subscriptionSchedules.release'), [
+        ['sub_sched_new'],
+      ]);
+    } finally {
+      fake(probe.billingPortal.sessions, { create: portal });
+    }
+  });
+
+  it('writes only the fields meant for it into a subscription, and its own keys over them', async () => {
+    // A hand-made body: the server's keys, which the webhooks act on.
+    const body = {
+      billing: 'GROWTH',
+      period: 'YEARLY',
+      utm: 'newsletter',
+      service: 'someone-else',
+      organizationId: 'org_other',
+      late_payment_invoice: 'in_forged',
+      userId: 'user_other',
+    };
+    const expectOurs = (metadata: Record<string, unknown>) => {
+      assert.equal(metadata.service, 'postqueen');
+      assert.equal(metadata.userId, 'user1');
+      assert.equal(metadata.utm, 'newsletter');
+      assert.equal(metadata.billing, 'GROWTH');
+      assert.equal('late_payment_invoice' in metadata, false);
+    };
+
+    // A plan change.
+    subs = [on('GROWTH', 'MONTHLY')];
+    localPlan = { subscriptionTier: 'GROWTH' };
+    await service().subscribe('unique', 'org1', 'user1', body as any, false);
+    const written = updates().find((b) => b.metadata?.uniqueId).metadata;
+    expectOurs(written);
+    assert.equal('organizationId' in written, false);
+
+    // A first checkout.
+    calls = [];
+    subs = [];
+    localPlan = null;
+    const checkout = Object.getPrototypeOf(probe.checkout.sessions).create;
+    fake(probe.checkout.sessions, {
+      create: record('checkout.sessions.create', () => ({
+        url: 'https://checkout.stripe.test/c',
+      })),
+    });
+    try {
+      await service().subscribe('unique', 'org1', 'user1', body as any, false);
+    } finally {
+      fake(probe.checkout.sessions, { create: checkout });
+    }
+    const [session] = called('checkout.sessions.create')[0] as any[];
+    expectOurs(session.subscription_data.metadata);
+    assert.equal(session.subscription_data.metadata.organizationId, 'org1');
+  });
 });
 
 describe('the sales card for a paid invoice', () => {
@@ -3365,6 +3662,22 @@ describe('ending a trial early', () => {
     assert.equal(called('invoices.retrieve').length, 0);
   });
 
+  it('leaves a past-due renewal of a subscription made for a late payment alone', async () => {
+    // Its only invoice of its own is $0: the late one paid for it.
+    subs = [
+      sub('sub_late', 100, {
+        status: 'past_due',
+        latest_invoice: 'in_1' as any,
+        metadata: { uniqueId: 'u-sub_late', late_payment_invoice: 'in_late' },
+      }),
+    ];
+    latest = invoice('open', { status: 'requires_payment_method' });
+    const result = await service().finishTrial(org);
+
+    assert.deepEqual(result, { ended: false });
+    assert.equal(called('invoices.retrieve').length, 0);
+  });
+
   it('has nothing to end for an organization with no Stripe customer', async () => {
     const result = await service().finishTrial({ paymentId: null } as any);
 
@@ -3565,5 +3878,171 @@ describe('the ads pixel conversion', () => {
         subscription({ service: 'postqueen' }),
       ),
     );
+  });
+});
+
+describe('a subscription made for a renewal paid late', () => {
+  // `resubscribeOnLatePayment` stamps it with the invoice it was made for,
+  // and its only invoice of its own is the $0 one that started it.
+  const restored = (status: Stripe.Subscription.Status) =>
+    sub('sub_late', 100, {
+      status,
+      metadata: { uniqueId: 'u-sub_late', late_payment_invoice: 'in_late' },
+    });
+  const withEndTrial = () =>
+    new StripeService(
+      subscriptionService as any,
+      {
+        ...organizationService,
+        endTrial: record('endTrial', () => ({})),
+      } as any,
+      { getUserById: async () => ({ email: 'a@b.co' }) } as any,
+      {} as any,
+      { inAppNotification: async () => ({}) } as any,
+      { announce: async () => false } as any,
+    );
+  beforeEach(() => {
+    subscriptionInvoices = [{ id: 'in_zero', total: 0, status: 'paid' }];
+  });
+
+  it('keeps its plan through the retries when its first renewal fails', async () => {
+    subs = [restored('past_due')];
+    await withEndTrial().updateSubscription(
+      updated('sub_late', { status: 'active' }),
+    );
+
+    assert.equal(called('deleteSubscription').length, 0);
+    assert.equal(called('endTrial').length, 0);
+    assert.equal(called('createOrUpdateSubscription').length, 1);
+  });
+
+  it('still locks a trial whose first charge failed', async () => {
+    subs = [sub('sub_trial', 100, { status: 'past_due' })];
+    const result = await withEndTrial().updateSubscription(
+      updated('sub_trial', { status: 'trialing' }),
+    );
+
+    assert.equal(
+      (result as any).reason,
+      'first payment after the trial failed',
+    );
+    assert.equal(called('deleteSubscription').length, 1);
+  });
+
+  it('tells the customer a renewal failed, not that PostQueen is paused', async () => {
+    const said: string[] = [];
+    const notifying = new StripeService(
+      subscriptionService as any,
+      organizationService as any,
+      { getUserById: async () => ({ email: 'a@b.co' }) } as any,
+      {} as any,
+      {
+        inAppNotification: async (_org: string, subject: string) => {
+          said.push(subject);
+        },
+      } as any,
+      { announce: async () => false } as any,
+    );
+    const failed = (metadata: Record<string, string>) =>
+      notifying.paymentFailed({
+        data: {
+          object: {
+            customer: 'cus_1',
+            parent: {
+              subscription_details: { subscription: 'sub_late', metadata },
+            },
+          },
+        },
+      } as unknown as Stripe.InvoicePaymentFailedEvent);
+
+    await failed({ late_payment_invoice: 'in_late' });
+    await failed({});
+    assert.deepEqual(said, [
+      'We couldn’t charge your card',
+      'PostQueen is paused until your first payment goes through',
+    ]);
+  });
+});
+
+describe('a founding fee paid on the invoice page', () => {
+  // The used codes, in memory, behind the real SubscriptionService: the fee
+  // was deferred to the end of the trial (`lifetime-setup:`).
+  let used: { code: string; orgId: string }[];
+  let subscriptions: SubscriptionServiceType;
+  const founding = () =>
+    new StripeService(
+      subscriptions as any,
+      organizationService as any,
+      { getUserById: async () => ({ email: 'a@b.co' }) } as any,
+      {} as any,
+      { inAppNotification: async () => ({}) } as any,
+      { announce: async () => false } as any,
+    );
+  beforeEach(() => {
+    used = [{ code: 'lifetime-setup:cs_1', orgId: 'org1' }];
+    subscriptions = new SubscriptionService(
+      {
+        getCode: async (code: string) =>
+          used.find((row) => row.code === code) || null,
+        getCodesByOrgId: async (orgId: string) =>
+          used.filter((row) => row.orgId === orgId),
+        createUsedCode: record('createUsedCode', (orgId, code) => {
+          used.push({ code, orgId });
+        }),
+      } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+  });
+  // As `chargeOnceWithTax` opens it; no subscription.
+  const invoice = (
+    extra: Record<string, unknown> = {},
+    metadata: Record<string, string> = {},
+  ) => ({
+    id: 'in_founding',
+    customer: 'cus_1',
+    status: 'paid',
+    metadata: {
+      service: 'postqueen',
+      organizationId: 'org1',
+      lifetime_charge: '1',
+      ...metadata,
+    },
+    ...extra,
+  });
+  const paid = (body: Record<string, unknown>) =>
+    founding().paymentSucceeded({
+      data: { object: body },
+    } as unknown as Stripe.InvoicePaymentSucceededEvent);
+
+  it('counts the fee as paid, once, so it is not charged again', async () => {
+    assert.equal(await subscriptions.isFoundingFeeUnpaid('org1'), true);
+
+    assert.deepEqual(await paid(invoice()), { ok: true });
+    await paid(invoice());
+
+    assert.equal(await subscriptions.isFoundingFeeUnpaid('org1'), false);
+    assert.deepEqual(called('createUsedCode'), [
+      ['org1', 'lifetime-charge:in_founding'],
+    ]);
+  });
+
+  it('records the retention offer as taken when its half is paid there', async () => {
+    await paid(invoice({}, { lifetime_retention: '1' }));
+
+    assert.deepEqual(called('createUsedCode'), [
+      ['org1', 'lifetime-charge:in_founding'],
+      ['org1', 'lifetime-retention:in_founding'],
+    ]);
+  });
+
+  it('records nothing for an invoice not paid, not a founding fee, or not ours', async () => {
+    await paid(invoice({ status: 'open' }));
+    await paid(invoice({}, { lifetime_charge: '' }));
+    await paid(invoice({}, { service: 'redsim' }));
+
+    assert.equal(called('createUsedCode').length, 0);
+    assert.equal(await subscriptions.isFoundingFeeUnpaid('org1'), true);
   });
 });

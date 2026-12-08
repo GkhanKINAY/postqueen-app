@@ -584,11 +584,17 @@ export class BillingController {
       throw new Error('Unauthorized');
     }
 
-    await this._subscriptionService.addSubscription(
+    // Nothing is written over a founding membership or a plan a provider
+    // bills (see `addSubscription`): said, rather than answered as granted.
+    const granted = await this._subscriptionService.addSubscription(
       org.id,
-      user.id,
-      body.subscription,
-      this._paymentService.getDefaultProviderName('web')
+      body.subscription
     );
+    if (!granted || !('organizationId' in granted)) {
+      throw new HttpException(
+        'The plan was not granted. An organization with a founding membership or a plan a payment provider bills keeps it; any other reason is in the server log.',
+        HttpStatus.CONFLICT
+      );
+    }
   }
 }
