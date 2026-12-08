@@ -303,6 +303,7 @@
       "node-forge@1": "^1.4.3",
       "cross-spawn@7": "^7.1.2",
       "cross-spawn@6": "^6.0.8",
+      "terser@5": "^5.51.3",
       "@hono/node-server@1": "^1.19.18",
       "effect@3": "^3.22.1",
       "@modelcontextprotocol/core@2": "2.3.1",

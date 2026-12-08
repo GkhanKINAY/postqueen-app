@@ -58,6 +58,10 @@
 # also closed the older GHSA-86w9 entry), hono (4.13.22), @hono/node-server
 # (1.19.19), follow-redirects (1.16.3), qs (6.17.1) and effect (3.22.5). The
 # five below dated 2026-11-25 need a major the holder has not taken.
+# 2026-12-08 (upstream sync): ten advisories published since. ws (8.23.1),
+# dompurify (3.5.1), cross-spawn 6 and 7 (6.0.10, 7.1.2) and terser (5.51.4)
+# moved within their majors; the three below dated 2026-12-08 need a major
+# the holder has not taken.
 # @ag-ui/mastra 1.1 -> @ai-sdk/ui-utils 1.2 pins provider-utils 2; there is no
 # 2.x fix, and ui-utils does not use the affected response handlers.
 @ai-sdk/provider-utils GHSA-866g-f22w-33x8
@@ -87,6 +91,12 @@ file-type GHSA-5v7r-6r5c-r473
 # runtime dependency of gaxios 7 that is never loaded. The fix is 14.0.2. None
 # of them walks a path that comes from a request.
 glob GHSA-3g3m-2fjr-6pw4
+# 2026-12-08: the same glob 10 and 13 copies, and glob 7 under react-native's
+# dev tooling (rimraf 3, babel-plugin-istanbul), which the wallet adapters
+# bring in as a peer and nothing runs; both fixes are in 14.0.6. They concern
+# `ignore` patterns, which only those tools' own config passes.
+glob GHSA-c6wh-w8c3-cv3g
+glob GHSA-qxr8-q827-836c
 # 2026-11-25: @copilotkit/runtime and type-graphql hold graphql-scalars 1; the
 # fix is 2.0.1. CopilotKit uses GraphQLJSON and GraphQLJSONObject, type-graphql
 # GraphQLTimestamp and GraphQLDateTimeISO; nothing wires the PhoneNumber scalar.
@@ -112,6 +122,10 @@ katex GHSA-238p-pmpm-9mq7
 # and editorconfig; the fix is 11.0.1. Their patterns come from tool config,
 # never from a request.
 minimatch GHSA-g3hv-75wg-m249
+# 2026-12-08: the same minimatch 9 and 10 copies; the fix is 11.0.8. The
+# advisory is in minimatch.escape(), which our code never calls; the tools
+# that hold these copies match patterns from their own config.
+minimatch GHSA-c859-jr93-m5j4
 # polotno's editor holds quill 2.0.3, the latest; the issue is in Quill's HTML
 # export of the user's own design.
 quill GHSA-v3m3-f69x-jf25
