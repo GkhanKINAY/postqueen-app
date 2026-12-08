@@ -4323,3 +4323,91 @@ describe('an upgrade paid after the plan change returned', () => {
     assert.equal(called('subscriptions.update').length, 0);
   });
 });
+
+describe('the reminder before a trial ends', () => {
+  let said: { subject: string; message: string; email: any }[];
+  const reminding = () =>
+    new StripeService(
+      subscriptionService as any,
+      organizationService as any,
+      { getUserById: async () => ({ email: 'a@b.co' }) } as any,
+      {} as any,
+      {
+        inAppNotification: async (
+          _org: string,
+          subject: string,
+          message: string,
+          _email: boolean,
+          _digest: boolean,
+          _type: string,
+          _link: string,
+          email: unknown,
+        ) => {
+          said.push({ subject, message, email });
+        },
+      } as any,
+      { announce: async () => false } as any,
+    );
+  const willEnd = (extra: Record<string, unknown> = {}) =>
+    ({
+      data: {
+        object: {
+          id: 'sub_trial',
+          customer: orgCustomer,
+          status: 'trialing',
+          trial_end: Date.UTC(2030, 0, 16, 12) / 1000,
+          cancel_at_period_end: false,
+          cancel_at: null,
+          metadata: {},
+          items: {
+            data: [{ price: { ...proPrice, unit_amount: 4900 }, quantity: 1 }],
+          },
+          ...extra,
+        },
+      },
+    }) as unknown as Stripe.CustomerSubscriptionTrialWillEndEvent;
+  beforeEach(() => {
+    said = [];
+  });
+
+  it('says when it ends, what the first charge is and how to stop', async (t) => {
+    t.mock.method(Object.getPrototypeOf(probe.invoices), 'createPreview', async () => ({
+      amount_due: 5880,
+    }));
+    await reminding().trialWillEnd(willEnd());
+
+    assert.equal(said.length, 1);
+    assert.equal(said[0].subject, 'Your PostQueen trial ends on January 16');
+    assert.match(said[0].message, /January 16, 2030 \(UTC\)/);
+    assert.match(said[0].message, /Pro plan starts and we charge \$58\.80/);
+    assert.match(said[0].message, /cancel from Billing before then/);
+    assert.deepEqual(said[0].email.blocks[0].rows, [
+      ['Plan', 'Pro, billed monthly'],
+      ['Trial ends', 'January 16, 2030 (UTC)'],
+      ['First charge', '$58.80'],
+    ]);
+  });
+
+  it('names the plan’s own price when Stripe gives no preview', async (t) => {
+    t.mock.method(Object.getPrototypeOf(probe.invoices), 'createPreview', async () => {
+      throw new Error('no tax location');
+    });
+    await reminding().trialWillEnd(willEnd());
+
+    assert.match(said[0].message, /we charge \$49 plus any tax/);
+  });
+
+  it('says nothing for a trial that was cancelled or is ending now', async (t) => {
+    t.mock.method(Object.getPrototypeOf(probe.invoices), 'createPreview', async () => ({
+      amount_due: 4900,
+    }));
+    await reminding().trialWillEnd(willEnd({ cancel_at_period_end: true }));
+    await reminding().trialWillEnd(willEnd({ cancel_at: Date.UTC(2030, 0, 16) / 1000 }));
+    await reminding().trialWillEnd(willEnd({ status: 'active' }));
+    // Finish trial now: Stripe sends this event for a trial ended at once.
+    await reminding().trialWillEnd(
+      willEnd({ trial_end: Math.floor(Date.now() / 1000) }),
+    );
+    assert.equal(said.length, 0);
+  });
+});
