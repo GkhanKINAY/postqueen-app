@@ -15,6 +15,7 @@ import {
   CreditPackId,
   CURRENT_CREDIT_PRICING,
   creditPricingOf,
+  oneTariffFrom,
   LIFETIME_GRANT_TIER,
   LIFETIME_PRICE,
   LIFETIME_RETENTION_PRICE,
@@ -784,9 +785,10 @@ export class StripeService extends PaymentProviderAbstract {
    *
    * A subscription stamped with `MONTHLY_CREDITS` gets them monthly. One sold
    * before the stamp keeps its year up front, including after a switch to
-   * yearly or an upgrade, unless `YEARLY_MONTHLY_CREDITS_FROM` (an ISO date)
-   * is set: then from its first year that starts on or after it. Production
-   * leaves it unset, so those never switch.
+   * yearly or an upgrade, until its first year that starts on or after
+   * `oneTariffFrom`, when everyone moves to the tariff new customers are on.
+   * A year already granted whole is never taken back. An earlier
+   * `YEARLY_MONTHLY_CREDITS_FROM` (an ISO date) brings that forward.
    */
   private creditMonth(subscription: Stripe.Subscription) {
     const item = subscription.items?.data?.[0];
@@ -801,7 +803,8 @@ export class StripeService extends PaymentProviderAbstract {
     const from = process.env.YEARLY_MONTHLY_CREDITS_FROM;
     if (
       subscription.metadata?.credits_schedule !== MONTHLY_CREDITS &&
-      !(from && start >= new Date(from))
+      !(from && start >= new Date(from)) &&
+      start < oneTariffFrom()
     ) {
       return undefined;
     }

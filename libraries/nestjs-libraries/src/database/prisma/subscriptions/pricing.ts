@@ -548,10 +548,11 @@ export const CREDIT_PLAN_GRACE_DAYS = 3;
  * Which price list an organization's credits follow. Every amount below has
  * one value per list:
  * - `legacy`: what was sold before 2026-10-23. A subscription that existed
- *   then keeps its credits and its per-action prices (owner, 2026-10-23: no
- *   change for existing customers until they are told).
- * - `v2`: new subscriptions from then on, and anyone without a plan looking
- *   at what one would give.
+ *   then keeps its credits and its per-action prices until `oneTariffFrom`
+ *   (owner, 2026-10-23: no change for existing customers until they are
+ *   told).
+ * - `v2`: new subscriptions from then on, anyone without a plan looking at
+ *   what one would give, and every subscription from `oneTariffFrom`.
  *
  * The list is stored on the subscription (`Subscription.creditPricing`) and
  * fixed when it is created; see `creditPricingOf`.
@@ -563,14 +564,31 @@ export type CreditPricing = (typeof CREDIT_PRICINGS)[number];
 export const CURRENT_CREDIT_PRICING: CreditPricing = 'v2';
 
 /**
+ * When every subscription moves to today's list, whatever it was sold on:
+ * one tariff for everyone (owner, 2026-12-08). The customers still on
+ * `legacy` are told by email 30 days ahead, as the Terms require for a change
+ * that matters (§21). It needs no deploy on the day: from that moment
+ * `creditPricingOf` answers today's list for everyone, and a yearly plan's
+ * credits come a month at a time from its first year that starts on or after
+ * it (see `creditMonth` in the Stripe service).
+ *
+ * `ONE_TARIFF_FROM` (an ISO date) moves it, should that email go out late.
+ * Specs that test what `legacy` does pin it the same way. Once it has passed,
+ * nothing reads `legacy` any more and the list goes in a cleanup.
+ */
+export const oneTariffFrom = () =>
+  new Date(process.env.ONE_TARIFF_FROM || '2027-01-15T00:00:00Z');
+
+/**
  * An organization's list, from its subscription row. No row (no plan) is
- * today's list; a row with a value this code does not know reads as legacy,
- * the one that never charges more.
+ * today's list, and so is every row from `oneTariffFrom`. Before it, a row
+ * with a value this code does not know reads as legacy, the one that never
+ * charges more.
  */
 export const creditPricingOf = (
   subscription?: { creditPricing?: string | null } | null
 ): CreditPricing =>
-  !subscription
+  !subscription || Date.now() >= oneTariffFrom().getTime()
     ? CURRENT_CREDIT_PRICING
     : (CREDIT_PRICINGS as readonly string[]).includes(
         subscription.creditPricing || ''
