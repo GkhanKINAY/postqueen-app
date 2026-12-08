@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import * as nodeModule from 'node:module';
 import { before, beforeEach, describe, it } from 'node:test';
+import { createHash } from 'node:crypto';
 import { HttpException } from '@nestjs/common';
 
 // Same loader hook as media.upload.status.spec.ts, for the upload code the
@@ -41,6 +42,9 @@ before(async () => {
     };
     redis.get = async (key: string) => store.get(key) ?? null;
     redis.del = async (key: string) => (store.delete(key) ? 1 : 0);
+    // The one script the service runs: delete the key if it still holds ARGV[1].
+    redis.eval = async (_script: string, _keys: number, key: string, value: string) =>
+      store.get(key) === value && store.delete(key) ? 1 : 0;
   }
 });
 
@@ -53,11 +57,17 @@ const body = { type: 'seedance', output: 'vertical', customParams: {} };
 let started: string[];
 let jobs: Map<string, { status: string; result: () => Promise<unknown> }>;
 let saved: unknown[][];
+let balanceShort: boolean;
+let runnerDown: boolean;
 const service = () => {
   const instance = Object.create(MediaService.prototype);
   instance._creditsService = {
     creditPricing: async () => 'v2',
-    assertAvailable: async () => undefined,
+    assertAvailable: async () => {
+      if (balanceShort) {
+        throw new HttpException('Not enough credits', 402);
+      }
+    },
     withCredits: async (_org: string, _spend: unknown, work: () => unknown) =>
       work(),
     refund: async () => true,
@@ -72,6 +82,9 @@ const service = () => {
     }),
   };
   const handle = (jobId: string) => {
+    if (runnerDown) {
+      throw Object.assign(new Error('14 UNAVAILABLE'), { name: 'ServiceError' });
+    }
     const job = jobs.get(jobId);
     if (!job) {
       const err = new Error(`workflow ${jobId} not found`);
@@ -126,7 +139,10 @@ beforeEach(() => {
   started = [];
   jobs = new Map();
   saved = [];
+  balanceShort = false;
+  runnerDown = false;
 });
+
 
 describe('Video jobs and the Idempotency-Key', { skip: !canLoadService }, () => {
   it('starts a new job for every request that sends no key', async () => {
@@ -153,6 +169,55 @@ describe('Video jobs and the Idempotency-Key', { skip: !canLoadService }, () => 
     await service().startGenerateVideo(org, body, 'run-2');
     await service().startGenerateVideo({ id: 'org-2' }, body, 'run-1');
     assert.equal(started.length, 3);
+  });
+
+  // The retry a proxy cut off is the case this is for: the balance went on
+  // the job it is asking about.
+  it('answers a retry with its job even when the balance is spent', async () => {
+    const { jobId } = await service().startGenerateVideo(org, body, 'run-1');
+    balanceShort = true;
+    assert.deepEqual(await service().startGenerateVideo(org, body, 'run-1'), {
+      jobId,
+    });
+    await assert.rejects(
+      service().startGenerateVideo(org, body, 'run-2'),
+      (err: any) => err.getStatus() === 402
+    );
+    assert.deepEqual(started, [jobId]);
+  });
+
+  it('starts nothing while the runner cannot say how the key\'s job is doing', async () => {
+    await service().startGenerateVideo(org, body, 'run-1');
+    runnerDown = true;
+    await assert.rejects(
+      service().startGenerateVideo(org, body, 'run-1'),
+      (err: any) => err.getStatus() === 503
+    );
+    assert.equal(started.length, 1);
+  });
+
+  it('waits a minute for the job of a fresh claim, then lets the claim go', async () => {
+    const slot = `videoIdempotency:org-1:${createHash('sha256')
+      .update('run-1')
+      .digest('hex')}`;
+    store.set(slot, `video_org-1_starting ${Date.now() - 5000}`);
+    assert.deepEqual(await service().startGenerateVideo(org, body, 'run-1'), {
+      jobId: 'video_org-1_starting',
+    });
+    assert.deepEqual(started, []);
+    store.set(slot, `video_org-1_never ${Date.now() - 2 * 60 * 1000}`);
+    const { jobId } = await service().startGenerateVideo(org, body, 'run-1');
+    assert.deepEqual(started, [jobId]);
+    assert.match(store.get(slot)!, new RegExp(`^${jobId} `));
+  });
+
+  it('frees a key only while it still holds the claim it read', async () => {
+    const instance = service();
+    store.set('slot', 'video_org-1_new 1');
+    assert.equal(await instance.releaseVideoSlot('slot', 'video_org-1_old 1'), 0);
+    assert.equal(store.get('slot'), 'video_org-1_new 1');
+    assert.equal(await instance.releaseVideoSlot('slot', 'video_org-1_new 1'), 1);
+    assert.equal(store.size, 0);
   });
 
   it('makes the video again for a key whose job failed', async () => {
