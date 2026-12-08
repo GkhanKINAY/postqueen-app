@@ -17,6 +17,12 @@ export class UpdateOAuthAppDto {
 
   @IsString()
   @IsOptional()
-  @IsUrl({ require_tld: false })
+  // The consent screen sends the browser here, so only a web address: a
+  // javascript: or data: URL would run on our origin
+  @IsUrl({
+    require_tld: false,
+    require_protocol: true,
+    protocols: ['http', 'https'],
+  })
   redirectUrl?: string;
 }

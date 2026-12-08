@@ -8,6 +8,7 @@ import { Spinner } from '@gitroom/react/ui/spinner';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { Skeleton } from '@gitroom/react/ui/skeleton';
 import useSWR from 'swr';
+import { consentRedirect } from './consent.redirect';
 
 // The signed-in person and their active workspace: the grant goes to it
 const useConsentUser = () => {
@@ -117,8 +118,9 @@ export default function OAuthAuthorizePage() {
           })
         ).json();
 
-        if (result.redirect) {
-          window.location.href = result.redirect;
+        const redirect = consentRedirect(result.redirect);
+        if (redirect) {
+          window.location.href = redirect;
         } else {
           setError(result.message || 'Failed to process authorization');
           setSubmitting(false);

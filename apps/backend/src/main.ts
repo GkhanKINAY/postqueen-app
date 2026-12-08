@@ -23,6 +23,7 @@ import { HttpExceptionFilter } from '@gitroom/nestjs-libraries/services/exceptio
 import { ConfigurationChecker } from '@gitroom/helpers/configuration/configuration.checker';
 import { startMcp } from '@gitroom/nestjs-libraries/chat/start.mcp';
 import { areCookiesSecured } from '@gitroom/helpers/utils/cookies.secured';
+import { copilotJsonOnly } from '@gitroom/backend/api/routes/copilot.controller';
 
 async function start() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -80,6 +81,8 @@ async function start() {
       transform: true,
     })
   );
+
+  app.use('/copilot/{*splat}', copilotJsonOnly);
 
   app.use(['/copilot/{*splat}', '/posts'], (req: any, res: any, next: any) => {
     json({ limit: '50mb' })(req, res, next);

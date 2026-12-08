@@ -69,14 +69,22 @@ export class NoAuthIntegrationsController {
     const integrationProvider =
       this._integrationManager.getSocialIntegration(integration);
 
+    // Every connect starts from an auth URL, which stored a code verifier and
+    // the provider under the state, so a state connects only that provider.
+    // Credential providers do not use the verifier, but it still says the
+    // state is live, and the connect that saved a channel spends it. A state
+    // issued before the provider was stored has none and keeps working for
+    // the hour it lives.
+    const storedVerifier = await ioRedis.get(`login:${body.state}`);
+    const stateProvider = await ioRedis.get(`provider:${body.state}`);
     const getCodeVerifier = integrationProvider.customFields
       ? 'none'
-      : await ioRedis.get(`login:${body.state}`);
+      : storedVerifier;
     // The state lives in Redis for an hour and is spent on use. A plain
     // Error here was a 500, "Internal server error", for what is an expired
     // or reused link. The wording must not match the two 400 messages the
     // frontend retries on (continue.integration.tsx).
-    if (!getCodeVerifier) {
+    if (!storedVerifier || (stateProvider && stateProvider !== integration)) {
       throw new HttpException(
         'This connection link has expired or was already used. Start again from Add Channel.',
         HttpStatus.BAD_REQUEST
@@ -292,6 +300,28 @@ export class NoAuthIntegrationsController {
       }
     }
 
+    // The save matches a channel by its id alone, so an id the workspace
+    // already has on another provider would take that channel over.
+    // Credential, web3 and custom-instance providers get the id from what the
+    // person typed or from a server they chose, not from the platform, so
+    // they never replace another provider's channel. Before any write.
+    if (
+      integrationProvider.customFields ||
+      integrationProvider.isWeb3 ||
+      integrationProvider.externalUrl
+    ) {
+      const existing =
+        await this._integrationService.getIntegrationByInternalId(
+          org.id,
+          String(id)
+        );
+      if (existing && existing.providerIdentifier !== integration) {
+        throw new NotEnoughScopes(
+          'This account is already connected to this workspace as another channel'
+        );
+      }
+    }
+
     if (refresh && String(id) !== String(refresh)) {
       // A reconnect that returns a different id is either the wrong account or
       // a channel migrating to another provider (MIGRATE_PROVIDERS) - the two
@@ -354,6 +384,12 @@ export class NoAuthIntegrationsController {
             ? String(id)
             : undefined)
       );
+
+    // A credential provider's state stays usable while the typed details are
+    // wrong, and is spent by the connect that saved a channel
+    if (integrationProvider.customFields) {
+      await ioRedis.del(`login:${body.state}`);
+    }
 
     this._refreshIntegrationService
       .startRefreshWorkflow(org.id, createUpdate.id, integrationProvider)
