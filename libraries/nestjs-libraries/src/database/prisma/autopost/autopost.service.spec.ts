@@ -97,6 +97,9 @@ let failPublish: boolean;
 let publishShort: boolean;
 let channels: Record<string, unknown>[];
 let sentTo: string[][];
+let library: unknown[][];
+let failLibrary: boolean;
+let sentImages: unknown[];
 
 // Every collaborator faked. The AI calls themselves never run: the fake
 // credits service stands in for the work it would have paid for.
@@ -128,6 +131,7 @@ const service = (autopost = rule) =>
         }
         posts.push(body.type);
         sentTo.push(body.posts.map((p: any) => p.integration.id));
+        sentImages.push(...body.posts.flatMap((p: any) => p.value[0].image));
         return [];
       },
     },
@@ -169,7 +173,16 @@ const service = (autopost = rule) =>
       },
     },
     {},
-    { getSocialIntegration: (name: string) => providers[name] }
+    { getSocialIntegration: (name: string) => providers[name] },
+    {
+      async saveGeneratedFile(...args: unknown[]) {
+        if (failLibrary) {
+          throw new Error('database down');
+        }
+        library.push(args);
+        return { id: 'media-1', path: args[2], aiGenerated: true };
+      },
+    }
   );
 
 const run = async (autopost = rule) => {
@@ -193,6 +206,9 @@ beforeEach(() => {
   publishShort = false;
   channels = [channel];
   sentTo = [];
+  library = [];
+  failLibrary = false;
+  sentImages = [];
 });
 
 describe('Autopost and credits', { skip: !canLoadService }, () => {
@@ -297,6 +313,28 @@ describe('Autopost and credits', { skip: !canLoadService }, () => {
     assert.deepEqual(notifications, [
       'Autopost saved a draft: not enough credits to publish',
     ]);
+  });
+
+  // As the generator's pictures are: the post names a media row, and the
+  // label logic (createPost) applies to it like to any generated media.
+  it('saves its AI picture to the media library as made with AI, and posts it as before', async () => {
+    await run();
+    assert.deepEqual(library, [['org-1', '1.png', 'https://img/1.png']]);
+    assert.deepEqual(
+      sentImages.map((image: any) => image.path),
+      ['https://img/1.png']
+    );
+    assert.deepEqual(posts, ['now']);
+  });
+
+  it('still posts the picture when the library row cannot be written', async () => {
+    failLibrary = true;
+    await run();
+    assert.deepEqual(
+      sentImages.map((image: any) => image.path),
+      ['https://img/1.png']
+    );
+    assert.deepEqual(posts, ['now']);
   });
 
   it('asks nothing of the balance for a rule without AI', async () => {
