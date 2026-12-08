@@ -4,6 +4,12 @@ import { FC, useCallback, useEffect, useState } from 'react';
 import { useSettings } from '@gitroom/frontend/components/launches/helpers/use.values';
 import { useCustomProviderFunction } from '@gitroom/frontend/components/launches/helpers/use.custom.provider.function';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { Input } from '@gitroom/react/form/input';
+import { Spinner } from '@gitroom/react/ui/spinner';
+import { CloseIcon, PlusIcon } from '@gitroom/frontend/components/ui/icons';
+
+const iconButton =
+  'grid size-[30px] shrink-0 cursor-pointer place-items-center rounded-[8px] text-pqSoft transition-colors hover:bg-pqHover hover:text-pqText disabled:cursor-default';
 
 interface LocationResult {
   id: string;
@@ -105,73 +111,89 @@ export const TikTokLocationSelector: FC<{
 
   return (
     <div className="flex flex-col gap-[6px]">
-      <div className="text-[14px]">{label}</div>
+      <div className="text-[14px] font-[500] text-pqMuted">{label}</div>
       {value?.id ? (
-        <div className="flex items-center gap-[12px] bg-newBgColorInner border-newTableBorder border rounded-[8px] p-[12px]">
-          <div className="flex-1 flex flex-col">
-            <div className="text-[14px]">{value.name}</div>
+        <div className="flex items-center gap-[12px] rounded-[10px] bg-pqInner p-[12px] shadow-[inset_0_0_0_1px_var(--border)]">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="truncate text-[14px] text-pqText">{value.name}</div>
             {!!value.address && (
-              <div className="text-[12px] opacity-70">{value.address}</div>
+              <div className="truncate text-[12px] text-pqSoft">
+                {value.address}
+              </div>
             )}
           </div>
-          <div
-            className="cursor-pointer text-[14px] opacity-70 hover:opacity-100"
+          <button
+            type="button"
+            className={iconButton}
+            title={t('remove', 'Remove')}
+            aria-label={t('remove', 'Remove')}
             onClick={removeLocation}
           >
-            X
-          </div>
+            <CloseIcon size={16} />
+          </button>
         </div>
       ) : !open ? (
         <div>
-          <div
-            className="h-[42px] px-[16px] inline-flex items-center cursor-pointer bg-newBgColorInner border-newTableBorder border rounded-[8px] text-[14px]"
+          <button
+            type="button"
+            className="inline-flex h-[40px] cursor-pointer items-center gap-[8px] rounded-[10px] bg-pqBtnSimple px-[14px] text-[13.5px] font-[600] text-pqText transition-shadow hover:shadow-[inset_0_0_0_999px_var(--hover)]"
             onClick={() => setOpen(true)}
           >
+            <PlusIcon size={14} />
             {t('tiktok_add_location', 'Add location')}
-          </div>
+          </button>
         </div>
       ) : (
         <div className="flex flex-col gap-[6px]">
-          <div className="flex gap-[6px]">
-            <div className="flex-1 h-[42px] bg-newBgColorInner border-newTableBorder border rounded-[8px] flex items-center">
-              <input
-                className="h-full w-full bg-transparent outline-none px-[16px] text-[14px] text-textColor placeholder-textColor"
+          <div className="flex items-center gap-[6px]">
+            <div className="min-w-0 flex-1">
+              <Input
+                label=""
+                name="tiktok_location_search"
+                disableForm={true}
+                removeError={true}
                 placeholder={t('tiktok_search_location', 'Search location')}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
             </div>
-            <div
-              className="h-[42px] px-[16px] flex items-center cursor-pointer bg-newBgColorInner border-newTableBorder border rounded-[8px] text-[14px]"
+            <button
+              type="button"
+              className="h-[40px] shrink-0 cursor-pointer rounded-[10px] px-[14px] text-[13.5px] font-[600] text-pqMuted transition-colors hover:bg-pqHover hover:text-pqText"
               onClick={() => setOpen(false)}
             >
               {t('cancel', 'Cancel')}
-            </div>
+            </button>
           </div>
           {!!query && (
-            <div className="max-h-[250px] overflow-y-auto flex flex-col bg-newBgColorInner border-newTableBorder border rounded-[8px]">
+            <div className="flex max-h-[250px] flex-col overflow-y-auto rounded-[10px] bg-pqInner shadow-[inset_0_0_0_1px_var(--border)]">
               {loading ? (
-                <div className="p-[12px] text-[14px] opacity-70">
-                  {t('loading', 'Loading...')}
+                <div className="flex justify-center p-[12px] text-pqSoft">
+                  <Spinner
+                  width={18}
+                  height={18}
+                  label={t('loading', 'Loading...')}
+                />
                 </div>
               ) : !results.length ? (
-                <div className="p-[12px] text-[14px] opacity-70">
+                <div className="p-[12px] text-[14px] text-pqSoft">
                   {t('tiktok_no_location_found', 'No location found')}
                 </div>
               ) : (
                 results.map((location) => (
-                  <div
+                  <button
+                    type="button"
                     key={location.id}
-                    className="flex flex-col p-[8px] hover:bg-newTableBorder cursor-pointer"
+                    className="flex cursor-pointer flex-col px-[10px] py-[8px] text-start transition-colors hover:bg-pqHover"
                     onClick={() => selectLocation(location)}
                   >
-                    <div className="text-[14px]">{location.name}</div>
+                    <div className="text-[14px] text-pqText">{location.name}</div>
                     {!!location.address && (
-                      <div className="text-[12px] opacity-70">
+                      <div className="text-[12px] text-pqSoft">
                         {location.address}
                       </div>
                     )}
-                  </div>
+                  </button>
                 ))
               )}
             </div>

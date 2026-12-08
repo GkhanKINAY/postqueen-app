@@ -1,3 +1,5 @@
+import type { Dayjs } from 'dayjs';
+
 /**
  * PUT `/posts/:id/date` `action` for a calendar drop / move.
  *
@@ -10,4 +12,38 @@ export function dateChangeActionForDrop(
   state?: string
 ): 'schedule' | 'update' {
   return state === 'DRAFT' ? 'update' : 'schedule';
+}
+
+/**
+ * When a post dropped on a month cell is scheduled. A month cell has no time
+ * of day, so the post goes at noon, except on today's cell once noon has
+ * passed: noon is then already past, and `schedule` there publishes at once.
+ * Today it keeps its own time of day when that is still ahead, else it takes
+ * the next full hour.
+ */
+export function monthDropAt(day: Dayjs, now: Dayjs, postTime?: Dayjs): Dayjs {
+  const noon = day.startOf('day').hour(12);
+  if (!noon.isBefore(now)) {
+    return noon;
+  }
+  const own =
+    postTime && day.startOf('day').hour(postTime.hour()).minute(postTime.minute());
+  if (own && own.isAfter(now)) {
+    return own;
+  }
+  return now.add(1, 'hour').startOf('hour');
+}
+
+/**
+ * Whether a drop may offer "Just update the post details" (`update`). The
+ * server refuses to move a scheduled post to a time already past with
+ * `update`, since re-arming it there would publish at once; a published
+ * post's date is only a record and may move anywhere.
+ */
+export function canJustUpdateDate(
+  state: string | undefined,
+  target: Dayjs,
+  now: Dayjs
+): boolean {
+  return state === 'PUBLISHED' || !target.isBefore(now);
 }

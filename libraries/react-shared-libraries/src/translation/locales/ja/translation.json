@@ -1006,5 +1006,11 @@
   "channels_left_on_plan": "プランの残りチャネル数: {{count}}",
   "no_channels_left_for_page": "プランに別のページ用のチャネルが残っていません。別のページを選ぶには、選択中のページを1つ解除してください。",
   "select_one_page_or_account": "連携する{{provider}}のページまたはアカウントを選択してください。",
-  "no_channels_left_on_plan": "プランに新しいページ用のチャネルが残っていません。"
+  "no_channels_left_on_plan": "プランに新しいページ用のチャネルが残っていません。",
+  "invitation_email_failed_link_copied": "招待メールを送信できませんでした。リンクはクリップボードにコピーされました。",
+  "play": "再生",
+  "stop": "停止",
+  "tiktok_music_library_only": "ここで追加できるのは、TikTokの商用楽曲ライブラリでトレンドになっている楽曲のみです。その他のTikTokの音源は利用できません。",
+  "tiktok_music_preview_unavailable": "プレビューできません",
+  "instagram_audio_preview_unavailable": "プレビューできません"
 }

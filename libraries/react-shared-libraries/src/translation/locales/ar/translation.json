@@ -1006,5 +1006,11 @@
   "channels_left_on_plan": "القنوات المتبقية في الخطة: {{count}}",
   "no_channels_left_for_page": "لم تتبقَّ في الخطة قنوات لصفحة أخرى. ألغِ تحديد صفحة لاختيار صفحة مختلفة.",
   "select_one_page_or_account": "اختر صفحة أو حساب {{provider}} الذي تريد ربطه.",
-  "no_channels_left_on_plan": "لم تتبقَّ في الخطة قنوات لصفحة جديدة."
+  "no_channels_left_on_plan": "لم تتبقَّ في الخطة قنوات لصفحة جديدة.",
+  "invitation_email_failed_link_copied": "تعذّر إرسال رسالة الدعوة عبر البريد الإلكتروني. تم نسخ الرابط إلى الحافظة.",
+  "play": "تشغيل",
+  "stop": "إيقاف",
+  "tiktok_music_library_only": "لا يمكن إرفاق سوى المقاطع الموسيقية الرائجة من مكتبة الموسيقى التجارية على تيك توك هنا. الأصوات الأخرى على تيك توك غير متاحة.",
+  "tiktok_music_preview_unavailable": "المعاينة غير متاحة",
+  "instagram_audio_preview_unavailable": "المعاينة غير متاحة"
 }

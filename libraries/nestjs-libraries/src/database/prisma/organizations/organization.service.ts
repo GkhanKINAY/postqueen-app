@@ -183,40 +183,53 @@ export class OrganizationService {
       // Everything here is text the inviter typed (their name, the workspace
       // name) going to someone else's inbox. The layout escapes it; it used to
       // be pasted into the HTML as is, so a workspace name could carry a link.
-      await this._notificationsService.sendEmail(
-        body.email,
-        `${inviter} invited you to ${org.name} on PostQueen`,
-        emailContent({
-          stream: 'account',
-          category: 'Invitation',
-          preheader:
-            'Join the team to plan and publish posts together. The invitation works for 2 days.',
-          tone: 'brand',
-          initial: org.name,
-          title: `Join ${org.name}`,
-          accent: 'on PostQueen.',
-          lead: `**${inviter}**${
-            user.name ? ` (${user.email})` : ''
-          } invited you to plan and publish posts with the ${org.name} team.`,
-          blocks: [
-            {
-              type: 'details',
-              rows: [
-                ['Workspace', org.name],
-                ['Invited by', inviter],
-                ['Expires', 'In 2 days'],
-              ],
-            },
-            { type: 'button', link: { label: 'Accept invitation', url } },
-            { type: 'fallback', url },
-            {
-              type: 'note',
-              text: `Don’t know ${inviter}? Ignore this email. The invitation expires on its own.`,
-            },
-          ],
-          footer: 'invite',
-        }),
-      );
+      //
+      // The link exists whether or not the email goes out. A failure to
+      // queue it (Temporal unreachable) used to answer 500 and lose the link;
+      // now the link comes back with `emailFailed`, and the teams screen
+      // copies it for the inviter to share.
+      try {
+        await this._notificationsService.sendEmail(
+          body.email,
+          `${inviter} invited you to ${org.name} on PostQueen`,
+          emailContent({
+            stream: 'account',
+            category: 'Invitation',
+            preheader:
+              'Join the team to plan and publish posts together. The invitation works for 2 days.',
+            tone: 'brand',
+            initial: org.name,
+            title: `Join ${org.name}`,
+            accent: 'on PostQueen.',
+            lead: `**${inviter}**${
+              user.name ? ` (${user.email})` : ''
+            } invited you to plan and publish posts with the ${org.name} team.`,
+            blocks: [
+              {
+                type: 'details',
+                rows: [
+                  ['Workspace', org.name],
+                  ['Invited by', inviter],
+                  ['Expires', 'In 2 days'],
+                ],
+              },
+              { type: 'button', link: { label: 'Accept invitation', url } },
+              { type: 'fallback', url },
+              {
+                type: 'note',
+                text: `Don’t know ${inviter}? Ignore this email. The invitation expires on its own.`,
+              },
+            ],
+            footer: 'invite',
+          })
+        );
+      } catch (err) {
+        this._logger.error(
+          `Could not queue the invitation email for workspace ${org.id}`,
+          err as Error
+        );
+        return { url, emailFailed: true };
+      }
     }
     return { url };
   }

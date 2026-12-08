@@ -1485,5 +1485,9 @@
   "channels_left_on_plan": "Channels left on the plan: {{count}}",
   "no_channels_left_for_page": "No channels left on the plan for another page. Unselect one to pick a different page.",
   "select_one_page_or_account": "Select the {{provider}} page or account to connect.",
-  "no_channels_left_on_plan": "No channels left on the plan for a new page."
+  "no_channels_left_on_plan": "No channels left on the plan for a new page.",
+  "invitation_email_failed_link_copied": "The invitation email could not be sent. The link was copied to your clipboard",
+  "tiktok_music_library_only": "Only trending tracks from TikTok's commercial music library can be attached here. Other TikTok sounds are not available.",
+  "tiktok_music_preview_unavailable": "Preview unavailable",
+  "instagram_audio_preview_unavailable": "Preview unavailable"
 }

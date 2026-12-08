@@ -1006,5 +1006,11 @@
   "channels_left_on_plan": "Canais restantes no plano: {{count}}",
   "no_channels_left_for_page": "Não há mais canais no plano para outra página. Desmarque uma para escolher outra.",
   "select_one_page_or_account": "Selecione a página ou conta de {{provider}} que você quer conectar.",
-  "no_channels_left_on_plan": "Não há mais canais no plano para uma nova página."
+  "no_channels_left_on_plan": "Não há mais canais no plano para uma nova página.",
+  "invitation_email_failed_link_copied": "Não foi possível enviar o e-mail de convite. O link foi copiado para a área de transferência",
+  "play": "Reproduzir",
+  "stop": "Parar",
+  "tiktok_music_library_only": "Só é possível anexar faixas em alta da biblioteca de músicas comerciais do TikTok aqui. Outros sons do TikTok não estão disponíveis.",
+  "tiktok_music_preview_unavailable": "Prévia indisponível",
+  "instagram_audio_preview_unavailable": "Prévia indisponível"
 }

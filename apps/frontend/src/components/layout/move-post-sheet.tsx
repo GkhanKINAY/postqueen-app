@@ -78,8 +78,8 @@ type MovablePost = {
 
 /**
  * Same PUT as HTML5 drop (`/posts/${id}/date`), including `action`. Without
- * it the server defaults to `update`, which only rewrites `publishDate` and
- * leaves the publish workflow sleeping until the old time.
+ * it the server defaults to `update`, which re-arms a queued post for its new
+ * time but refuses a time already past, where a drop schedules.
  */
 const useReschedule = (post: MovablePost) => {
   const t = useT();

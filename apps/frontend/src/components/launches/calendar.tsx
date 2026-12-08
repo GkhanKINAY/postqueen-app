@@ -54,7 +54,11 @@ import {
 import { useInterval } from '@mantine/hooks';
 import { StatisticsModal } from '@gitroom/frontend/components/launches/statistics';
 import { MissingReleaseModal } from '@gitroom/frontend/components/launches/missing-release.modal';
-import { dateChangeActionForDrop } from '@gitroom/frontend/components/launches/calendar.drop';
+import {
+  canJustUpdateDate,
+  dateChangeActionForDrop,
+  monthDropAt,
+} from '@gitroom/frontend/components/launches/calendar.drop';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import i18next from 'i18next';
 import {
@@ -1493,15 +1497,20 @@ export const CalendarColumn: FC<{
       drop: async (item: any) => {
         if (isBeforeNow) return;
 
-        // Month cells arrive as endOf('day'); schedule at noon instead of 23:59.
-        const dropAt =
-          display === 'month'
-            ? getDate.startOf('day').hour(12).minute(0).second(0)
-            : getDate;
-
         // Find the post to check its state (list-rail drops carry `item.state`
         // when the card is not in this week's `posts` array).
         const post = posts.find((p) => p.id === item.id);
+
+        // Month cells arrive as endOf('day'); schedule at noon instead of
+        // 23:59, and never at a time today that has already passed.
+        const dropAt =
+          display === 'month'
+            ? monthDropAt(
+                getDate,
+                newDayjs(),
+                post ? fromUtc(post.publishDate) : item.date
+              )
+            : getDate;
         let action: 'schedule' | 'update' = dateChangeActionForDrop(
           post?.state || item.state
         );
@@ -1526,7 +1535,7 @@ export const CalendarColumn: FC<{
                       )}{' '}
                       {post.integration?.name}{' '}
                       {t('republish_at', 'at')}{' '}
-                      {getDate.format('DD/MM/YYYY HH:mm')}.
+                      {dropAt.format('DD/MM/YYYY HH:mm')}.
                       {(!!item.interval || !!post.intervalInDays) && (
                         <div className="mt-[10px]">
                           {t(
@@ -1537,21 +1546,25 @@ export const CalendarColumn: FC<{
                       )}
                     </div>
                     <div className="flex w-full gap-[10px]">
-                      <div className="flex-1 flex">
-                        <Button
-                          type="button"
-                          className="flex-1"
-                          onClick={() => {
-                            modal.closeAll();
-                            resolve('update');
-                          }}
-                        >
-                          {t(
-                            'just_update_post_details',
-                            'Just update the post details'
-                          )}
-                        </Button>
-                      </div>
+                      {/* The server refuses `update` for a scheduled post moved to a
+                          time already past, so it is offered only where it works. */}
+                      {canJustUpdateDate(post.state, dropAt, newDayjs()) && (
+                        <div className="flex-1 flex">
+                          <Button
+                            type="button"
+                            className="flex-1"
+                            onClick={() => {
+                              modal.closeAll();
+                              resolve('update');
+                            }}
+                          >
+                            {t(
+                              'just_update_post_details',
+                              'Just update the post details'
+                            )}
+                          </Button>
+                        </div>
+                      )}
                       <div className="flex-1 flex">
                         <Button
                           type="button"
@@ -3208,21 +3221,24 @@ const DayHourSection: FC<{ hour: number; day: dayjs.Dayjs }> = memo(
                       )}
                     </div>
                     <div className="flex w-full gap-[10px]">
-                      <div className="flex-1 flex">
-                        <Button
-                          type="button"
-                          className="flex-1"
-                          onClick={() => {
-                            modal.closeAll();
-                            resolve('update');
-                          }}
-                        >
-                          {t(
-                            'just_update_post_details',
-                            'Just update the post details'
-                          )}
-                        </Button>
-                      </div>
+                      {/* As in the week drop: no `update` to a time already past. */}
+                      {canJustUpdateDate(post.state, getDate, newDayjs()) && (
+                        <div className="flex-1 flex">
+                          <Button
+                            type="button"
+                            className="flex-1"
+                            onClick={() => {
+                              modal.closeAll();
+                              resolve('update');
+                            }}
+                          >
+                            {t(
+                              'just_update_post_details',
+                              'Just update the post details'
+                            )}
+                          </Button>
+                        </div>
+                      )}
                       <div className="flex-1 flex">
                         <Button
                           type="button"

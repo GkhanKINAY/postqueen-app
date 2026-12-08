@@ -216,7 +216,8 @@ export class XProvider extends SocialAbstract implements SocialProvider {
   private toTweetText(message: string) {
     // Without a tag left it is either plain API text or HTML whose tags were
     // all stripped (a <span> only), which is still encoded text. Its
-    // entities are decoded, &amp; last so nothing decodes twice. A <br> is
+    // entities are decoded, &amp; last so nothing decodes twice; a
+    // non-breaking space is a space, as on the 'normal' path below. A <br> is
     // kept by the html path, so its line break goes through the 'normal'
     // path below.
     if (!hasHtmlTag(message)) {
@@ -225,6 +226,7 @@ export class XProvider extends SocialAbstract implements SocialProvider {
         .replace(/&gt;/gi, '>')
         .replace(/&quot;/gi, '"')
         .replace(/&#39;/gi, "'")
+        .replace(/&nbsp;/gi, ' ')
         .replace(/&amp;/gi, '&');
     }
 

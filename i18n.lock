@@ -839,3 +839,9 @@ checksums:
     no_channels_left_for_page: a70cb4833378b4f4c3d08854596b3aea
     select_one_page_or_account: 21a7dd182bf52e2eed873bef1c9f072f
     no_channels_left_on_plan: 4f9c4ee220746178c4bf108f25088e7f
+    invitation_email_failed_link_copied: 24d076222b934697d820430c1b3c5d66
+    play: 027e225503c43b6e9cc9698e70c2736a
+    stop: 4c4b4d44708ba05fe8726cbc80122228
+    tiktok_music_library_only: 579057f214606ce46f6687a390e08b58
+    tiktok_music_preview_unavailable: 5a96edd920b6cde71032b178decdc71b
+    instagram_audio_preview_unavailable: 5a96edd920b6cde71032b178decdc71b

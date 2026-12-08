@@ -1024,5 +1024,11 @@
   "channels_left_on_plan": "Planda kalan kanal: {{count}}",
   "no_channels_left_for_page": "Planda başka bir sayfa için kanal kalmadı. Farklı bir sayfa seçmek için birinin seçimini kaldırın.",
   "select_one_page_or_account": "Bağlamak istediğiniz {{provider}} sayfasını veya hesabını seçin.",
-  "no_channels_left_on_plan": "Planda yeni bir sayfa için kanal kalmadı."
+  "no_channels_left_on_plan": "Planda yeni bir sayfa için kanal kalmadı.",
+  "invitation_email_failed_link_copied": "Davet e-postası gönderilemedi. Bağlantı panonuza kopyalandı",
+  "play": "Oynat",
+  "stop": "Durdur",
+  "tiktok_music_library_only": "Buraya yalnızca TikTok’un ticari müzik kitaplığındaki popüler parçalar eklenebilir. Diğer TikTok sesleri kullanılamaz.",
+  "tiktok_music_preview_unavailable": "Önizleme kullanılamıyor",
+  "instagram_audio_preview_unavailable": "Önizleme kullanılamıyor"
 }

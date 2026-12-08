@@ -11,7 +11,7 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/notifications/notification.service';
 import { Integration, Post, State } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import {
-  hasHtmlTag,
+  publishedText,
   stripHtmlValidation,
 } from '@gitroom/helpers/utils/strip.html.validation';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
@@ -389,12 +389,9 @@ export class PostActivity {
           await Promise.all(
             (newPosts || []).map(async (p) => ({
               id: p.id,
-              message: stripHtmlValidation(
+              message: publishedText(
                 getIntegration.editor,
                 p.content,
-                true,
-                false,
-                !hasHtmlTag(p.content),
                 getIntegration.mentionFormat
               ),
               settings: JSON.parse(p.settings || '{}'),
@@ -632,12 +629,9 @@ export class PostActivity {
     const mappedPosts = await Promise.all(
       (newPosts || []).map(async (p) => ({
         id: p.id,
-        message: stripHtmlValidation(
+        message: publishedText(
           getIntegration.editor,
           p.content,
-          true,
-          false,
-          !hasHtmlTag(p.content),
           getIntegration.mentionFormat,
           !!getIntegration.inlineImages?.(JSON.parse(p.settings || '{}'))
         ),

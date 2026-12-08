@@ -1006,5 +1006,11 @@
   "channels_left_on_plan": "Canaux restants dans l’abonnement : {{count}}",
   "no_channels_left_for_page": "Il ne reste plus de canal dans l’abonnement pour une autre page. Désélectionnez-en une pour en choisir une autre.",
   "select_one_page_or_account": "Sélectionnez la page ou le compte {{provider}} à connecter.",
-  "no_channels_left_on_plan": "Il ne reste plus de canal dans l’abonnement pour une nouvelle page."
+  "no_channels_left_on_plan": "Il ne reste plus de canal dans l’abonnement pour une nouvelle page.",
+  "invitation_email_failed_link_copied": "Impossible d’envoyer le courriel d’invitation. Le lien a été copié dans votre presse-papiers",
+  "play": "Lire",
+  "stop": "Arrêter",
+  "tiktok_music_library_only": "Seuls les titres tendance de la bibliothèque musicale commerciale de TikTok peuvent être ajoutés ici. Les autres sons de TikTok ne sont pas disponibles.",
+  "tiktok_music_preview_unavailable": "Aperçu indisponible",
+  "instagram_audio_preview_unavailable": "Aperçu indisponible"
 }
