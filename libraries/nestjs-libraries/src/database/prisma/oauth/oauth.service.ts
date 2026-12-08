@@ -5,6 +5,7 @@ import { UpdateOAuthAppDto } from '@gitroom/nestjs-libraries/dtos/oauth/update-o
 import { RegisterClientDto } from '@gitroom/nestjs-libraries/dtos/oauth/register-client.dto';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
+import { browserSchemes } from '@gitroom/helpers/auth/browser-schemes';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { OrganizationRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository';
 import {
@@ -32,18 +33,17 @@ const isVerifiedHost = (host: string, verifiedDomains: string[]) =>
     (domain) => host === domain || host.endsWith('.' + domain)
   );
 
-type EmailClaimsApp = Pick<OAuthApp, 'clientId' | 'dynamic' | 'redirectUris'>;
+// A static app's redirectUrl is a web address; anything else (javascript:,
+// data:) would run on our origin when the consent screen navigates to it
+const isWebUrl = (url: string) => {
+  try {
+    return ['http:', 'https:'].includes(new URL(url).protocol);
+  } catch {
+    return false;
+  }
+};
 
-// Schemes a browser would execute instead of navigating away from the
-// consent screen, so they can never be a redirect_uri
-const browserSchemes = [
-  'javascript:',
-  'data:',
-  'blob:',
-  'file:',
-  'vbscript:',
-  'about:',
-];
+type EmailClaimsApp = Pick<OAuthApp, 'clientId' | 'dynamic' | 'redirectUris'>;
 
 @Injectable()
 export class OAuthService {
@@ -322,6 +322,12 @@ export class OAuthService {
       if (!options?.redirectUri || !registered.includes(options.redirectUri)) {
         throw new HttpException('Invalid redirect_uri', HttpStatus.BAD_REQUEST);
       }
+    }
+
+    // Static apps redirect to their stored redirectUrl; one saved before it
+    // had to be http(s) can hold any scheme, so it is checked on every use
+    if (!app.dynamic && !isWebUrl(app.redirectUrl)) {
+      throw new HttpException('Invalid redirect_uri', HttpStatus.BAD_REQUEST);
     }
 
     const isPublicClient = this.isPublicClient(app);

@@ -239,6 +239,8 @@ describe(
         [
           [`organization:${state}`, 'org-1', 3600],
           [`login:${state}`, writes[1].value, 3600],
+          // the callback connects only the platform the link names
+          [`provider:${state}`, 'linkedin', 3600],
           [`connectLinkState:${state}`, sha256(tokenOf(url)), 3600],
           [`continue:${state}`, 'https://client.example.com/done', 3600],
         ]

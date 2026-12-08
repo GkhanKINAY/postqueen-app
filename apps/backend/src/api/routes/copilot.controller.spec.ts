@@ -6,6 +6,8 @@ import { CreditsService } from '../../../../../libraries/nestjs-libraries/src/da
 import { LLM_CONTINUATION_FLOOR } from '../../../../../libraries/nestjs-libraries/src/database/prisma/subscriptions/pricing.ts';
 import { CopilotCreditsService } from '../../../../../libraries/nestjs-libraries/src/chat/copilot.credits.service.ts';
 import { fileURLToPath } from 'node:url';
+import type { Server } from 'node:http';
+import express from 'express';
 
 const controller = readFileSync(
   fileURLToPath(new URL('./copilot.controller.ts', import.meta.url)),
@@ -187,5 +189,89 @@ describe('Copilot and credits', () => {
       /default: new BuiltInAgent\(\{\s*model: serviceAdapter\.getLanguageModel\(\),\s*providerOptions: \{ openai: \{ reasoningEffort: 'low' \} \},\s*\}\)/
     );
     assert.match(chat, /\n\s*serviceAdapter,\n/);
+  });
+});
+
+describe('Copilot takes JSON only', () => {
+  let copilotJsonOnly: any;
+  let server: Server | undefined;
+  let base = '';
+  // What the credits check reads for each request that reaches the route
+  let seen: string[] = [];
+
+  before(async () => {
+    ({ copilotJsonOnly } = await import(
+      '../../services/auth/copilot.json.middleware.ts'
+    ));
+    // The order main.ts mounts them in: the content type is checked before
+    // the JSON parser, and the route reads the parsed body
+    const app = express();
+    if (copilotJsonOnly) {
+      app.use('/copilot/{*splat}', copilotJsonOnly);
+    }
+    app.use('/copilot/{*splat}', express.json());
+    const credits = new CopilotCreditsService({} as any);
+    app.all('/copilot/agent', (req, res) => {
+      seen.push(credits.runKind(req.body));
+      res.json({ ok: true });
+    });
+    server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve) => server!.once('listening', resolve));
+    base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  });
+  beforeEach(() => {
+    seen = [];
+  });
+  after(async () => {
+    if (server) {
+      server.closeAllConnections();
+      await new Promise((resolve) => server!.close(resolve));
+    }
+  });
+
+  const post = (contentType: string) =>
+    fetch(`${base}/copilot/agent`, {
+      method: 'POST',
+      headers: { 'content-type': contentType },
+      body: JSON.stringify({
+        method: 'agent/run',
+        body: { threadId: 'thread-1', messages: [{ role: 'user' }] },
+      }),
+    });
+
+  it('refuses a body a cross-site form could send, before the agent sees it', async () => {
+    for (const type of [
+      'text/plain;application/json',
+      'text/plain',
+      'application/x-www-form-urlencoded',
+    ]) {
+      const res = await post(type);
+      assert.equal(res.status, 415, type);
+      assert.deepEqual(await res.json(), {
+        message: 'Expected application/json',
+      });
+    }
+    assert.deepEqual(seen, []);
+  });
+
+  it('lets JSON through, so the credits and thread checks read the parsed run', async () => {
+    for (const type of ['application/json', 'application/json; charset=utf-8']) {
+      assert.equal((await post(type)).status, 200, type);
+    }
+    assert.deepEqual(seen, ['turn', 'turn']);
+  });
+
+  it('leaves reads alone', async () => {
+    assert.equal((await fetch(`${base}/copilot/agent`)).status, 200);
+  });
+
+  it('is mounted before the JSON parser in main.ts', () => {
+    const main = readFileSync(
+      fileURLToPath(new URL('../../main.ts', import.meta.url)),
+      'utf8'
+    );
+    const gate = main.indexOf("app.use('/copilot/{*splat}', copilotJsonOnly);");
+    assert.ok(gate > -1);
+    assert.ok(gate < main.indexOf("json({ limit: '50mb' })"));
   });
 });

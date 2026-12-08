@@ -48,6 +48,12 @@ export class ApproveOAuthDto {
   @IsIn(['approve', 'deny'])
   action: 'approve' | 'deny';
 
+  // The workspace the consent screen named. Optional, so a request without it
+  // approves into the active workspace as before
+  @IsString()
+  @IsOptional()
+  organization_id?: string;
+
   @IsString()
   @IsOptional()
   redirect_uri?: string;

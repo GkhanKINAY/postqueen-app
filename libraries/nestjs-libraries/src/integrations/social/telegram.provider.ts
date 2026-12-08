@@ -158,7 +158,9 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
   }) {
     const chat = await telegramBot.getChat(params.code);
 
-    console.log(JSON.stringify(chat));
+    // The chat's id and kind only: the answer can carry a private chat's
+    // invite link and its members' details
+    console.log(JSON.stringify({ id: chat?.id, type: chat?.type }));
     if (!chat?.id) {
       return 'No chat found';
     }
