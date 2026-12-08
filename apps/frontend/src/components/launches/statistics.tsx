@@ -7,29 +7,24 @@ import { LoadingComponent } from '@gitroom/frontend/components/layout/loading';
 import { MissingReleaseModal } from '@gitroom/frontend/components/launches/missing-release.modal';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import clsx from 'clsx';
+import {
+  AnalyticsMetric,
+  formatMetricValue,
+  isDailySeries,
+  metricValue,
+} from '@gitroom/frontend/components/platform-analytics/analytics-metric';
+import { AnalyticsBreakdowns } from '@gitroom/frontend/components/platform-analytics/analytics.breakdowns';
 
-interface AnalyticsData {
-  label: string;
-  data: Array<{ total: number | string; date: string }>;
-  percentageChange: number;
-  average?: boolean;
-}
+type AnalyticsData = AnalyticsMetric;
 
 const RANGE_KEYS = [7, 30, 90] as const;
 
+// The post's value as the channel view shows it: a count, a rate or seconds
 function latestTotal(series: AnalyticsData) {
-  const points = series.data || [];
-  if (!points.length) {
+  if (!(series.data || []).length && series.total === undefined) {
     return 0;
   }
-  const sum = points.reduce(
-    (acc, point) => acc + Number(point.total),
-    0,
-  );
-  if (series.average) {
-    return `${(sum / points.length).toFixed(2)}%`;
-  }
-  return Math.round(sum);
+  return formatMetricValue(metricValue(series), series);
 }
 
 export const StatisticsModal: FC<{
@@ -136,7 +131,12 @@ export const StatisticsModal: FC<{
                   {analyticsData.map((series: AnalyticsData, index: number) => {
                     const colorVariants = ['purple', 'green', 'blue'] as const;
                     const color = colorVariants[index % colorVariants.length];
-                    const hasLine = (series.data || []).length >= 1;
+                    // As in the channel view: one point is a period total
+                    // (an average, a level), not a line with a lone dot
+                    const hasLine = isDailySeries(series);
+                    const hasValue =
+                      (series.data || []).length > 0 ||
+                      series.total !== undefined;
                     return (
                       <div
                         key={`analytics-${series.label}-${index}`}
@@ -176,13 +176,18 @@ export const StatisticsModal: FC<{
                           </div>
                         ) : (
                           <div className="px-[16px] pb-[16px] pt-[8px] text-[13px] text-pqMuted">
-                            {t('no_data_in_this_period', 'No data in this period')}
+                            {!hasValue
+                              ? t('no_data_in_this_period', 'No data in this period')
+                              : series.aggregation === 'latest'
+                                ? t('analytics_latest_value', 'Latest value')
+                                : t('analytics_period_total', 'Total for the period')}
                           </div>
                         )}
                       </div>
                     );
                   })}
                 </div>
+                <AnalyticsBreakdowns metrics={analyticsData} />
               </div>
             )}
 
