@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://docs.postqueen.ai/agents/grok-bot"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/announce-dark.png"><img src=".github/assets/showcase/announce-light.png" width="100%" alt="New: connect Grok Bot, Muse, ChatGPT, Claude or any AI agent to your socials."></picture></a>
+  <a href="https://docs.postqueen.ai/agents/grok-bot"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/announce-dark.png"><img src=".github/assets/showcase/announce-light.png" width="100%" alt="Connect Grok Bot, Muse, ChatGPT, Claude or any AI agent to your socials."></picture></a>
 </p>
 
 <h1 align="center">PostQueen: the AI social media scheduler</h1>
@@ -34,7 +34,8 @@
   <a href="https://docs.postqueen.ai/mcp/introduction"><b>MCP</b></a> ·
   <a href="https://github.com/GkhanKINAY/postqueen-agent"><b>CLI</b></a> ·
   <a href="https://api.postqueen.ai/docs"><b>API</b></a> ·
-  <a href="https://github.com/GkhanKINAY/postqueen-n8n"><b>n8n</b></a>
+  <a href="https://github.com/GkhanKINAY/postqueen-n8n"><b>n8n</b></a> ·
+  <a href="https://www.youtube.com/@postqueen"><b>YouTube</b></a>
 </p>
 
 <p align="center">
@@ -46,7 +47,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/GkhanKINAY/postqueen-app/stargazers"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/star-dark.png"><img src=".github/assets/showcase/star-light.png" width="380" alt="Like PostQueen? Star the repo. It helps others find it."></picture></a>
+  <a href="https://github.com/GkhanKINAY/postqueen-app"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/star-dark.png"><img src=".github/assets/showcase/star-light.png" width="380" alt="Like PostQueen? Star the repo. It helps others find it."></picture></a>
 </p>
 
 <p align="center">
@@ -54,7 +55,7 @@
 </p>
 
 <p align="center">
-  <a href="https://docs.postqueen.ai/agents/overview"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/works-dark.png"><img src=".github/assets/showcase/works-light.png" width="100%" alt="Use the agent you already have: Grok Bot (new), Muse (new), OpenClaw, Hermes, Claude, ChatGPT, Grok, Perplexity, Claude Code, Codex, Cursor, Gemini CLI, VS Code, Devin Desktop, Zed, NanoClaw, Paperclip and any MCP app. Posts to 30+ networks."></picture></a>
+  <a href="https://docs.postqueen.ai/agents/overview"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/works-dark.png"><img src=".github/assets/showcase/works-light.png" width="100%" alt="Use the agent you already have: Grok Bot, Muse, OpenClaw, Hermes, Claude, ChatGPT, Grok, Perplexity, Claude Code, Codex, Cursor, Gemini CLI, VS Code, Devin Desktop, Zed, NanoClaw, Paperclip and any MCP app. Posts to 30+ networks."></picture></a>
 </p>
 
 ## Why PostQueen
@@ -66,7 +67,7 @@
 ## What it does
 
 - **One calendar for every channel.** Write a post once, adjust it for each network, then schedule it, keep it as a draft or publish it now. Repeat a post on an interval, preview it, and comment on it with your team.
-- **Your AI agent does the posting.** Grok Bot, Muse, ChatGPT, Claude, Claude Code, Cursor and other agents list your channels, write and schedule posts, add images and video, and read results, all through the MCP server or the API.
+- **Your AI agent writes the posts.** Grok Bot, Muse, ChatGPT, Claude, Claude Code, Cursor and other agents list your channels, write posts, add images and video, and read results through the MCP server or the API. PostQueen schedules and publishes every post they hand over.
 - **AI in the composer.** The AI copilot drafts and rewrites posts. Generate images, and videos with Seedance or narrated image slides. Make avatar videos with your own HeyGen account.
 - **Analytics** for the networks that report them: X, Facebook, Instagram, LinkedIn Pages, YouTube, Threads, Pinterest, TikTok and Google Business Profile.
 - **Automation.** Auto Post publishes new items from your RSS feeds, Auto-Plugs reply or repost once a post takes off, webhooks tell your own systems when a post goes out, and time slots pick the next free time.
@@ -85,7 +86,7 @@
     <td width="50%" valign="top">
       <a href="https://docs.postqueen.ai/agents/overview"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/way-agent-dark.png"><img src=".github/assets/showcase/way-agent-light.png" width="100%" alt="A chat asking for a LinkedIn post and an X thread on Tuesday at 10, and the PostQueen tool that scheduled both"></picture></a>
       <h3>From an AI agent</h3>
-      Ask Grok Bot, Muse, ChatGPT, Claude or another agent in plain words. It posts through PostQueen's MCP server or API.<br>
+      Ask Grok Bot, Muse, ChatGPT, Claude or another agent to write your posts. It hands them to PostQueen's MCP server or API, and PostQueen schedules and publishes them.<br>
       <a href="https://docs.postqueen.ai/agents/overview"><b>Connect your agent →</b></a>
     </td>
   </tr>
@@ -107,11 +108,11 @@
 
 ## AI agents
 
-Connect PostQueen once, and your agent can list your channels, write and schedule posts, add images and videos, and read how your posts did. Every post it makes lands on your calendar, where you can check it before it goes out.
+Connect PostQueen once, and your agent can list your channels, write posts, add images and videos, and read how your posts did. PostQueen schedules and publishes every post it hands over, and each one lands on your calendar, where you can check it before it goes out.
 
 <table>
   <tr>
-    <td width="33%" valign="top"><a href="https://docs.postqueen.ai/agents/grok-bot"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/agent-grok-bot-dark.png"><img src=".github/assets/showcase/agent-grok-bot-light.png" width="100%" alt="A Grok Bot chat on a phone schedules a video to TikTok and YouTube with two PostQueen tools"></picture></a><br><b>Grok Bot</b> <img src="https://img.shields.io/badge/NEW-7C3AED?style=flat-square" height="18" alt="New"><br><sub>Ask it in chat, from the desktop app or your phone.</sub></td>
+    <td width="33%" valign="top"><a href="https://docs.postqueen.ai/agents/grok-bot"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/agent-grok-bot-dark.png"><img src=".github/assets/showcase/agent-grok-bot-light.png" width="100%" alt="A Grok Bot chat on a phone schedules a video to TikTok and YouTube with two PostQueen tools"></picture></a><br><b>Grok Bot</b><br><sub>Ask it in chat, from the desktop app or your phone.</sub></td>
     <td width="33%" valign="top"><a href="https://docs.postqueen.ai/agents/claude"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/agent-claude-dark.png"><img src=".github/assets/showcase/agent-claude-light.png" width="100%" alt="Claude turns notes into a LinkedIn post and an X thread and schedules both with PostQueen tools"></picture></a><br><b>Claude</b><br><sub>Add PostQueen as a custom connector.</sub></td>
     <td width="33%" valign="top"><a href="https://docs.postqueen.ai/agents/claude-code"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/agent-claude-code-dark.png"><img src=".github/assets/showcase/agent-claude-code-light.png" width="100%" alt="Claude Code announces a release on X and LinkedIn with PostQueen tools"></picture></a><br><b>Claude Code</b><br><sub>One command, then post from your terminal.</sub></td>
   </tr>
@@ -122,8 +123,8 @@ Connect PostQueen once, and your agent can list your channels, write and schedul
 
 | | Agent | Made by | Connects with | Guide |
 | --- | --- | --- | --- | --- |
-| <img src=".github/assets/agents/grok-bot.svg" width="24" height="24" alt=""> | **Grok Bot** <img src="https://img.shields.io/badge/NEW-7C3AED?style=flat-square" height="18" alt="New"> | xAI | MCP, key in the Bot's secure prompt | [Guide](https://docs.postqueen.ai/agents/grok-bot) |
-| <img src=".github/assets/agents/muse.svg" width="24" height="24" alt=""> | **Muse** <img src="https://img.shields.io/badge/NEW-7C3AED?style=flat-square" height="18" alt="New"> | Meta | Custom connector | [Guide](https://docs.postqueen.ai/agents/muse) |
+| <img src=".github/assets/agents/grok-bot.svg" width="24" height="24" alt=""> | **Grok Bot** | xAI | MCP, key in the Bot's secure prompt | [Guide](https://docs.postqueen.ai/agents/grok-bot) |
+| <img src=".github/assets/agents/muse.svg" width="24" height="24" alt=""> | **Muse** | Meta | Custom connector | [Guide](https://docs.postqueen.ai/agents/muse) |
 | <img src=".github/assets/agents/claude.svg" width="24" height="24" alt=""> | **Claude** | Anthropic | MCP: key address or sign-in | [Guide](https://docs.postqueen.ai/agents/claude) |
 | <img src=".github/assets/agents/claude.svg" width="24" height="24" alt=""> | **Claude Cowork** | Anthropic | MCP: key address or sign-in | [Guide](https://docs.postqueen.ai/agents/claude-cowork) |
 | <img src=".github/assets/agents/chatgpt.svg" width="24" height="24" alt=""> | **ChatGPT** | OpenAI | MCP: key address or sign-in | [Guide](https://docs.postqueen.ai/agents/chatgpt) |
@@ -247,7 +248,7 @@ This is a pnpm workspace: Next.js on the frontend, NestJS on the backend, Prisma
 | `apps/backend` | The NestJS API, including the public API and the MCP server |
 | `apps/orchestrator` | Temporal workflows and activities: publishing, retries and token refresh |
 | `apps/commands` | Maintenance commands that run outside the API |
-| `apps/extension` | The browser extension some channels connect through |
+| `apps/extension` | The browser extension some channels connect through, on the [Chrome Web Store](https://chromewebstore.google.com/detail/postqueen/ipilffaeknhpgigfopnehlekjliligln) |
 | `apps/sdk` | The `@postqueen/node` SDK |
 | `libraries` | Code shared by the apps: server services, network providers, helpers and React components |
 
