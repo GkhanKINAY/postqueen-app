@@ -1117,5 +1117,6 @@
   "team_removed_admin_rotate_key": "已移除成员。管理员可以查看工作区的 API 密钥，建议在设置、API 密钥中轮换该密钥。",
   "invite_for_other_email": "此邀请已发送到另一个电子邮件地址。请使用该地址登录以加入工作区。",
   "search_media_by_name": "按文件名搜索",
-  "no_media_match_search": "没有与您的搜索匹配的媒体"
+  "no_media_match_search": "没有与您的搜索匹配的媒体",
+  "copilot_message_paste_cut": "发给 AI Copilot 的消息最多 20,000 个字符，粘贴的文本已被截断。"
 }

@@ -10,13 +10,11 @@ import {
 import { boolean, object, string } from 'yup';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
-import { CopilotTextarea } from '@copilotkit/react-textarea';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validation';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import { SettingsPaneEditor } from '@gitroom/frontend/components/settings/settings-pane-editor';
-import { useAiAvailable } from '@gitroom/frontend/components/layout/user.context';
 import { Skeleton } from '@gitroom/react/ui/skeleton';
 
 export const SignaturesComponent: FC<{
@@ -317,10 +315,9 @@ const AddOrRemoveSignature: FC<{
     [data, fetch, reload, toast, t]
   );
 
-  const aiOk = useAiAvailable();
   const autoAdd = !!useWatch({ control: form.control, name: 'autoAdd' });
   const signatureFieldClass = clsx(
-    '!min-h-28 !max-h-56 !bg-transparent p-[10px_12px] text-[14px] leading-[1.55] text-pqText outline-none overflow-x-hidden placeholder:text-pqSoft w-full resize-none border-0'
+    '!min-h-28 !max-h-56 !bg-transparent p-[10px_12px] text-[14px] leading-[1.55] text-pqText outline-none overflow-x-hidden placeholder:text-pqSoft block w-full resize-none border-0'
   );
 
   return (
@@ -328,36 +325,17 @@ const AddOrRemoveSignature: FC<{
       <form onSubmit={form.handleSubmit(callBack)}>
         <div className="relative flex flex-1 flex-col gap-[16px] pt-0">
           <div className="relative overflow-hidden rounded-[10px] bg-pqTableHeader shadow-[inset_0_0_0_1px_var(--border)] focus-within:shadow-[inset_0_0_0_1px_var(--brand)]">
-            {aiOk ? (
-              <CopilotTextarea
-                disableBranding={true}
-                className={signatureFieldClass}
-                value={text}
-                onChange={(e) => {
-                  form.setValue('content', e.target.value);
-                }}
-                placeholder={t(
-                  'write_your_signature',
-                  'Write your signature...'
-                )}
-                autosuggestionsConfig={{
-                  textareaPurpose: `Assist me in writing social media signature`,
-                  chatApiConfigs: {},
-                }}
-              />
-            ) : (
-              <textarea
-                className={signatureFieldClass}
-                value={text}
-                onChange={(e) => {
-                  form.setValue('content', e.target.value);
-                }}
-                placeholder={t(
-                  'write_your_signature',
-                  'Write your signature...'
-                )}
-              />
-            )}
+            <textarea
+              className={signatureFieldClass}
+              value={text}
+              onChange={(e) => {
+                form.setValue('content', e.target.value);
+              }}
+              placeholder={t(
+                'write_your_signature',
+                'Write your signature...'
+              )}
+            />
           </div>
 
           {/* Boolean → checkbox (design uses Yes/No select; owner preferred check). */}

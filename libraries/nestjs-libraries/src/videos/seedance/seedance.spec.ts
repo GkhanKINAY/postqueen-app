@@ -140,6 +140,65 @@ describe('Seedance request', () => {
   });
 });
 
+describe('Seedance status', () => {
+  // The task is created, then its status is read with these answers in turn.
+  const run = async (answers: (() => Response)[]) => {
+    const generator = new Seedance();
+    generator.statusPollMs = 0;
+    let reads = 0;
+    globalThis.fetch = (async (url: string) => {
+      if (url.endsWith('/videos/generations')) {
+        return Response.json({ id: 'task-1' });
+      }
+      const answer = answers[Math.min(reads++, answers.length - 1)];
+      return answer();
+    }) as any;
+    const result = generator.process(
+      'vertical',
+      { prompt: 'a harbour at dawn', images: [] } as any,
+      'v2'
+    );
+    return { result, reads: () => reads };
+  };
+  const done = () =>
+    Response.json({ status: 'completed', results: ['https://cdn.example/v.mp4'] });
+  const pending = () => Response.json({ status: 'processing' });
+  const dropped = () => {
+    throw new TypeError('fetch failed');
+  };
+
+  it('keeps waiting through a dropped read, a 5xx and a page that is not JSON', async () => {
+    const { result, reads } = await run([
+      pending,
+      dropped,
+      () => new Response('Bad gateway', { status: 502 }),
+      () => new Response('<html>busy</html>', { status: 200 }),
+      pending,
+      done,
+    ]);
+    assert.equal(await result, 'https://cdn.example/v.mp4');
+    assert.equal(reads(), 6);
+  });
+
+  it('gives up after five reads in a row without an answer', async () => {
+    const { result, reads } = await run([pending, dropped]);
+    await assert.rejects(result, /5 times in a row: fetch failed/);
+    assert.equal(reads(), 6);
+  });
+
+  it('fails at once on a task EvoLink reports as failed', async () => {
+    const { result, reads } = await run([
+      () =>
+        Response.json({
+          status: 'failed',
+          error: { code: 'content_policy', message: 'refused' },
+        }),
+    ]);
+    await assert.rejects(result, /content_policy: refused/);
+    assert.equal(reads(), 1);
+  });
+});
+
 describe('Image price', () => {
   it('is by quality, and before v2 a portrait or landscape image costs more than a square one', () => {
     assert.equal(imageCreditCost('legacy'), IMAGE_CREDIT_COSTS.legacy.medium.square);

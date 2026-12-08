@@ -162,6 +162,9 @@ export class IntegrationsController {
             internalId: p.internalId,
             disabled: p.disabled,
             editor: findIntegration.editor,
+            // The settings key of the platform's "Made with AI" label, which
+            // the composer ticks when media our generators made is attached.
+            aiLabelSetting: findIntegration?.aiLabelSetting || null,
             stripLinks: !!findIntegration?.stripLinks?.(),
             // Whether this channel can publish a comment at all, derived from
             // the provider exactly as the post workflow's `isCommentable`

@@ -67,6 +67,7 @@ export class InstagramStandaloneProvider
   dto = InstagramDto;
 
   editor = 'normal' as const;
+  aiLabelSetting = 'made_with_ai';
   maxLength() {
     return 2200;
   }

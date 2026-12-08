@@ -188,4 +188,45 @@ describe('composer channel settings controls', () => {
     assert.match(facebook, /disabled=\{isVideo\}/);
     assert.match(facebook, /'facebook_made_with_ai'/);
   });
+
+  // Media our generators made ticks the platform's own label, named by the
+  // provider on the server (`aiLabelSetting`), so no channel is special-cased
+  // here. A box the person clicked keeps their choice, and a post opened for
+  // editing keeps what it was saved with for the media it already had.
+  it('ticks Made with AI when media our generators made is attached', () => {
+    const hoc = read('./high.order.provider.tsx');
+    assert.match(
+      hoc,
+      /const aiLabelSetting = selectedIntegration\.integration\.aiLabelSetting;/
+    );
+    assert.match(hoc, /\.filter\(\(media\) => media\.aiGenerated\)/);
+    assert.match(
+      hoc,
+      /new Set\(existingData\.integration \? ids : \[\]\)/
+    );
+    assert.match(hoc, /form\.getFieldState\(aiLabelSetting\)\.isTouched/);
+    assert.match(
+      hoc,
+      /form\.setValue\(aiLabelSetting, true, \{ shouldDirty: true \}\)/
+    );
+    assert.doesNotMatch(hoc, /made_with_ai/);
+
+    // A click is the person's choice: the checkbox marks the field touched,
+    // which the tick above never does.
+    const checkbox = read(
+      '../../../../../../libraries/react-shared-libraries/src/form/checkbox.tsx'
+    );
+    assert.match(
+      checkbox,
+      /form\.setValue\(props\.name, next, \{ shouldDirty: true, shouldTouch: true \}\)/
+    );
+
+    // The flag travels with the media from every way it is attached.
+    const image = read('../../media/use.generate.image.tsx');
+    const video = read('../../media/use.generate.video.tsx');
+    const library = read('../../media/media.box.tsx');
+    assert.match(image, /image\.aiGenerated \? \{ aiGenerated: true \} : \{\}/);
+    assert.match(video, /done\.aiGenerated \? \{ aiGenerated: true \} : \{\}/);
+    assert.match(library, /media\.aiGenerated \? \{ aiGenerated: true \} : \{\}/);
+  });
 });

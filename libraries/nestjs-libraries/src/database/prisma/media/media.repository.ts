@@ -33,7 +33,8 @@ export class MediaRepository {
     filePath: string,
     originalName?: string,
     fileSize?: number,
-    thumbnail?: string
+    thumbnail?: string,
+    aiGenerated = false
   ) {
     return this._media.model.media.create({
       data: {
@@ -54,6 +55,7 @@ export class MediaRepository {
         // uploader has the number; it just was not being passed along.
         ...(fileSize ? { fileSize } : {}),
         ...(thumbnail ? { thumbnail } : {}),
+        ...(aiGenerated ? { aiGenerated: true } : {}),
       },
       select: {
         id: true,
@@ -63,6 +65,7 @@ export class MediaRepository {
         thumbnail: true,
         alt: true,
         status: true,
+        aiGenerated: true,
       },
     });
   }
@@ -155,6 +158,18 @@ export class MediaRepository {
       where: {
         organizationId: org,
         id: { in: ids },
+      },
+      select: { id: true },
+    });
+  }
+
+  /** Which of `ids` are this organization's media made by our generators. */
+  findAiGeneratedMediaIds(org: string, ids: string[]) {
+    return this._media.model.media.findMany({
+      where: {
+        organizationId: org,
+        id: { in: ids },
+        aiGenerated: true,
       },
       select: { id: true },
     });
@@ -274,6 +289,9 @@ export class MediaRepository {
         // which the UI treats as "not recorded" rather than "0 bytes".
         fileSize: true,
         createdAt: true,
+        // Made by one of our generators: attaching it ticks the platform's
+        // "Made with AI" label in the composer.
+        aiGenerated: true,
       },
       skip: pageNum * 18,
       take: 18,

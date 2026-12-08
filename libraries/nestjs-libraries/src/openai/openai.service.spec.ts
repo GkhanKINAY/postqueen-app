@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import OpenAI from 'openai';
 import {
   OpenaiService,
   OpenAiUsage,
@@ -330,83 +331,80 @@ describe('meteredClient', () => {
   });
 });
 
-describe('/copilot/chat', () => {
-  const realFetch = globalThis.fetch;
+// Image Text Slides: the slides come from one structured call. A refused
+// request is not asked again, and its reason reaches the person instead of
+// "no slides could be generated".
+describe('generateSlidesFromText', () => {
+  const completions = (OpenAI as any).Chat.Completions.prototype;
+  const realParse = completions.parse;
   afterEach(() => {
-    globalThis.fetch = realFetch;
+    completions.parse = realParse;
+  });
+  const answering = (...answers: (() => unknown)[]) => {
+    let calls = 0;
+    completions.parse = async () => answers[Math.min(calls++, answers.length - 1)]();
+    return () => calls;
+  };
+  const service = () => new OpenaiService({} as any);
+  const slides = [{ imagePrompt: 'a harbour', voiceText: 'Dawn.' }];
+  const parsed = () => ({
+    choices: [{ message: { parsed: { slides }, refusal: null } }],
   });
 
-  it('charges the model CopilotKit builds from the metered client', async () => {
-    const { OpenAIAdapter } = await import('@copilotkit/runtime');
-    const created = {
-      id: 'resp_7',
-      object: 'response',
-      created_at: 1,
-      model: 'gpt-6.2-sol',
-      output: [],
-    };
-    globalThis.fetch = fetchReturning(() =>
-      eventStream(
-        [
-          `data: ${JSON.stringify({ type: 'response.created', sequence_number: 0, response: created })}`,
-          '',
-          `data: ${JSON.stringify({
-            type: 'response.completed',
-            sequence_number: 1,
-            response: {
-              ...created,
-              status: 'completed',
-              usage: {
-                input_tokens: 640,
-                input_tokens_details: { cached_tokens: 0 },
-                output_tokens: 32,
-                output_tokens_details: { reasoning_tokens: 0 },
-              },
-            },
-          })}`,
-          '',
-          '',
-        ].join('\n')
-      )
-    );
-    const charges: unknown[][] = [];
-    const service = new OpenaiService({
-      chargeLlm: async (org: string, usage: unknown) => {
-        charges.push([org, usage]);
-        return { id: 'spend', charged: true };
-      },
-    } as any);
-    // The same adapter the controller builds; its default agent runs on
-    // `getLanguageModel()` with the provider options the controller gives it.
-    const model: any = new OpenAIAdapter({
-      model: 'gpt-6.2-sol',
-      openai: service.meteredClient('org-1', 'copilot_chat'),
-    }).getLanguageModel();
-    const { stream } = await model.doStream({
-      prompt: [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }],
-      providerOptions: { openai: { reasoningEffort: 'low' } },
-    });
-    const reader = stream.getReader();
-    while (!(await reader.read()).done) {
-      /** drain **/
-    }
-    assert.match(sent[0].url, /\/responses$/);
-    assert.equal(sent[0].body.model, 'gpt-6.2-sol');
-    // CopilotKit's own @ai-sdk/openai knows gpt-6.2-sol for a reasoning
-    // model, so the effort reaches the wire rather than being dropped
-    assert.deepEqual(sent[0].body.reasoning, { effort: 'low' });
-    assert.deepEqual(charges, [
-      [
-        'org-1',
+  it('answers the slides', async () => {
+    const calls = answering(parsed);
+    assert.deepEqual(await service().generateSlidesFromText('dawn'), slides);
+    assert.equal(calls(), 1);
+  });
+
+  it('does not ask again after a 4xx, and throws what OpenAI said', async () => {
+    const calls = answering(() => {
+      throw new OpenAI.BadRequestError(
+        400,
         {
-          key: 'llm:resp_7',
-          model: 'gpt-6.2-sol',
-          inputTokens: 640,
-          cachedInputTokens: 0,
-          outputTokens: 32,
-          action: 'copilot_chat',
+          message:
+            'Your request was rejected by the safety system. safety_violations=[violence]',
         },
-      ],
-    ]);
+        undefined,
+        new Headers()
+      );
+    });
+    await assert.rejects(
+      service().generateSlidesFromText('dawn'),
+      /safety_violations=\[violence\]/
+    );
+    assert.equal(calls(), 1);
+  });
+
+  it('does not ask again when the model refuses, and says so as a content policy refusal', async () => {
+    const calls = answering(() => ({
+      choices: [{ message: { parsed: null, refusal: "I can't help with that." } }],
+    }));
+    await assert.rejects(
+      service().generateSlidesFromText('dawn'),
+      /content policy: I can't help with that\./
+    );
+    assert.equal(calls(), 1);
+  });
+
+  it('tries three times on anything else, then throws the last error', async () => {
+    const calls = answering(
+      () => {
+        throw new Error('stream cut');
+      },
+      () => {
+        throw new Error('still cut');
+      }
+    );
+    await assert.rejects(service().generateSlidesFromText('dawn'), /still cut/);
+    assert.equal(calls(), 3);
+  });
+
+  it('answers after a failure another try fixed', async () => {
+    const calls = answering(() => {
+      throw new Error('stream cut');
+    }, parsed);
+    assert.deepEqual(await service().generateSlidesFromText('dawn'), slides);
+    assert.equal(calls(), 2);
   });
 });

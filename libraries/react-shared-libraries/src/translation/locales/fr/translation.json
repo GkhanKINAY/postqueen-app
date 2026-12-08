@@ -1117,5 +1117,6 @@
   "team_removed_admin_rotate_key": "Membre retiré. Les administrateurs peuvent voir la clé API de l'espace de travail, pensez donc à la renouveler dans Paramètres, Clés API.",
   "invite_for_other_email": "Cette invitation a été envoyée à une autre adresse e-mail. Connectez-vous avec cette adresse pour rejoindre l'espace de travail.",
   "search_media_by_name": "Rechercher par nom de fichier",
-  "no_media_match_search": "Aucun média ne correspond à votre recherche"
+  "no_media_match_search": "Aucun média ne correspond à votre recherche",
+  "copilot_message_paste_cut": "Les messages à AI Copilot peuvent contenir jusqu'à 20 000 caractères, le texte collé a donc été coupé."
 }

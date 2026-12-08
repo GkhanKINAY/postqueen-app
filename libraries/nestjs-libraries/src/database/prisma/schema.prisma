@@ -348,6 +348,8 @@ model Media {
   processingError    String?
   /// The path the file was uploaded under, when normalizing moved it to a new one (the original is removed)
   uploadedPath       String?
+  /// Made by one of our generators (AI image, AI video, the post generator's pictures); null for everything else
+  aiGenerated        Boolean?
   organization       Organization        @relation(fields: [organizationId], references: [id])
   oauthApps          OAuthApp[]
   agencies           SocialMediaAgency[]

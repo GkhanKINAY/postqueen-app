@@ -46,3 +46,19 @@ export const COPILOT_READABLE = {
  * used, never for Sets or the standalone JSON mode.
  */
 export const PQ_AI_THREAD_SETTING = 'pq_ai_thread';
+
+/**
+ * The most one Copilot message may hold as the person types it (the chat
+ * inputs' `maxLength`). A turn is charged by its tokens once the model has
+ * answered, so a message of any size would be read in full, and paid for
+ * past the balance, before anything could refuse it.
+ */
+export const COPILOT_MESSAGE_MAX_CHARS = 20000;
+
+/**
+ * What `/copilot/agent` takes in one message of the person's: the typed limit
+ * and room for the media lines the app adds under it (`[--Media--]`, about
+ * 150 characters an attachment).
+ */
+export const COPILOT_MESSAGE_WIRE_MAX_CHARS = COPILOT_MESSAGE_MAX_CHARS + 5000;
+

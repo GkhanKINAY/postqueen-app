@@ -5,7 +5,12 @@ import { useSWRConfig } from 'swr';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 
-export type GeneratedImage = { id: string; path: string };
+export type GeneratedImage = {
+  id: string;
+  path: string;
+  /** Always, from the server's row: attaching it ticks "Made with AI". */
+  aiGenerated?: boolean;
+};
 
 /**
  * Why an image did not come back; the display maps these to `t()` copy.
@@ -57,7 +62,11 @@ ${style || 'Realistic'}
       mutate('credits-balance');
       const image: any = await response.json().catch((): null => null);
       if (response.ok && image?.id && image?.path) {
-        return { id: image.id, path: image.path };
+        return {
+          id: image.id,
+          path: image.path,
+          ...(image.aiGenerated ? { aiGenerated: true } : {}),
+        };
       }
       if (image?.cancelled) {
         return { reason: 'cancelled' };

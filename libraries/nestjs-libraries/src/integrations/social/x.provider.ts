@@ -93,7 +93,7 @@ const CASHTAG_LIMIT =
   'X allows only one cashtag (like $TSLA) per post sent through its API. Remove the others.';
 
 @Rules(
-  `X can have maximum 4 pictures, or maximum one video, it can also be without attachments, it can also be published as a long-form article (draft or published) when post_type is set to article, in an article pictures go inside the content as <img src="..."> where they should appear (the src must be a picture from the media library, upload it with uploadFromUrlTool first) ${
+  `X can have maximum 4 pictures, or maximum one video, it can also be without attachments, it can also be published as a long-form article (draft or published) when post_type is set to article, in an article pictures go inside the content as <img src="..."> where they should appear (the src must be a picture from the media library, upload it with uploadFromUrlTool first). When made_with_ai is left out, PostQueen sets it to true for media its own generators made (aiGenerated in mediaListTool); send false only when the user wants that post unlabeled ${
     process.env.STRIP_LINKS_FROM_X_POSTS
       ? 'do not add links, they will be stripped from the post'
       : ''
@@ -162,6 +162,8 @@ export class XProvider extends SocialAbstract implements SocialProvider {
   // The provider receives the rich HTML so articles keep their formatting;
   // regular tweets are stripped to plain text inside the provider.
   editor = 'html' as const;
+  aiLabelSetting = 'made_with_ai';
+  aiLabelAutoApply = true;
   dto = XDto;
 
   /**

@@ -1,7 +1,9 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as nodeModule from 'node:module';
 import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { afterEach, before, beforeEach, describe, it } from 'node:test';
 import { BadRequestException } from '@nestjs/common';
 import { stripHtmlValidation } from '../../../../../helpers/src/utils/strip.html.validation.ts';
@@ -42,6 +44,7 @@ before(async () => {
 let writes: {
   integration: string;
   value: any[];
+  settings?: any;
   date: string;
   batchId?: string;
 }[];
@@ -89,6 +92,7 @@ const service = () =>
         writes.push({
           integration: post.integration.id,
           value: post.value,
+          settings: post.settings,
           date,
           batchId,
         });
@@ -641,3 +645,137 @@ describe(
     });
   }
 );
+
+// Media our generators made carries the platform's "Made with AI" label on a
+// post made outside the app. The provider names the label's settings key; the
+// composer ticks it in the app, where the person can untick it.
+describe(
+  'the "Made with AI" label for media our generators made',
+  {
+    skip: !canLoadService,
+  },
+  () => {
+    const labelled = (aiMedia: string[]) => {
+      const instance = service();
+      instance._integrationManager = {
+        getSocialIntegration: (type: string) =>
+          type === 'threads'
+            ? { aiLabelSetting: 'made_with_ai', aiLabelAutoApply: true }
+            : type === 'instagram'
+            ? { aiLabelSetting: 'made_with_ai' }
+            : {},
+      };
+      instance._mediaService.findAiGeneratedMediaIds = async (
+        org: string,
+        ids: string[]
+      ) => ids.filter((id) => aiMedia.includes(id)).map((id) => ({ id }));
+      return instance;
+    };
+    const withMedia = (settings: Record<string, unknown>, id = 'media-ai') =>
+      request({
+        posts: [
+          {
+            ...channel('first', [
+              { content: '<p>first</p>', image: [{ id, path: '' }] },
+            ]),
+            settings: { __type: 'threads', ...settings },
+          },
+        ],
+      });
+
+    it('ticks the label of a post with generated media that leaves it out', async () => {
+      for (const method of ['API', 'MCP', 'CLI', 'WEB']) {
+        writes = [];
+        await labelled(['media-ai']).createPost('org-1', withMedia({}), method);
+        assert.equal(writes[0].settings.made_with_ai, true, method);
+      }
+    });
+
+    // The composer sends the box either way, so one the person unticked
+    // arrives as false.
+    it('keeps the label a caller set, either way', async () => {
+      for (const method of ['API', 'WEB']) {
+        writes = [];
+        await labelled(['media-ai']).createPost(
+          'org-1',
+          withMedia({ made_with_ai: false }),
+          method
+        );
+        assert.equal(writes[0].settings.made_with_ai, false, method);
+      }
+    });
+
+    // A label parameter a platform added recently can fail a publish for
+    // some accounts: such a provider keeps the composer's tick only.
+    it('sets no label on a provider that does not ask for it', async () => {
+      await labelled(['media-ai']).createPost(
+        'org-1',
+        request({
+          posts: [
+            {
+              ...channel('first', [
+                { content: '<p>first</p>', image: [{ id: 'media-ai', path: '' }] },
+              ]),
+              settings: { __type: 'instagram' },
+            },
+          ],
+        }),
+        'API'
+      );
+      assert.equal(writes[0].settings.made_with_ai, undefined);
+    });
+
+    it('leaves media that was uploaded and a platform with no label alone', async () => {
+      await labelled(['media-ai']).createPost(
+        'org-1',
+        withMedia({}, 'media-uploaded'),
+        'API'
+      );
+      assert.equal(writes[0].settings.made_with_ai, undefined);
+      writes = [];
+      await labelled(['media-ai']).createPost(
+        'org-1',
+        request({
+          posts: [
+            channel('first', [
+              { content: '<p>first</p>', image: [{ id: 'media-ai', path: '' }] },
+            ]),
+          ],
+        }),
+        'API'
+      );
+      assert.equal(writes[0].settings.made_with_ai, undefined);
+    });
+  }
+);
+
+// Which providers get the label set on the server: the ones where sending it
+// is safe for every account. Meta's labels went live recently and keep the
+// composer's tick only.
+describe('providers that set the Made with AI label on the server', () => {
+  const provider = (name: string) =>
+    readFileSync(
+      fileURLToPath(
+        new URL(
+          `../../../integrations/social/${name}.provider.ts`,
+          import.meta.url
+        )
+      ),
+      'utf8'
+    );
+
+  it('are X, YouTube, TikTok and TikTok Business', () => {
+    for (const name of ['x', 'youtube', 'tiktok', 'tiktok.business']) {
+      assert.match(provider(name), /\n  aiLabelAutoApply = true;\n/, name);
+    }
+    for (const name of [
+      'facebook',
+      'instagram',
+      'instagram.standalone',
+      'threads',
+    ]) {
+      assert.match(provider(name), /\n  aiLabelSetting = 'made_with_ai';\n/, name);
+      assert.doesNotMatch(provider(name), /aiLabelAutoApply/, name);
+    }
+  });
+});

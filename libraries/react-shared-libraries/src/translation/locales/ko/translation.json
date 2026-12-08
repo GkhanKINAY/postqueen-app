@@ -1117,5 +1117,6 @@
   "team_removed_admin_rotate_key": "멤버를 제거했습니다. 관리자는 워크스페이스의 API 키를 볼 수 있으므로 설정, API 키에서 키 교체를 고려하세요.",
   "invite_for_other_email": "이 초대는 다른 이메일 주소로 보내졌습니다. 워크스페이스에 참여하려면 그 주소로 로그인하세요.",
   "search_media_by_name": "파일 이름으로 검색",
-  "no_media_match_search": "검색과 일치하는 미디어가 없습니다"
+  "no_media_match_search": "검색과 일치하는 미디어가 없습니다",
+  "copilot_message_paste_cut": "AI Copilot 메시지는 최대 20,000자까지 가능하므로 붙여넣은 텍스트가 잘렸습니다."
 }

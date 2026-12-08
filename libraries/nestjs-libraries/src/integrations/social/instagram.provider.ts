@@ -124,6 +124,7 @@ export class InstagramProvider
   // before it is handed over (posts.service updateMedia).
   convertToJPEG = true;
   editor = 'normal' as const;
+  aiLabelSetting = 'made_with_ai';
   dto = InstagramDto;
   maxLength() {
     return 2200;

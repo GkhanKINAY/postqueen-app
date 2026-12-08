@@ -6,6 +6,17 @@ import { z } from 'zod';
 import { ImageQuality } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 import { CreditsService } from '@gitroom/nestjs-libraries/database/prisma/credits/credits.service';
 
+/**
+ * The model declined to write the slides. Worded so `generationError` reads
+ * it as the content-policy refusal it is.
+ */
+class SlidesRefusal extends Error {
+  constructor(refusal: string) {
+    super(`The model refused this prompt under its content policy: ${refusal}`);
+    this.name = 'SlidesRefusal';
+  }
+}
+
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY || 'sk-proj-',
 });
@@ -208,7 +219,7 @@ export class OpenaiService {
   /**
    * An OpenAI client whose every call is charged to the organization by the
    * tokens it used, keyed by the response id so a call is charged once. For a
-   * caller that runs the SDK itself: CopilotKit's `/copilot/chat` adapter.
+   * caller that runs the SDK itself, such as a CopilotKit adapter.
    */
   meteredClient(organizationId: string, action: string) {
     return new OpenAI({
@@ -519,35 +530,55 @@ Clips must not overlap. Write the title and the post in this language, whatever 
     };
   }
 
+  /**
+   * The slides of an Image Text Slides video. Tried up to three times, but
+   * only for what another try can change: a request OpenAI refused (a 4xx,
+   * which the SDK has already retried where that helps) or a prompt the
+   * model declined is the same prompt the next time. The last error is
+   * thrown, so the person reads OpenAI's reason (a safety refusal is mapped
+   * by `generationError`) instead of "no slides".
+   */
   async generateSlidesFromText(text: string) {
+    let lastError: unknown;
     for (let i = 0; i < 3; i++) {
       try {
         const message = `You are an assistant that takes a text and break it into slides, each slide should have an image prompt and voice text to be later used to generate a video and voice, image prompt should capture the essence of the slide and also have a back dark gradient on top, image prompt should not contain text in the picture, generate between 3-5 slides maximum`;
-        const parse =
-          (
-            await openai.chat.completions.parse({
-              model: 'gpt-6.2-sol',
-              reasoning_effort: 'low',
-              messages: [
-                {
-                  role: 'system',
-                  content: message,
-                },
-                {
-                  role: 'user',
-                  content: text,
-                },
-              ],
-              response_format: zodResponseFormat(SlidesPrompt, 'slides'),
-            })
-          ).choices[0].message.parsed?.slides || [];
+        const answer = (
+          await openai.chat.completions.parse({
+            model: 'gpt-6.2-sol',
+            reasoning_effort: 'low',
+            messages: [
+              {
+                role: 'system',
+                content: message,
+              },
+              {
+                role: 'user',
+                content: text,
+              },
+            ],
+            response_format: zodResponseFormat(SlidesPrompt, 'slides'),
+          })
+        ).choices[0].message;
+        if (answer.refusal) {
+          throw new SlidesRefusal(answer.refusal);
+        }
 
-        return parse;
+        return answer.parsed?.slides || [];
       } catch (err) {
-        console.log(err);
+        lastError = err;
+        if (
+          err instanceof SlidesRefusal ||
+          (err instanceof OpenAI.APIError &&
+            typeof err.status === 'number' &&
+            err.status >= 400 &&
+            err.status < 500)
+        ) {
+          break;
+        }
       }
     }
 
-    return [];
+    throw lastError;
   }
 }

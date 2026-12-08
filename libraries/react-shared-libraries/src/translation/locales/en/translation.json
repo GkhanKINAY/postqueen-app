@@ -1594,5 +1594,6 @@
   "team_removed_admin_rotate_key": "Member removed. Admins can see the workspace API key, so consider rotating it under Settings, API Keys.",
   "invite_for_other_email": "This invitation was sent to another email address. Sign in with that address to join the workspace.",
   "search_media_by_name": "Search by file name",
-  "no_media_match_search": "No media matches your search"
+  "no_media_match_search": "No media matches your search",
+  "copilot_message_paste_cut": "AI Copilot messages can be up to 20,000 characters, so the pasted text was cut."
 }

@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   HttpException,
   Param,
   Post,
@@ -139,6 +140,7 @@ export class PublicIntegrationsController {
         originalName: p.originalName,
         path: p.path,
         createdAt: p.createdAt,
+        aiGenerated: !!p.aiGenerated,
       })),
     };
   }
@@ -617,13 +619,42 @@ export class PublicIntegrationsController {
     );
   }
 
+  // Holds the request open while the video is made. Without an
+  // Idempotency-Key it works as it always has. With one, a retry of a request
+  // a proxy cut off (a video can take longer than a proxy waits) waits for
+  // the same video instead of making and paying for a second one.
   @Post('/generate-video')
   generateVideo(
     @GetOrgFromRequest() org: Organization,
-    @Body() body: VideoDto
+    @Body() body: VideoDto,
+    @Headers('idempotency-key') idempotencyKey?: string
   ) {
     Sentry.metrics.count('public_api-request', 1);
-    return this._mediaService.generateVideo(org, body);
+    return idempotencyKey?.trim()
+      ? this._mediaService.generateVideoOnce(org, body, idempotencyKey)
+      : this._mediaService.generateVideo(org, body);
+  }
+
+  // The way the app and MCP make a video: start a job, then ask for its
+  // status until it is done, with no request held open for minutes. An
+  // Idempotency-Key answers a retry with the job it started.
+  @Post('/generate-video/start')
+  startGenerateVideo(
+    @GetOrgFromRequest() org: Organization,
+    @Body() body: VideoDto,
+    @Headers('idempotency-key') idempotencyKey?: string
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._mediaService.startGenerateVideo(org, body, idempotencyKey);
+  }
+
+  @Get('/generate-video/status/:jobId')
+  generateVideoStatus(
+    @GetOrgFromRequest() org: Organization,
+    @Param('jobId') jobId: string
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._mediaService.getGenerateVideoStatus(org, jobId);
   }
 
   @Post('/video/function')

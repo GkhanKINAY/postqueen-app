@@ -1117,5 +1117,6 @@
   "team_removed_admin_rotate_key": "Mitglied entfernt. Admins können den API-Schlüssel des Arbeitsbereichs sehen. Erwägen Sie daher, ihn unter Einstellungen, API-Schlüssel zu erneuern.",
   "invite_for_other_email": "Diese Einladung wurde an eine andere E-Mail-Adresse gesendet. Melden Sie sich mit dieser Adresse an, um dem Arbeitsbereich beizutreten.",
   "search_media_by_name": "Nach Dateiname suchen",
-  "no_media_match_search": "Keine Medien entsprechen Ihrer Suche"
+  "no_media_match_search": "Keine Medien entsprechen Ihrer Suche",
+  "copilot_message_paste_cut": "Nachrichten an AI Copilot dürfen bis zu 20.000 Zeichen lang sein, daher wurde der eingefügte Text gekürzt."
 }

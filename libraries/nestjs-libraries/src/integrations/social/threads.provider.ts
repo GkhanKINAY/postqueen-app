@@ -72,6 +72,7 @@ export class ThreadsProvider extends SocialAbstract implements SocialProvider {
   refreshCron = true;
 
   editor = 'normal' as const;
+  aiLabelSetting = 'made_with_ai';
   dto = ThreadsDto;
   maxLength() {
     return 500;
