@@ -10,6 +10,7 @@ import React, {
 } from 'react';
 import useSWR from 'swr';
 import clsx from 'clsx';
+import { minLength } from 'class-validator';
 import { useDebounce } from 'use-debounce';
 import { useClickOutside } from '@mantine/hooks';
 // Mantine 9's `DatePicker` is the controlled picker; the toolbar imports it
@@ -37,7 +38,7 @@ import { useAnchoredPopover } from '@gitroom/frontend/components/layout/use.anch
 import { MobileSheet } from '@gitroom/frontend/components/layout/mobile-sheet';
 import { useDateFormat } from '@gitroom/frontend/components/launches/helpers/date.format';
 
-/** The server refuses fewer (SearchPostsDto). */
+/** The server refuses fewer (SearchPostsDto's @MinLength). */
 const MIN_KEYWORDS = 2;
 
 /** Same day states as the toolbar's pickers (filters.tsx), plus the range. */
@@ -112,7 +113,7 @@ const SearchResultsPage: FC<{
 }> = ({ params, cursor, isLast, onMutate, onCloseComposer, loadMore }) => {
   const t = useT();
   const user = useUser();
-  const { touch } = useViewport();
+  const { touch, mobile } = useViewport();
   const query = `${params}&cursor=${cursor}`;
   const { data, error, mutate } = useSearchPosts(query);
   // keepPreviousData hands back the last query's page while this one loads
@@ -165,7 +166,8 @@ const SearchResultsPage: FC<{
   // Nothing yet, or the last query's empty answer: an empty state for the
   // wrong words would read as this search finding nothing.
   if (!data || (stale && !data.posts.length)) {
-    // The same bone the list view shows for its rows (ListView in calendar.tsx).
+    // As tall as a result row whose text fills its two lines: on a phone the
+    // date pushes the chips under it (ListItem withDate), a row more.
     return (
       <div
         role="status"
@@ -174,7 +176,13 @@ const SearchResultsPage: FC<{
         className="flex flex-col gap-[6px]"
       >
         {Array.from({ length: cursor ? 2 : 5 }).map((_, i) => (
-          <Skeleton key={i} className="h-[68px] w-full rounded-[12px]" />
+          <Skeleton
+            key={i}
+            className={clsx(
+              'w-full rounded-pqMd',
+              mobile ? 'h-[125px]' : 'h-[99px]'
+            )}
+          />
         ))}
       </div>
     );
@@ -486,7 +494,9 @@ const SearchPostsContent: FC = () => {
     }
   }, []);
 
-  const searching = debouncedKeywords.length >= MIN_KEYWORDS;
+  // Counted by the server's own check: an emoji is two UTF-16 units but one
+  // character there, and a search it refuses would only show an error.
+  const searching = minLength(debouncedKeywords, MIN_KEYWORDS);
 
   return (
     <CalendarContext.Provider

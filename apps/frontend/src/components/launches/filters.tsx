@@ -449,9 +449,12 @@ export const Filters = () => {
     <div
       data-tour="cal-views"
       className={clsx(
-        'flex w-full shrink-0 select-none flex-col gap-[8px] text-pqText md:flex-row md:items-center',
+        'flex w-full shrink-0 select-none flex-col gap-[8px] text-pqText md:flex-row md:flex-wrap md:items-center',
         // No overflow-y-auto: a flex child with overflow not visible gets
         // min-height 0 and the list/day column shrinks this toolbar away.
+        // flex-wrap: when the controls do not fit one row (tablets, or the
+        // customer selector shown), the last ones move to a second row
+        // instead of running past the page.
         containedColumn && 'mx-auto max-w-[860px] px-[4px]'
       )}
     >
