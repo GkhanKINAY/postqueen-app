@@ -465,6 +465,9 @@ export class PostsService {
     date: number,
     forceRefresh = false
   ): Promise<AnalyticsData[] | { missing: true }> {
+    // A post's statistics offer the app's 7, 30 and 90 days on every
+    // network, and are cached by that number
+    date = this._integrationService.analyticsDays(undefined, date);
     const post = await this._postRepository.getPostById(postId, orgId);
     // As in getMissingContent: nothing is read for a deleted post or a
     // removed channel.
@@ -2705,6 +2708,19 @@ export class PostsService {
     if (getPostById.state === 'PUBLISHED' || getPostById.state === 'ERROR') {
       throw new BadRequestException(
         'Cannot change status of a published or errored post'
+      );
+    }
+
+    // Going out to a channel that cannot publish it (disabled, waiting for a
+    // reconnect, connected without its page) is refused as a new post to it
+    // is, rather than queued for the workflow to fail
+    const refusal =
+      status === 'schedule' &&
+      getPostById.integration &&
+      this._integrationService.publishRefusal(getPostById.integration);
+    if (refusal) {
+      throw new BadRequestException(
+        `${getPostById.integration!.name}: ${refusal}`
       );
     }
 

@@ -440,7 +440,7 @@ describe(
     });
 
     it('stay within a shorter list, and leave a manual-only provider alone', async () => {
-      const tiktok = service().analyticsDays({ analyticsIntervals: [7, 30] }, '90');
+      const tiktok = service().analyticsDays([7, 30], '90');
       assert.equal(tiktok, 30);
       reads = [];
       await service().checkAnalytics({ id: 'org-days-x' }, 'x-1', '30', false, true);

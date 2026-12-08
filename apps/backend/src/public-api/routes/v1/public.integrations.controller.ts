@@ -424,10 +424,18 @@ export class PublicIntegrationsController {
       throw new HttpException({ msg: 'Integration not allowed' }, 400);
     }
 
-    // A reconnect names one of this workspace's channels, by its id or, as
-    // the Channels page does, by its account id (PermissionsService reads
-    // ?refresh= the same way). A `refresh` that names none is a new channel,
-    // and is held to what a new channel is held to below.
+    // A provider migrated via MIGRATE_PROVIDERS reconnects through its target
+    // provider's OAuth: the callback lands on the target and the channel is
+    // migrated in place (see migrateIntegration).
+    const migrateTo = refresh
+      ? this._integrationManager.getMigrationTarget(integration)
+      : undefined;
+
+    // A reconnect names one of this workspace's channels of this provider (or
+    // of the one it migrates to), by its id or, as the Channels page does, by
+    // its account id (PermissionsService reads ?refresh= the same way). A
+    // `refresh` that names none is a new channel, and is held to what a new
+    // channel is held to below.
     const existing = refresh
       ? (await this._integrationService.getIntegrationByIdNotDeleted(
           org.id,
@@ -438,7 +446,11 @@ export class PublicIntegrationsController {
           refresh
         ))
       : null;
-    const reconnect = existing ? refresh : undefined;
+    const reconnect =
+      existing &&
+      [integration, migrateTo].includes(existing.providerIdentifier)
+        ? refresh
+        : undefined;
 
     // A hidden provider (HIDDEN_PROVIDERS) is not offered for a new channel,
     // as on the add-channel screen and for connect links; a channel it
@@ -446,13 +458,6 @@ export class PublicIntegrationsController {
     if (!reconnect && this._integrationManager.isHiddenProvider(integration)) {
       throw new HttpException({ msg: 'Integration not allowed' }, 400);
     }
-
-    // A provider migrated via MIGRATE_PROVIDERS reconnects through its target
-    // provider's OAuth: the callback lands on the target and the channel is
-    // migrated in place (see migrateIntegration).
-    const migrateTo = refresh
-      ? this._integrationManager.getMigrationTarget(integration)
-      : undefined;
 
     const integrationProvider = this._integrationManager.getSocialIntegration(
       migrateTo || integration

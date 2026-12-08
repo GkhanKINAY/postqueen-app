@@ -241,10 +241,15 @@ const rows: Record<string, Record<string, unknown>> = {
   disabled: { disabled: true },
   reconnect: { refreshNeeded: true },
   unfinished: { inBetweenSteps: true },
+  // channels of the providers the connect route is asked for
+  tiktok1: { providerIdentifier: 'tiktok' },
+  tiktokBusiness1: { providerIdentifier: 'tiktok-business' },
+  locked1: { providerIdentifier: 'locked' },
 };
 const providers: Record<string, Record<string, unknown>> = {
   bluesky: { identifier: 'bluesky', name: 'Bluesky' },
   tiktok: { identifier: 'tiktok', name: 'TikTok' },
+  'tiktok-business': { identifier: 'tiktok-business', name: 'TikTok Business' },
   locked: { identifier: 'locked', name: 'Locked', trialLocked: true },
 };
 
@@ -259,7 +264,9 @@ const controllerWith = (created: any[], issued: string[] = []) => {
     }),
     getAllowedSocialsIntegrations: () => Object.keys(providers),
     isHiddenProvider: (name: string) => name === 'tiktok',
-    getMigrationTarget: () => undefined,
+    // as MIGRATE_PROVIDERS="tiktok:tiktok-business" has it
+    getMigrationTarget: (name: string) =>
+      name === 'tiktok' ? 'tiktok-business' : undefined,
   };
   // The service's own checks over these rows and providers
   const integrationService = {
@@ -278,7 +285,9 @@ const controllerWith = (created: any[], issued: string[] = []) => {
       },
     // a channel named by its account id, as the Channels page names it
     getIntegrationByInternalId: async (_org: string, internalId: string) =>
-      internalId === 'account-ok' ? { id: 'ok', internalId } : null,
+      internalId === 'account-tiktok'
+        ? { id: 'tiktok1', internalId, providerIdentifier: 'tiktok' }
+        : null,
     publishRefusal: IntegrationService.prototype.publishRefusal,
     needsPageSelection: IntegrationService.prototype.needsPageSelection,
     assertConnectAllowed: IntegrationService.prototype.assertConnectAllowed,
@@ -413,11 +422,17 @@ describe('GET /public/v1/social/:integration', { skip: !canLoad }, () => {
       issued: [],
     };
     assert.deepEqual(await connect('tiktok'), refused);
-    // a `refresh` that names no channel of the workspace is a new channel
+    // a `refresh` that names no channel of the workspace is a new channel,
+    // and so is one that names a channel of another provider
     assert.deepEqual(await connect('tiktok', 'made-up'), refused);
-    // a channel it already has can reconnect, named either way
-    assert.deepEqual((await connect('tiktok', 'ok')).issued, ['tiktok']);
-    assert.deepEqual((await connect('tiktok', 'account-ok')).issued, ['tiktok']);
+    assert.deepEqual(await connect('tiktok', 'ok'), refused);
+    // a channel it already has can reconnect, named either way, also once
+    // migrated (through the provider it migrates to)
+    for (const refresh of ['tiktok1', 'account-tiktok', 'tiktokBusiness1']) {
+      assert.deepEqual((await connect('tiktok', refresh)).issued, [
+        'tiktok-business',
+      ]);
+    }
   });
 
   it('turns a provider locked during the trial away before the platform', async () => {
@@ -430,8 +445,9 @@ describe('GET /public/v1/social/:integration', { skip: !canLoad }, () => {
       assert.match(response.msg, /unlocks when your free trial ends/);
       assert.deepEqual(issued, []);
       assert.equal((await connect('locked', 'made-up', trialing)).status, 406);
+      assert.equal((await connect('locked', 'ok', trialing)).status, 406);
       // a reconnect, and a workspace past its trial, go through
-      assert.deepEqual((await connect('locked', 'ok', trialing)).issued, ['locked']);
+      assert.deepEqual((await connect('locked', 'locked1', trialing)).issued, ['locked']);
       assert.deepEqual((await connect('locked')).issued, ['locked']);
     } finally {
       delete process.env.STRIPE_PUBLISHABLE_KEY;

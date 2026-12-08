@@ -209,15 +209,66 @@ describe('the consent screen of a self-registered client', { skip: !canLoad }, (
 });
 
 describe('dynamic client registration', { skip: !canLoad }, () => {
-  it('is capped per client address, generously', () => {
-    const controller = readFileSync(
-      fileURLToPath(new URL('./oauth.controller.ts', import.meta.url)),
-      'utf8'
+  // The real route behind its guard, the service faked
+  const register = async (limit: string | undefined, times: number) => {
+    const { Module } = await import('@nestjs/common');
+    const { NestFactory } = await import('@nestjs/core');
+    const { ThrottlerModule } = await import('@nestjs/throttler');
+    const { MemoryThrottlerStorage } = await import(
+      '../../../../../libraries/nestjs-libraries/src/throttler/throttler.storage.ts'
     );
-    assert.match(
-      controller,
-      /@UseGuards\(ThrottlerRealIpGuard\)\s*@Throttle\(\{ default: \{ limit: 60, ttl: 3600000 \} \}\)\s*@Post\('\/register'\)/
-    );
+    const previous = process.env.OAUTH_REGISTER_LIMIT;
+    if (limit === undefined) {
+      delete process.env.OAUTH_REGISTER_LIMIT;
+    } else {
+      process.env.OAUTH_REGISTER_LIMIT = limit;
+    }
+
+    @Module({
+      imports: [
+        ThrottlerModule.forRoot({
+          throttlers: [{ ttl: 3600000, limit: 1000 }],
+          storage: new MemoryThrottlerStorage(),
+        }),
+      ],
+      controllers: [OAuthController],
+    })
+    class RegisterModule {}
+
+    const app = await NestFactory.create(RegisterModule, { logger: false });
+    // tsx emits no constructor metadata for Nest to inject by, so the
+    // service is handed to the controller instance
+    app.get(OAuthController)._oauthService = {
+      registerDynamicClient: async () => ({ client_id: 'pcd_x' }),
+    };
+    try {
+      await app.listen(0, '127.0.0.1');
+      const url = `${await app.getUrl()}/oauth/register`;
+      const answers: string[] = [];
+      for (let i = 0; i < times; i++) {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ redirect_uris: ['https://client.example/cb'] }),
+        });
+        answers.push(`${res.status} ${res.headers.get('x-ratelimit-limit')}`);
+      }
+      return answers;
+    } finally {
+      await app.close();
+      if (previous === undefined) {
+        delete process.env.OAUTH_REGISTER_LIMIT;
+      } else {
+        process.env.OAUTH_REGISTER_LIMIT = previous;
+      }
+    }
+  };
+
+  it('is capped per client address, 60 an hour unless OAUTH_REGISTER_LIMIT says otherwise', async () => {
+    assert.deepEqual(await register(undefined, 1), ['201 60']);
+    assert.deepEqual(await register('', 1), ['201 60']);
+    assert.deepEqual(await register('abc', 1), ['201 60']);
+    assert.deepEqual(await register('2', 3), ['201 2', '201 2', '429 null']);
   });
 
   it('takes up to ten redirect URIs of a URL length, and a sane name', async () => {

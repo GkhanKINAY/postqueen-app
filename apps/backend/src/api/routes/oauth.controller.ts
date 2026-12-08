@@ -28,7 +28,11 @@ import {
 import { PermissionsService } from '@gitroom/backend/services/auth/permissions/permissions.service';
 import { RegisterClientDto } from '@gitroom/nestjs-libraries/dtos/oauth/register-client.dto';
 import { HubspotInstallQueryDto } from '@gitroom/nestjs-libraries/dtos/oauth/hubspot-install.dto';
-import { ThrottlerRealIpGuard } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
+import {
+  oauthRegisterLimit,
+  THROTTLER_TTL,
+  ThrottlerRealIpGuard,
+} from '@gitroom/nestjs-libraries/throttler/throttler.provider';
 import {
   authorizationResponseUrl,
   extractBasicCredentials,
@@ -42,11 +46,9 @@ export class OAuthController {
   constructor(private _oauthService: OAuthService) {}
 
   // Dynamic Client Registration (RFC 7591), used by MCP clients like Claude.
-  // Open to anyone, so capped per client address; generously, because a web
-  // client (Claude.ai among them) registers every one of its users from the
-  // same few addresses
+  // Open to anyone, so capped per client address (OAUTH_REGISTER_LIMIT)
   @UseGuards(ThrottlerRealIpGuard)
-  @Throttle({ default: { limit: 60, ttl: 3600000 } })
+  @Throttle({ default: { limit: oauthRegisterLimit, ttl: THROTTLER_TTL } })
   @Post('/register')
   @HttpCode(201)
   async register(@Body() body: RegisterClientDto) {

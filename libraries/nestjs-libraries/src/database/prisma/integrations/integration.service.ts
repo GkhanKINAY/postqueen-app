@@ -1861,7 +1861,7 @@ export class IntegrationService implements OnModuleInit {
       getIntegration.providerIdentifier
     );
 
-    let days = this.analyticsDays(integrationProvider, date);
+    let days = this.analyticsDays(integrationProvider?.analyticsIntervals, date);
 
     // A provider that bills every read is asked only when someone presses
     // Refresh (`readManualOnly`), for its lookback window. A page view or the
@@ -2019,22 +2019,17 @@ export class IntegrationService implements OnModuleInit {
     return [];
   }
 
-  // The window to load: one the provider offers (analyticsIntervals, or the
-  // app's 7, 30 and 90 days), the shortest that covers the days asked for,
-  // or its longest. Each window is cached for an hour, so a caller sending
-  // any number of days could otherwise make every request a live read on
-  // the platform. Missing or invalid days are 7, as in the app.
-  analyticsDays(
-    provider: Pick<SocialProvider, 'analyticsIntervals'> | undefined,
-    date: string
-  ) {
+  // The window to load: one of `windows` (a provider's analyticsIntervals,
+  // or the app's 7, 30 and 90 days), the shortest that covers the days asked
+  // for, or the longest. Each window is cached for an hour by its number of
+  // days, so a caller sending any number could otherwise make every request
+  // a live read on the platform. Missing or invalid days are 7, as in the app.
+  analyticsDays(windows: readonly number[] | undefined, date: string | number) {
     const asked = Number(date) > 0 ? Number(date) : 7;
-    const windows = [
-      ...(provider?.analyticsIntervals?.length
-        ? provider.analyticsIntervals
-        : [7, 30, 90]),
-    ].sort((a, b) => a - b);
-    return windows.find((window) => window >= asked) ?? windows[windows.length - 1];
+    const offered = [...(windows?.length ? windows : [7, 30, 90])].sort(
+      (a, b) => a - b
+    );
+    return offered.find((window) => window >= asked) ?? offered[offered.length - 1];
   }
 
   // Each metric's value for the whole period (the sum of its points, their

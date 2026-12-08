@@ -58,6 +58,17 @@ const uploadLimit = () => {
 // it (app.module.ts).
 export const THROTTLER_TTL = 3600000;
 
+/**
+ * Dynamic client registrations (POST /oauth/register) per client address an
+ * hour: 60 unless OAUTH_REGISTER_LIMIT is set. Generous, because a web client
+ * (Claude.ai among them) registers every one of its users from the same few
+ * addresses.
+ */
+export const oauthRegisterLimit = () => {
+  const limit = Number(process.env.OAUTH_REGISTER_LIMIT);
+  return Number.isInteger(limit) && limit > 0 ? limit : 60;
+};
+
 // A counter a request was counted in, kept on it as `req.throttlerHits`.
 type ThrottlerHit = { key: string; throttlerName: string };
 
@@ -266,19 +277,19 @@ export class McpAllowance {
   ) {}
 
   /**
-   * Counts `hits` of an organization in one of these counters. Answers what
-   * to tell the agent when they do not fit in what is left of the hour: the
-   * tool then does nothing, and the hits are given back, so a call too big
-   * for what is left neither spends it nor shuts the hour, and a smaller one
-   * still fits. A counter a REST call already shut (429) stays shut.
+   * Counts `hits` of an organization in one of these counters, all at once
+   * and only if they all fit in what is left of the hour. Answers what to
+   * tell the agent when they do not: the tool then does nothing, and the
+   * counter is left as it was, so a call too big for what is left neither
+   * spends it nor shuts the hour, and a smaller one still fits. A counter a
+   * REST call already shut (429) stays shut.
    */
   async take(
     organizationId: string,
     counter: keyof typeof MCP_COUNTERS,
     hits = 1
   ): Promise<string | undefined> {
-    const { name, bucket, limit, what, nothing } =
-      MCP_COUNTERS[counter];
+    const { name, bucket, limit, what, nothing } = MCP_COUNTERS[counter];
     const allowed = limit();
     if (allowed === Infinity) {
       return undefined;
@@ -287,37 +298,23 @@ export class McpAllowance {
       .update(`${name}-${THROTTLER_NAME}-${organizationId}_${bucket}`)
       .digest('hex');
 
-    for (let counted = 1; counted <= hits; counted++) {
-      // Counted, never refused by the storage: a refusal there would shut
-      // the counter for the hour, also for the REST API, over a call that
-      // does nothing. The limit is checked here instead.
-      const { totalHits, timeToExpire, isBlocked, timeToBlockExpire } =
-        await this._storage.increment(
-          key,
-          THROTTLER_TTL,
-          Number.MAX_SAFE_INTEGER,
-          THROTTLER_TTL,
-          THROTTLER_NAME
-        );
-      if (!isBlocked && totalHits <= allowed) {
-        continue;
-      }
-
-      for (let i = 0; i < counted; i++) {
-        await this._storage.decrement(key, THROTTLER_NAME);
-      }
-
-      const left = isBlocked ? 0 : Math.max(0, allowed - (totalHits - counted));
-      const minutes = Math.max(
-        1,
-        Math.ceil((isBlocked ? timeToBlockExpire : timeToExpire) / 60)
+    const { taken, totalHits, timeToExpire, isBlocked } =
+      await this._storage.takeHits(
+        key,
+        THROTTLER_TTL,
+        allowed,
+        hits,
+        THROTTLER_NAME
       );
-      const later = `try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`;
-      return left
-        ? `This workspace has ${left} of its ${allowed} ${what} left this hour, and this call needs ${hits}. ${nothing} Send fewer at a time, or ${later}`
-        : `This workspace has used its ${allowed} ${what} for this hour. ${nothing} Please ${later}`;
+    if (taken) {
+      return undefined;
     }
 
-    return undefined;
+    const left = isBlocked ? 0 : Math.max(0, allowed - totalHits);
+    const minutes = Math.max(1, Math.ceil(timeToExpire / 60));
+    const later = `try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`;
+    return left
+      ? `This workspace has ${left} of its ${allowed} ${what} left this hour, and this call needs ${hits}. ${nothing} Send fewer at a time, or ${later}`
+      : `This workspace has used its ${allowed} ${what} for this hour. ${nothing} Please ${later}`;
   }
 }
