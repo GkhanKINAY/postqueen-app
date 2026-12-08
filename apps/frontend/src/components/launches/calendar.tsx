@@ -342,7 +342,11 @@ export const useDemoPostAction = () => {
 /** Shared by calendar cells, list rows, the Posts queue panel, and Analytics. */
 export const usePostActions = (
   onMutate?: () => void,
-  options?: { integrations?: Integrations[] },
+  options?: {
+    integrations?: Integrations[];
+    /** Handed to the composer: what closes it (see AddEditModalProps). */
+    onClose?: () => void;
+  },
 ) => {
   const t = useT();
   const fetch = useFetch();
@@ -350,6 +354,7 @@ export const usePostActions = (
   const toaster = useToaster();
   const calendar = useCalendar();
   const integrations = options?.integrations ?? calendar.integrations;
+  const onClose = options?.onClose;
   const { reloadCalendarView, dropPostGroupFromView } = calendar;
 
   const mutate = useCallback(() => {
@@ -445,6 +450,7 @@ export const usePostActions = (
                   : (current) => editPost(post, true, current)()
               }
               mutate={mutate}
+              onClose={onClose}
               integrations={
                 isDuplicate
                   ? integrations
@@ -464,7 +470,16 @@ export const usePostActions = (
         title: ``,
       });
     },
-    [integrations, fetch, modal, mutate, toaster, t, dropPostGroupFromView]
+    [
+      integrations,
+      fetch,
+      modal,
+      mutate,
+      toaster,
+      t,
+      dropPostGroupFromView,
+      onClose,
+    ]
   );
 
   const copyDebugJson = useCallback(
@@ -2670,13 +2685,15 @@ const CalendarItem: FC<{
  * tag chips get a row of their own, and the same floating action cluster the
  * calendar card uses appears on hover.
  */
-const ListItem: FC<{
+export const ListItem: FC<{
   editPost: () => void;
   duplicatePost: () => void;
   copyDebugJson?: () => void;
   deletePost: () => void;
   statistics: () => void;
   missingRelease?: () => void;
+  /** Show the date beside the time, for rows not grouped under a day header. */
+  withDate?: boolean;
   post: Post & {
     integration: Integration;
     tags: {
@@ -2686,7 +2703,7 @@ const ListItem: FC<{
 }> = memo((props) => {
   const t = useT();
   const postErrorTooltip = usePostErrorText();
-  const { timePattern } = useDateFormat();
+  const { timePattern, mediumDateTimePattern } = useDateFormat();
   const {
     editPost,
     duplicatePost,
@@ -2694,6 +2711,7 @@ const ListItem: FC<{
     deletePost,
     statistics,
     missingRelease,
+    withDate,
     post,
   } = props;
   const { disableXAnalytics } = useVariables();
@@ -2876,7 +2894,12 @@ const ListItem: FC<{
       <div className="flex min-w-0 flex-1 flex-col gap-[9px] pb-[11px] pe-[13px] ps-[14px] pt-[12px]">
         <div
           ref={headerRef}
-          className="flex min-w-0 items-center gap-[9px]"
+          className={clsx(
+            'flex min-w-0 items-center gap-[9px]',
+            // A full date is wider than a time: on a narrow row the chips
+            // move under it rather than running into it.
+            withDate && 'flex-wrap gap-y-[6px]'
+          )}
         >
           <div
             ref={leadRef}
@@ -2918,7 +2941,9 @@ const ListItem: FC<{
               </span>
             )}
             <span className="shrink-0 text-[12.5px] font-[600] text-pqSoft">
-              {fromUtc(post.publishDate).format(timePattern())}
+              {fromUtc(post.publishDate).format(
+                withDate ? mediumDateTimePattern() : timePattern()
+              )}
             </span>
           </div>
           <span className="min-w-0 flex-1" />

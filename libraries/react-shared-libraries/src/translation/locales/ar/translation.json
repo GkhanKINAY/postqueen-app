@@ -984,5 +984,15 @@
   "youtube_made_with_ai": "تم الإنشاء بالذكاء الاصطناعي (محتوى واقعي معدَّل أو اصطناعي)",
   "post_unconfirmed_check_first": "تحقق من الشبكة أولًا. إذا لم يكن المنشور موجودًا هناك، فأعد جدولته أو انشره الآن.",
   "oauth_consent_workspace": "سيتم منح الوصول إلى مساحة العمل هذه",
-  "oauth_consent_workspace_switch": "لربط مساحة عمل أخرى، انتقل إليها في PostQueen ثم افتح هذه الصفحة مرة أخرى."
+  "oauth_consent_workspace_switch": "لربط مساحة عمل أخرى، انتقل إليها في PostQueen ثم افتح هذه الصفحة مرة أخرى.",
+  "search_posts": "البحث في المنشورات",
+  "search_posts_placeholder": "ابحث في المنشورات باستخدام كلمات مفتاحية",
+  "search_posts_hint": "اكتب حرفين على الأقل للبحث في منشوراتك",
+  "no_posts_found": "لم يتم العثور على أي منشورات",
+  "no_more_posts_found": "لا توجد منشورات أخرى",
+  "load_more": "تحميل المزيد",
+  "search_posts_failed": "تعذّر البحث في منشوراتك، يرجى المحاولة مرة أخرى",
+  "search_posts_keep_looking": "لا توجد نتائج حتى الآن. ما زالت هناك منشورات أقدم للبحث فيها.",
+  "search_posts_no_results_hint": "جرّب كلمات أخرى، أو امسح عوامل التصفية.",
+  "clear_search": "مسح البحث"
 }

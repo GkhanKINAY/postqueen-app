@@ -25,6 +25,7 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import { GetPostsDto } from '@gitroom/nestjs-libraries/dtos/posts/get.posts.dto';
 import { GetPostsListDto } from '@gitroom/nestjs-libraries/dtos/posts/get.posts.list.dto';
+import { SearchPostsDto } from '@gitroom/nestjs-libraries/dtos/posts/search.posts.dto';
 import { groupBy, shuffle, uniqBy } from 'lodash';
 import { v4 as uuidv4 } from 'uuid';
 import { CreateGeneratedPostsDto } from '@gitroom/nestjs-libraries/dtos/generator/create.generated.posts.dto';
@@ -744,6 +745,10 @@ export class PostsService {
       ...list,
       posts: list.posts.map((post) => this.readablePostError(post)),
     });
+  }
+
+  searchPosts(orgId: string, query: SearchPostsDto) {
+    return this._postRepository.searchPosts(orgId, query);
   }
 
   async updateMedia(id: string, imagesList: any[], convertToJPEG = false) {

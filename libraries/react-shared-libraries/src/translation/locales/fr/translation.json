@@ -984,5 +984,15 @@
   "youtube_made_with_ai": "Réalisé avec l'IA (contenu modifié ou synthétique réaliste)",
   "post_unconfirmed_check_first": "Vérifiez d'abord sur le réseau. Si la publication n'y est pas, programmez-la à nouveau ou publiez-la maintenant.",
   "oauth_consent_workspace": "L’accès sera accordé à cet espace de travail",
-  "oauth_consent_workspace_switch": "Pour connecter un autre espace de travail, passez-y dans PostQueen puis rouvrez cette page."
+  "oauth_consent_workspace_switch": "Pour connecter un autre espace de travail, passez-y dans PostQueen puis rouvrez cette page.",
+  "search_posts": "Rechercher des publications",
+  "search_posts_placeholder": "Rechercher des publications par mots-clés",
+  "search_posts_hint": "Saisissez au moins 2 caractères pour rechercher dans vos publications",
+  "no_posts_found": "Aucune publication trouvée",
+  "no_more_posts_found": "Aucune autre publication trouvée",
+  "load_more": "Charger plus",
+  "search_posts_failed": "Impossible de rechercher dans vos publications, veuillez réessayer",
+  "search_posts_keep_looking": "Aucun résultat pour l'instant. Il reste des publications plus anciennes à parcourir.",
+  "search_posts_no_results_hint": "Essayez d'autres mots ou effacez les filtres.",
+  "clear_search": "Effacer la recherche"
 }

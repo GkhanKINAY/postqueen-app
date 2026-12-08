@@ -9,6 +9,7 @@ import dayjs from 'dayjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SelectCustomer } from '@gitroom/frontend/components/launches/select.customer';
 import { ChannelFilter } from '@gitroom/frontend/components/launches/channel.filter';
+import { SearchPostsButton } from '@gitroom/frontend/components/launches/search.posts.modal';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import i18next from 'i18next';
 import { newDayjs } from '@gitroom/frontend/components/layout/set.timezone';
@@ -826,7 +827,12 @@ export const Filters = () => {
         onChange={(customer: string) => setCustomer(customer)}
         integrations={calendar.integrations}
       />
-      <ChannelFilter />
+      {/* One row on phones too, where this toolbar stacks; both are left out
+          without channels, and so is the row. */}
+      <div className="flex items-center gap-[8px] empty:hidden">
+        <SearchPostsButton />
+        <ChannelFilter />
+      </div>
       {!isListView && !mobile && (
         <div className={segment}>
           <div
