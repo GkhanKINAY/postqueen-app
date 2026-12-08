@@ -62,7 +62,8 @@ import { useLinkedInClickId } from '@gitroom/frontend/components/layout/linkedin
 import useCookie from 'react-use-cookie';
 
 type SubscriptionWithPlatform = Subscription & {
-  platform?: 'web' | 'mobile';
+  // null: a plan no payment provider sells, set up by our team
+  platform?: 'web' | 'mobile' | null;
 };
 
 /**
@@ -776,6 +777,11 @@ export const MainBillingComponent: FC<{
   // treat as not fully paid (lock-until-paid).
   const lifetimePaid =
     !!user?.isLifetime && !user?.isTrailing && !user?.lifetimePaymentPending;
+  // A plan our team set up by hand (no payment provider sells it): nothing on
+  // this page can change or cancel it, so its buttons rest and the plan line
+  // says who to write to. A founding member has a page of its own.
+  const setByHand =
+    !!subscription?.id && subscription.platform === null && !user?.isLifetime;
   const lifetimeUnpaid = !!user?.lifetimePaymentPending;
   // Founding purchase always grants Pro — same as First Billing and the Stripe grant.
   const ltUpsellTier = LIFETIME_GRANT_TIER;
@@ -806,6 +812,13 @@ export const MainBillingComponent: FC<{
     }
     const tier = subscription.subscriptionTier;
     const tierName = tierLabel(tier);
+    if (setByHand) {
+      return t(
+        'plan_meta_set_by_team',
+        'PostQueen {{tier}} · set up by our team. To change or cancel it, write to {{email}}',
+        { tier: tierName, email: 'support@postqueen.ai' }
+      );
+    }
     if (subscription.cancelAt) {
       return t(
         'plan_meta_access_until',
@@ -842,7 +855,7 @@ export const MainBillingComponent: FC<{
       });
     }
     return t('plan_meta_current', 'PostQueen {{tier}}', { tier: tierName });
-  }, [subscription, user, t, renewsOn, renewal]);
+  }, [subscription, user, t, renewsOn, renewal, setByHand]);
   // Prototype `pagesVals().plans` CTA matrix (~L8056): Current plan · Switch
   // to yearly/monthly · Upgrade/Downgrade to {label} · trial/Purchase for FREE.
   // Handlers stay on `moveToCheckout`; this only picks the visible label.
@@ -1660,6 +1673,7 @@ export const MainBillingComponent: FC<{
                         {t('never_renews', 'Never renews')}
                       </div>
                     ) : subscription &&
+                      !setByHand &&
                       currentPackage !== name.toUpperCase() &&
                       name !== 'FREE' &&
                       !!name ? (
@@ -1691,6 +1705,7 @@ export const MainBillingComponent: FC<{
                     <Button
                       loading={loading}
                       disabled={
+                        setByHand ||
                         (!!subscription?.cancelAt &&
                           name.toUpperCase() === 'FREE') ||
                         currentPackage === name.toUpperCase()
@@ -1744,7 +1759,7 @@ export const MainBillingComponent: FC<{
             <BillingPortalRow
               lifetime={!!user?.isLifetime}
               extra={
-                isGeneral && !subscription?.cancelAt ? (
+                isGeneral && !subscription?.cancelAt && !setByHand ? (
                   <button
                     type="button"
                     disabled={loading}
