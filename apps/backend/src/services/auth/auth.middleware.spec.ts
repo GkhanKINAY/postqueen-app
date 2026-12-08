@@ -299,6 +299,20 @@ describe('which tokens are a session', () => {
     assert.equal(nexted, true);
   });
 
+  it('accepts a session from before accounts had an activated flag, as cookie or header', async () => {
+    // Signed before 2024-06: no `activated` key at all, and no `exp`.
+    const old = AuthChecker.signJWT({
+      id: 'member',
+      email: 'member@example.com',
+    });
+    const fromCookie = await run({ cookies: { auth: old } });
+    assert.equal(fromCookie.nexted, true);
+    assert.equal(fromCookie.req.user.id, 'member');
+    const fromHeader = await run({ headers: { auth: old } });
+    assert.equal(fromHeader.nexted, true);
+    assert.equal(fromHeader.req.user.id, 'member');
+  });
+
   it('accepts a session signed while the account waited on activation, once it is activated', async () => {
     // A provider sign-in can reach an account that is not activated yet. The
     // row refuses that session until the account is activated; from then on

@@ -105,9 +105,11 @@ export class AuthMiddleware implements NestMiddleware {
       // account's row as it was at sign-up: `activated: false`, and no `exp`,
       // like every token signed before sessions had a lifetime. Once the
       // account is activated the row below lets it through, so it is refused
-      // by its shape. Sessions signed before then carry `activated: true`,
-      // and every one signed since carries `exp`, so no session is refused
-      // here.
+      // by its shape. Sessions signed before v3.6.0 carry the row's
+      // `activated` value at signing time, and no sign-in handed one out for
+      // an account that was not activated; those from before 2024-06 carry
+      // no `activated` key at all. Every session signed since carries `exp`.
+      // So no session is refused here.
       if (payload.activated === false && payload.exp === undefined) {
         throw new HttpForbiddenException();
       }

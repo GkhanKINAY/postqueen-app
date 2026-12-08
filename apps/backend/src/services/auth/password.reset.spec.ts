@@ -202,6 +202,24 @@ describe('a token that is not a reset link', () => {
     assert.equal(writes, 0);
   });
 
+  it('is refused when it is a link minted for another account change', async () => {
+    // Shaped like a reset link (an id, a future `expires`, an `exp`), so only
+    // the purpose tells it apart.
+    const service = makeService();
+    for (const purpose of ['set_password', 'email_change']) {
+      const token = AuthChecker.signJWT(
+        {
+          id: row.id,
+          purpose,
+          expires: new Date(Date.now() + 20 * 60_000).toISOString(),
+        },
+        { expiresIn: '20m' },
+      );
+      assert.equal(await reset(service, token), false);
+    }
+    assert.equal(writes, 0);
+  });
+
   it('is refused when it says nothing about being a reset link', async () => {
     // Reset links without a purpose stopped being sent long enough ago that
     // every one of them is past its 20 minutes.
