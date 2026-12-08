@@ -1509,6 +1509,8 @@ export class IntegrationService implements OnModuleInit {
 
       await ioRedis.set(`organization:${state}`, org, 'EX', 3600);
       await ioRedis.set(`login:${state}`, codeVerifier, 'EX', 3600);
+      // A link connects the one platform it names, never another with its state
+      await ioRedis.set(`provider:${state}`, provider.identifier, 'EX', 3600);
       // So the callback can spend the link once a channel is connected
       await ioRedis.set(
         `connectLinkState:${state}`,

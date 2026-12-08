@@ -40,12 +40,14 @@ import { CreatePublicCommentDto } from '@gitroom/nestjs-libraries/dtos/comments/
 import { AbuseGuardService } from '@gitroom/nestjs-libraries/services/abuse-guard.service';
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
 import { EmailUnsubscribeDto } from '@gitroom/nestjs-libraries/dtos/users/email.unsubscribe.dto';
+import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 
 const pump = promisify(pipeline);
 
 @ApiTags('Public')
 @Controller('/public')
 export class PublicController {
+  private storage = UploadFactory.createStorage();
   constructor(
     private _trackService: TrackService,
     private _agentGraphInsertService: AgentGraphInsertService,
@@ -246,6 +248,12 @@ export class PublicController {
   ) {
     const { url } = query;
     if (!url.endsWith('mp4')) {
+      return res.status(400).send('Invalid video URL');
+    }
+
+    // Only the videos of this server's storage (media settings read their
+    // frames through here); any other URL would make it an open proxy
+    if (!this.storage.isOwnFile(url)) {
       return res.status(400).send('Invalid video URL');
     }
 

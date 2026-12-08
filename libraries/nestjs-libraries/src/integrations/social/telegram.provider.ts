@@ -142,23 +142,38 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
     };
   }
 
+  // The connect word is made here and kept as the login's code verifier, so
+  // only the chat that posted `/connect <word>` can be connected with this
+  // state. The connect screen reads the word and the state from the url.
   async generateAuthUrl() {
     const state = makeId(17);
+    const word = makeId(10);
     return {
-      url: state,
-      codeVerifier: makeId(10),
+      url: `${word}||${state}`,
+      codeVerifier: word,
       state,
     };
   }
 
+  // The chat comes from the pairing getBotId recorded for the login's word;
+  // the code the connect screen sends back is not trusted.
   async authenticate(params: {
     code: string;
     codeVerifier: string;
     refresh?: string;
   }) {
-    const chat = await telegramBot.getChat(params.code);
+    const pairKey = `telegramPair:${params.codeVerifier}`;
+    const pairedChatId = await ioRedis.get(pairKey);
+    if (!pairedChatId) {
+      return 'No chat found';
+    }
+    await ioRedis.del(pairKey);
 
-    console.log(JSON.stringify(chat));
+    const chat = await telegramBot.getChat(pairedChatId);
+
+    // The chat's id and kind only: the answer can carry a private chat's
+    // invite link and its members' details
+    console.log(JSON.stringify({ id: chat?.id, type: chat?.type }));
     if (!chat?.id) {
       return 'No chat found';
     }
@@ -229,6 +244,14 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
 
     // prevents the code from running while chatId is still undefined to avoid the error 'ETELEGRAM: 400 Bad Request: chat_id is empty'. the code would still work eventually but console spam is not pretty
     if (chatId) {
+      // The record above is spent on this read, so the chat is paired with
+      // the word for authenticate, which connects only a paired chat.
+      await ioRedis.set(
+        `telegramPair:${query.word}`,
+        String(chatId),
+        'EX',
+        3600
+      );
       //get the numberic ID of the bot
       const botId = (await telegramBot.getMe()).id;
       // check if the bot is an admin in the chat

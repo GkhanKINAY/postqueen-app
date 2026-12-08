@@ -988,5 +988,7 @@
   "label_made_with_ai": "AI로 제작됨",
   "facebook_made_with_ai": "AI로 제작됨 (텍스트 및 사진 게시물만 해당)",
   "youtube_made_with_ai": "AI로 제작됨 (사실적인 변경 또는 합성 콘텐츠)",
-  "post_unconfirmed_check_first": "먼저 해당 네트워크에서 확인하세요. 게시물이 없다면 다시 예약하거나 지금 게시하세요."
+  "post_unconfirmed_check_first": "먼저 해당 네트워크에서 확인하세요. 게시물이 없다면 다시 예약하거나 지금 게시하세요.",
+  "oauth_consent_workspace": "이 워크스페이스에 대한 액세스 권한이 부여됩니다",
+  "oauth_consent_workspace_switch": "다른 워크스페이스를 연결하려면 PostQueen에서 해당 워크스페이스로 전환한 뒤 이 페이지를 다시 여세요."
 }

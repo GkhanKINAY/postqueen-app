@@ -208,6 +208,13 @@ describe('Discord refusals', () => {
 
   it('throws BadBody when the upload is refused', async () => {
     class RefusedDiscordProvider extends DiscordProvider {
+      // the server's channels, which publishing checks the post's against
+      override async fetch() {
+        return new Response(
+          JSON.stringify([{ id: 'C1', name: 'general', type: 0 }])
+        );
+      }
+
       protected override getSsrfSafeAxios() {
         return {
           post: async () => {

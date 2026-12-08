@@ -2,6 +2,9 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import * as nodeModule from 'node:module';
 import { after, before, describe, it } from 'node:test';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // As in integration.pages.spec.ts: tsx follows tsconfig's mapping of
 // `file-type` and `mime` to their declarations, so the code the controller
@@ -388,6 +391,200 @@ describe('the link a connect came through', { skip: !canLoad }, () => {
       );
       assert.equal(writes.length, 0);
       assert.deepEqual(spent, []);
+    }
+  });
+});
+
+// POST /integrations/social-connect/:integration with whatever Redis holds
+// under the state, and the channel the workspace may already have under the
+// id the provider answers with
+const connectAs = async (
+  integration: string,
+  provider: Record<string, unknown>,
+  redis: Record<string, string>,
+  existing: { providerIdentifier: string } | null = null
+) => {
+  const deleted: string[] = [];
+  ioRedis.get = async (key: string) => redis[key] ?? null;
+  ioRedis.del = async (key: string) => {
+    deleted.push(key);
+    return 1;
+  };
+  const writes: any[][] = [];
+  const lookups: string[] = [];
+  const controller = new NoAuthIntegrationsController(
+    {
+      getAllowedSocialsIntegrations: () => ['network', 'other', 'typed'],
+      getSocialIntegration: () => provider,
+    },
+    {
+      assertConnectAllowed: () => undefined,
+      checkPreviousConnections: async () => false,
+      migrateIntegration: async () => undefined,
+      migrateIntegrationOnConnect: async () => undefined,
+      getIntegrationByInternalId: async (_org: string, id: string) => {
+        lookups.push(id);
+        return existing;
+      },
+      createOrUpdateIntegration: async (...args: any[]) => {
+        writes.push(args);
+        return { id: 'channel-1' };
+      },
+      spendConnectLink: async () => undefined,
+    },
+    { startRefreshWorkflow: async () => false },
+    { getOrgById: async () => ({ id: 'org-1', isTrailing: false }) },
+    {}
+  );
+  const result = await controller
+    .connectSocialMedia(integration, {
+      state: 'state-1',
+      code: Buffer.from('{"apiKey":"typed"}').toString('base64'),
+      timezone: '0',
+    })
+    .catch((err: unknown) => ({ failed: err }));
+  return { result, writes, deleted, lookups };
+};
+
+// A provider whose account id comes from what the person typed
+const typed = (id = 'account-1') => ({
+  customFields: async () => [],
+  isBetweenSteps: false,
+  authenticate: login(id),
+});
+const live = {
+  'login:state-1': 'verifier',
+  'organization:state-1': 'org-1',
+};
+const expired = (result: any) =>
+  result.failed?.getStatus?.() === 400 &&
+  /expired or was already used/.test(result.failed.message);
+
+describe('a connect state', { skip: !canLoad }, () => {
+  it('connects only the provider it was issued for', async () => {
+    const { result, writes } = await connectAs('typed', typed(), {
+      ...live,
+      'provider:state-1': 'network',
+    });
+    assert.ok(expired(result));
+    assert.equal(writes.length, 0);
+  });
+
+  it('is refused to a credential provider once it is no longer live', async () => {
+    const { result, writes } = await connectAs('typed', typed(), {
+      'organization:state-1': 'org-1',
+      'provider:state-1': 'typed',
+    });
+    assert.ok(expired(result));
+    assert.equal(writes.length, 0);
+  });
+
+  it("is spent by the credential connect that saved a channel, and only then", async () => {
+    const saved = await connectAs('typed', typed(), {
+      ...live,
+      'provider:state-1': 'typed',
+    });
+    assert.equal(saved.writes.length, 1);
+    assert.ok(saved.deleted.includes('login:state-1'));
+
+    const wrongKey = await connectAs(
+      'typed',
+      { ...typed(), authenticate: async () => 'Invalid API key' },
+      { ...live, 'provider:state-1': 'typed' }
+    );
+    assert.equal(wrongKey.writes.length, 0);
+    assert.ok(!wrongKey.deleted.includes('login:state-1'));
+  });
+
+  it('issued before states named their provider, still connects', async () => {
+    for (const provider of [
+      typed(),
+      { isBetweenSteps: false, authenticate: login('account-1') },
+    ]) {
+      const { writes } = await connectAs('network', provider, live);
+      assert.equal(writes.length, 1);
+    }
+  });
+});
+
+describe("another provider's channel", { skip: !canLoad }, () => {
+  const taken = { providerIdentifier: 'x' };
+
+  it('is never replaced by a credential, web3 or custom-instance connect', async () => {
+    for (const provider of [
+      typed('1234567890'),
+      { isWeb3: true, isBetweenSteps: false, authenticate: login('1234567890') },
+      {
+        externalUrl: async () => ({}),
+        isBetweenSteps: false,
+        authenticate: login('1234567890'),
+      },
+    ]) {
+      const { result, writes, lookups } = await connectAs(
+        'typed',
+        provider,
+        live,
+        taken
+      );
+      assert.ok(result.failed instanceof NotEnoughScopes);
+      assert.match(result.failed.message, /already connected to this workspace/);
+      assert.equal(writes.length, 0);
+      assert.deepEqual(lookups, ['1234567890']);
+    }
+  });
+
+  it("does not stop a reconnect of the provider's own channel", async () => {
+    const { writes } = await connectAs('typed', typed(), live, {
+      providerIdentifier: 'typed',
+    });
+    assert.equal(writes.length, 1);
+  });
+
+  it('is left to the save for a platform that issued the id itself', async () => {
+    const { writes, lookups } = await connectAs(
+      'network',
+      { isBetweenSteps: false, authenticate: login('1234567890') },
+      live,
+      taken
+    );
+    assert.equal(writes.length, 1);
+    assert.deepEqual(lookups, []);
+  });
+});
+
+describe('every place that issues a connect state', () => {
+  // Source files that keep a code verifier under a state also say which
+  // provider the state is for, so a new issuer cannot forget it
+  const roots = ['../../../../../apps', '../../../../../libraries'].map((rel) =>
+    fileURLToPath(new URL(rel, import.meta.url))
+  );
+  const sources: string[] = [];
+  const walk = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      if (name === 'node_modules' || name === 'dist' || name.startsWith('.')) {
+        continue;
+      }
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) {
+        walk(path);
+      } else if (name.endsWith('.ts') && !name.endsWith('.spec.ts')) {
+        sources.push(path);
+      }
+    }
+  };
+  roots.forEach(walk);
+
+  it('binds it to its provider', () => {
+    const issuers = sources.filter((path) =>
+      /ioRedis\.set\(`login:\$\{state\}`/.test(readFileSync(path, 'utf8'))
+    );
+    assert.equal(issuers.length, 4, issuers.join('\n'));
+    for (const path of issuers) {
+      assert.match(
+        readFileSync(path, 'utf8'),
+        /`provider:\$\{state\}`,\s*(integrationProvider|provider)\.identifier,/,
+        path
+      );
     }
   });
 });

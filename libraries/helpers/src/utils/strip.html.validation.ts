@@ -136,6 +136,43 @@ const underlineMap = {
   '0': '0̲',
 };
 
+// parse5 leaves < and > as they are inside attribute values and comments,
+// where the patterns below would read them as tags. It writes every value in
+// double quotes (a `"` inside one as &quot;), so a quote inside a tag opens or
+// closes a value. A comment's text may hold a lone `"`, so it is read up to its
+// `-->` with only < and > escaped; striptags drops comments on every path.
+const escapeAttributes = (html: string) => {
+  const out: string[] = [];
+  let inTag = false;
+  let inQuote = false;
+  for (let at = 0; at < html.length; at++) {
+    const char = html[at];
+    if (inQuote) {
+      inQuote = char !== '"';
+      out.push(char === '<' ? '&lt;' : char === '>' ? '&gt;' : char);
+      continue;
+    }
+    if (inTag) {
+      inQuote = char === '"';
+      inTag = char !== '>';
+    } else if (char === '<' && html.startsWith('!--', at + 1)) {
+      const close = html.indexOf('-->', at + 4);
+      const end = close === -1 ? html.length : close;
+      out.push(
+        '<!--',
+        html.slice(at + 4, end).replace(/</g, '&lt;').replace(/>/g, '&gt;'),
+        close === -1 ? '' : '-->'
+      );
+      at = close === -1 ? end : close + 2;
+      continue;
+    } else {
+      inTag = char === '<';
+    }
+    out.push(char);
+  }
+  return out.join('');
+};
+
 export const stripHtmlValidation = (
   type: 'none' | 'normal' | 'markdown' | 'html',
   val: string,
@@ -167,7 +204,7 @@ export const stripHtmlValidation = (
   if (type === 'none' && none) {
     blocksToLines(fragment);
   }
-  const value = serialize(fragment);
+  const value = escapeAttributes(serialize(fragment));
 
   if (type === 'none') {
     return striptags(value)
@@ -466,6 +503,22 @@ export const hasHtmlTag = (text: string): boolean => {
 export const hasPlainContent = (html: string | undefined): boolean => {
   return stripHtmlValidation('normal', html || '', true).trim().length > 0;
 };
+
+/**
+ * The text a composer preview shows, decoded, so the preview can escape it
+ * before it adds markup of its own. Content with no paragraph and no line
+ * break (plain text sent through the API or MCP) is read as one paragraph:
+ * stripHtmlValidation alone hands such content back still encoded, and
+ * escaped again it would show "&amp;" and its tags as text. The test is the
+ * one stripHtmlValidation makes before that return ("A <br> marks the value
+ * as HTML"), read on the content before it is parsed.
+ */
+export const previewText = (content: string): string =>
+  stripHtmlValidation(
+    'normal',
+    /<(?:p|br)[\s/>]/i.test(content) ? content : `<p>${content}</p>`,
+    true
+  );
 
 /**
  * Keep the root post even when empty (that still fails validation). Drop

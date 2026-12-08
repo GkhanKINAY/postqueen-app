@@ -13,6 +13,7 @@ import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { WordpressDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/wordpress.dto';
 import slugify from 'slugify';
+import { isPlainObject } from 'lodash';
 // import FormData from 'form-data';
 import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
@@ -38,6 +39,31 @@ const readWordpressJson = (text: string): any => {
     return undefined;
   }
 };
+
+// The post types a site's /types answer lists, by the rest_base a post of
+// that type is created under, leaving out WordPress's own (blocks, menus,
+// media). The answer is an object keyed by type; anything else lists none.
+const sitePostTypes = (answer: unknown): { id: string; name: string }[] =>
+  Object.entries<any>(isPlainObject(answer) ? (answer as object) : {}).reduce(
+    (all, [key, value]) => {
+      if (
+        !isPlainObject(value) ||
+        key.indexOf('wp_') > -1 ||
+        key.indexOf('nav_') > -1 ||
+        key === 'attachment'
+      ) {
+        return all;
+      }
+
+      all.push({
+        id: value.rest_base,
+        name: value.name,
+      });
+
+      return all;
+    },
+    [] as { id: string; name: string }[]
+  );
 
 @Rules(
   'WordPress publishes the content as an article: pictures go inside the content as <img src="..."> where they should appear, the src must be a picture from the media library (upload it with uploadFromUrlTool first), attachments are not published, the cover picture is the main_image setting'
@@ -289,24 +315,7 @@ export class WordpressProvider
     dataSchema: [],
   })
   async postTypes(token: string) {
-    const postTypes = await this.wpGet(token, '/wp-json/wp/v2/types');
-
-    return Object.entries<any>(postTypes).reduce((all, [key, value]) => {
-      if (
-        key.indexOf('wp_') > -1 ||
-        key.indexOf('nav_') > -1 ||
-        key === 'attachment'
-      ) {
-        return all;
-      }
-
-      all.push({
-        id: value.rest_base,
-        name: value.name,
-      });
-
-      return all;
-    }, []);
+    return sitePostTypes(await this.wpGet(token, '/wp-json/wp/v2/types'));
   }
 
   @Tool({
@@ -355,6 +364,41 @@ export class WordpressProvider
     const auth = Buffer.from(`${body.username}:${body.password}`).toString(
       'base64'
     );
+
+    // The type goes into the address the post is created at, so it has to be
+    // one of the site's own post types. Read through readWordpressJson like
+    // the answers below, so a site that prints a PHP notice still publishes.
+    const type = postDetails?.[0]?.settings?.type;
+    const typesText = await (
+      await this.fetch(`${body.domain}/wp-json/wp/v2/types`, {
+        headers: {
+          Authorization: `Basic ${auth}`,
+          'User-Agent': WORDPRESS_USER_AGENT,
+        },
+      })
+    )
+      .text()
+      .catch(() => '');
+    const typesAnswer = readWordpressJson(typesText);
+    if (!isPlainObject(typesAnswer)) {
+      throw new BadBody(
+        this.identifier,
+        typesText,
+        '{}',
+        'WordPress did not list its post types, so the post was not published. Check that the REST API of your site is reachable, then try again.'
+      );
+    }
+    if (
+      !type ||
+      !sitePostTypes(typesAnswer).some((siteType) => siteType.id === type)
+    ) {
+      throw new BadBody(
+        this.identifier,
+        JSON.stringify({ type }),
+        '{}',
+        'The selected post type is not available on the connected WordPress site. Pick a post type in the post settings, then try again.'
+      );
+    }
 
     let mediaId = '';
     if (postDetails?.[0]?.settings?.main_image?.path) {
@@ -409,7 +453,7 @@ export class WordpressProvider
 
     const submitText = await (
       await this.fetch(
-        `${body.domain}/wp-json/wp/v2/${postDetails?.[0]?.settings?.type}`,
+        `${body.domain}/wp-json/wp/v2/${type}`,
         {
           headers: {
             Authorization: `Basic ${auth}`,
