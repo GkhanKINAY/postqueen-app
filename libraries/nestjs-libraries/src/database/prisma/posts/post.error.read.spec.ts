@@ -51,6 +51,7 @@ const service = (rows: any[]) =>
         limit: 20,
         hasMore: false,
       }),
+      searchPosts: async () => ({ posts: rows, hasMore: false, cursor: 0 }),
     },
     { getSocialIntegrationName: () => 'Instagram' },
     {},
@@ -79,6 +80,8 @@ describe('A failed post as the lists read it', { skip: !canLoadService }, () => 
       const list = await service([row('ERROR', stored)]).getPostsList('org', {});
       // the list goes out minified: `p` is its posts
       assert.equal(list.p[0].error, unconfirmed);
+      const found = await service([row('ERROR', stored)]).searchPosts('org', {});
+      assert.equal(found.posts[0].error, unconfirmed);
     }
   });
 
@@ -99,6 +102,9 @@ describe('A failed post as the lists read it', { skip: !canLoadService }, () => 
     const list = await service(rows).getPostsList('org', {});
     for (const post of list.p) {
       assert.ok(!post.error);
+    }
+    for (const post of (await service(rows).searchPosts('org', {})).posts) {
+      assert.equal(post.error, null);
     }
   });
 

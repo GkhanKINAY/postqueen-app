@@ -67,25 +67,34 @@ after(() => {
 // A workspace whose plan has room: the turn to add a channel is taken at once
 // and the plan says yes
 const turnAtOnce = (_org: string, save: () => Promise<unknown>) => save();
-const planWithRoom = { check: async () => ({ can: () => true }) };
+const planWithRoom = {
+  check: async () => ({ can: () => true }),
+  channelsLeft: async () => 2,
+};
 
 // The arguments of createOrUpdateIntegration after the connect: the person
 // (platformUserId, 17th) and the login the channel belongs to from now on
 // (rootInternalId, 18th).
 const attempt = async (
   provider: Record<string, unknown>,
-  refresh: string | null
+  refresh: string | null,
+  options: {
+    redis?: Record<string, string>;
+    pagePickerLimits?: (...args: any[]) => Promise<unknown>;
+  } = {}
 ) => {
   ioRedis.get = async (key: string) =>
     ({
       'login:state-1': 'verifier',
       'organization:state-1': 'org-1',
       ...(refresh ? { 'refresh:state-1': refresh } : {}),
+      ...options.redis,
     })[key] ?? null;
   ioRedis.del = async () => 1;
 
   const writes: any[][] = [];
   const spent: string[] = [];
+  const limitsAsked: any[][] = [];
   const controller = new NoAuthIntegrationsController(
     {
       getAllowedSocialsIntegrations: () => ['network'],
@@ -105,6 +114,12 @@ const attempt = async (
       spendConnectLink: async (state: string) => {
         spent.push(state);
       },
+      pagePickerLimits: async (...args: any[]) => {
+        limitsAsked.push(args);
+        return options.pagePickerLimits
+          ? options.pagePickerLimits(...args)
+          : { connectedIds: [] };
+      },
     },
     { startRefreshWorkflow: async () => false },
     { getOrgById: async () => ({ id: 'org-1', isTrailing: false }) },
@@ -120,7 +135,7 @@ const attempt = async (
     })
     .catch((err: unknown) => ({ failed: err }));
 
-  return { writes, result, spent };
+  return { writes, result, spent, limitsAsked };
 };
 
 const connect = async (
@@ -266,7 +281,7 @@ describe('a connect whose pages cannot be listed', { skip: !canLoad }, () => {
 
   it('lists nothing on a reconnect', async () => {
     let asked = 0;
-    const { writes } = await attempt(
+    const { writes, limitsAsked, result } = await attempt(
       twoStep(async () => {
         asked++;
         throw new Error('not asked on a reconnect');
@@ -276,6 +291,54 @@ describe('a connect whose pages cannot be listed', { skip: !canLoad }, () => {
 
     assert.equal(asked, 0);
     assert.equal(writes.length, 1);
+    assert.equal(limitsAsked.length, 0);
+    assert.equal(result.connectedIds, undefined);
+  });
+});
+
+describe('the page picker a connect hands over', { skip: !canLoad }, () => {
+  const twoStep = {
+    isBetweenSteps: true,
+    authenticate: login('account-1'),
+    pages: async () => [{ id: 'page-1' }, { id: 222 }],
+  };
+
+  it("marks the pages that are channels and gives the plan's room, counted for the state's workspace", async () => {
+    const { result, limitsAsked } = await attempt(twoStep, null, {
+      pagePickerLimits: async () => ({ connectedIds: ['page-1'], maxNew: 2 }),
+    });
+
+    // the login's row just saved, the listed page ids, the plan's count
+    assert.deepEqual(limitsAsked[0].slice(0, 3), [
+      'org-1',
+      'channel-1',
+      ['page-1', '222'],
+    ]);
+    assert.equal(await limitsAsked[0][3](), 2);
+    assert.deepEqual(result.pages, [{ id: 'page-1' }, { id: 222 }]);
+    assert.deepEqual(result.connectedIds, ['page-1']);
+    assert.equal(result.maxNew, 2);
+    assert.equal(result.singlePage, undefined);
+  });
+
+  it('says so when a connect link allows one page', async () => {
+    const { result } = await attempt(twoStep, null, {
+      redis: { 'singlePage:state-1': '1' },
+    });
+    assert.equal(result.singlePage, true);
+  });
+
+  it('never fails a connect that saved its channel over a count that could not be made', async () => {
+    const { result, writes } = await attempt(twoStep, null, {
+      pagePickerLimits: async () => {
+        throw new Error('database went away');
+      },
+    });
+
+    assert.equal(result.failed, undefined);
+    assert.equal(writes.length, 1);
+    assert.deepEqual(result.pages, [{ id: 'page-1' }, { id: 222 }]);
+    assert.equal(result.maxNew, undefined);
   });
 });
 
@@ -877,6 +940,69 @@ describe("a connect link's page save", { skip: !canLoad }, () => {
     assert.equal(await calls[0][3](), 3);
     assert.deepEqual(counted, ['org-1']);
     assert.equal(calls[0][4], 7);
+  });
+
+  const savingController = (calls: any[][]) =>
+    new NoAuthIntegrationsController(
+      {},
+      {
+        saveProviderPage: async (...args: any[]) => {
+          calls.push(args);
+          return { success: true };
+        },
+      },
+      {},
+      {
+        getOrgByIdWithSubscription: async () => ({
+          id: 'org-1',
+          subscription: { totalChannels: 7 },
+        }),
+      },
+      {},
+      { channelsLeft: async () => 3 }
+    );
+
+  it('refuses several pages for a link that allows one, before anything is asked or saved', async () => {
+    ioRedis.get = async (key: string) =>
+      ({
+        'organization:state-1': 'org-1',
+        'singlePage:state-1': '1',
+      } as Record<string, string>)[key] ?? null;
+    const calls: any[][] = [];
+
+    await assert.rejects(
+      savingController(calls).saveProviderPage('row-1', {
+        state: 'state-1',
+        pages: [{ page: 'p1' }, { page: 'p2' }],
+      }),
+      (err: any) =>
+        err?.getStatus?.() === 400 && /adds one page or account/.test(err.message)
+    );
+    assert.equal(calls.length, 0);
+
+    // one page, in either shape, is the save it allows
+    await savingController(calls).saveProviderPage('row-1', {
+      state: 'state-1',
+      pages: [{ page: 'p1' }],
+    });
+    await savingController(calls).saveProviderPage('row-1', {
+      state: 'state-1',
+      page: 'p1',
+    });
+    assert.equal(calls.length, 2);
+  });
+
+  it('takes several pages for a link that allows them, or one made before the choice existed', async () => {
+    ioRedis.get = async (key: string) =>
+      ({ 'organization:state-1': 'org-1' } as Record<string, string>)[key] ??
+      null;
+    const calls: any[][] = [];
+
+    await savingController(calls).saveProviderPage('row-1', {
+      state: 'state-1',
+      pages: [{ page: 'p1' }, { page: 'p2' }],
+    });
+    assert.equal(calls.length, 1);
   });
 
   it('is capped per IP like starting the link', () => {

@@ -4,13 +4,14 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { TopTitle } from '@gitroom/frontend/components/launches/helpers/top.title.component';
 import { IntegrationContext } from '@gitroom/frontend/components/launches/helpers/use.integration';
 import dayjs from 'dayjs';
-import { useSWRConfig } from 'swr';
+import useSWR, { useSWRConfig } from 'swr';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { continueProviderList } from '@gitroom/frontend/components/new-launch/providers/continue-provider/list';
 import { newDayjs } from '@gitroom/frontend/components/layout/set.timezone';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import { useIntegrationList } from '@gitroom/frontend/components/launches/helpers/use.integration.list';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { Spinner } from '@gitroom/react/ui/spinner';
 export const Null: FC<{
   onSave: (data: any) => Promise<void>;
   existingId: string[];
@@ -56,6 +57,30 @@ export const ContinueProvider: FC = () => {
   );
 };
 
+// How many pages that are not channels yet a save of this connect takes, as
+// the save counts the plan: `maxNew`, left out when there is no limit
+const usePagePickerLimits = (continueId: string) => {
+  const fetch = useFetch();
+  const load = useCallback(
+    async (path: string): Promise<{ maxNew?: number }> => {
+      const response = await fetch(path);
+      if (!response.ok) {
+        throw new Error('Could not load the page limits');
+      }
+      return response.json();
+    },
+    [fetch]
+  );
+  // Asked again each time the dialog opens: a count from an earlier opening
+  // may be out of date
+  return useSWR(`/integrations/provider/${continueId}/limits`, load, {
+    revalidateOnFocus: false,
+    revalidateOnReconnect: false,
+    revalidateIfStale: false,
+    revalidateOnMount: true,
+  });
+};
+
 const ModalContent: FC<{
   continueId: string;
   added: any;
@@ -67,6 +92,16 @@ const ModalContent: FC<{
   const t = useT();
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Without the count the picker takes any number and the save still refuses
+  // what the plan does not, so a failed load only drops the cap. A second
+  // opening for the same channel has the first opening's count cached: the
+  // picker waits for the fresh one too (the hook asks again only on mount).
+  const {
+    data: limits,
+    isLoading: limitsFirstLoad,
+    isValidating: limitsRefetching,
+  } = usePagePickerLimits(continueId);
+  const limitsLoading = limitsFirstLoad || limitsRefetching;
 
   // A refused save keeps the dialog open with the server's message, as the
   // picker of the connect page does: the channel still waits for its page,
@@ -121,6 +156,19 @@ const ModalContent: FC<{
     [continueId, closeModal, fetch, t]
   );
 
+  if (limitsLoading) {
+    return (
+      <div className="flex justify-center py-[48px] text-btnPrimary">
+        <Spinner
+          width={32}
+          height={32}
+          borderWidth={3}
+          label={t('loading', 'Loading')}
+        />
+      </div>
+    );
+  }
+
   return (
     <>
       {errorMessage && (
@@ -160,6 +208,9 @@ const ModalContent: FC<{
           onSave={onSave}
           existingId={integrations}
           isSaving={isSaving}
+          maxNew={
+            typeof limits?.maxNew === 'number' ? limits.maxNew : undefined
+          }
         />
       </IntegrationContext.Provider>
     </>

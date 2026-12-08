@@ -487,6 +487,7 @@ channel_will_post_again
 channel_will_post_again_now
 channel_will_post_now
 channels
+channels_left_on_plan
 channels_list_empty_hint
 charge_disputed_no_refund
 chat_actions
@@ -2026,6 +2027,7 @@ list_empty_all_hint
 list_empty_draft_hint
 list_empty_published_hint
 list_empty_scheduled_hint
+load_more
 loading
 loading_voices
 login_failed_try_again
@@ -2136,6 +2138,8 @@ no_approved_apps
 no_cancel
 no_channels
 no_channels_available_to_pick
+no_channels_left_for_page
+no_channels_left_on_plan
 no_channels_match
 no_charges
 no_chats_match
@@ -2152,6 +2156,7 @@ no_matching_integrations
 no_media_found
 no_media_library_integrations_description
 no_missing_content
+no_more_posts_found
 no_notifications
 no_notifications_hint
 no_original_urls
@@ -2159,6 +2164,7 @@ no_pickable_channels
 no_plugs_for_these_channels
 no_post_performance
 no_posts
+no_posts_found
 no_posts_yet
 no_published_posts
 no_short_link_results
@@ -2222,6 +2228,7 @@ original_date
 original_link
 other_sessions_signed_out
 own_version
+page_already_connected
 paid
 password
 password_confirm_sent
@@ -2491,6 +2498,12 @@ scheduled_for_when
 scheduled_times
 search_channels
 search_chats
+search_posts
+search_posts_failed
+search_posts_hint
+search_posts_keep_looking
+search_posts_no_results_hint
+search_posts_placeholder
 search_settings
 secret_only_shown_on_creation
 see_all_n_posts
@@ -2511,6 +2524,7 @@ select_frame
 select_local_integration
 select_matching_content
 select_media_to_import
+select_one_page_or_account
 select_or_upload_media
 select_role
 select_set

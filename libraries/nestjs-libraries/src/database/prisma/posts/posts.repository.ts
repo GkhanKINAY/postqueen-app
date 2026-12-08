@@ -10,6 +10,8 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import { GetPostsDto } from '@gitroom/nestjs-libraries/dtos/posts/get.posts.dto';
 import { GetPostsListDto } from '@gitroom/nestjs-libraries/dtos/posts/get.posts.list.dto';
+import { SearchPostsDto } from '@gitroom/nestjs-libraries/dtos/posts/search.posts.dto';
+import striptags from 'striptags';
 import dayjs from 'dayjs';
 import isoWeek from 'dayjs/plugin/isoWeek';
 import weekOfYear from 'dayjs/plugin/weekOfYear';
@@ -23,6 +25,30 @@ dayjs.extend(isoWeek);
 dayjs.extend(weekOfYear);
 dayjs.extend(isSameOrAfter);
 dayjs.extend(utc);
+
+// The entities the editor writes, decoded in one pass so `&amp;lt;` reads
+// `&lt;`, as the post shows it, and not `<`.
+const SEARCH_ENTITIES: Record<string, string> = {
+  gt: '>',
+  lt: '<',
+  amp: '&',
+  nbsp: ' ',
+  quot: '"',
+  '#39': "'",
+};
+
+// A post's visible text, lower-cased, for the keyword search to re-check what
+// the database matched. A line break or a paragraph end becomes a space, so
+// the last word of one line and the first of the next do not run together.
+// Every step is linear in the length of the content.
+const searchableText = (content: string) =>
+  striptags(content.replace(/<br\s*\/?>|<\/p\s*>/gi, ' '))
+    .replace(
+      /&(gt|lt|amp|nbsp|quot|#39);/gi,
+      (_, entity: string) => SEARCH_ENTITIES[entity.toLowerCase()]
+    )
+    .toLowerCase()
+    .replace(/\u0307/g, '');
 
 @Injectable()
 export class PostsRepository {
@@ -429,6 +455,225 @@ export class PostsRepository {
       limit,
       hasMore: skip + posts.length < total,
     };
+  }
+
+  async searchPosts(orgId: string, query: SearchPostsDto) {
+    const limit = 20;
+    const batch = 100;
+    const rounds = 10;
+    // İ lower-cases to i plus a combining dot here but matches i in the
+    // database, so the dot is dropped on both sides (searchableText)
+    const keywords = query.keywords.toLowerCase().replace(/\u0307/g, '');
+    // \ % and _ are pattern characters in the database's contains: Prisma
+    // 7.9.1 sends `ILIKE '%' || value || '%'` with no escaping of its own
+    const like = (value: string) => value.replace(/[\\%_]/g, '\\$&');
+    const contains = {
+      contains: like(query.keywords),
+      mode: 'insensitive' as const,
+    };
+    // the editor stores & < > as HTML entities
+    const escaped = query.keywords
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    // drops matches that only hit the HTML markup of the content
+    const isMatch = (p: { content?: string | null }) =>
+      searchableText(p.content || '').includes(keywords);
+
+    const filters = {
+      organizationId: orgId,
+      deletedAt: null as Date | null,
+      ...(query.startDate || query.endDate
+        ? {
+            publishDate: {
+              ...(query.startDate
+                ? { gte: dayjs.utc(query.startDate).toDate() }
+                : {}),
+              ...(query.endDate
+                ? { lte: dayjs.utc(query.endDate).toDate() }
+                : {}),
+            },
+          }
+        : {}),
+      integration: {
+        deletedAt: null as any,
+        organizationId: orgId,
+        ...(query.customer ? { customerId: query.customer } : {}),
+        ...(query.integrations?.length
+          ? { id: { in: query.integrations } }
+          : {}),
+      },
+    };
+
+    const matchesContent = [
+      { content: contains },
+      ...(escaped !== query.keywords
+        ? [{ content: { ...contains, contains: like(escaped) } }]
+        : []),
+    ];
+
+    // roots and their thread replies share group, integration and, normally,
+    // publishDate, so ordering by them keeps the rows of one post together
+    const rows = (skip: number) =>
+      this._post.model.post.findMany({
+        where: {
+          ...filters,
+          OR: matchesContent,
+        },
+        orderBy: [
+          { publishDate: 'desc' },
+          { group: 'asc' },
+          { integrationId: 'asc' },
+          { id: 'asc' },
+        ],
+        skip,
+        take: batch,
+        select: {
+          id: true,
+          publishDate: true,
+          group: true,
+          integrationId: true,
+          content: true,
+        },
+      });
+
+    const keys: { group: string; integrationId: string }[] = [];
+    const seen = new Set<string>();
+    let lastKey = '';
+    let cursor = query.cursor || 0;
+    let hasMore = true;
+    let done = false;
+    let first: Awaited<ReturnType<typeof rows>>[number] | undefined;
+    for (let round = 0; round < rounds && !done; round++) {
+      const batchRows = await rows(cursor);
+      first = first || batchRows[0];
+      for (const row of batchRows) {
+        const key = `${row.group}:${row.integrationId}`;
+        if (keys.length === limit && key !== lastKey) {
+          done = true;
+          break;
+        }
+        cursor++;
+        if (!seen.has(key) && isMatch(row)) {
+          seen.add(key);
+          lastKey = key;
+          keys.push({ group: row.group, integrationId: row.integrationId! });
+        }
+      }
+      if (!done && batchRows.length < batch) {
+        hasMore = false;
+        done = true;
+      }
+    }
+
+    // Moving a post changes the date of its first row only, so its replies
+    // can sit far from it in this order. A post with a matching row before
+    // this page's first row was listed on an earlier page.
+    const listed =
+      first && query.cursor && keys.length
+        ? await this._post.model.post.findMany({
+            where: {
+              ...filters,
+              AND: [
+                { OR: keys },
+                { OR: matchesContent },
+                {
+                  OR: [
+                    { publishDate: { gt: first.publishDate } },
+                    {
+                      publishDate: first.publishDate,
+                      group: { lt: first.group },
+                    },
+                    {
+                      publishDate: first.publishDate,
+                      group: first.group,
+                      integrationId: { lt: first.integrationId! },
+                    },
+                    {
+                      publishDate: first.publishDate,
+                      group: first.group,
+                      integrationId: first.integrationId,
+                      id: { lt: first.id },
+                    },
+                  ],
+                },
+              ],
+            },
+            select: {
+              group: true,
+              integrationId: true,
+              content: true,
+            },
+          })
+        : [];
+    const earlier = new Set(
+      listed.filter(isMatch).map((row) => `${row.group}:${row.integrationId}`)
+    );
+    const fresh = keys.filter(
+      (k) => !earlier.has(`${k.group}:${k.integrationId}`)
+    );
+
+    const roots = fresh.length
+      ? await this._post.model.post.findMany({
+          where: {
+            organizationId: orgId,
+            deletedAt: null,
+            parentPostId: null,
+            // a reply in the range does not bring in a post the calendar
+            // shows on a date outside it
+            ...(filters.publishDate
+              ? { publishDate: filters.publishDate }
+              : {}),
+            OR: fresh,
+          },
+          select: {
+            id: true,
+            content: true,
+            publishDate: true,
+            releaseURL: true,
+            releaseId: true,
+            state: true,
+            // the same card fields getPosts gives the calendar
+            error: true,
+            intervalInDays: true,
+            group: true,
+            integrationId: true,
+            creationMethod: true,
+            settings: true,
+            image: true,
+            tags: {
+              where: {
+                tag: {
+                  deletedAt: null,
+                },
+              },
+              select: {
+                tag: true,
+              },
+            },
+            integration: {
+              select: {
+                id: true,
+                providerIdentifier: true,
+                name: true,
+                customName: true,
+                picture: true,
+              },
+            },
+          },
+        })
+      : [];
+
+    const posts = fresh
+      .map((k) =>
+        roots.find(
+          (p) => p.group === k.group && p.integrationId === k.integrationId
+        )
+      )
+      .filter((p): p is NonNullable<typeof p> => !!p)
+      .map(withPostChannelDisplayName);
+
+    return { posts, hasMore, cursor };
   }
 
   async deletePost(orgId: string, group: string) {

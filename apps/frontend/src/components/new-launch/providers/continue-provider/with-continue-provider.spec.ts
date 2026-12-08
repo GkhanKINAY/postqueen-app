@@ -14,9 +14,32 @@ const facebookSource = readFileSync(
 
 describe('continue picker multi-select', () => {
   it('toggles checkboxes instead of replacing a radio selection', () => {
-    assert.match(pickerSource, /role="checkbox"/);
+    // A radio group only for a connect link that allows one page
+    assert.match(
+      pickerSource,
+      /const multi = density !== 'confirm' && !single;/,
+    );
+    assert.match(
+      pickerSource,
+      /const itemRole = multi \? 'checkbox' : 'radio';/,
+    );
     assert.match(pickerSource, /toggleContinueSelection/);
-    assert.doesNotMatch(pickerSource, /role="radio"/);
+    // never a radio attribute of its own (the keyboard code queries radios)
+    assert.doesNotMatch(pickerSource, /\srole="radio"/);
+  });
+
+  it('gives the one-page radio group one tab stop and arrow keys, as the radio group pattern does', () => {
+    assert.match(pickerSource, /tabIndex: item === radioTabStop \? 0 : -1,/);
+    assert.match(pickerSource, /onKeyDown: moveInRadioGroup,/);
+    for (const key of ['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft']) {
+      assert.match(pickerSource, new RegExp(`${key}: `));
+    }
+    // only options that can be picked, and the move picks the option
+    assert.match(
+      pickerSource,
+      /'button\[role="radio"\]:not\(\[aria-disabled="true"\]\)'/,
+    );
+    assert.match(pickerSource, /next\.focus\(\);\s*next\.click\(\);/);
   });
 
   it('sends every selected Facebook page in one Save', () => {
@@ -63,25 +86,92 @@ describe('continue picker options that cannot be picked', () => {
     }
     assert.match(
       pickerSource,
-      /if \(getDisabledMessage\?\.\(item\)\) \{\s*return \(\s*<div\s*key=\{getItemId\(item\)\}\s*role="checkbox"\s*aria-checked="false"\s*aria-disabled="true"/,
+      /if \(getDisabledMessage\?\.\(item\)\) \{\s*return \(\s*<div\s*key=\{getItemId\(item\)\}\s*role=\{itemRole\}\s*aria-checked="false"\s*aria-disabled="true"/,
     );
     // Clicking one, Select all and the one-option Save leave it out.
     assert.match(
       pickerSource,
-      /if \(getDisabledMessage\?\.\(item\)\) \{\s*return;\s*\}\s*if \(multi\)/,
+      /if \(getDisabledMessage\?\.\(item\) \|\| isCapped\(item\)\) \{\s*return;\s*\}\s*if \(multi\)/,
     );
     assert.match(
       pickerSource,
-      /setSelection\(selectableData\.map\(\(item\) => getSelectionValue\(item\)\)\)/,
+      /selectAllWithinRoom\(\s*selectableData,/,
     );
     assert.match(
       pickerSource,
-      /filteredData\.length === 1 && selectableData\.length === 1/,
+      /filteredData\.length === 1 &&\s*selectableData\.length === 1/,
     );
   });
 
   it('offers a way back from the full-page landing', () => {
     assert.match(pickerSource, /t\('back_to_postqueen', 'Back to PostQueen'\)/);
-    assert.match(pickerSource, /\{hasDisabled && backButton\}/);
+    assert.match(pickerSource, /const showBack = hasDisabled \|\| nothingFits;/);
+    assert.match(pickerSource, /\{showBack && backButton\}/);
+  });
+});
+
+describe("continue picker within the plan's room", () => {
+  const integrationSource = readFileSync(
+    fileURLToPath(
+      new URL('../../../launches/continue.integration.tsx', import.meta.url)
+    ),
+    'utf8',
+  );
+  const dialogSource = readFileSync(
+    fileURLToPath(
+      new URL('../../../layout/continue.provider.tsx', import.meta.url)
+    ),
+    'utf8',
+  );
+
+  it('caps the new pages at the count the server sent, never a page that is a channel already', () => {
+    // the rules themselves are continuePickerCap's, specced on their own
+    assert.match(
+      pickerSource,
+      /continuePickerCap\(\{\s*options: selectableData,\s*isConnected,/,
+    );
+    assert.match(pickerSource, /fitsAlone\(selectableData\[0\]\)/);
+    // a capped option says why, and cannot be picked
+    assert.match(pickerSource, /aria-disabled=\{capped \|\| undefined\}/);
+    assert.match(pickerSource, /'data-tooltip-content': roomHint/);
+    // "Unselect one" only once a new page is picked
+    assert.match(
+      pickerSource,
+      /newPicked > 0 && multi\s*\? t\(\s*'no_channels_left_for_page',[^)]*\)\s*: t\(\s*'no_channels_left_on_plan',/,
+    );
+    assert.match(pickerSource, /t\('channels_left_on_plan',/);
+  });
+
+  it('marks a page that is a channel of the workspace already', () => {
+    assert.match(
+      pickerSource,
+      /t\('page_already_connected', 'Already connected'\)/,
+    );
+  });
+
+  it('takes the marks, the cap and the one-page rule from the callback on the connect page', () => {
+    assert.match(integrationSource, /connectedIds=\{twoStepState\.connectedIds\}/);
+    assert.match(integrationSource, /maxNew=\{twoStepState\.maxNew\}/);
+    assert.match(integrationSource, /single=\{twoStepState\.singlePage\}/);
+    assert.match(integrationSource, /singlePage: singlePage === true/);
+  });
+
+  it("asks the server for the dialog's cap and opens the picker once it has the answer", () => {
+    assert.match(
+      dialogSource,
+      /useSWR\(`\/integrations\/provider\/\$\{continueId\}\/limits`, load/,
+    );
+    assert.match(dialogSource, /if \(limitsLoading\) \{/);
+    // a second opening waits for the fresh count, not the cached one
+    assert.match(
+      dialogSource,
+      /const limitsLoading = limitsFirstLoad \|\| limitsRefetching;/,
+    );
+    // asked again on every opening, never an earlier opening's count
+    assert.match(dialogSource, /revalidateOnMount: true,/);
+    assert.match(
+      dialogSource,
+      /typeof limits\?\.maxNew === 'number' \? limits\.maxNew : undefined/,
+    );
   });
 });
