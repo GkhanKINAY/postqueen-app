@@ -78,6 +78,7 @@ const SwitchRow: FC<{
       value={on ? 'on' : 'off'}
       onChange={(value) => onChange(value === 'on')}
       fill={true}
+      label={name}
     />
   </div>
 );

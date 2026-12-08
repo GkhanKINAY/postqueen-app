@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it, type TestContext } from 'node:test';
 import {
   TiktokProvider,
   classifyTikTokPostId,
@@ -971,5 +971,49 @@ describe('TikTok video chunk upload', () => {
     await assert.rejects(run([400]), BadBody);
     assert.deepEqual(puts, [400]);
     assert.equal(reads[0].aborted, true);
+  });
+});
+
+describe('TikTok access token expiry', () => {
+  // The token answer, then the profile read with the new token.
+  const refreshed = async (t: TestContext, expires_in?: number) => {
+    const calls: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (url: string) => {
+      calls.push(String(url));
+      return new Response(
+        JSON.stringify(
+          String(url).includes('/oauth/token/')
+            ? {
+                access_token: 'act.new',
+                refresh_token: 'rft.new',
+                ...(expires_in === undefined ? {} : { expires_in }),
+              }
+            : {
+                data: {
+                  user: {
+                    open_id: 'open-id-1',
+                    avatar_url: '',
+                    display_name: 'Brand',
+                    username: 'brand',
+                  },
+                },
+              }
+        ),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    const details = await new TiktokProvider().refreshToken('rft.old');
+    assert.equal(calls.length, 2);
+    assert.equal(details.accessToken, 'act.new');
+    return details.expiresIn;
+  };
+
+  it('is what TikTok answers, at most the 2 hours its tokens last', async (t) => {
+    assert.equal(await refreshed(t, 3600), 3600);
+    assert.equal(await refreshed(t, 86400), 7200);
+  });
+
+  it('is 2 hours when TikTok answers none', async (t) => {
+    assert.equal(await refreshed(t), 7200);
   });
 });

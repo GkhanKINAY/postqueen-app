@@ -22,9 +22,9 @@ const openAiOAuthClientId = () =>
 
 const enableOidcEmailClaims = () => Boolean(openAiOAuthClientId());
 
-// PostQueen access tokens never expire, but HubSpot wants an expires_in: ten
-// years (a hundred would not fit in a 32-bit integer)
-const hubspotTokenExpiresIn = 10 * 365 * 24 * 60 * 60;
+// PostQueen access tokens never expire, but OAuth clients want an
+// expires_in: ten years (a hundred would not fit in a 32-bit integer)
+const staticAppTokenExpiresIn = 10 * 365 * 24 * 60 * 60;
 
 // Verified-domain match: exact host or a subdomain of it (spoof-safe, the
 // leading dot means evilclaude.ai and claude.ai.evil.com are both rejected)
@@ -534,44 +534,51 @@ export class OAuthService {
     };
   }
 
-  // HubSpot refuses a token response without a refresh token. PostQueen
-  // access tokens never expire, so the refresh token is the access token
-  // itself: refreshing hands it back unchanged, and it stops working exactly
-  // when the access token does (a revoked authorization, a removed app, a
-  // new consent that replaced it, or a member who left). A separate refresh
-  // token would need a column of its own. No other client gets these fields
-  private refreshFields(app: Pick<OAuthApp, 'clientId' | 'dynamic'>, token: string) {
-    if (!isHubspotOAuthApp(app)) {
+  // Static apps (Settings > Developers, HubSpot's, ChatGPT's) get a refresh
+  // token and an expiry: HubSpot refuses a token response without a refresh
+  // token, and clients that find no expires_in treat the token as
+  // short-lived. PostQueen access tokens never expire, so the refresh token
+  // is the access token itself: refreshing hands it back unchanged, and it
+  // stops working exactly when the access token does (a revoked
+  // authorization, a removed app, a new consent that replaced it, or a
+  // member who left). A separate refresh token would need a column of its
+  // own. Dynamically registered clients get neither field
+  private refreshFields(app: Pick<OAuthApp, 'dynamic'>, token: string) {
+    if (app.dynamic) {
       return {};
     }
 
     return {
       refresh_token: token,
-      expires_in: hubspotTokenExpiresIn,
+      expires_in: staticAppTokenExpiresIn,
     };
   }
 
-  // The refresh_token grant, HubSpot's app only (see refreshFields). Every
-  // other client is answered unsupported_grant_type, as before
+  // The refresh_token grant, static apps only (see refreshFields). A
+  // dynamically registered client is answered unsupported_grant_type, as
+  // before
   async refreshAccessToken(
-    clientId?: string,
+    clientId: string,
     refreshToken?: string,
     clientSecret?: string
   ) {
-    if (!clientId || !isHubspotOAuthApp({ clientId })) {
+    const app = await this._oauthRepository.getAppByClientId(clientId);
+    if (!app) {
+      throw new HttpException(
+        { error: 'invalid_client' },
+        HttpStatus.UNAUTHORIZED
+      );
+    }
+
+    if (app.dynamic) {
       throw new HttpException(
         { error: 'unsupported_grant_type' },
         HttpStatus.BAD_REQUEST
       );
     }
 
-    const app = await this._oauthRepository.getAppByClientId(clientId);
-    if (!app || !isHubspotOAuthApp(app)) {
-      throw new HttpException(
-        { error: 'invalid_client' },
-        HttpStatus.UNAUTHORIZED
-      );
-    }
+    // The same check as the code exchange: an app with a secret proves itself
+    // with it, only a public client (HubSpot's) is let through without
     this.assertClientSecret(app, clientSecret);
 
     if (!refreshToken) {

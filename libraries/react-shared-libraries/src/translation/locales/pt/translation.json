@@ -991,6 +991,7 @@
   "post_unconfirmed_check_first": "Verifique primeiro na rede. Se a publicação não estiver lá, agende-a novamente ou publique-a agora.",
   "oauth_consent_workspace": "O acesso será concedido a este espaço de trabalho",
   "oauth_consent_workspace_switch": "Para conectar outro espaço de trabalho, mude para ele no PostQueen e abra esta página novamente.",
+  "user_id": "ID do usuário",
   "page_already_connected": "Já conectado",
   "channels_left_on_plan": "Canais restantes no plano: {{count}}",
   "no_channels_left_for_page": "Não há mais canais no plano para outra página. Desmarque uma para escolher outra.",

@@ -991,6 +991,7 @@
   "post_unconfirmed_check_first": "まず投稿先のサービスで確認してください。投稿が見当たらない場合は、もう一度予約するか、今すぐ投稿してください。",
   "oauth_consent_workspace": "このワークスペースへのアクセスが許可されます",
   "oauth_consent_workspace_switch": "別のワークスペースを接続するには、PostQueen でそのワークスペースに切り替えてから、このページを開き直してください。",
+  "user_id": "ユーザーID",
   "page_already_connected": "接続済み",
   "channels_left_on_plan": "プランの残りチャネル数: {{count}}",
   "no_channels_left_for_page": "プランに別のページ用のチャネルが残っていません。別のページを選ぶには、選択中のページを1つ解除してください。",

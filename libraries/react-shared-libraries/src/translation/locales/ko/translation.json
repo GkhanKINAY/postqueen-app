@@ -991,6 +991,7 @@
   "post_unconfirmed_check_first": "먼저 해당 네트워크에서 확인하세요. 게시물이 없다면 다시 예약하거나 지금 게시하세요.",
   "oauth_consent_workspace": "이 워크스페이스에 대한 액세스 권한이 부여됩니다",
   "oauth_consent_workspace_switch": "다른 워크스페이스를 연결하려면 PostQueen에서 해당 워크스페이스로 전환한 뒤 이 페이지를 다시 여세요.",
+  "user_id": "사용자 ID",
   "page_already_connected": "이미 연결됨",
   "channels_left_on_plan": "요금제에 남은 채널: {{count}}",
   "no_channels_left_for_page": "요금제에 다른 페이지를 추가할 채널이 남아 있지 않습니다. 다른 페이지를 선택하려면 페이지 하나의 선택을 해제하세요.",

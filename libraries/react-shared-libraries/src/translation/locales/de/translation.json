@@ -991,6 +991,7 @@
   "post_unconfirmed_check_first": "Sehen Sie zuerst im Netzwerk nach. Wenn der Beitrag dort nicht ist, planen Sie ihn erneut oder veröffentlichen Sie ihn jetzt.",
   "oauth_consent_workspace": "Der Zugriff wird für diesen Arbeitsbereich gewährt",
   "oauth_consent_workspace_switch": "Um einen anderen Arbeitsbereich zu verbinden, wechseln Sie in PostQueen zu ihm und öffnen Sie diese Seite erneut.",
+  "user_id": "Benutzer-ID",
   "page_already_connected": "Bereits verbunden",
   "channels_left_on_plan": "Verbleibende Kanäle im Tarif: {{count}}",
   "no_channels_left_for_page": "Im Tarif ist kein Kanal für eine weitere Seite mehr frei. Heben Sie die Auswahl einer Seite auf, um eine andere zu wählen.",

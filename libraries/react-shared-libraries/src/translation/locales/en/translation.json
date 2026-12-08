@@ -1470,6 +1470,7 @@
   "post_unconfirmed_check_first": "Check the network first. If the post isn't there, schedule it again or post it now.",
   "oauth_consent_workspace": "Access will be granted to this workspace",
   "oauth_consent_workspace_switch": "To connect another workspace, switch to it in PostQueen and open this page again.",
+  "user_id": "User ID",
   "page_already_connected": "Already connected",
   "channels_left_on_plan": "Channels left on the plan: {{count}}",
   "no_channels_left_for_page": "No channels left on the plan for another page. Unselect one to pick a different page.",

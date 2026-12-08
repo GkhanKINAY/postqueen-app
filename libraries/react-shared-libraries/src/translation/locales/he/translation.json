@@ -991,6 +991,7 @@
   "post_unconfirmed_check_first": "בדוק קודם ברשת. אם הפוסט לא שם, תזמן אותו שוב או פרסם אותו עכשיו.",
   "oauth_consent_workspace": "הגישה תינתן לסביבת העבודה הזו",
   "oauth_consent_workspace_switch": "כדי לחבר סביבת עבודה אחרת, עברו אליה ב-PostQueen ופתחו את הדף הזה שוב.",
+  "user_id": "מזהה משתמש",
   "page_already_connected": "כבר מחובר",
   "channels_left_on_plan": "ערוצים שנותרו בתוכנית: {{count}}",
   "no_channels_left_for_page": "לא נותרו בתוכנית ערוצים לדף נוסף. בטלו את הבחירה באחד הדפים כדי לבחור דף אחר.",

@@ -369,7 +369,10 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
           `${process.env.FRONTEND_URL}/integrations/social/facebook`
         )}` +
         `&state=${state}` +
-        `&scope=${this.scopes.join(',')}`,
+        `&scope=${this.scopes.join(',')}` +
+        // a permission declined once is only asked again with rerequest, so
+        // a reconnect can grant what was unticked before
+        `&auth_type=rerequest`,
       codeVerifier: makeId(10),
       state,
     };

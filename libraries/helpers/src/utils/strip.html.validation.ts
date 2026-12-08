@@ -500,6 +500,25 @@ export const hasHtmlTag = (text: string): boolean => {
   return !!opener && text.includes('>', opener.index + opener[0].length);
 };
 
+/**
+ * Whether the text was written in the rich editor, which always opens it
+ * with a block tag. Text typed into a plain field (a plug's textarea, a
+ * thread finisher saved before the composer had an editor) is not HTML,
+ * even when it holds "<me>" or "<3".
+ */
+export const startsWithBlockTag = (text: string): boolean =>
+  /^<(p|div|h[1-6]|ul|ol|blockquote)\b/i.test(text.trimStart());
+
+/**
+ * The text an auto plug posts where the network takes plain text with
+ * Unicode bold (X, Bluesky, Threads). The plug form is a plain textarea, so
+ * its text goes out as written: read as HTML, "Tom & Jerry" went out as
+ * "Tom &amp; Jerry" and "<SAVE10>" as an empty tag. A plug saved as HTML
+ * starts with a block tag and is converted the way a post is.
+ */
+export const plugPostText = (text: string): string =>
+  stripHtmlValidation('normal', text, true, false, !startsWithBlockTag(text));
+
 export const hasPlainContent = (html: string | undefined): boolean => {
   return stripHtmlValidation('normal', html || '', true).trim().length > 0;
 };

@@ -94,6 +94,7 @@ export const Element: FC<{
       </div>
       <div className="shrink-0 pt-[2px]">
         <Slider
+          label={copy.title}
           value={value === true ? 'on' : 'off'}
           onChange={() => {
             setValue(!value);
