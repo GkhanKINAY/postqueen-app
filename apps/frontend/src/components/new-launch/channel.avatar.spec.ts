@@ -272,12 +272,8 @@ describe('YouTube official mark across the app', () => {
   const read = (file: string) => readFileSync(join(root, file), 'utf8');
 
   it('is checked for wherever a platform icon is drawn', () => {
-    // Nothing renders MenuComponent, and the connect hub's cells name no
-    // network with a brand mark.
-    const exempt = [
-      'components/launches/launches.component.tsx',
-      'components/public-api/connect-hub.tsx',
-    ];
+    // The connect hub's cells name no network with a brand mark.
+    const exempt = ['components/public-api/connect-hub.tsx'];
     const drawing = readdirSync(root, { recursive: true })
       .map(String)
       .filter(

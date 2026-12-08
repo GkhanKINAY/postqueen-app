@@ -512,11 +512,14 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     });
 
     // The channel's own X id, kept since it was connected: asking X for it
-    // again was a user read on every repost.
+    // again was a user read on every repost. A repost X refuses does not
+    // stop the post's other plugs; it answers false, so its charge is handed
+    // back.
     try {
       await client.v2.retweet(integration.internalId, postId);
+      return true;
     } catch (err) {
-      /** nothing **/
+      return false;
     }
   }
 

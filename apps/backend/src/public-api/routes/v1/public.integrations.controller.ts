@@ -128,7 +128,8 @@ export class PublicIntegrationsController {
     const { pages, results } = await this._mediaService.getMedia(
       org.id,
       query.page ?? 1,
-      query.search
+      query.search,
+      query.type
     );
 
     return {
@@ -225,6 +226,9 @@ export class PublicIntegrationsController {
     // Which means the DTO validated `schedule`, not what the caller sent, so
     // the caller's own value has to be checked here before it is put back. It
     // decides the stored state and whether a publishing workflow starts.
+    // Without one the post is scheduled, which is what such a request has
+    // always done (it was saved and published), only now with every check a
+    // schedule gets: credits, the republish guard, the channel below.
     const POST_TYPES = ['draft', 'schedule', 'now', 'update'];
     if (rawBody?.type !== undefined && !POST_TYPES.includes(rawBody.type)) {
       throw new HttpException(
@@ -232,7 +236,7 @@ export class PublicIntegrationsController {
         400
       );
     }
-    body.type = rawBody.type;
+    body.type = rawBody?.type ?? 'schedule';
 
     if (
       process.env.RESTRICT_UPLOAD_DOMAINS &&
@@ -286,6 +290,29 @@ export class PublicIntegrationsController {
         }
         if (item.tooLong) {
           fail(item, 'post is too long, please fix it');
+        }
+      }
+    }
+
+    // A post going out to a channel that cannot publish it (switched off,
+    // waiting for a reconnect, or connected without its page) is refused
+    // here, as the MCP schedule tool refuses it, rather than saved for the
+    // workflow to fail. A draft or an update starts no workflow.
+    if (body.type === 'schedule' || body.type === 'now') {
+      for (const post of body.posts) {
+        const integration =
+          await this._integrationService.getIntegrationByIdNotDeleted(
+            org.id,
+            post.integration.id
+          );
+        const refusal =
+          integration && this._integrationService.publishRefusal(integration);
+        if (refusal) {
+          throw new PostValidationException({
+            provider: integration.providerIdentifier,
+            name: integration.name,
+            error: refusal,
+          });
         }
       }
     }
@@ -407,9 +434,53 @@ export class PublicIntegrationsController {
       ? this._integrationManager.getMigrationTarget(integration)
       : undefined;
 
+    // A reconnect names one of this workspace's channels of this provider (or
+    // of the one it migrates to), by its id or, as the Channels page does, by
+    // its account id (PermissionsService reads ?refresh= the same way). A
+    // `refresh` that names none is a new channel, and is held to what a new
+    // channel is held to below.
+    const existing = refresh
+      ? (await this._integrationService.getIntegrationByIdNotDeleted(
+          org.id,
+          refresh
+        )) ||
+        (await this._integrationService.getIntegrationByInternalId(
+          org.id,
+          refresh
+        ))
+      : null;
+    const reconnect =
+      existing &&
+      [integration, migrateTo].includes(existing.providerIdentifier)
+        ? refresh
+        : undefined;
+
+    // A hidden provider (HIDDEN_PROVIDERS) is not offered for a new channel,
+    // as on the add-channel screen and for connect links; a channel it
+    // already has can still reconnect
+    if (!reconnect && this._integrationManager.isHiddenProvider(integration)) {
+      throw new HttpException({ msg: 'Integration not allowed' }, 400);
+    }
+
     const integrationProvider = this._integrationManager.getSocialIntegration(
       migrateTo || integration
     );
+
+    // Before the OAuth URL is issued, as the dashboard's route does: a
+    // provider locked during the trial says so here, in this route's
+    // { msg } shape, rather than at the end of the platform's consent screen
+    try {
+      this._integrationService.assertConnectAllowed(
+        integrationProvider,
+        org,
+        reconnect
+      );
+    } catch (err) {
+      if (err instanceof HttpException) {
+        throw new HttpException({ msg: err.message }, err.getStatus());
+      }
+      throw err;
+    }
 
     if (integrationProvider.externalUrl) {
       throw new HttpException(
@@ -427,11 +498,6 @@ export class PublicIntegrationsController {
       if (refresh) {
         // The callback matches the channel by its provider account id, while
         // API callers only know the integration id.
-        const existing =
-          await this._integrationService.getIntegrationByIdNotDeleted(
-            org.id,
-            refresh
-          );
         await ioRedis.set(
           `refresh:${state}`,
           existing?.internalId || refresh,

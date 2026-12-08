@@ -248,6 +248,17 @@ export const TeamsComponent: FC = () => {
           return;
         }
         await mutate();
+        // An admin could read the workspace API key, and removing them does
+        // not change it.
+        if (!isSelf && toRemove.role !== 'USER') {
+          toast.show(
+            t(
+              'team_removed_admin_rotate_key',
+              'Member removed. Admins can see the workspace API key, so consider rotating it under Settings, API Keys.'
+            ),
+            { kind: 'warning', duration: 10000 }
+          );
+        }
       },
     [t, fetch, mutate, user?.id, toast]
   );

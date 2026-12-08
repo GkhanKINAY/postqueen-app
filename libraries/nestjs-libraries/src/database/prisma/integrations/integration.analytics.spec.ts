@@ -214,6 +214,56 @@ describe(
       );
     });
 
+    it('keeps an empty answer for five minutes, not the hour', async () => {
+      // A provider answers [] for a rate limit or an outage as well, or its
+      // metrics without a single point: kept briefly, so the numbers show
+      // soon after they are back, without a provider call on every view.
+      const analytics = providers.linkedin.analytics;
+      const set = ioRedis.set;
+      const env = process.env.NODE_ENV;
+      const kept: Array<[string, unknown, unknown]> = [];
+      ioRedis.set = async (key: string, value: string, mode: string, ttl: number) => {
+        kept.push([key, mode, ttl]);
+        return set.call(ioRedis, key, value, mode, ttl);
+      };
+      process.env.NODE_ENV = 'production';
+      try {
+        let org = 0;
+        for (const empty of [[], [{ label: 'Impressions', data: [] }]]) {
+          providers.linkedin.analytics = async (_: string, __: string, days: number) => {
+            reads.push(days);
+            return empty;
+          };
+          await service().checkAnalytics({ id: `org-f${++org}` }, 'li-1', '7');
+        }
+        providers.linkedin.analytics = analytics;
+        assert.deepEqual(
+          await service().checkAnalytics({ id: 'org-f3' }, 'li-1', '7'),
+          totalled
+        );
+        assert.deepEqual(reads, [7, 7, 7]);
+        assert.deepEqual(kept, [
+          ['integration:org-f1:li-1:7', 'EX', 300],
+          ['integration:org-f2:li-1:7', 'EX', 300],
+          ['integration:org-f3:li-1:7', 'EX', 3600],
+        ]);
+        // Within those five minutes a view reads the stored answer.
+        assert.deepEqual(
+          await service().checkAnalytics({ id: 'org-f1' }, 'li-1', '7'),
+          []
+        );
+        assert.deepEqual(reads, [7, 7, 7]);
+      } finally {
+        providers.linkedin.analytics = analytics;
+        ioRedis.set = set;
+        if (env === undefined) {
+          delete process.env.NODE_ENV;
+        } else {
+          process.env.NODE_ENV = env;
+        }
+      }
+    });
+
     it('never reads a previous period for a manual-only provider, even one that could', async () => {
       providers.x.analyticsPreviousPeriod = true;
       providers.x.analyticsIntervals = [7];
@@ -267,14 +317,18 @@ describe(
       );
     });
 
-    it('reads one period only for a range the app does not offer', async () => {
+    // A range the provider does not offer is never read: it becomes the
+    // shortest window that covers it, which is then compared like any other
+    it('compares a range the app does not offer as the window it becomes', async () => {
       const result = await service().checkAnalytics(
         { id: 'org-g' },
         'yt-1',
         '14'
       );
-      assert.deepEqual(reads, [14]);
-      assert.ok(result.every((metric: any) => !metric.previous));
+      assert.deepEqual(reads, [30, 30]);
+      assert.ok(result.some((metric: any) => metric.previous));
+      assert.ok(await ioRedis.get('integration:org-g:yt-1:30'));
+      assert.ok(!(await ioRedis.get('integration:org-g:yt-1:14')));
     });
 
     it('reads one period only for a provider that cannot compare', async () => {
@@ -399,6 +453,57 @@ describe(
         [{ label: 'Views', data: [] }]
       );
       assert.deepEqual(service().withPeriodTotals({ missing: true } as any), []);
+    });
+  }
+);
+
+// Every window is cached for an hour, by the number of days. A caller that
+// could ask for any number made each request a new key, and so a live read
+// on the platform every time.
+describe(
+  'the days a channel is read for',
+  { skip: !canLoadService && 'needs Node 22.15+ for registerHooks' },
+  () => {
+    it('are a window the provider offers, the shortest that covers the days asked', async () => {
+      const cases: [string, string, number][] = [
+        ['yt-1', '1', 7],
+        ['yt-1', '8', 30],
+        ['yt-1', '31', 90],
+        ['yt-1', '3650', 90],
+        // a provider without windows of its own has the app's 7, 30 and 90
+        ['li-1', '13', 30],
+        ['li-1', '1000', 90],
+        // missing or not a number: 7, as before
+        ['li-1', '', 7],
+        ['li-1', 'abc', 7],
+        ['li-1', '-5', 7],
+      ];
+      for (const [channel, date, days] of cases) {
+        reads = [];
+        await service().checkAnalytics(
+          { id: `org-days-${channel}-${date}` },
+          channel,
+          date
+        );
+        assert.equal(reads[0], days, `${channel} ${date}`);
+      }
+    });
+
+    it('stay within a shorter list, and leave a manual-only provider alone', async () => {
+      const tiktok = service().analyticsDays([7, 30], '90');
+      assert.equal(tiktok, 30);
+      reads = [];
+      await service().checkAnalytics({ id: 'org-days-x' }, 'x-1', '30', false, true);
+      assert.deepEqual(reads, [7]);
+    });
+
+    it('answer the same window from the cache, whatever number inside it was asked', async () => {
+      reads = [];
+      for (const date of ['9', '15', '29', '30']) {
+        await service().checkAnalytics({ id: 'org-days-cache' }, 'li-1', date);
+      }
+      // one read, the rest from the cache (the spec's Redis keeps it)
+      assert.deepEqual(reads, [30]);
     });
   }
 );

@@ -19,7 +19,13 @@ import {
   imageCreditCost,
   llmCreditCost,
   llmCreditRate,
+  oneTariffFrom,
 } from '../subscriptions/pricing.ts';
+
+// What a subscription sold before v2 gets is tested as it stands before the
+// day everyone moves to today's list (`oneTariffFrom`), whatever today's date
+// is when this runs. The switch itself is tested where it is moved on purpose.
+process.env.ONE_TARIFF_FROM = '2999-01-01T00:00:00Z';
 
 const read = (rel: string) =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
@@ -232,6 +238,37 @@ describe('Price lists', () => {
     assert.equal(creditPricingOf({ creditPricing: 'v9' }), 'legacy');
     assert.equal(creditPricingOf({ creditPricing: null }), 'legacy');
     assert.deepEqual([...CREDIT_PRICINGS], ['legacy', 'v2']);
+  });
+
+  describe('from the day everyone moves to one tariff', () => {
+    afterEach(() => {
+      process.env.ONE_TARIFF_FROM = '2999-01-01T00:00:00Z';
+    });
+
+    it('is 15 January 2027 unless moved', () => {
+      delete process.env.ONE_TARIFF_FROM;
+      assert.equal(oneTariffFrom().toISOString(), '2027-01-15T00:00:00.000Z');
+      process.env.ONE_TARIFF_FROM = '2027-02-01T00:00:00Z';
+      assert.equal(oneTariffFrom().toISOString(), '2027-02-01T00:00:00.000Z');
+      // a value that is not a date keeps the default
+      process.env.ONE_TARIFF_FROM = '15/01/2027';
+      assert.equal(oneTariffFrom().toISOString(), '2027-01-15T00:00:00.000Z');
+    });
+
+    it("reads every subscription as today's list once it has come", async () => {
+      process.env.ONE_TARIFF_FROM = new Date(Date.now() + 60_000).toISOString();
+      assert.equal(creditPricingOf({ creditPricing: 'legacy' }), 'legacy');
+
+      process.env.ONE_TARIFF_FROM = new Date(Date.now() - 60_000).toISOString();
+      assert.equal(creditPricingOf({ creditPricing: 'legacy' }), CURRENT_CREDIT_PRICING);
+      assert.equal(creditPricingOf({ creditPricing: 'v9' }), CURRENT_CREDIT_PRICING);
+      assert.equal(creditPricingOf({ creditPricing: null }), CURRENT_CREDIT_PRICING);
+      assert.equal(creditPricingOf({ creditPricing: 'v2' }), 'v2');
+      assert.equal(creditPricingOf(null), CURRENT_CREDIT_PRICING);
+      // every screen and every charge reads it through the service
+      subscription = { creditPricing: 'legacy' };
+      assert.equal(await service().creditPricing('org-1'), CURRENT_CREDIT_PRICING);
+    });
   });
 
   it('keeps every subscription that existed before v2 on legacy, and stamps new ones', () => {

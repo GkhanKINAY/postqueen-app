@@ -18,6 +18,9 @@ export interface CreditsBalance {
   expiring: { amount: number; at: string } | null;
   /** The price list the organization's credits follow. */
   creditPricing: CreditPricing;
+  /** What the plan's credits in force were granted for: a whole year at
+   * once, or a month. Null without any. */
+  planPeriod: 'MONTHLY' | 'YEARLY' | null;
 }
 
 /**

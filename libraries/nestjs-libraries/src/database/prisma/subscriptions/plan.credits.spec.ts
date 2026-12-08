@@ -24,6 +24,10 @@ const planCredits = (
 // The backend and the orchestrator pin it (see their main.ts); months are
 // counted in it.
 process.env.TZ = 'UTC';
+// What a subscription sold before v2 gets is tested as it stands before the
+// day everyone moves to today's list (`oneTariffFrom`), whatever today's date
+// is when this runs. The switch itself is tested where it is moved on purpose.
+process.env.ONE_TARIFF_FROM = '2999-01-01T00:00:00Z';
 
 const read = (rel: string) =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
@@ -412,6 +416,27 @@ describe('A yearly plan a month at a time', () => {
     assert.ok(Math.abs(grants[1].amount - left) <= 1, `${grants[1].amount} vs ${left}`);
     assert.deepEqual(grants[1].periodEnd, YEAR.end);
     assert.equal(inForce().length, 2);
+  });
+
+  it("tells the Billing page whether the plan's credits came as a year or as a month", async () => {
+    const s = service();
+    assert.equal(await s.planCreditsPeriod('org'), null);
+    // a yearly plan a month at a time, its longest month included
+    await s.grantPlanPeriod('org', monthOf(s, 'PRO', 'in_1'));
+    assert.equal(await s.planCreditsPeriod('org'), 'MONTHLY');
+    at('2027-03-05T00:00:00Z');
+    await s.grantPlanPeriod('org', monthOf(s, 'PRO', 'period:sub_1:b'));
+    assert.deepEqual(grants[1].periodStart, new Date('2027-02-28T12:00:00Z'));
+    assert.equal(await s.planCreditsPeriod('org'), 'MONTHLY');
+    // a year at once, and the upgrade topped up on it
+    grants = [];
+    at('2027-01-31T12:01:00Z');
+    await s.grantPlanPeriod('org', { creditPricing: 'legacy', tier: 'CREATOR', period: 'YEARLY', ...YEAR, ref: 'in_y' });
+    assert.equal(await s.planCreditsPeriod('org'), 'YEARLY');
+    at('2027-07-31T12:00:00Z');
+    await s.grantPlanPeriod('org', monthOf(s, 'PRO', 'in_y2'));
+    assert.equal(grants.length, 2);
+    assert.equal(await s.planCreditsPeriod('org'), 'YEARLY');
   });
 
   it('replaces a trial with the first month when it converts', async () => {

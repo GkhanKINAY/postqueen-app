@@ -10,6 +10,7 @@ import React, {
   useState,
 } from 'react';
 import useSWR from 'swr';
+import { useDebouncedCallback } from 'use-debounce';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 import type { Media } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
@@ -32,6 +33,7 @@ import { useAnchoredPopover } from '@gitroom/frontend/components/layout/use.anch
 import { NoChannelsArt } from '@gitroom/frontend/components/ui/no-channels-art';
 import { CloseIcon } from '@gitroom/frontend/components/ui/icons';
 import { Skeleton } from '@gitroom/react/ui/skeleton';
+import { EmptyState } from '@gitroom/react/ui/empty-state';
 import { Spinner } from '@gitroom/react/ui/spinner';
 import { createPortal } from 'react-dom';
 import { useViewport } from '@gitroom/frontend/components/layout/use.viewport';
@@ -285,15 +287,59 @@ export const MediaBox: FC<{
     [attachedMedia]
   );
 
-  const loadMedia = useCallback(async () => {
-    const params = new URLSearchParams({ page: String(page + 1) });
-    return (await fetch(`/media?${params.toString()}`)).json();
-  }, [page, fetch]);
+  // The search field's text, and the file name the list is searched for: the
+  // second follows the first 300 ms after the last key, and starts the list
+  // over from its first page.
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const applySearch = useDebouncedCallback((value: string) => {
+    const next = value.trim();
+    if (next === query) return;
+    setQuery(next);
+    setPage(0);
+    // A selection only ever holds files on screen (see changeStandalonePage).
+    setBulkSelected([]);
+  }, 300);
+  const changeSearch = useCallback(
+    (value: string) => {
+      setSearch(value);
+      applySearch(value);
+    },
+    [applySearch]
+  );
+  const clearSearch = useCallback(() => {
+    setSearch('');
+    applySearch('');
+    applySearch.flush();
+  }, [applySearch]);
 
-  // The key carries the page, so without `keepPreviousData` every page click
-  // emptied the grid and unmounted the pager the click had just landed on.
+  // Filtered by kind on the server, so a page holds 18 files of that kind
+  // rather than the kind's share of 18 files of any kind.
+  const mediaParams = useMemo(() => {
+    const params = new URLSearchParams({ page: String(page + 1) });
+    if (activeType) params.set('type', activeType);
+    if (query) params.set('search', query);
+    return params.toString();
+  }, [page, activeType, query]);
+
+  // `customFetch` resolves a 4xx/5xx, so without the check a failed request
+  // parsed as an answer with no files and read as an empty library or a
+  // search with no match (see use.integration.list.tsx).
+  const loadMedia = useCallback(async () => {
+    const params = new URLSearchParams(mediaParams);
+    const response = await fetch(`/media?${params.toString()}`);
+    if (!response.ok) {
+      throw new Error('Could not load media');
+    }
+    return response.json();
+  }, [mediaParams, fetch]);
+
+  // The key carries the page, kind and search, so without `keepPreviousData`
+  // every page click emptied the grid and unmounted the pager the click had
+  // just landed on.
   const { data, mutate, isLoading, error } = useSWR(
-    `get-media-${page}`,
+    `get-media-${mediaParams}`,
     loadMedia,
     {
       keepPreviousData: true,
@@ -304,6 +350,8 @@ export const MediaBox: FC<{
     return (data?.results || []) as MediaRow[];
   }, [data]);
 
+  // The server already filters by kind (`type`); this only hides the other
+  // kind's rows that keepPreviousData shows until the new answer is in.
   const visibleMedia: MediaRow[] = useMemo(() => {
     return sourceRows.filter((f) => {
       const video = isVideoMedia(f);
@@ -330,6 +378,9 @@ export const MediaBox: FC<{
         ? 'video/mp4'
         : 'image/*,video/mp4',
     onUploadSuccess: async (arr) => {
+      // A new file the search would hide is still one to see (and, in the
+      // picker, the one just picked), so an upload ends the search.
+      clearSearch();
       await mutate();
       setUploads([]);
       const uploaded = Array.isArray(arr) ? arr.length : 0;
@@ -469,6 +520,9 @@ export const MediaBox: FC<{
   // Paste files onto the media surface (design: "paste or browse").
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
+      // Already taken by whatever it was pasted into, such as the composer's
+      // editor open over /media, which uploads the file itself.
+      if (e.defaultPrevented) return;
       const items = e.clipboardData?.items;
       if (!items?.length) return;
       const files: File[] = [];
@@ -908,8 +962,8 @@ export const MediaBox: FC<{
       setLightbox(row);
       return;
     }
-    // Under Images or Video a page can hold none of that kind, so keep going;
-    // with nothing further, go back to the page the open file is on.
+    // A page with nothing to step to (an empty answer), keep going; with
+    // nothing further, go back to the page the open file is on.
     const next = page + lightboxTurn.dir;
     if (error || next < 0 || next > lastPage) {
       setLightboxTurn(null);
@@ -951,6 +1005,7 @@ export const MediaBox: FC<{
           onClick={() => {
             setBulkSelected([]);
             setTab(value);
+            setPage(0);
           }}
           className={clsx(
             'rounded-[6px] px-[11px] text-[12.5px] transition-colors',
@@ -966,8 +1021,161 @@ export const MediaBox: FC<{
     </div>
   );
 
+  // "Search by file name". /media (design pagesVals isMedia): the settings
+  // search's field, the glyph inside, 210px in the toolbar. The picker
+  // (design libraryOpen): a full-width 44px field on `--bg` at the head of
+  // the sheet, beside Upload, without the glyph.
+  const searchField = (size: 'page' | 'picker') => (
+    <label
+      className={clsx(
+        'relative block',
+        size === 'picker'
+          ? 'min-w-[180px] flex-1'
+          : mobile
+          ? 'w-full shrink-0'
+          : 'w-[210px] shrink-0'
+      )}
+    >
+      <span className="sr-only">
+        {t('search_media_by_name', 'Search by file name')}
+      </span>
+      {size === 'page' && (
+        <svg
+          viewBox="0 0 24 24"
+          width="15"
+          height="15"
+          fill="none"
+          aria-hidden="true"
+          className="pointer-events-none absolute start-[10px] top-1/2 -translate-y-1/2 text-pqSoft"
+        >
+          <path
+            d="M17 17l4 4M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        </svg>
+      )}
+      <input
+        ref={searchInputRef}
+        type="text"
+        data-pq="media-search"
+        value={search}
+        maxLength={200}
+        // Searching moves the page and the selection a bulk delete is
+        // working through, so it waits, like the tabs.
+        disabled={bulkDeleting}
+        onChange={(e) => changeSearch(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') applySearch.flush();
+        }}
+        placeholder={t('search_media_by_name', 'Search by file name')}
+        className={clsx(
+          'w-full text-pqText shadow-[inset_0_0_0_1px_var(--border)] outline-none transition-shadow placeholder:text-pqSoft focus:shadow-[inset_0_0_0_1px_var(--brand)] focus-visible:!outline-none disabled:opacity-50',
+          size === 'picker'
+            ? 'h-[44px] rounded-[10px] bg-pqBg ps-[14px]'
+            : 'rounded-pqSm bg-pqInner ps-[31px]',
+          search ? 'pe-[44px]' : size === 'picker' ? 'pe-[14px]' : 'pe-[12px]',
+          size === 'page' && (touch ? 'h-[44px]' : 'h-[36px]'),
+          touch ? 'text-[16px]' : size === 'picker' ? 'text-[14px]' : 'text-[13px]'
+        )}
+      />
+      {!!search && (
+        <button
+          type="button"
+          onClick={() => {
+            clearSearch();
+            searchInputRef.current?.focus();
+          }}
+          disabled={bulkDeleting}
+          aria-label={t('clear_search', 'Clear search')}
+          className={clsx(
+            'absolute top-1/2 grid -translate-y-1/2 place-items-center rounded-[8px] text-pqSoft transition-colors hover:bg-pqHover hover:text-pqText',
+            touch || size === 'picker'
+              ? 'end-0 size-[44px]'
+              : 'end-[2px] size-[32px]'
+          )}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="13"
+            height="13"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M6 6l12 12M18 6 6 18"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+          </svg>
+        </button>
+      )}
+    </label>
+  );
+
+  // A failed request is not an empty library: the empty states wait for an
+  // answer, and the rows keepPreviousData still holds belong to another
+  // query, so the grid gives way to the error.
+  const showLoadError = !!error && !isLoading;
   const showEmptyState =
-    !isLoading && visibleMedia.length === 0 && uploads.length === 0;
+    !isLoading && !error && visibleMedia.length === 0 && uploads.length === 0;
+  // An empty answer to a search says nothing about the library itself.
+  const showNoMatches = showEmptyState && !!query;
+
+  // The search dialog's error state (search.posts.modal.tsx).
+  const loadError = (
+    <div role="status" data-pq="media-load-error">
+      <EmptyState
+        title={t('something_went_wrong', 'Something went wrong')}
+        action={
+          <button
+            type="button"
+            onClick={() => mutate()}
+            className={clsx(
+              'rounded-pqSm px-[14px] text-[13px] font-[500] text-pqText shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:bg-pqHover',
+              touch ? 'h-[44px]' : 'h-[34px]'
+            )}
+          >
+            {t('try_again', 'Try again')}
+          </button>
+        }
+      />
+    </div>
+  );
+
+  const noMatches = (size: 'page' | 'picker') => (
+    <div
+      data-pq="media-no-matches"
+      className={clsx(
+        'flex flex-col items-center gap-[14px] text-center',
+        size === 'page' ? 'py-[48px]' : 'py-[32px]'
+      )}
+    >
+      <NoChannelsArt
+        className={clsx('h-auto', size === 'page' ? 'w-[200px]' : 'w-[160px]')}
+      />
+      <div
+        className={clsx(
+          'max-w-[300px] font-[600] text-pqText',
+          size === 'page' ? 'text-[18px]' : 'text-[15px]'
+        )}
+      >
+        {t('no_media_match_search', 'No media matches your search')}
+      </div>
+      <button
+        type="button"
+        onClick={clearSearch}
+        className={clsx(
+          'mt-[2px] rounded-pqSm px-[16px] text-[13.5px] font-[600] text-pqText shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:bg-pqHover',
+          touch ? 'h-[44px] min-h-[44px] px-[18px]' : 'h-[36px]'
+        )}
+      >
+        {t('clear_search', 'Clear search')}
+      </button>
+    </div>
+  );
 
   // --- Standalone /media page (design pagesVals isMedia) -------------------
   if (standalone) {
@@ -1051,7 +1259,10 @@ export const MediaBox: FC<{
                 cleanly instead of stranding a spacer. */}
             <div className="flex flex-wrap items-center gap-[10px]">
               {standaloneFilterTabs}
+              {/* Phones: the search takes a row of its own under the tabs. */}
+              {mobile && searchField('page')}
               <div className="ms-auto flex flex-wrap items-center justify-end gap-[10px]">
+              {!mobile && searchField('page')}
               <span
                 data-pq="media-selected-count"
                 aria-live="polite"
@@ -1120,7 +1331,11 @@ export const MediaBox: FC<{
               </div>
             </div>
 
-              {showEmptyState ? (
+              {showLoadError ? (
+                loadError
+              ) : showNoMatches ? (
+                noMatches('page')
+              ) : showEmptyState ? (
                 <div className="flex flex-col items-center gap-[14px] px-0 py-[48px] text-center">
                   <NoChannelsArt className="h-auto w-[200px]" />
                   <div className="flex max-w-[300px] flex-col gap-[6px]">
@@ -1465,7 +1680,10 @@ export const MediaBox: FC<{
           key={value}
           type="button"
           data-media-tab={value}
-          onClick={() => setTab(value)}
+          onClick={() => {
+            setTab(value);
+            setPage(0);
+          }}
           className={clsx(
             'rounded-[6px] px-[11px] text-[12.5px] transition-colors',
             touch ? 'h-[44px] min-h-[44px] px-[14px]' : 'h-[26px]',
@@ -1497,9 +1715,7 @@ export const MediaBox: FC<{
         className="flex shrink-0 flex-wrap items-center gap-[10px]"
         onDrop={dragAndDrop}
       >
-        <div className="min-w-0 flex-1 text-[12.5px] leading-[1.4] text-pqText">
-          {t('select_or_upload_media', 'Select or upload media.')}
-        </div>
+        {searchField('picker')}
         {/* Same order as /media, so the pair does not trade places between
             the page and this sheet. */}
         <ThirdPartyMediaLibrary size="picker" onImported={() => mutate()} />
@@ -1537,7 +1753,9 @@ export const MediaBox: FC<{
               ))}
             </div>
           )}
-          {showEmptyState && (
+          {showLoadError && loadError}
+          {showNoMatches && noMatches('picker')}
+          {showEmptyState && !showNoMatches && (
             <div className="flex flex-col items-center gap-[14px] py-[32px] text-center">
               <NoChannelsArt className="h-auto w-[160px]" />
               <div className="flex max-w-[280px] flex-col gap-[6px]">
@@ -1571,7 +1789,7 @@ export const MediaBox: FC<{
                 onCancel={cancelUpload(upload.id)}
               />
             ))}
-            {visibleMedia.map((media) => {
+            {(showLoadError ? [] : visibleMedia).map((media) => {
               const alreadyOnPost = attachedIds.has(media.id);
               const selectionOrder = selected.findIndex(
                 (z) => z.id === media.id

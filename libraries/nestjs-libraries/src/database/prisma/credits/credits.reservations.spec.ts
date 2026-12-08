@@ -111,9 +111,20 @@ const prisma: any = {
         ),
       },
     }),
-    findMany: async ({ where }: Row) => debt(where.spend.organizationId),
+    findMany: async ({ where }: Row) =>
+      where.spendId
+        ? allocations
+            .filter((a) => a.spendId === where.spendId)
+            .map((a) => ({
+              ...a,
+              grant: grants.find((g) => g.id === a.grantId) || null,
+            }))
+        : debt(where.spend.organizationId),
     create: async ({ data }: Row) => {
       allocations.push({ id: id(), ...data });
+    },
+    delete: async ({ where }: Row) => {
+      allocations = allocations.filter((a) => a.id !== where.id);
     },
     update: async ({ where, data }: Row) =>
       Object.assign(
@@ -150,6 +161,8 @@ const org = 'org-1';
 const balance = async () => (await repository().balance(org)).balance;
 const reserve = (key: string, amount: number) =>
   repository().reserve(org, { key, amount, action: 'publish' });
+// Which grant pays how much of what is set aside.
+const held = () => allocations.map((a) => [a.grantId, a.amount]);
 
 beforeEach(() => {
   credits = [];
@@ -174,7 +187,7 @@ describe('Reservations', () => {
     assert.equal(credits.length, 1);
   });
 
-  it('replaces a reservation whose amount changed, so only the difference has to be free', async () => {
+  it('adjusts a reservation whose amount changed, so only the difference has to be free', async () => {
     grants[0].remaining = 500;
     await reserve('publish:p1:a', 40);
     // the text gained a link: 460 left, 500 needed, 40 of it already held
@@ -255,6 +268,57 @@ describe('Reservations', () => {
       grants.slice(1).map((g) => [g.source, g.remaining]),
       [['refund', 30]]
     );
+  });
+
+  it('keeps a reservation made before a new period where it is, and adjusts it by the difference', async () => {
+    // an X post with a link, reserved at 10 on the last days of January
+    grants[0].expiresAt = new Date(Date.now() + 60_000);
+    await reserve('publish:p1:a', 1000);
+    // February starts: January's credits end, February's come
+    grants[0].expiresAt = new Date(Date.now() - 1000);
+    grants.push({
+      id: 'grant-2',
+      organizationId: org,
+      remaining: 2000,
+      revokedAt: null,
+      expiresAt: null,
+    });
+    // the link is taken out: 1 credit, still paid by January
+    await reserve('publish:p1:a', 100);
+    assert.equal(await balance(), 2000);
+    assert.deepEqual(held(), [['grant-1', 100]]);
+    // and put back: only the difference comes out of February
+    await reserve('publish:p1:a', 1000);
+    assert.equal(await balance(), 1100);
+    assert.deepEqual(held(), [
+      ['grant-1', 100],
+      ['grant-2', 900],
+    ]);
+    const open = await repository().reservations(org, 'publish:p1:');
+    assert.deepEqual(
+      open.map((r) => [r.idempotencyKey, r.credits]),
+      [['publish:p1:a', 1000]]
+    );
+  });
+
+  it('hands back what runs out last first, and nothing that has expired', async () => {
+    // the plan's credits are spent before a pack's
+    grants[0].remaining = 600;
+    grants[0].expiresAt = new Date(Date.now() + 60_000);
+    grants.push({
+      id: 'pack',
+      organizationId: org,
+      remaining: 1000,
+      revokedAt: null,
+      expiresAt: null,
+    });
+    await reserve('publish:p1:a', 1000);
+    assert.equal(await balance(), 600);
+    grants[0].expiresAt = new Date(Date.now() - 1000);
+    await reserve('publish:p1:a', 500);
+    // the pack's 400 come back; 100 of the plan's are let go, 500 stay held
+    assert.equal(await balance(), 1000);
+    assert.deepEqual(held(), [['grant-1', 500]]);
   });
 
   it('knows whether anything was ever reserved for an item', async () => {

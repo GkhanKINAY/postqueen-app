@@ -18,10 +18,25 @@ import { ChannelPickList } from '@gitroom/frontend/components/launches/channel.p
 /**
  * Design chromeVals chanFilter — multi-select channels for the calendar grid
  * and posts panel. Empty selection means all channels.
+ *
+ * With a customer selected it offers that customer's channels only: the
+ * calendar shows only their posts, so another customer's channel would filter
+ * to nothing. The selection is cleared when the customer changes
+ * (calendar.context.tsx).
  */
 export const ChannelFilter: FC = () => {
   const t = useT();
-  const { integrations, channelFilter, setChannelFilter } = useCalendar();
+  const {
+    integrations: allIntegrations,
+    customer,
+    channelFilter,
+    setChannelFilter,
+  } = useCalendar();
+  const integrations = useMemo(
+    () =>
+      allIntegrations.filter((i) => !customer || i.customer?.id === customer),
+    [allIntegrations, customer]
+  );
   const [open, setOpen] = useState(false);
   const ref = useClickOutside(() => setOpen(false));
   // Trailing-edge toolbar control — prefer end alignment, flip/shift if needed.

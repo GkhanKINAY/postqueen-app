@@ -8,7 +8,27 @@ import { ThrottlerStorageRedisService } from '@nest-lab/throttler-storage-redis'
  */
 export interface RefundableThrottlerStorage extends ThrottlerStorage {
   decrement(key: string, throttlerName: string): Promise<void>;
+  takeHits(
+    key: string,
+    ttl: number,
+    limit: number,
+    hits: number,
+    throttlerName: string
+  ): Promise<TakenHits>;
 }
+
+/**
+ * `takeHits`: `hits` counted at once in the same window and counter
+ * `increment` keeps, only if all of them fit under `limit` and the counter is
+ * not blocked; otherwise none, and the counter as it was. Never blocks it.
+ * Times in seconds, as `increment` answers them.
+ */
+export type TakenHits = {
+  taken: boolean;
+  totalHits: number;
+  timeToExpire: number;
+  isBlocked: boolean;
+};
 
 // Leaves the counter alone when it is gone (its window has ended, and the hit
 // went with it) or at zero. DECR on a missing key would create it at -1 with
@@ -21,10 +41,57 @@ const DECREMENT = `
   end
 `;
 
+// takeHits in one step, on the keys increment() uses: a block the REST API
+// set is kept, and a counter with no expiry gets the window's.
+const TAKE_HITS = `
+  local blocked = redis.call('PTTL', KEYS[2])
+  local total = tonumber(redis.call('GET', KEYS[1]) or '0')
+  local expire = redis.call('PTTL', KEYS[1])
+  if expire <= 0 then
+    expire = tonumber(ARGV[1])
+  end
+  if blocked > 0 then
+    return { 0, total, blocked, 1 }
+  end
+  if total + tonumber(ARGV[3]) > tonumber(ARGV[2]) then
+    return { 0, total, expire, 0 }
+  end
+  total = redis.call('INCRBY', KEYS[1], ARGV[3])
+  if redis.call('PTTL', KEYS[1]) <= 0 then
+    redis.call('PEXPIRE', KEYS[1], ARGV[1])
+  end
+  return { 1, total, expire, 0 }
+`;
+
 export class RedisThrottlerStorage
   extends ThrottlerStorageRedisService
   implements RefundableThrottlerStorage
 {
+  async takeHits(
+    key: string,
+    ttl: number,
+    limit: number,
+    hits: number,
+    throttlerName: string
+  ): Promise<TakenHits> {
+    const [taken, totalHits, timeToExpire, isBlocked] = (await this.redis.call(
+      'eval',
+      TAKE_HITS,
+      2,
+      `{${key}:${throttlerName}}:hits`,
+      `{${key}:${throttlerName}}:blocked`,
+      ttl,
+      limit,
+      hits
+    )) as number[];
+    return {
+      taken: taken === 1,
+      totalHits,
+      timeToExpire: Math.ceil(timeToExpire / 1000),
+      isBlocked: isBlocked === 1,
+    };
+  }
+
   async decrement(key: string, throttlerName: string) {
     // The counter's name as increment() in @nest-lab/throttler-storage-redis
     // builds it. throttler.storage.spec.ts fails if an upgrade changes it.
@@ -86,6 +153,50 @@ export class MemoryThrottlerStorage implements RefundableThrottlerStorage {
       timeToBlockExpire: isBlocked
         ? Math.ceil((window.blockedUntil - now) / 1000)
         : 0,
+    };
+  }
+
+  async takeHits(
+    key: string,
+    ttl: number,
+    limit: number,
+    hits: number,
+    throttlerName: string
+  ): Promise<TakenHits> {
+    const now = Date.now();
+    const id = `${key}:${throttlerName}`;
+    const current = this._windows.get(id);
+    const open = current && current.endsAt > now;
+    const totalHits = open ? current.hits : 0;
+    const endsAt = open ? current.endsAt : now + ttl;
+
+    if (current && current.blockedUntil > now) {
+      return {
+        taken: false,
+        totalHits,
+        timeToExpire: Math.ceil((current.blockedUntil - now) / 1000),
+        isBlocked: true,
+      };
+    }
+    if (totalHits + hits > limit) {
+      return {
+        taken: false,
+        totalHits,
+        timeToExpire: Math.ceil((endsAt - now) / 1000),
+        isBlocked: false,
+      };
+    }
+
+    this._windows.set(id, {
+      hits: totalHits + hits,
+      endsAt,
+      blockedUntil: current?.blockedUntil || 0,
+    });
+    return {
+      taken: true,
+      totalHits: totalHits + hits,
+      timeToExpire: Math.ceil((endsAt - now) / 1000),
+      isBlocked: false,
     };
   }
 

@@ -63,7 +63,13 @@ const passwordHashToCompare = (hash?: string | null) =>
 // copied invite link carries none.
 type InviteToOrg =
   | boolean
-  | { orgId: string; role: 'USER' | 'ADMIN'; id: string; email?: string };
+  | {
+      orgId: string;
+      role: 'USER' | 'ADMIN';
+      id: string;
+      email?: string;
+      timeLimit?: string;
+    };
 
 @Injectable()
 export class AuthService {
@@ -379,9 +385,10 @@ export class AuthService {
    * the next person to sign in would take someone else's invite. An emailed
    * invite therefore joins only the account with the address it was sent to;
    * a copied link names no one and joins whoever signs in, as it always has.
-   * Sign-up follows the same rule.
+   * Sign-up follows the same rule, and so does a signed-in visit to an invite
+   * link (POST /user/join-org).
    */
-  private async joinInvitedOrg(
+  async joinInvitedOrg(
     user: { id: string; email: string },
     addToOrg?: InviteToOrg,
   ) {
@@ -389,8 +396,7 @@ export class AuthService {
       return false as const;
     }
 
-    const invited = addToOrg.email?.trim();
-    if (invited && !emailsMatch(invited, user.email || '')) {
+    if (this.isInviteForAnotherAddress(user, addToOrg)) {
       this._logger.warn(
         `Invite to ${addToOrg.orgId} not joined: it was sent to another address`,
       );
@@ -398,12 +404,7 @@ export class AuthService {
     }
 
     try {
-      return await this._organizationService.addUserToOrg(
-        user.id,
-        addToOrg.id,
-        addToOrg.orgId,
-        addToOrg.role,
-      );
+      return await this._organizationService.acceptInvite(user.id, addToOrg);
     } catch (err) {
       this._logger.warn(
         `Invite to ${addToOrg.orgId} not joined: ${
@@ -412,6 +413,15 @@ export class AuthService {
       );
       return false as const;
     }
+  }
+
+  /** An emailed invite opened by an account with another address. */
+  isInviteForAnotherAddress(
+    user: { email: string },
+    invite: { email?: string },
+  ) {
+    const invited = invite.email?.trim();
+    return !!invited && !emailsMatch(invited, user.email || '');
   }
 
   public getOrgFromCookie(cookie?: string) {
@@ -445,6 +455,7 @@ export class AuthService {
         role: 'USER' | 'ADMIN';
         orgId: string;
         id: string;
+        timeLimit: string;
       };
     } catch (err) {
       return false;

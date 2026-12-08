@@ -943,6 +943,7 @@
   "delete_account_confirm_subscription": "アカウント、組織、チャンネル、投稿が削除され、サブスクリプションは直ちに解約されます。この操作は元に戻せません。",
   "delete_account_confirm_members": "アカウント、組織、チャンネル、投稿が削除され、ほかのチームメンバーは組織から削除されます。この操作は元に戻せません。",
   "plan_meta_renews": "PostQueen {{tier}} · {{date}} に更新",
+  "plan_meta_set_by_team": "PostQueen {{tier}} · 当社チームが設定したプランです。変更・解約は {{email}} までご連絡ください",
   "plan_meta_trial_until": "PostQueen {{tier}} · {{date}} まで無料トライアル",
   "trial_banner_active_until": "無料トライアルは {{date}} までです。その後、初回のお支払い ${{price}} が請求されます。",
   "billing_pending_payment_cta": "カードを更新して支払う",
@@ -991,6 +992,8 @@
   "post_unconfirmed_check_first": "まず投稿先のサービスで確認してください。投稿が見当たらない場合は、もう一度予約するか、今すぐ投稿してください。",
   "oauth_consent_workspace": "このワークスペースへのアクセスが許可されます",
   "oauth_consent_workspace_switch": "別のワークスペースを接続するには、PostQueen でそのワークスペースに切り替えてから、このページを開き直してください。",
+  "oauth_consent_redirect_to": "選択後の移動先",
+  "oauth_consent_self_registered": "このアプリは自身で登録されたため、PostQueen はその名前を確認していません。この接続をご自身で開始し、このアドレスに心当たりがある場合のみ続行してください。",
   "user_id": "ユーザーID",
   "search_posts": "投稿を検索",
   "search_posts_placeholder": "キーワードで投稿を検索",
@@ -1105,5 +1108,14 @@
   "comment_automations_not_loaded": "コメント自動化を読み込めませんでした。もう一度お試しください。",
   "comment_automations_open": "コメント自動化を開く",
   "comment_automations_supported_channels": "コメント自動化は Facebook ページと Instagram で使えます。どちらかを接続して始めましょう。",
-  "subtitle_comment_automations": "Facebook と Instagram のコメントに返信"
+  "subtitle_comment_automations": "Facebook と Instagram のコメントに返信",
+  "api_key_rotate_failed": "APIキーを更新できませんでした",
+  "heygen_voice_failed": "スクリプトを作成できませんでした",
+  "webhooks_admin_only": "Webhook の追加、変更、テストができるのは、このワークスペースの管理者のみです。",
+  "integrations_admin_only": "API キーの追加や削除ができるのは、このワークスペースの管理者のみです。接続済みのサービスは、引き続きエディターとメディアで使えます。",
+  "shortlink_admin_only": "これを変更できるのは、このワークスペースの管理者のみです。",
+  "team_removed_admin_rotate_key": "メンバーを削除しました。管理者はワークスペースの API キーを閲覧できるため、設定の API キーからキーの更新を検討してください。",
+  "invite_for_other_email": "この招待は別のメールアドレスに送信されました。ワークスペースに参加するには、そのアドレスでサインインしてください。",
+  "search_media_by_name": "ファイル名で検索",
+  "no_media_match_search": "検索に一致するメディアはありません"
 }

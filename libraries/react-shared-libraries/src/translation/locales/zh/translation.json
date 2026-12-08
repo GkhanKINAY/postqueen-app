@@ -943,6 +943,7 @@
   "delete_account_confirm_subscription": "您的账户、组织、渠道和帖子将被删除，您的订阅将立即取消。此操作无法撤销。",
   "delete_account_confirm_members": "您的账户、组织、渠道和帖子将被删除，其他团队成员将从您的组织中移除。此操作无法撤销。",
   "plan_meta_renews": "PostQueen {{tier}} · {{date}} 续订",
+  "plan_meta_set_by_team": "PostQueen {{tier}} · 由我们的团队设置。如需更改或取消，请发送邮件至 {{email}}",
   "plan_meta_trial_until": "PostQueen {{tier}} · 免费试用至 {{date}}",
   "trial_banner_active_until": "您的免费试用持续到 {{date}}。之后将扣取首次付款 ${{price}}。",
   "billing_pending_payment_cta": "更新银行卡并付款",
@@ -991,6 +992,8 @@
   "post_unconfirmed_check_first": "请先在该平台上查看。如果帖子不在那里，请重新安排或立即发布。",
   "oauth_consent_workspace": "将授予对此工作区的访问权限",
   "oauth_consent_workspace_switch": "要连接其他工作区，请先在 PostQueen 中切换到该工作区，然后重新打开此页面。",
+  "oauth_consent_redirect_to": "选择后，您将被转到",
+  "oauth_consent_self_registered": "此应用是自行注册的，因此 PostQueen 未核实其名称。仅当您本人发起了此连接并认得此地址时才继续。",
   "user_id": "用户 ID",
   "search_posts": "搜索帖子",
   "search_posts_placeholder": "按关键词搜索帖子",
@@ -1105,5 +1108,14 @@
   "comment_automations_not_loaded": "无法加载评论自动化，请重试。",
   "comment_automations_open": "打开评论自动化",
   "comment_automations_supported_channels": "评论自动化适用于 Facebook 主页和 Instagram。请连接其中之一开始使用。",
-  "subtitle_comment_automations": "回复 Facebook 和 Instagram 上的评论"
+  "subtitle_comment_automations": "回复 Facebook 和 Instagram 上的评论",
+  "api_key_rotate_failed": "无法轮换 API 密钥",
+  "heygen_voice_failed": "无法编写脚本",
+  "webhooks_admin_only": "只有此工作区的管理员才能添加、更改或测试 Webhook。",
+  "integrations_admin_only": "只有此工作区的管理员才能添加或移除 API 密钥。您仍可在编辑器和媒体中使用已连接的服务。",
+  "shortlink_admin_only": "只有此工作区的管理员才能更改此项。",
+  "team_removed_admin_rotate_key": "已移除成员。管理员可以查看工作区的 API 密钥，建议在设置、API 密钥中轮换该密钥。",
+  "invite_for_other_email": "此邀请已发送到另一个电子邮件地址。请使用该地址登录以加入工作区。",
+  "search_media_by_name": "按文件名搜索",
+  "no_media_match_search": "没有与您的搜索匹配的媒体"
 }

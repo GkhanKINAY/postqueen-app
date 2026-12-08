@@ -552,3 +552,76 @@ describe('The price the composer shows', { skip: !canLoadService }, () => {
     );
   });
 });
+
+// A save of a type the DTO never saw (the public API put the caller's own
+// back, and a missing one stayed missing) is still saved in QUEUE and
+// published. It was priced at nothing, then reserved with an overdraft once
+// it was saved.
+describe(
+  'Credits for a save without a known type',
+  { skip: !canLoadService },
+  () => {
+    const save = async (type: string | undefined) => {
+      const svc = service();
+      const saved: string[] = [];
+      svc._postRepository.countPostsOfOtherOrganizations = async () => 0;
+      svc._postRepository.createOrUpdatePost = async (
+        _type: string,
+        _org: string,
+        _date: string,
+        post: any
+      ) => {
+        saved.push(post.integration.id);
+        return { posts: [] };
+      };
+      const result = await svc
+        .createPost(
+          'org-1',
+          {
+            type,
+            shortLink: false,
+            date: '2026-10-01T10:00:00',
+            tags: [],
+            posts: [channel('x-1', 'x', ['<p>Launch</p>'])],
+          },
+          'API'
+        )
+        .then(
+          () => 'saved',
+          (err: unknown) =>
+            err instanceof HttpException ? err.getStatus() : err
+        );
+      return { result, saved };
+    };
+
+    for (const type of [undefined, 'later']) {
+      it(`is priced and refused like a schedule when the balance is short (type ${type})`, async () => {
+        balance = 0;
+        assert.equal(
+          (await service().publishCredits('org-1', type as any, [
+            channel('x-1', 'x', ['<p>Launch</p>']),
+          ])).needed,
+          40
+        );
+        assert.deepEqual(await save(type), { result: 402, saved: [] });
+        assert.equal(balance, 0);
+      });
+    }
+
+    it('saves as before when the balance covers it', async () => {
+      balance = 40;
+      assert.deepEqual(await save(undefined), {
+        result: 'saved',
+        saved: ['x-1'],
+      });
+    });
+
+    it('asks nothing for a draft, as before', async () => {
+      balance = 0;
+      assert.deepEqual(await save('draft'), {
+        result: 'saved',
+        saved: ['x-1'],
+      });
+    });
+  }
+);

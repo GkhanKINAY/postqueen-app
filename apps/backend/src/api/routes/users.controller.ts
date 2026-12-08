@@ -397,7 +397,28 @@ export class UsersController {
     @Req() req: Request
   ) {
     this.assertNotImpersonating(req);
-    return this._userService.confirmEmailChange(user.id, body.token);
+    const changed = await this._userService.confirmEmailChange(
+      user.id,
+      body.token
+    );
+    // Receipts and payment reminders go to the Stripe customer's email, which
+    // was the old address. The change is already made: a sync that fails is
+    // logged, not answered.
+    try {
+      const updated = await this._userService.getUserById(user.id);
+      if (updated) {
+        await this._paymentService.syncCustomerEmailsAfterSwitch([
+          { id: updated.id, email: updated.email },
+        ]);
+      }
+    } catch (err) {
+      Logger.error(
+        `Could not move the billing email of ${user.id}: ${
+          (err as Error)?.message || err
+        }`
+      );
+    }
+    return changed;
   }
 
   private assertNotImpersonating(req: Request) {
@@ -492,7 +513,11 @@ export class UsersController {
   @Post('/api-key/rotate')
   @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
   async rotateApiKey(@GetOrgFromRequest() organization: Organization) {
-    return this._orgService.updateApiKey(organization.id);
+    // The screen reads the new key back from /user/self, which shows it to
+    // admins only. This used to answer with the whole updated row: the key,
+    // the Stripe customer id and everything else the organization holds.
+    await this._orgService.updateApiKey(organization.id);
+    return { rotated: true };
   }
 
   @Get('/subscription')
@@ -540,11 +565,17 @@ export class UsersController {
       return response.status(200).json({ id: null });
     }
 
-    const addedOrg = await this._orgService.addUserToOrg(
-      user.id,
-      getOrgFromCookie.id,
-      getOrgFromCookie.orgId,
-      getOrgFromCookie.role
+    // The same join as signing in with the invite: an emailed invite joins
+    // only the account it was sent to, and a refused join is `id: null`.
+    // Saying which refusal it was lets the app tell the person to sign in
+    // with the invited address.
+    if (this._authService.isInviteForAnotherAddress(user, getOrgFromCookie)) {
+      return response.status(200).json({ id: null, reason: 'other_email' });
+    }
+
+    const addedOrg = await this._authService.joinInvitedOrg(
+      user,
+      getOrgFromCookie
     );
 
     response.status(200).json({

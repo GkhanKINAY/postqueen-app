@@ -255,6 +255,24 @@ export function authorizationResponseUrl(
   return url.toString();
 }
 
+/**
+ * Where an authorization response goes, as the consent screen names it: the
+ * host of a web callback (with its port, as a loopback one has), and the
+ * scheme as well for a private-use one (cursor://anysphere.cursor-mcp),
+ * where the host alone says little. Empty for a URI that does not parse.
+ */
+export function redirectTargetHost(redirectUri: string): string {
+  try {
+    const { protocol, host } = new URL(redirectUri);
+    if (protocol === 'https:' || protocol === 'http:') {
+      return host;
+    }
+    return host ? `${protocol}//${host}` : protocol;
+  } catch {
+    return '';
+  }
+}
+
 export function extractBearerToken(authHeader: string | null | undefined): string | undefined {
   if (!authHeader) return undefined;
 
@@ -264,4 +282,13 @@ export function extractBearerToken(authHeader: string | null | undefined): strin
 
   const token = authHeader.slice(prefix.length).trim();
   return token || undefined;
+}
+
+// The key or OAuth token on `/mcp`: a Bearer token, the scheme in any case
+// as RFC 6750 has it, or a bare key without the scheme, which that route
+// has always taken.
+export function extractMcpToken(authHeader: string | null | undefined): string | undefined {
+  if (!authHeader) return undefined;
+  if (/^bearer(\s|$)/i.test(authHeader)) return extractBearerToken(authHeader);
+  return authHeader.trim() || undefined;
 }

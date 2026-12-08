@@ -40,3 +40,91 @@ export const isSameFrontendOrigin = (
 
   return false;
 };
+
+/**
+ * Where a request says it came from, as an origin only (never a path or a
+ * query, which can carry tokens): the Origin header, else the Referer's.
+ */
+export const requestOriginOf = (headers: {
+  origin?: string | string[];
+  referer?: string | string[];
+}) => {
+  const value = (header?: string | string[]) =>
+    Array.isArray(header) ? header[0] : header;
+  const source = value(headers.origin) || value(headers.referer);
+  if (!source) {
+    return 'none';
+  }
+  try {
+    return new URL(source).origin;
+  } catch {
+    return 'unreadable';
+  }
+};
+
+/**
+ * The MCP Inspector's origin, for CORS on an install whose FRONTEND_URL is on
+ * this machine (localhost or 127.0.0.1) only. A server cannot tell from
+ * NODE_ENV that it is in production (the image runs without it), and a page
+ * on a visitor's own machine has no business calling a live install with
+ * their cookie.
+ */
+export const localToolOrigins = (frontendUrl = process.env.FRONTEND_URL) => {
+  try {
+    const { hostname } = new URL(frontendUrl || '');
+    return ['localhost', '127.0.0.1'].includes(hostname)
+      ? ['http://localhost:6274']
+      : [];
+  } catch {
+    return [];
+  }
+};
+
+const SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS'];
+
+/**
+ * The CSRF rule for every route the session signs in to (AuthMiddleware), so
+ * a route added later is covered without remembering a guard.
+ *
+ * The session cookie is `SameSite=None` (see auth.controller.ts), so the
+ * browser attaches it to a form another site submits. A request that changes
+ * something and is signed in by that cookie must therefore come from the
+ * app's own pages: an Origin, or a Referer when there is no Origin, on
+ * FRONTEND_URL, the same test `SameOriginGuard` makes.
+ *
+ * Left alone:
+ * - reads (GET, HEAD, OPTIONS);
+ * - requests without the session cookie: the public API and MCP (API key or
+ *   OAuth token), webhooks, and every route that signs nobody in;
+ * - requests that carry the `auth` header and no Origin: the mobile apps and
+ *   the app's own server-side fetches. A browser sends Origin with every
+ *   request a page makes that is not a GET, and the CORS allow-list lets a
+ *   few origins besides the app add that header (main.ts), so a request with
+ *   both is held to the Origin test like any other.
+ */
+export const isSessionWriteAllowed = (
+  req: {
+    method?: string;
+    headers: {
+      origin?: string | string[];
+      referer?: string | string[];
+      auth?: string | string[];
+    };
+    cookies?: { auth?: unknown };
+  },
+  frontendUrl = process.env.FRONTEND_URL
+) => {
+  if (!req.cookies?.auth) {
+    return true;
+  }
+
+  if (SAFE_METHODS.includes((req.method || 'GET').toUpperCase())) {
+    return true;
+  }
+
+  if (req.headers.auth && !req.headers.origin) {
+    return true;
+  }
+
+  return isSameFrontendOrigin(req.headers, frontendUrl);
+};

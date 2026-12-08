@@ -13,6 +13,7 @@ import {
   NestInterceptor,
 } from '@nestjs/common';
 import { Request } from 'express';
+import { createHash } from 'crypto';
 import { catchError, Observable } from 'rxjs';
 import { RefundableThrottlerStorage } from '@gitroom/nestjs-libraries/throttler/throttler.storage';
 
@@ -51,6 +52,21 @@ const isUpload = (path: string) =>
 const uploadLimit = () => {
   const limit = Number(process.env.UPLOAD_LIMIT);
   return Number.isInteger(limit) && limit > 0 ? limit : 300;
+};
+
+// The window of every counter here, an hour as the module's throttler has
+// it (app.module.ts).
+export const THROTTLER_TTL = 3600000;
+
+/**
+ * Dynamic client registrations (POST /oauth/register) per client address an
+ * hour: 60 unless OAUTH_REGISTER_LIMIT is set. Generous, because a web client
+ * (Claude.ai among them) registers every one of its users from the same few
+ * addresses.
+ */
+export const oauthRegisterLimit = () => {
+  const limit = Number(process.env.OAUTH_REGISTER_LIMIT);
+  return Number.isInteger(limit) && limit > 0 ? limit : 60;
 };
 
 // A counter a request was counted in, kept on it as `req.throttlerHits`.
@@ -204,5 +220,101 @@ export class ThrottlerRealIpGuard extends ThrottlerGuard {
     req: Record<string, any>
   ): Promise<string> {
     return req.ip;
+  }
+}
+
+/**
+ * Hourly allowance of posts the MCP schedule tool creates per organization,
+ * apart from the REST API's: an agent planning a month at once makes many
+ * in one go. 300 unless MCP_POST_LIMIT is set; 0 means no cap.
+ */
+export const mcpPostLimit = () => {
+  const value = process.env.MCP_POST_LIMIT?.trim();
+  const limit = Number(value);
+  if (value === '0') {
+    return Infinity;
+  }
+  return value && Number.isInteger(limit) && limit > 0 ? limit : 300;
+};
+
+/**
+ * The hourly counters of the MCP tools, per organization. Scheduling has its
+ * own (MCP_POST_LIMIT). An upload from a URL is the server downloading a
+ * file, the same work as POST /public/v1/upload-from-url, so it counts in
+ * that route's counter (UPLOAD_LIMIT, an upload route by its prefix), keyed
+ * the way the global guard keys it, @nestjs/throttler's own generateKey:
+ * controller, handler, throttler name and the tracker above
+ * (`<organization>_<bucket>`). public.integrations.controller.spec.ts checks
+ * that `route` against the controller.
+ */
+export const MCP_COUNTERS = {
+  posts: {
+    name: 'McpSchedulePost',
+    route: undefined,
+    bucket: 'posts',
+    limit: mcpPostLimit,
+    what: 'posts through MCP',
+    nothing: 'Nothing was created.',
+  },
+  uploads: {
+    name: 'PublicIntegrationsController-uploadsFromUrl',
+    route: 'PublicIntegrationsController-uploadsFromUrl',
+    bucket: 'uploads',
+    limit: uploadLimit,
+    what: 'uploads through the PostQueen API and MCP',
+    nothing: 'Nothing was uploaded.',
+  },
+} as const;
+
+// The module's one throttler has no name of its own.
+const THROTTLER_NAME = 'default';
+
+@Injectable()
+export class McpAllowance {
+  constructor(
+    @InjectThrottlerStorage()
+    private readonly _storage: RefundableThrottlerStorage
+  ) {}
+
+  /**
+   * Counts `hits` of an organization in one of these counters, all at once
+   * and only if they all fit in what is left of the hour. Answers what to
+   * tell the agent when they do not: the tool then does nothing, and the
+   * counter is left as it was, so a call too big for what is left neither
+   * spends it nor shuts the hour, and a smaller one still fits. A counter a
+   * REST call already shut (429) stays shut.
+   */
+  async take(
+    organizationId: string,
+    counter: keyof typeof MCP_COUNTERS,
+    hits = 1
+  ): Promise<string | undefined> {
+    const { name, bucket, limit, what, nothing } = MCP_COUNTERS[counter];
+    const allowed = limit();
+    if (allowed === Infinity) {
+      return undefined;
+    }
+    const key = createHash('sha256')
+      .update(`${name}-${THROTTLER_NAME}-${organizationId}_${bucket}`)
+      .digest('hex');
+
+    const { taken, totalHits, timeToExpire, isBlocked } =
+      await this._storage.takeHits(
+        key,
+        THROTTLER_TTL,
+        allowed,
+        hits,
+        THROTTLER_NAME
+      );
+    if (taken) {
+      return undefined;
+    }
+
+    const left = isBlocked ? 0 : Math.max(0, allowed - totalHits);
+    const minutes = Math.max(1, Math.ceil(timeToExpire / 60));
+    const later = `try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`;
+    return left
+      ? `This workspace has ${left} of its ${allowed} ${what} left this hour, and this call needs ${hits}. ${nothing} Send fewer at a time, or ${later}`
+      : `This workspace has used its ${allowed} ${what} for this hour. ${nothing} Please ${later}`;
   }
 }

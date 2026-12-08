@@ -943,6 +943,7 @@
   "delete_account_confirm_subscription": "Votre compte, vos organisations, canaux et publications seront supprimés et votre abonnement sera annulé immédiatement. Cette action est irréversible.",
   "delete_account_confirm_members": "Votre compte, vos organisations, canaux et publications seront supprimés et les autres membres de l'équipe seront retirés de votre organisation. Cette action est irréversible.",
   "plan_meta_renews": "PostQueen {{tier}} · renouvellement le {{date}}",
+  "plan_meta_set_by_team": "PostQueen {{tier}} · configuré par notre équipe. Pour le modifier ou l'annuler, écrivez à {{email}}",
   "plan_meta_trial_until": "PostQueen {{tier}} · essai gratuit jusqu'au {{date}}",
   "trial_banner_active_until": "Votre essai gratuit dure jusqu'au {{date}}. Votre premier paiement de ${{price}} est ensuite prélevé.",
   "billing_pending_payment_cta": "Mettre à jour la carte et payer",
@@ -991,6 +992,8 @@
   "post_unconfirmed_check_first": "Vérifiez d'abord sur le réseau. Si la publication n'y est pas, programmez-la à nouveau ou publiez-la maintenant.",
   "oauth_consent_workspace": "L’accès sera accordé à cet espace de travail",
   "oauth_consent_workspace_switch": "Pour connecter un autre espace de travail, passez-y dans PostQueen puis rouvrez cette page.",
+  "oauth_consent_redirect_to": "Après votre choix, vous serez redirigé vers",
+  "oauth_consent_self_registered": "Cette application s'est enregistrée elle-même, PostQueen n'a donc pas vérifié son nom. Continuez uniquement si vous avez lancé cette connexion et reconnaissez cette adresse.",
   "user_id": "Identifiant utilisateur",
   "search_posts": "Rechercher des publications",
   "search_posts_placeholder": "Rechercher des publications par mots-clés",
@@ -1105,5 +1108,14 @@
   "comment_automations_not_loaded": "Impossible de charger les automatisations des commentaires. Veuillez réessayer.",
   "comment_automations_open": "Ouvrir les automatisations des commentaires",
   "comment_automations_supported_channels": "Les automatisations des commentaires fonctionnent sur les Pages Facebook et Instagram. Connectez l'une d'elles pour commencer.",
-  "subtitle_comment_automations": "Répondez aux commentaires sur Facebook et Instagram"
+  "subtitle_comment_automations": "Répondez aux commentaires sur Facebook et Instagram",
+  "api_key_rotate_failed": "Impossible de renouveler la clé API",
+  "heygen_voice_failed": "Impossible d'écrire le script",
+  "webhooks_admin_only": "Seul un administrateur de cet espace de travail peut ajouter, modifier ou tester des webhooks.",
+  "integrations_admin_only": "Seul un administrateur de cet espace de travail peut ajouter ou supprimer des clés API. Vous pouvez toujours utiliser les services connectés dans l'éditeur et dans Médias.",
+  "shortlink_admin_only": "Seul un administrateur de cet espace de travail peut modifier ce réglage.",
+  "team_removed_admin_rotate_key": "Membre retiré. Les administrateurs peuvent voir la clé API de l'espace de travail, pensez donc à la renouveler dans Paramètres, Clés API.",
+  "invite_for_other_email": "Cette invitation a été envoyée à une autre adresse e-mail. Connectez-vous avec cette adresse pour rejoindre l'espace de travail.",
+  "search_media_by_name": "Rechercher par nom de fichier",
+  "no_media_match_search": "Aucun média ne correspond à votre recherche"
 }

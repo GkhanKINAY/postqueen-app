@@ -144,3 +144,62 @@ describe('Uploader', () => {
     );
   });
 });
+
+describe('Media library search and kind', () => {
+  it('asks the server for the page, the kind and the file name together', () => {
+    assert.match(source, /const params = new URLSearchParams\(\{ page: String\(page \+ 1\) \}\);\n\s+if \(activeType\) params\.set\('type', activeType\);\n\s+if \(query\) params\.set\('search', query\);/);
+    // One key per page, kind and search, with the previous answer kept on
+    // screen while the next one loads, and the ghost only before any answer.
+    assert.match(source, /useSWR\(\s*`get-media-\$\{mediaParams\}`,\s*loadMedia,\s*\{\s*keepPreviousData: true,/);
+    assert.match(source, /\{isLoading && !data && \(/);
+  });
+
+  it('tells a failed request from an empty library or an empty search', () => {
+    // customFetch resolves 4xx/5xx: without the check a failed request read
+    // as "Nothing here yet" or "No media matches your search".
+    assert.match(source, /const response = await fetch\(`\/media\?\$\{params\.toString\(\)\}`\);\n\s+if \(!response\.ok\) \{\n\s+throw new Error\('Could not load media'\);/);
+    assert.match(source, /const showEmptyState =\s*!isLoading &&\s*!error &&/);
+    assert.match(source, /const showLoadError = !!error && !isLoading;/);
+    // The error state, in both grids, with a retry; the picker's stale rows give way.
+    assert.match(source, /\{showLoadError \? \(\n\s+loadError\n\s+\) : showNoMatches \? \(/);
+    assert.match(source, /\{showLoadError && loadError\}/);
+    assert.match(source, /\(showLoadError \? \[\] : visibleMedia\)\.map/);
+    assert.match(source, /title=\{t\('something_went_wrong', 'Something went wrong'\)\}/);
+    assert.match(source, /onClick=\{\(\) => mutate\(\)\}[\s\S]{0,400}t\('try_again', 'Try again'\)/);
+  });
+
+  it('ends the search when a file is uploaded, so the new file shows', () => {
+    assert.match(source, /onUploadSuccess: async \(arr\) => \{[\s\S]{0,200}clearSearch\(\);\n\s+await mutate\(\);/);
+  });
+
+  it('starts over from the first page when the kind or the search changes', () => {
+    assert.equal(source.match(/setTab\(value\);\n\s+setPage\(0\);/g)?.length, 2);
+    assert.match(source, /useDebouncedCallback\(\(value: string\) => \{\n\s+const next = value\.trim\(\);\n\s+if \(next === query\) return;\n\s+setQuery\(next\);\n\s+setPage\(0\);/);
+  });
+
+  it('has a search field in both grids and says when nothing matches', () => {
+    assert.match(source, /placeholder=\{t\('search_media_by_name', 'Search by file name'\)\}/);
+    // /media: in the toolbar (its own row on phones). Picker: at the head of
+    // the sheet beside Upload, where the design's library sheet has it.
+    assert.match(source, /\{mobile && searchField\('page'\)\}/);
+    assert.match(source, /\{!mobile && searchField\('page'\)\}/);
+    assert.match(source, /onDrop=\{dragAndDrop\}\n\s+>\n\s+\{searchField\('picker'\)\}/);
+    // It waits for a bulk delete, like the tabs.
+    assert.match(source, /disabled=\{bulkDeleting\}\n\s+onChange=\{\(e\) => changeSearch\(e\.target\.value\)\}/);
+    assert.match(source, /t\('no_media_match_search', 'No media matches your search'\)/);
+    // An empty search answer is no "Nothing here yet", and waits for the
+    // answer like the empty library does.
+    assert.match(source, /const showNoMatches = showEmptyState && !!query;/);
+    assert.match(source, /: showNoMatches \? \(\n\s+noMatches\('page'\)/);
+    assert.match(source, /\{showNoMatches && noMatches\('picker'\)\}/);
+    assert.match(source, /\{showEmptyState && !showNoMatches && \(/);
+  });
+});
+
+describe('Pasting a file', () => {
+  it('leaves a paste the composer already took to the composer', () => {
+    // With the composer open over /media, a pasted file was uploaded by the
+    // editor and by this listener.
+    assert.match(source, /const onPaste = \(e: ClipboardEvent\) => \{[\s\S]{0,200}if \(e\.defaultPrevented\) return;\n\s+const items = e\.clipboardData\?\.items;/);
+  });
+});

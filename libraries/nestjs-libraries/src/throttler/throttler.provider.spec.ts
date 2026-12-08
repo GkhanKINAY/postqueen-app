@@ -23,6 +23,7 @@ import {
   ThrottlerRealIpGuard,
   ThrottlerRefundInterceptor,
 } from './throttler.provider.ts';
+import * as throttlerProvider from './throttler.provider.ts';
 import { MemoryThrottlerStorage } from './throttler.storage.ts';
 
 // The guard keys on `req.ip`; which address that is, and why a client cannot
@@ -169,5 +170,152 @@ describe('ThrottlerRefundInterceptor', () => {
       (err) => err === refused
     );
     assert.equal(warn.mock.callCount(), 1);
+  });
+});
+
+// The public API routes, under their own names: the guard keys a counter by
+// controller and handler, and an MCP upload from a URL counts in the one of
+// POST /public/v1/upload-from-url
+@Controller('/public/v1')
+class PublicIntegrationsController {
+  @Post('/posts')
+  createPost() {
+    return { ok: true };
+  }
+
+  @Post('/upload-from-url')
+  uploadsFromUrl() {
+    return { ok: true };
+  }
+}
+
+describe('McpAllowance', () => {
+  const KEYS = ['API_LIMIT', 'UPLOAD_LIMIT', 'MCP_POST_LIMIT'];
+  const previous = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
+  let app: INestApplication;
+  let url: string;
+  let allowance: any;
+
+  beforeEach(async () => {
+    process.env.UPLOAD_LIMIT = '2';
+    process.env.MCP_POST_LIMIT = '3';
+    const { McpAllowance, THROTTLER_TTL } = throttlerProvider as any;
+    assert.ok(McpAllowance, 'MCP tools have no hourly allowance');
+
+    @Module({
+      imports: [
+        ThrottlerModule.forRoot({
+          throttlers: [{ ttl: THROTTLER_TTL, limit: 3 }],
+          storage: new MemoryThrottlerStorage(),
+        }),
+      ],
+      controllers: [PublicIntegrationsController],
+      providers: [
+        { provide: APP_GUARD, useClass: ThrottlerBehindProxyGuard },
+        McpAllowance,
+      ],
+    })
+    class TestModule {}
+
+    app = await NestFactory.create(TestModule, { logger: false });
+    // What AuthMiddleware sets: the counters are the organization's
+    app.use((req: any, _res: unknown, next: () => void) => {
+      req.org = { id: 'org-1' };
+      next();
+    });
+    await app.listen(0, '127.0.0.1');
+    url = await app.getUrl();
+    allowance = app.get(McpAllowance);
+  });
+
+  afterEach(async () => {
+    await app.close();
+    for (const key of KEYS) {
+      if (previous[key] === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = previous[key];
+      }
+    }
+  });
+
+  const call = async (path: string) => {
+    const res = await fetch(`${url}/public/v1/${path}`, { method: 'POST' });
+    return {
+      status: res.status,
+      remaining: res.headers.get('x-ratelimit-remaining'),
+    };
+  };
+
+  // An agent planning a month at once makes many posts in one go: MCP has an
+  // hour of its own, which the REST API's does not share
+  it('counts MCP posts in an hour of their own, apart from POST /public/v1/posts', async () => {
+    assert.equal(await allowance.take('org-1', 'posts', 3), undefined);
+    assert.deepEqual(await call('posts'), { status: 201, remaining: '2' });
+    assert.match(
+      await allowance.take('org-1', 'posts'),
+      /^This workspace has used its 3 posts through MCP for this hour\. Nothing was created\. Please try again in \d+ minutes?\.$/
+    );
+    assert.deepEqual(await call('posts'), { status: 201, remaining: '1' });
+  });
+
+  // A call too big for what is left does nothing, so it spends nothing and
+  // shuts nothing: the agent can send fewer
+  it('refuses a call too big for what is left, and leaves the rest as it was', async () => {
+    assert.equal(await allowance.take('org-1', 'posts', 2), undefined);
+    assert.match(
+      await allowance.take('org-1', 'posts', 2),
+      /^This workspace has 1 of its 3 posts through MCP left this hour, and this call needs 2\. Nothing was created\. Send fewer at a time, or try again in \d+ minutes?\.$/
+    );
+    assert.equal(await allowance.take('org-1', 'posts', 1), undefined);
+  });
+
+  it('counts uploads from a URL with POST /public/v1/upload-from-url', async () => {
+    assert.deepEqual(await call('upload-from-url'), {
+      status: 201,
+      remaining: '1',
+    });
+    assert.equal(await allowance.take('org-1', 'uploads'), undefined);
+    assert.match(
+      await allowance.take('org-1', 'uploads'),
+      /^This workspace has used its 2 uploads through the PostQueen API and MCP for this hour\. Nothing was uploaded\./
+    );
+    assert.equal((await call('upload-from-url')).status, 429);
+    assert.equal(await allowance.take('org-1', 'posts', 3), undefined);
+  });
+
+  it("keeps each organization's hour apart", async () => {
+    assert.equal(await allowance.take('org-2', 'posts', 3), undefined);
+    assert.equal(await allowance.take('org-1', 'posts', 3), undefined);
+  });
+
+  it('allows 300 MCP posts an hour unless MCP_POST_LIMIT says otherwise, and none is no cap', async () => {
+    const { mcpPostLimit } = throttlerProvider as any;
+    for (const [value, limit] of [
+      [undefined, 300],
+      ['', 300],
+      ['  ', 300],
+      ['abc', 300],
+      ['-5', 300],
+      ['1.5', 300],
+      ['50', 50],
+      [' 1000 ', 1000],
+      ['0', Infinity],
+    ] as [string | undefined, number][]) {
+      if (value === undefined) {
+        delete process.env.MCP_POST_LIMIT;
+      } else {
+        process.env.MCP_POST_LIMIT = value;
+      }
+      assert.equal(mcpPostLimit(), limit, String(value));
+    }
+
+    delete process.env.MCP_POST_LIMIT;
+    assert.equal(await allowance.take('org-3', 'posts', 300), undefined);
+    assert.match(await allowance.take('org-3', 'posts'), /used its 300 posts through MCP/);
+
+    process.env.MCP_POST_LIMIT = '0';
+    assert.equal(await allowance.take('org-4', 'posts', 5000), undefined);
+    assert.equal(await allowance.take('org-4', 'posts', 5000), undefined);
   });
 });

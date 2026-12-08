@@ -33,6 +33,7 @@ import { RequestContext } from '@mastra/core/di';
 import { CheckPolicies } from '@gitroom/backend/services/auth/permissions/permissions.ability';
 import { AuthorizationActions, Sections } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
 import { CopilotCreditsService } from '@gitroom/nestjs-libraries/chat/copilot.credits.service';
+import { localToolOrigins } from '@gitroom/helpers/auth/same-origin';
 
 export type ChannelsContext = {
   organization: string;
@@ -126,7 +127,7 @@ export class CopilotController {
     const allowed = new Set(
       [
         process.env.FRONTEND_URL,
-        'http://localhost:6274',
+        ...localToolOrigins(),
         process.env.MAIN_URL,
       ].filter((origin): origin is string => !!origin)
     );

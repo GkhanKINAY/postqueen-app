@@ -943,6 +943,7 @@
   "delete_account_confirm_subscription": "Il tuo account, le organizzazioni, i canali e i post verranno eliminati e il tuo abbonamento verrà annullato subito. L'operazione non può essere annullata.",
   "delete_account_confirm_members": "Il tuo account, le organizzazioni, i canali e i post verranno eliminati e gli altri membri del team verranno rimossi dalla tua organizzazione. L'operazione non può essere annullata.",
   "plan_meta_renews": "PostQueen {{tier}} · si rinnova il {{date}}",
+  "plan_meta_set_by_team": "PostQueen {{tier}} · configurato dal nostro team. Per modificarlo o annullarlo, scrivi a {{email}}",
   "plan_meta_trial_until": "PostQueen {{tier}} · prova gratuita fino al {{date}}",
   "trial_banner_active_until": "La tua prova gratuita dura fino al {{date}}. Poi viene addebitato il tuo primo pagamento di ${{price}}.",
   "billing_pending_payment_cta": "Aggiorna la carta e paga",
@@ -991,6 +992,8 @@
   "post_unconfirmed_check_first": "Controlla prima sulla piattaforma. Se il post non c'è, programmalo di nuovo o pubblicalo ora.",
   "oauth_consent_workspace": "L'accesso verrà concesso a questo spazio di lavoro",
   "oauth_consent_workspace_switch": "Per collegare un altro spazio di lavoro, passa a quello in PostQueen e riapri questa pagina.",
+  "oauth_consent_redirect_to": "Dopo la scelta, verrai inviato a",
+  "oauth_consent_self_registered": "Questa app si è registrata da sola, quindi PostQueen non ne ha verificato il nome. Continua solo se hai avviato tu questa connessione e riconosci questo indirizzo.",
   "user_id": "ID utente",
   "search_posts": "Cerca post",
   "search_posts_placeholder": "Cerca post per parole chiave",
@@ -1105,5 +1108,14 @@
   "comment_automations_not_loaded": "Impossibile caricare le automazioni dei commenti. Riprova.",
   "comment_automations_open": "Apri le automazioni dei commenti",
   "comment_automations_supported_channels": "Le automazioni dei commenti funzionano su Pagine Facebook e Instagram. Collegane una per iniziare.",
-  "subtitle_comment_automations": "Rispondi ai commenti su Facebook e Instagram"
+  "subtitle_comment_automations": "Rispondi ai commenti su Facebook e Instagram",
+  "api_key_rotate_failed": "Impossibile rigenerare la chiave API",
+  "heygen_voice_failed": "Impossibile scrivere lo script",
+  "webhooks_admin_only": "Solo un amministratore di questo spazio di lavoro può aggiungere, modificare o testare i webhook.",
+  "integrations_admin_only": "Solo un amministratore di questo spazio di lavoro può aggiungere o rimuovere le chiavi API. Puoi comunque usare i servizi collegati nell'editor e in Media.",
+  "shortlink_admin_only": "Solo un amministratore di questo spazio di lavoro può modificare questa impostazione.",
+  "team_removed_admin_rotate_key": "Membro rimosso. Gli amministratori possono vedere la chiave API dello spazio di lavoro, quindi valuta di rigenerarla in Impostazioni, Chiavi API.",
+  "invite_for_other_email": "Questo invito è stato inviato a un altro indirizzo email. Accedi con quell'indirizzo per unirti allo spazio di lavoro.",
+  "search_media_by_name": "Cerca per nome file",
+  "no_media_match_search": "Nessun file multimediale corrisponde alla tua ricerca"
 }

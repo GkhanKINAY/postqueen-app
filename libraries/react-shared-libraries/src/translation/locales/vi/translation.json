@@ -943,6 +943,7 @@
   "delete_account_confirm_subscription": "Tài khoản, tổ chức, kênh và bài đăng của bạn sẽ bị xóa và gói đăng ký sẽ bị hủy ngay. Không thể hoàn tác thao tác này.",
   "delete_account_confirm_members": "Tài khoản, tổ chức, kênh và bài đăng của bạn sẽ bị xóa và các thành viên khác trong nhóm sẽ bị xóa khỏi tổ chức của bạn. Không thể hoàn tác thao tác này.",
   "plan_meta_renews": "PostQueen {{tier}} · gia hạn vào {{date}}",
+  "plan_meta_set_by_team": "PostQueen {{tier}} · do đội ngũ của chúng tôi thiết lập. Để thay đổi hoặc hủy, hãy gửi email đến {{email}}",
   "plan_meta_trial_until": "PostQueen {{tier}} · dùng thử miễn phí đến {{date}}",
   "trial_banner_active_until": "Thời gian dùng thử miễn phí của bạn kéo dài đến {{date}}. Sau đó, khoản thanh toán đầu tiên ${{price}} sẽ được tính.",
   "billing_pending_payment_cta": "Cập nhật thẻ và thanh toán",
@@ -991,6 +992,8 @@
   "post_unconfirmed_check_first": "Hãy kiểm tra trên mạng xã hội trước. Nếu bài đăng không có ở đó, hãy lên lịch lại hoặc đăng ngay.",
   "oauth_consent_workspace": "Quyền truy cập sẽ được cấp cho không gian làm việc này",
   "oauth_consent_workspace_switch": "Để kết nối một không gian làm việc khác, hãy chuyển sang không gian đó trong PostQueen rồi mở lại trang này.",
+  "oauth_consent_redirect_to": "Sau khi bạn chọn, bạn sẽ được chuyển đến",
+  "oauth_consent_self_registered": "Ứng dụng này tự đăng ký, vì vậy PostQueen chưa kiểm tra tên của nó. Chỉ tiếp tục nếu bạn đã bắt đầu kết nối này và nhận ra địa chỉ này.",
   "user_id": "Mã định danh người dùng",
   "search_posts": "Tìm bài đăng",
   "search_posts_placeholder": "Tìm bài đăng theo từ khóa",
@@ -1105,5 +1108,14 @@
   "comment_automations_not_loaded": "Không thể tải tự động hóa bình luận. Vui lòng thử lại.",
   "comment_automations_open": "Mở tự động hóa bình luận",
   "comment_automations_supported_channels": "Tự động hóa bình luận hoạt động trên Trang Facebook và Instagram. Hãy kết nối một trong hai để bắt đầu.",
-  "subtitle_comment_automations": "Trả lời bình luận trên Facebook và Instagram"
+  "subtitle_comment_automations": "Trả lời bình luận trên Facebook và Instagram",
+  "api_key_rotate_failed": "Không thể xoay vòng khóa API",
+  "heygen_voice_failed": "Không thể viết kịch bản",
+  "webhooks_admin_only": "Chỉ quản trị viên của không gian làm việc này mới có thể thêm, thay đổi hoặc kiểm tra webhook.",
+  "integrations_admin_only": "Chỉ quản trị viên của không gian làm việc này mới có thể thêm hoặc xóa khóa API. Bạn vẫn có thể dùng các dịch vụ đã kết nối trong trình soạn thảo và Phương tiện.",
+  "shortlink_admin_only": "Chỉ quản trị viên của không gian làm việc này mới có thể thay đổi mục này.",
+  "team_removed_admin_rotate_key": "Đã xóa thành viên. Quản trị viên có thể xem khóa API của không gian làm việc, vì vậy hãy cân nhắc xoay vòng khóa trong Cài đặt, Khóa API.",
+  "invite_for_other_email": "Lời mời này đã được gửi đến một địa chỉ email khác. Hãy đăng nhập bằng địa chỉ đó để tham gia không gian làm việc.",
+  "search_media_by_name": "Tìm theo tên tệp",
+  "no_media_match_search": "Không có tệp phương tiện nào khớp với tìm kiếm của bạn"
 }

@@ -12,6 +12,7 @@ import {
 import { generationError } from '@gitroom/nestjs-libraries/openai/generation.error';
 import { Organization } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import { SaveMediaInformationDto } from '@gitroom/nestjs-libraries/dtos/media/save.media.information.dto';
+import type { MediaListType } from '@gitroom/nestjs-libraries/dtos/media/get.media.dto';
 import { VideoManager } from '@gitroom/nestjs-libraries/videos/video.manager';
 import { VideoDto } from '@gitroom/nestjs-libraries/dtos/videos/video.dto';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
@@ -640,8 +641,8 @@ export class MediaService {
     }
   }
 
-  getMedia(org: string, page: number, search?: string) {
-    return this._mediaRepository.getMedia(org, page, search);
+  getMedia(org: string, page: number, search?: string, type?: MediaListType) {
+    return this._mediaRepository.getMedia(org, page, search, type);
   }
 
   // An attachment an agent or the public API added by its URL has an id that

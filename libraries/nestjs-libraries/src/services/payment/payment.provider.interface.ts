@@ -202,9 +202,11 @@ export abstract class PaymentProviderAbstract {
     return this.notSupported();
   }
 
-  // After a login swap, keep the provider's customer email in sync (no-op by default)
+  // After a login swap, an email change or an ownership transfer, keep the
+  // provider's customer email on the owner's (no-op by default)
   async syncCustomerEmailsAfterSwitch(
-    accounts: { id: string; email: string }[]
+    accounts: { id: string; email: string }[],
+    organizationId?: string
   ): Promise<void> {}
 
   // --- credits --------------------------------------------------------------

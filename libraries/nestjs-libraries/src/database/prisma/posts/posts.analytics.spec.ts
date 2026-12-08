@@ -50,7 +50,7 @@ const service = (post: any, calls: string[]) =>
         return { postAnalytics: async () => [], missing: async () => [] };
       },
     },
-    {},
+    Object.create(IntegrationService.prototype),
     {},
     {},
     {},
@@ -187,6 +187,38 @@ describe('Post analytics answered within the hour', { skip: !canLoadService }, (
       JSON.parse(await ioRedis.get('integration:org-c2:post-2:7')),
       result
     );
+  });
+
+  // Cached by its number of days, so any number made each request a new
+  // live read; the app offers 7, 30 and 90
+  it('reads the shortest of 7, 30 and 90 days that covers the days asked', async () => {
+    for (const [date, days] of [
+      [1, 7],
+      [13, 30],
+      [31, 90],
+      [3650, 90],
+      [NaN, 7],
+      [-4, 7],
+    ] as [number, number][]) {
+      const calls: string[] = [];
+      await reader(calls, async () => views).checkPostAnalytics(
+        `org-c5-${date}`,
+        'post-2',
+        date
+      );
+      assert.deepEqual(calls, [`read VIDEO1 ${days} ch-1`], String(date));
+      assert.ok(await ioRedis.get(`integration:org-c5-${date}:post-2:${days}`));
+    }
+
+    const calls: string[] = [];
+    for (const date of [8, 15, 29, 30]) {
+      await reader(calls, async () => views).checkPostAnalytics(
+        'org-c6',
+        'post-2',
+        date
+      );
+    }
+    assert.deepEqual(calls, ['read VIDEO1 30 ch-1']);
   });
 
   it('asks the platform again when the hour holds an empty answer', async () => {

@@ -15,6 +15,7 @@ import {
   CreditPackId,
   CURRENT_CREDIT_PRICING,
   creditPricingOf,
+  oneTariffFrom,
   LIFETIME_GRANT_TIER,
   LIFETIME_PRICE,
   LIFETIME_RETENTION_PRICE,
@@ -878,9 +879,10 @@ export class StripeService extends PaymentProviderAbstract {
    *
    * A subscription stamped with `MONTHLY_CREDITS` gets them monthly. One sold
    * before the stamp keeps its year up front, including after a switch to
-   * yearly or an upgrade, unless `YEARLY_MONTHLY_CREDITS_FROM` (an ISO date)
-   * is set: then from its first year that starts on or after it. Production
-   * leaves it unset, so those never switch.
+   * yearly or an upgrade, until its first year that starts on or after
+   * `oneTariffFrom`, when everyone moves to the tariff new customers are on.
+   * A year already granted whole is never taken back. An earlier
+   * `YEARLY_MONTHLY_CREDITS_FROM` (an ISO date) brings that forward.
    */
   private creditMonth(subscription: Stripe.Subscription) {
     const item = subscription.items?.data?.[0];
@@ -895,7 +897,8 @@ export class StripeService extends PaymentProviderAbstract {
     const from = process.env.YEARLY_MONTHLY_CREDITS_FROM;
     if (
       subscription.metadata?.credits_schedule !== MONTHLY_CREDITS &&
-      !(from && start >= new Date(from))
+      !(from && start >= new Date(from)) &&
+      start < oneTariffFrom()
     ) {
       return undefined;
     }
@@ -1950,14 +1953,18 @@ export class StripeService extends PaymentProviderAbstract {
     }
   }
 
-  // After a login swap, move each Stripe customer's email to the login that
-  // now owns it. Owner-only so a member's switch can't rewrite a shared org's
-  // billing email, deduped per customer, and skipping admin-granted
-  // subscriptions (their paymentId is a user id, not a `cus_...` customer).
+  // After a login swap, an email change or an ownership transfer, move each
+  // Stripe customer's email to the login that now owns it, so receipts and
+  // dunning mail reach the owner. Owner-only so a member's switch can't
+  // rewrite a shared org's billing email, deduped per customer, and skipping
+  // admin-granted subscriptions (their paymentId is a user id, not a
+  // `cus_...` customer). `organizationId` limits it to one workspace: a
+  // transfer moves that workspace only, not the new owner's others.
   async syncCustomerEmailsAfterSwitch(
-    accounts: { id: string; email: string }[]
+    accounts: { id: string; email: string }[],
+    organizationId?: string
   ) {
-    if (!process.env.STRIPE_PUBLISHABLE_KEY) {
+    if (!isBillingEnabled()) {
       return;
     }
     const emailByCustomer = new Map<string, string>();
@@ -1967,6 +1974,7 @@ export class StripeService extends PaymentProviderAbstract {
       );
       for (const org of organizations) {
         if (
+          (!organizationId || org.id === organizationId) &&
           org.users?.[0]?.role === 'SUPERADMIN' &&
           org.paymentId?.startsWith('cus_') &&
           !emailByCustomer.has(org.paymentId)
@@ -1981,7 +1989,13 @@ export class StripeService extends PaymentProviderAbstract {
           .update(customerId, {
             email: email.indexOf('@') > -1 ? email : `${email}@postqueen.ai`,
           })
-          .catch(() => {})
+          .catch((err) =>
+            Logger.warn(
+              `[stripe] customer ${customerId} email not moved to its owner: ${
+                (err as Error)?.message || err
+              }`
+            )
+          )
       )
     );
   }

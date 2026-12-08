@@ -192,6 +192,10 @@ export const CreditsPacksCard: FC<{ tier?: string; period?: string }> = ({
   // the one it started with.
   const creditPricing = data?.creditPricing ?? CURRENT_CREDIT_PRICING;
   const planCredits = tier ? monthlyCredits(creditPricing, tier) : 0;
+  // A yearly plan adds the year only when its credits came as a year. One
+  // whose credits come a month at a time, every one sold now, adds a month
+  // each month, and what is left does not carry over.
+  const yearAtOnce = period === 'YEARLY' && data?.planPeriod === 'YEARLY';
 
   return (
     <div
@@ -208,7 +212,7 @@ export const CreditsPacksCard: FC<{ tier?: string; period?: string }> = ({
           </div>
           <div className="text-[13px] leading-[1.45] text-pqMuted">
             {planCredits
-              ? period === 'YEARLY'
+              ? yearAtOnce
                 ? t(
                     'credits_card_sub_yearly',
                     'AI features (Copilot, writing, images and videos) and activity on X spend credits. Your plan adds {{amount}} each year.',

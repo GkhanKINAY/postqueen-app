@@ -943,6 +943,7 @@
   "delete_account_confirm_subscription": "سيتم حذف حسابك ومؤسساتك وقنواتك ومنشوراتك، وسيُلغى اشتراكك الآن. لا يمكن التراجع عن ذلك.",
   "delete_account_confirm_members": "سيتم حذف حسابك ومؤسساتك وقنواتك ومنشوراتك، وسيُزال أعضاء الفريق الآخرون من مؤسستك. لا يمكن التراجع عن ذلك.",
   "plan_meta_renews": "PostQueen {{tier}} · يتجدد في {{date}}",
+  "plan_meta_set_by_team": "PostQueen {{tier}} · أعدّه فريقنا. لتغييره أو إلغائه، راسلنا على {{email}}",
   "plan_meta_trial_until": "PostQueen {{tier}} · فترة تجريبية مجانية حتى {{date}}",
   "trial_banner_active_until": "تستمر فترتك التجريبية المجانية حتى {{date}}. بعد ذلك تُخصم دفعتك الأولى البالغة ${{price}}.",
   "billing_pending_payment_cta": "تحديث البطاقة والدفع",
@@ -991,6 +992,8 @@
   "post_unconfirmed_check_first": "تحقق من الشبكة أولًا. إذا لم يكن المنشور موجودًا هناك، فأعد جدولته أو انشره الآن.",
   "oauth_consent_workspace": "سيتم منح الوصول إلى مساحة العمل هذه",
   "oauth_consent_workspace_switch": "لربط مساحة عمل أخرى، انتقل إليها في PostQueen ثم افتح هذه الصفحة مرة أخرى.",
+  "oauth_consent_redirect_to": "بعد اختيارك، سيتم نقلك إلى",
+  "oauth_consent_self_registered": "سجّل هذا التطبيق نفسه بنفسه، لذا لم تتحقق PostQueen من اسمه. تابع فقط إذا كنت قد بدأت هذا الاتصال وتعرف هذا العنوان.",
   "user_id": "معرّف المستخدم",
   "search_posts": "البحث في المنشورات",
   "search_posts_placeholder": "ابحث في المنشورات باستخدام كلمات مفتاحية",
@@ -1105,5 +1108,14 @@
   "comment_automations_not_loaded": "تعذّر تحميل أتمتة التعليقات. يرجى المحاولة مرة أخرى.",
   "comment_automations_open": "فتح أتمتة التعليقات",
   "comment_automations_supported_channels": "تعمل أتمتة التعليقات على صفحات فيسبوك وإنستغرام. اربط إحداها للبدء.",
-  "subtitle_comment_automations": "الرد على التعليقات في فيسبوك وإنستغرام"
+  "subtitle_comment_automations": "الرد على التعليقات في فيسبوك وإنستغرام",
+  "api_key_rotate_failed": "تعذر تدوير مفتاح API",
+  "heygen_voice_failed": "تعذرت كتابة النص",
+  "webhooks_admin_only": "يمكن لمسؤول مساحة العمل هذه فقط إضافة الويب هوك أو تغييرها أو اختبارها.",
+  "integrations_admin_only": "يمكن لمسؤول مساحة العمل هذه فقط إضافة مفاتيح API أو إزالتها. لا يزال بإمكانك استخدام الخدمات المتصلة في المحرر وفي الوسائط.",
+  "shortlink_admin_only": "يمكن لمسؤول مساحة العمل هذه فقط تغيير هذا الإعداد.",
+  "team_removed_admin_rotate_key": "تمت إزالة العضو. يمكن للمسؤولين رؤية مفتاح API لمساحة العمل، لذا فكّر في تدويره من الإعدادات، مفاتيح API.",
+  "invite_for_other_email": "أُرسلت هذه الدعوة إلى عنوان بريد إلكتروني آخر. سجّل الدخول بذلك العنوان للانضمام إلى مساحة العمل.",
+  "search_media_by_name": "البحث باسم الملف",
+  "no_media_match_search": "لا توجد وسائط تطابق بحثك"
 }

@@ -943,6 +943,7 @@
   "delete_account_confirm_subscription": "계정, 조직, 채널, 게시물이 삭제되고 구독은 즉시 해지됩니다. 이 작업은 되돌릴 수 없습니다.",
   "delete_account_confirm_members": "계정, 조직, 채널, 게시물이 삭제되고 다른 팀원은 조직에서 제거됩니다. 이 작업은 되돌릴 수 없습니다.",
   "plan_meta_renews": "PostQueen {{tier}} · {{date}}에 갱신",
+  "plan_meta_set_by_team": "PostQueen {{tier}} · 저희 팀이 설정한 플랜입니다. 변경하거나 해지하려면 {{email}}로 문의하세요",
   "plan_meta_trial_until": "PostQueen {{tier}} · {{date}}까지 무료 체험",
   "trial_banner_active_until": "무료 체험은 {{date}}까지입니다. 이후 첫 결제 ${{price}}가 청구됩니다.",
   "billing_pending_payment_cta": "카드 업데이트 후 결제",
@@ -991,6 +992,8 @@
   "post_unconfirmed_check_first": "먼저 해당 네트워크에서 확인하세요. 게시물이 없다면 다시 예약하거나 지금 게시하세요.",
   "oauth_consent_workspace": "이 워크스페이스에 대한 액세스 권한이 부여됩니다",
   "oauth_consent_workspace_switch": "다른 워크스페이스를 연결하려면 PostQueen에서 해당 워크스페이스로 전환한 뒤 이 페이지를 다시 여세요.",
+  "oauth_consent_redirect_to": "선택한 후 이동할 곳",
+  "oauth_consent_self_registered": "이 앱은 스스로 등록했으므로 PostQueen이 이름을 확인하지 않았습니다. 이 연결을 직접 시작했고 이 주소를 알아보는 경우에만 계속하세요.",
   "user_id": "사용자 ID",
   "search_posts": "게시물 검색",
   "search_posts_placeholder": "키워드로 게시물 검색",
@@ -1105,5 +1108,14 @@
   "comment_automations_not_loaded": "댓글 자동화를 불러오지 못했습니다. 다시 시도하세요.",
   "comment_automations_open": "댓글 자동화 열기",
   "comment_automations_supported_channels": "댓글 자동화는 Facebook 페이지와 Instagram에서 작동합니다. 시작하려면 둘 중 하나를 연결하세요.",
-  "subtitle_comment_automations": "Facebook과 Instagram 댓글에 답하기"
+  "subtitle_comment_automations": "Facebook과 Instagram 댓글에 답하기",
+  "api_key_rotate_failed": "API 키를 교체하지 못했습니다",
+  "heygen_voice_failed": "스크립트를 작성하지 못했습니다",
+  "webhooks_admin_only": "이 워크스페이스의 관리자만 웹훅을 추가, 변경 또는 테스트할 수 있습니다.",
+  "integrations_admin_only": "이 워크스페이스의 관리자만 API 키를 추가하거나 제거할 수 있습니다. 연결된 서비스는 계속 편집기와 미디어에서 사용할 수 있습니다.",
+  "shortlink_admin_only": "이 워크스페이스의 관리자만 이 설정을 변경할 수 있습니다.",
+  "team_removed_admin_rotate_key": "멤버를 제거했습니다. 관리자는 워크스페이스의 API 키를 볼 수 있으므로 설정, API 키에서 키 교체를 고려하세요.",
+  "invite_for_other_email": "이 초대는 다른 이메일 주소로 보내졌습니다. 워크스페이스에 참여하려면 그 주소로 로그인하세요.",
+  "search_media_by_name": "파일 이름으로 검색",
+  "no_media_match_search": "검색과 일치하는 미디어가 없습니다"
 }

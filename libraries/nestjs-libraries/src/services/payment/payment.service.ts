@@ -47,14 +47,17 @@ export class PaymentService {
     }
 
     // A dangling provider name (provider removed from the build) must not
-    // break reading the subscription
-    let platform: PaymentPlatform | undefined;
+    // break reading the subscription. `null`, not left out, for a plan no
+    // registered provider sells (a "manual" row set by our team): it says "no
+    // provider" in the JSON, as /billing/renewal does, and Billing points the
+    // customer to us instead of to buttons that cannot change it.
+    let platform: PaymentPlatform | null;
     try {
       platform = this._paymentProviderManager.getProvider(
         subscription.provider
       ).platform;
     } catch (err) {
-      platform = undefined;
+      platform = null;
     }
 
     return {
@@ -160,10 +163,11 @@ export class PaymentService {
   }
 
   async syncCustomerEmailsAfterSwitch(
-    accounts: { id: string; email: string }[]
+    accounts: { id: string; email: string }[],
+    organizationId?: string
   ) {
     for (const { provider } of this._paymentProviderManager.getProviders()) {
-      await provider.syncCustomerEmailsAfterSwitch(accounts);
+      await provider.syncCustomerEmailsAfterSwitch(accounts, organizationId);
     }
   }
 

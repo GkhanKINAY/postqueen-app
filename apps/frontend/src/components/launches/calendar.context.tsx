@@ -310,6 +310,8 @@ export const CalendarContext = createContext({
   requestScrollToNow: () => {
     /** empty **/
   },
+  /** The current hour, from one clock for every cell (see useNow). */
+  currentHour: newDayjs().startOf('hour'),
 });
 
 export interface Integrations {
@@ -377,6 +379,23 @@ function getDateRange(display: string, referenceDate?: string) {
       };
   }
 }
+
+// The current time rounded down to the unit. It checks on every minute, so it
+// also catches up within a minute after the computer wakes up from sleep.
+export const useNow = (unit: 'minute' | 'hour' = 'minute') => {
+  const [now, setNow] = useState(() => newDayjs().startOf(unit).valueOf());
+  useEffect(() => {
+    let timeout: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      // same number = no re-render, so the hour clock only renders once an hour
+      setNow(newDayjs().startOf(unit).valueOf());
+      timeout = setTimeout(tick, 60000 - (Date.now() % 60000));
+    };
+    tick();
+    return () => clearTimeout(timeout);
+  }, [unit]);
+  return useMemo(() => newDayjs(now), [now]);
+};
 
 export const CalendarWeekProvider: FC<{
   children: ReactNode;
@@ -484,6 +503,13 @@ export const CalendarWeekProvider: FC<{
     customer: initCustomer || null,
     display,
   });
+
+  // The channel filter lists the selected customer's channels only, so a
+  // selection made under another customer would hide every post of this one
+  // behind channels the filter no longer offers.
+  useEffect(() => {
+    setChannelFilterRaw((current) => (current.length ? [] : current));
+  }, [filters.customer]);
 
   const panelPinScope = `${user?.orgId || ''}|${filters.customer || ''}`;
   const setPanelListState = useCallback(
@@ -1039,6 +1065,10 @@ export const CalendarWeekProvider: FC<{
   // Determine loading state based on current view
   const loading = filters.display === 'list' ? listIsLoading : calendarIsLoading;
 
+  // One clock for every calendar cell, instead of a timer per cell: a cell
+  // whose hour has passed stops taking drops while the calendar stays open.
+  const currentHour = useNow('hour');
+
   const calendarPosts = useMemo(() => {
     const base = calendarIsLoading ? [] : internalData;
     return base.filter((p) => matchChannel(p));
@@ -1094,6 +1124,7 @@ export const CalendarWeekProvider: FC<{
         setChannelFilter,
         scrollToNowToken,
         requestScrollToNow,
+        currentHour,
       }}
     >
       {children}

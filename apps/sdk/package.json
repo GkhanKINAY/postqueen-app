@@ -1,6 +1,6 @@
 {
   "name": "@postqueen/node",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "description": "PostQueen Node.js SDK: a typed client for the public API. Schedule posts, upload media and list your channels on 30+ networks.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -9,21 +9,30 @@
     "prepublishOnly": "npm run build"
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "keywords": [
     "postqueen",
-    "social media",
-    "scheduling tool",
-    "social media scheduling tool"
+    "sdk",
+    "api-client",
+    "typescript",
+    "social-media",
+    "social-media-api",
+    "social-media-scheduler",
+    "scheduling",
+    "automation"
   ],
   "author": "PostQueen",
   "license": "AGPL-3.0",
-  "homepage": "https://postqueen.ai",
+  "homepage": "https://docs.postqueen.ai/public-api/sdk",
   "repository": {
     "type": "git",
     "url": "https://github.com/GkhanKINAY/postqueen-app.git",
     "directory": "apps/sdk"
+  },
+  "engines": {
+    "node": ">=18"
   },
   "dependencies": {
     "node-fetch": "^3.3.2"

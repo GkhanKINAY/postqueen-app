@@ -943,6 +943,7 @@
   "delete_account_confirm_subscription": "Sua conta, organizações, canais e posts serão excluídos e sua assinatura será cancelada agora. Isso não pode ser desfeito.",
   "delete_account_confirm_members": "Sua conta, organizações, canais e posts serão excluídos e os outros membros da equipe serão removidos da sua organização. Isso não pode ser desfeito.",
   "plan_meta_renews": "PostQueen {{tier}} · renova em {{date}}",
+  "plan_meta_set_by_team": "PostQueen {{tier}} · configurado pela nossa equipe. Para alterar ou cancelar, escreva para {{email}}",
   "plan_meta_trial_until": "PostQueen {{tier}} · teste gratuito até {{date}}",
   "trial_banner_active_until": "Seu teste gratuito vai até {{date}}. Depois, seu primeiro pagamento de ${{price}} é cobrado.",
   "billing_pending_payment_cta": "Atualizar o cartão e pagar",
@@ -991,6 +992,8 @@
   "post_unconfirmed_check_first": "Verifique primeiro na rede. Se a publicação não estiver lá, agende-a novamente ou publique-a agora.",
   "oauth_consent_workspace": "O acesso será concedido a este espaço de trabalho",
   "oauth_consent_workspace_switch": "Para conectar outro espaço de trabalho, mude para ele no PostQueen e abra esta página novamente.",
+  "oauth_consent_redirect_to": "Depois de escolher, você será enviado para",
+  "oauth_consent_self_registered": "Este app se registrou sozinho, então o PostQueen não verificou o nome dele. Continue apenas se você iniciou esta conexão e reconhece este endereço.",
   "user_id": "ID do usuário",
   "search_posts": "Pesquisar publicações",
   "search_posts_placeholder": "Pesquisar publicações por palavras-chave",
@@ -1105,5 +1108,14 @@
   "comment_automations_not_loaded": "Não foi possível carregar as automações de comentários. Tente novamente.",
   "comment_automations_open": "Abrir automações de comentários",
   "comment_automations_supported_channels": "As automações de comentários funcionam em Páginas do Facebook e no Instagram. Conecte uma delas para começar.",
-  "subtitle_comment_automations": "Responda aos comentários no Facebook e no Instagram"
+  "subtitle_comment_automations": "Responda aos comentários no Facebook e no Instagram",
+  "api_key_rotate_failed": "Não foi possível renovar a chave de API",
+  "heygen_voice_failed": "Não foi possível escrever o roteiro",
+  "webhooks_admin_only": "Somente um administrador deste espaço de trabalho pode adicionar, alterar ou testar webhooks.",
+  "integrations_admin_only": "Somente um administrador deste espaço de trabalho pode adicionar ou remover chaves de API. Você ainda pode usar os serviços conectados no editor e em Mídia.",
+  "shortlink_admin_only": "Somente um administrador deste espaço de trabalho pode alterar isso.",
+  "team_removed_admin_rotate_key": "Membro removido. Administradores podem ver a chave de API do espaço de trabalho, então considere renová-la em Configurações, Chaves de API.",
+  "invite_for_other_email": "Este convite foi enviado para outro endereço de e-mail. Entre com esse endereço para participar do espaço de trabalho.",
+  "search_media_by_name": "Pesquisar por nome de arquivo",
+  "no_media_match_search": "Nenhuma mídia corresponde à sua pesquisa"
 }

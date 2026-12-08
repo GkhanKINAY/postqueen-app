@@ -20,18 +20,24 @@ import { GetOrgFromRequest } from '@gitroom/nestjs-libraries/user/org.from.reque
 import { User, Organization } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import { AuthorizeOAuthQueryDto, ApproveOAuthDto } from '@gitroom/nestjs-libraries/dtos/oauth/authorize-oauth.dto';
 import { TokenExchangeDto } from '@gitroom/nestjs-libraries/dtos/oauth/token-exchange.dto';
-import { CheckPolicies } from '@gitroom/backend/services/auth/permissions/permissions.ability';
 import {
   AuthorizationActions,
   Sections,
+  SubscriptionException,
 } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
+import { PermissionsService } from '@gitroom/backend/services/auth/permissions/permissions.service';
 import { RegisterClientDto } from '@gitroom/nestjs-libraries/dtos/oauth/register-client.dto';
 import { HubspotInstallQueryDto } from '@gitroom/nestjs-libraries/dtos/oauth/hubspot-install.dto';
-import { ThrottlerRealIpGuard } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
+import {
+  oauthRegisterLimit,
+  THROTTLER_TTL,
+  ThrottlerRealIpGuard,
+} from '@gitroom/nestjs-libraries/throttler/throttler.provider';
 import {
   authorizationResponseUrl,
   extractBasicCredentials,
   oauthAppIssuer,
+  redirectTargetHost,
 } from '@gitroom/nestjs-libraries/chat/oauth-types';
 
 @ApiTags('OAuth')
@@ -39,7 +45,10 @@ import {
 export class OAuthController {
   constructor(private _oauthService: OAuthService) {}
 
-  // Dynamic Client Registration (RFC 7591), used by MCP clients like Claude
+  // Dynamic Client Registration (RFC 7591), used by MCP clients like Claude.
+  // Open to anyone, so capped per client address (OAUTH_REGISTER_LIMIT)
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: oauthRegisterLimit, ttl: THROTTLER_TTL } })
   @Post('/register')
   @HttpCode(201)
   async register(@Body() body: RegisterClientDto) {
@@ -66,6 +75,13 @@ export class OAuthController {
         picture: app.picture ? { path: app.picture.path } : null,
         clientId: app.clientId,
         redirectUrl: app.redirectUrl,
+        // A client that registered itself chose its own name and nobody
+        // checked it: the consent screen says so, and names where the
+        // answer goes, the one thing such a client cannot pretend about
+        dynamic: app.dynamic,
+        ...(app.dynamic && query.redirect_uri
+          ? { redirectHost: redirectTargetHost(query.redirect_uri) }
+          : {}),
       },
       state: query.state,
     };
@@ -159,17 +175,43 @@ export class OAuthController {
 @ApiTags('OAuth')
 @Controller('/oauth')
 export class OAuthAuthorizedController {
-  constructor(private _oauthService: OAuthService) {}
+  constructor(
+    private _oauthService: OAuthService,
+    private _permissionsService: PermissionsService
+  ) {}
 
-  // Admin-only, because the token this hands out is not a scoped grant:
-  // `public.auth.middleware.ts` resolves a `pos_` token to the organization and
-  // then synthesises `role: 'SUPERADMIN'` for it, so the holder has full
-  // organization rights across the public API and MCP. Without this decorator
-  // any plain USER-role member could approve a third-party app and walk out
-  // with that. The raw API key is already withheld from non-admins in
-  // `users.controller.ts`; this route was the way around that gate.
+  // Approving is admin-only, because the token it hands out is not a scoped
+  // grant: `public.auth.middleware.ts` resolves a `pos_` token to the
+  // organization and then synthesises `role: 'SUPERADMIN'` for it, so the
+  // holder has full organization rights across the public API and MCP.
+  // Without this any plain USER-role member could approve a third-party app
+  // and walk out with that. The raw API key is already withheld from
+  // non-admins in `users.controller.ts`; this route was the way around that
+  // gate. The same policy as `@CheckPolicies([Create, ADMIN])`, asked of the
+  // same service the guard asks, but for approving only: a member who cannot
+  // approve can still deny, which hands out nothing, and the client that is
+  // waiting hears access_denied instead of nothing at all.
+  private async assertCanApprove(org: Organization) {
+    const policy: [AuthorizationActions, Sections] = [
+      AuthorizationActions.Create,
+      Sections.ADMIN,
+    ];
+    const ability = await this._permissionsService.check(
+      org.id,
+      org.createdAt,
+      // @ts-ignore
+      org.users?.[0]?.role,
+      [policy]
+    );
+    if (!ability.can(...policy)) {
+      throw new SubscriptionException({
+        action: policy[0],
+        section: policy[1],
+      });
+    }
+  }
+
   @Post('/authorize')
-  @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
   async approveOrDeny(
     @Body() body: ApproveOAuthDto,
     @GetUserFromRequest() user: User,
@@ -200,6 +242,8 @@ export class OAuthAuthorizedController {
         }),
       };
     }
+
+    await this.assertCanApprove(org);
 
     // The consent screen named a workspace; another tab may have switched
     // the active one since, and the grant would land there instead
