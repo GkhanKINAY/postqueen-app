@@ -170,3 +170,50 @@ describe('a password reset link', () => {
     assert.equal(writes, 0);
   });
 });
+
+// Sessions and activation links are signed with the same key, and each
+// carries the account id, so being signed is not enough to set a password.
+describe('a token that is not a reset link', () => {
+  it('is refused when it is a session', async () => {
+    const service = makeService();
+    const session = AuthChecker.signJWT(
+      { ...row, password: undefined, activated: true },
+      { expiresIn: '365d' },
+    );
+    assert.equal(await reset(service, session), false);
+    assert.equal(writes, 0);
+  });
+
+  it('is refused when it is an activation link, old or new', async () => {
+    const service = makeService();
+    const current = AuthChecker.signJWT(
+      { id: row.id, email: row.email, purpose: 'activate' },
+      { expiresIn: '7d' },
+    );
+    // Before activation links carried a purpose, the link was the session
+    // token of the account as it was at sign-up.
+    const old = AuthChecker.signJWT({
+      id: row.id,
+      email: row.email,
+      activated: false,
+    });
+    assert.equal(await reset(service, current), false);
+    assert.equal(await reset(service, old), false);
+    assert.equal(writes, 0);
+  });
+
+  it('is refused when it says nothing about being a reset link', async () => {
+    // Reset links without a purpose stopped being sent long enough ago that
+    // every one of them is past its 20 minutes.
+    const service = makeService();
+    const token = AuthChecker.signJWT(
+      {
+        id: row.id,
+        expires: new Date(Date.now() + 20 * 60_000).toISOString(),
+      },
+      { expiresIn: '20m' },
+    );
+    assert.equal(await reset(service, token), false);
+    assert.equal(writes, 0);
+  });
+});

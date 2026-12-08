@@ -78,7 +78,12 @@ export class AuthMiddleware implements NestMiddleware {
       // claims (id, isSuperAdmin, activated) from the token body — always
       // re-resolve the user from the database using the id.
       const payload = AuthService.verifyJWT(auth) as
-        | (User & { purpose?: string; expires?: string; iat?: number })
+        | (User & {
+            purpose?: string;
+            expires?: string;
+            iat?: number;
+            exp?: number;
+          })
         | null;
       const orgHeader = req.cookies.showorg || req.headers.showorg;
 
@@ -93,6 +98,17 @@ export class AuthMiddleware implements NestMiddleware {
         payload.purpose ||
         payload.expires
       ) {
+        throw new HttpForbiddenException();
+      }
+
+      // An activation link from before those links carried a purpose is the
+      // account's row as it was at sign-up: `activated: false`, and no `exp`,
+      // like every token signed before sessions had a lifetime. Once the
+      // account is activated the row below lets it through, so it is refused
+      // by its shape. Sessions signed before then carry `activated: true`,
+      // and every one signed since carries `exp`, so no session is refused
+      // here.
+      if (payload.activated === false && payload.exp === undefined) {
         throw new HttpForbiddenException();
       }
 
