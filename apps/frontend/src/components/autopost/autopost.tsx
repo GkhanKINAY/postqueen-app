@@ -890,7 +890,7 @@ export const AddOrEditWebhook: FC<{
                   <div className="overflow-hidden rounded-[10px] bg-pqTableHeader shadow-[inset_0_0_0_1px_var(--border)] focus-within:shadow-[inset_0_0_0_1px_var(--brand)]">
                     <textarea
                       className={clsx(
-                        '!min-h-28 !max-h-56 !bg-transparent p-[10px_12px] text-[14px] leading-[1.55] text-pqText outline-none overflow-x-hidden placeholder:text-pqSoft w-full resize-none border-0'
+                        '!min-h-28 !max-h-56 !bg-transparent p-[10px_12px] text-[14px] leading-[1.55] text-pqText outline-none overflow-x-hidden placeholder:text-pqSoft block w-full resize-none border-0'
                       )}
                       value={content}
                       onChange={(e) => {

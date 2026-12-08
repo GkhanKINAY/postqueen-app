@@ -85,6 +85,9 @@ describe('plug dialog', () => {
     for (const file of [source, autopost, signatures]) {
       assert.doesNotMatch(file, /<CopilotTextarea|@copilotkit\/react-textarea/);
       assert.match(file, /<textarea/);
+      // A textarea is inline-block: without `block` the line box under it
+      // left a strip between the field and its framed well.
+      assert.match(file, /!max-h-\S+ [^']*\bblock w-full/);
     }
   });
 

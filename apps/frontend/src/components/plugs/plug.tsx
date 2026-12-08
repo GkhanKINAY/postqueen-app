@@ -57,7 +57,7 @@ export const TextArea: FC<{
   // inline min-height Slate wrote under that editor, and `plug.spec.ts`
   // guards them should a rich editor come back.
   const fieldClass = clsx(
-    '!min-h-[110px] !max-h-[180px] w-full min-w-0 resize-none border-0 !bg-transparent p-[10px_12px] text-[14px] leading-[1.55] text-pqText outline-none overflow-x-hidden break-words placeholder:text-pqSoft'
+    '!min-h-[110px] !max-h-[180px] block w-full min-w-0 resize-none border-0 !bg-transparent p-[10px_12px] text-[14px] leading-[1.55] text-pqText outline-none overflow-x-hidden break-words placeholder:text-pqSoft'
   );
   return (
     <div className="flex min-w-0 flex-col gap-[6px]">

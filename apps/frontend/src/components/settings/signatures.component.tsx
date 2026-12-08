@@ -309,7 +309,7 @@ const AddOrRemoveSignature: FC<{
   const t = useT();
   const autoAdd = !!useWatch({ control: form.control, name: 'autoAdd' });
   const signatureFieldClass = clsx(
-    '!min-h-28 !max-h-56 !bg-transparent p-[10px_12px] text-[14px] leading-[1.55] text-pqText outline-none overflow-x-hidden placeholder:text-pqSoft w-full resize-none border-0'
+    '!min-h-28 !max-h-56 !bg-transparent p-[10px_12px] text-[14px] leading-[1.55] text-pqText outline-none overflow-x-hidden placeholder:text-pqSoft block w-full resize-none border-0'
   );
 
   return (
