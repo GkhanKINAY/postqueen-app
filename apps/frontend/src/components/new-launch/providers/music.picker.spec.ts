@@ -56,6 +56,15 @@ describe('music pickers (TikTok music, Instagram audio)', () => {
     });
   }
 
+  it('draws the TikTok location picker beside them the same way', () => {
+    const location = read('./tiktok/tiktok.location.tsx');
+    assert.doesNotMatch(location, /newBgColorInner|newTableBorder|textColor|opacity-70/);
+    assert.match(location, /<CloseIcon size=\{16\} \/>/);
+    assert.match(location, /<PlusIcon size=\{14\} \/>/);
+    // A result is still picked by clicking it: a place has no preview.
+    assert.match(location, /onClick=\{\(\) => selectLocation\(location\)\}/);
+  });
+
   it('says on TikTok which tracks can be attached', () => {
     assert.match(pickers.tiktok, /'tiktok_music_library_only'/);
   });
