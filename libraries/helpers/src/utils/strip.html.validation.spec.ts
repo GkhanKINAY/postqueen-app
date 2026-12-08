@@ -830,8 +830,9 @@ describe('publishedText', () => {
     }
   });
 
-  it('decodes once, so an entity a user typed stays as typed', () => {
-    // A typed "&lt;" next to a "<" is stored "&amp;lt;" and posts as "&lt;".
+  it('decodes once', () => {
+    // API text "&amp;lt; or <3" (HTML for the text "&lt; or <3") is stored
+    // "&amp;lt; or &lt;3" and posts as "&lt; or <3", not "< or <3".
     assert.equal(stored('&amp;lt; or <3'), '&amp;lt; or &lt;3');
     assert.equal(publishedText('normal', stored('&amp;lt; or <3')), '&lt; or <3');
     assert.equal(publishedText('normal', 'I typed &amp;amp; here'), 'I typed &amp; here');

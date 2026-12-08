@@ -78,17 +78,22 @@ describe('Instagram (Standalone) scope check log', () => {
       // An answer that echoes a token is hidden like the others.
       { user_id: '1784', username: 'queen', access_token: LONG },
     ];
-    mock.method(globalThis, 'fetch', async (url: string) => {
+    const signals: unknown[] = [];
+    mock.method(globalThis, 'fetch', async (url: string, init?: any) => {
       urls.push(String(url));
+      signals.push(init?.signal);
       return { json: async () => bodies.shift() };
     });
     let line = await logged();
     assert.match(urls[2], /\/me\?fields=user_id,username&/);
+    // Bounded, as the person who is connecting waits on it.
+    assert.ok(signals[2] instanceof AbortSignal);
     assert.match(line, /"me":\{"user_id":"1784","username":"queen"/);
     assert.match(line, /"access_token":"\[hidden\]"/);
     assert.doesNotMatch(line, new RegExp(`${SHORT}|${LONG}`));
 
-    // A /me call that fails logs its message, never the address with the token.
+    // A /me call that fails logs the kind of error, never its message, which
+    // could hold the address with the token.
     mock.restoreAll();
     const exchange: unknown[] = [
       { access_token: SHORT, user_id: null, permissions: [] },
@@ -96,12 +101,12 @@ describe('Instagram (Standalone) scope check log', () => {
     ];
     mock.method(globalThis, 'fetch', async (url: string) => {
       if (String(url).includes('/me?')) {
-        throw new TypeError('fetch failed');
+        throw new TypeError(`fetch failed: ${url}`);
       }
       return { json: async () => exchange.shift() };
     });
     line = await logged();
-    assert.match(line, /"me":\{"failed":"fetch failed"\}/);
+    assert.match(line, /"me":\{"failed":"TypeError"\}/);
     assert.doesNotMatch(line, new RegExp(`${SHORT}|${LONG}`));
 
     // No long-lived token: nothing to ask about.

@@ -524,11 +524,13 @@ const STORED_TEXT_ENTITIES: Record<string, string> = {
  *
  * Content with a tag (the editor's HTML) is converted for the editor, as it
  * always was. Content with none is plain text sent through the public API or
- * MCP, which the sanitizer saved as HTML text: "a & b <3" is stored as
- * "a &amp; b &lt;3". A channel that takes HTML gets it as stored, which is
- * that text written in HTML. Every other channel gets the text that was sent:
- * the sanitizer's escapes are undone in one pass, so a typed "&amp;" (stored
- * "&amp;amp;") stays "&amp;". It used to go out as stored, "Thanks &lt;3".
+ * MCP. The sanitizer stores text without a "<" as it came, and escapes text
+ * with one: "a & b <3" is stored as "a &amp; b &lt;3". A channel that takes
+ * HTML gets it as stored, which is that text written in HTML. Every other
+ * channel gets the escapes undone in one pass: it used to go out as stored,
+ * "Thanks &lt;3". The API takes HTML, so "&amp;" sent through it posts as
+ * "&", the way the composer preview and the HTML channels show it; a stored
+ * "&amp;lt;" posts as "&lt;", not "<".
  *
  * The publish activity and validatePosts both read the message here, so the
  * provider's checks see what it will post.

@@ -1007,7 +1007,7 @@
   "no_channels_left_for_page": "Im Tarif ist kein Kanal für eine weitere Seite mehr frei. Heben Sie die Auswahl einer Seite auf, um eine andere zu wählen.",
   "select_one_page_or_account": "Wählen Sie die Seite oder das Konto bei {{provider}}, das Sie verbinden möchten.",
   "no_channels_left_on_plan": "Im Tarif ist kein Kanal für eine neue Seite mehr frei.",
-  "invitation_email_failed_link_copied": "Die Einladungs-E-Mail konnte nicht gesendet werden. Der Link wurde in deine Zwischenablage kopiert",
+  "invitation_email_failed_link_copied": "Die Einladungs-E-Mail konnte nicht gesendet werden. Der Link wurde in Ihre Zwischenablage kopiert",
   "play": "Abspielen",
   "stop": "Stoppen",
   "tiktok_music_library_only": "Hier können nur angesagte Titel aus der kommerziellen Musikbibliothek von TikTok hinzugefügt werden. Andere TikTok-Sounds sind nicht verfügbar.",
