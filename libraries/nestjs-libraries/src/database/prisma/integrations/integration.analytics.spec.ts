@@ -249,9 +249,11 @@ describe(
 
       const views = result.find((metric: any) => metric.label === 'Views');
       assert.equal(views.total, '30');
-      // YouTube reports days late: the same number of days from each start
+      // YouTube reports days late: the same number of days from each start,
+      // dated as the platform dated the days compared
       assert.equal(views.previous.total, '10');
-      assert.ok(views.previous.from < views.previous.to);
+      assert.equal(views.previous.from, '2026-09-01');
+      assert.equal(views.previous.to, '2026-09-02');
 
       // a metric the earlier period did not have is not compared
       const likes = result.find((metric: any) => metric.label === 'Likes');

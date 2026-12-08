@@ -1747,6 +1747,9 @@ export class IntegrationService implements OnModuleInit {
           : earlier;
 
       const before = days ? this.periodTotal(comparable) : undefined;
+      // The days compared, as the platform dated them (a provider's window
+      // can end a day early, and late days are left out above)
+      const compared = comparable?.data || [];
 
       return {
         ...metric,
@@ -1755,10 +1758,16 @@ export class IntegrationService implements OnModuleInit {
           ? {
               previous: {
                 total: before,
-                from: dayjs()
-                  .subtract(days * 2, 'day')
-                  .format('YYYY-MM-DD'),
-                to: dayjs().subtract(days, 'day').format('YYYY-MM-DD'),
+                from:
+                  String(compared[0]?.date || '').slice(0, 10) ||
+                  dayjs()
+                    .subtract(days * 2, 'day')
+                    .format('YYYY-MM-DD'),
+                to:
+                  String(compared[compared.length - 1]?.date || '').slice(
+                    0,
+                    10
+                  ) || dayjs().subtract(days, 'day').format('YYYY-MM-DD'),
               },
             }
           : {}),

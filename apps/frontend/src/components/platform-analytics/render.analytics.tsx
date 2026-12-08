@@ -65,7 +65,9 @@ export const AnalyticsChange: FC<{ metric: AnalyticsMetric }> = ({
       aria-label={label}
       className={clsx(
         'inline-flex h-[23px] shrink-0 items-center gap-[4px] rounded-full pe-[9px] ps-[7px] text-[12.5px] font-[600] tabular-nums',
-        change.direction === 'up'
+        // Green when it moved the good way: down, for a metric such as
+        // subscribers lost
+        (change.direction === 'up') !== !!metric.lowerIsBetter
           ? 'bg-pqOkSoft text-pqOk'
           : 'bg-pqWarnSoft text-pqWarn'
       )}

@@ -217,6 +217,8 @@ export interface AnalyticsData {
   notDaily?: boolean;
   // The metric split by a dimension, shown in a panel of its own.
   breakdowns?: AnalyticsBreakdown[];
+  // A rise is bad news (subscribers lost): the comparison shows it as such.
+  lowerIsBetter?: boolean;
   // Set by the analytics service, never by a provider: the value for the
   // whole period (sum, average or latest point, as above), and the same
   // value over the previous period of the same length when the provider can

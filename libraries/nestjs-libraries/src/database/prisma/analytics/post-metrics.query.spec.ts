@@ -411,6 +411,43 @@ describe('overlaySnapshotSeries', () => {
     assert.equal(out[2].total, '900');
   });
 
+  it("draws a Reposts line from reposts only, never from Instagram's shares", () => {
+    const live = (label: string, total: string) => [
+      { label, percentageChange: 0, data: [{ total, date: '2026-09-15' }] },
+    ];
+    const snapshot = (capturedDay: string, shares: number, raw: unknown) => ({
+      capturedDay,
+      impressions: 0,
+      reactions: 0,
+      comments: 0,
+      shares,
+      raw,
+    });
+    // Instagram: shares 4 then 9, no reposts kept: the live value is spread
+    const instagram = overlaySnapshotSeries(
+      live('Reposts', '2'),
+      [snapshot('2026-09-14', 4, { saves: 1 }), snapshot('2026-09-15', 9, { saves: 1 })],
+      range,
+    );
+    assert.deepEqual(
+      instagram[0].data.map((point) => point.total),
+      ['0', '0', '0', '0', '0', '2', '0'],
+    );
+    // Threads keeps its reposts history
+    const threads = overlaySnapshotSeries(
+      live('Reposts', '3'),
+      [
+        snapshot('2026-09-14', 1, { reposts: 1 }),
+        snapshot('2026-09-15', 3, { reposts: 3 }),
+      ],
+      range,
+    );
+    assert.deepEqual(
+      threads[0].data.map((point) => point.total),
+      ['0', '0', '0', '0', '1', '2', '0'],
+    );
+  });
+
   it('plots daily growth, not a lifetime plateau, across the selected days', () => {
     const live = [
       {

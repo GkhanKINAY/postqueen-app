@@ -293,7 +293,6 @@ const SERIES_FIELD: Record<
   'Recent Comments': 'comments',
   Shares: 'shares',
   Retweets: 'shares',
-  Reposts: 'shares',
   'Recent Likes': 'reactions',
   'Recent Shares': 'shares',
 };
@@ -305,6 +304,9 @@ const SERIES_RAW: Record<string, string> = {
   Clicks: 'clicks',
   Interactions: 'interactions',
   Quotes: 'quotes',
+  // Threads stores its reposts as `shares` and as `raw.reposts`; on Instagram
+  // `shares` is the shares count, so a Reposts line reads only the raw key
+  Reposts: 'reposts',
   Bookmarks: 'bookmarks',
   Favorites: 'favorites',
   'Pin Clicks': 'pinClicks',

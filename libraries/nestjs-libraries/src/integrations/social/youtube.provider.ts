@@ -1238,6 +1238,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
 
       acc.push({
         label: 'Subscribers Lost',
+        lowerIsBetter: true,
         data: mappedData?.map((p: any) => ({
           total: p.subscribersLost,
           date: p.day,

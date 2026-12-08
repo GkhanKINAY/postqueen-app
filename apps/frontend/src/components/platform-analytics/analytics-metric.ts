@@ -13,6 +13,8 @@ export interface AnalyticsMetric {
   aggregation?: 'latest';
   // A start and an end value rather than one point a day: never charted
   notDaily?: boolean;
+  // A rise is bad news (subscribers lost)
+  lowerIsBetter?: boolean;
   breakdowns?: Array<{
     label: string;
     values: Array<{ label: string; total: number | string }>;
