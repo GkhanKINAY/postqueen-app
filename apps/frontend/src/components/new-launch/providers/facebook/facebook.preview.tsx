@@ -1,10 +1,7 @@
 import { useIntegration } from '@gitroom/frontend/components/launches/helpers/use.integration';
 import { useLaunchStore } from '@gitroom/frontend/components/new-launch/store';
 import { useMediaDirectory } from '@gitroom/react/helpers/use.media.directory';
-import {
-  previewText,
-  stripHtmlValidation,
-} from '@gitroom/helpers/utils/strip.html.validation';
+import { previewText } from '@gitroom/helpers/utils/strip.html.validation';
 import { escape } from 'lodash';
 import { sanitizePreviewHtml } from '@gitroom/helpers/utils/sanitize.post.content';
 import { textSlicer } from '@gitroom/helpers/utils/count.length';
@@ -95,11 +92,7 @@ export const FacebookPreview: FC<{
     | string
     | undefined;
   const isStory = postType === 'story';
-  const firstText = stripHtmlValidation(
-    'normal',
-    topValue?.[0]?.content || '',
-    true
-  );
+  const firstText = previewText(topValue?.[0]?.content || '');
   const background =
     !!preset &&
     !topValue?.[0]?.image?.length &&

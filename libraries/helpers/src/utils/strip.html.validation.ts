@@ -504,7 +504,9 @@ export const hasPlainContent = (html: string | undefined): boolean => {
  * before it adds markup of its own. Content with no paragraph and no line
  * break (plain text sent through the API or MCP) is read as one paragraph:
  * stripHtmlValidation alone hands such content back still encoded, and
- * escaped again it would show "&amp;" and its tags as text.
+ * escaped again it would show "&amp;" and its tags as text. The test is the
+ * one stripHtmlValidation makes before that return ("A <br> marks the value
+ * as HTML"), read on the content before it is parsed.
  */
 export const previewText = (content: string): string =>
   stripHtmlValidation(
