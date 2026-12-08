@@ -549,7 +549,10 @@ export class AuthService {
   }
 
   private async loadProviderToken(provider: string, handle: string) {
-    const token = await ioRedis.get(this.providerTokenKey(provider, handle));
+    // Only the shape `storeProviderToken` makes reaches Redis.
+    const token = /^[A-Za-z0-9]{64}$/.test(String(handle ?? ''))
+      ? await ioRedis.get(this.providerTokenKey(provider, handle))
+      : null;
     if (!token) {
       throw new Error('Invalid provider token');
     }
@@ -940,9 +943,9 @@ export class AuthService {
       };
     }
 
-    // No handle for an empty token, which the controller already answered
-    // with "Invalid user", nor for Google or Apple without an address: the
-    // register route takes neither, so the company form could only fail.
+    // No handle for an empty token, which answers "Invalid user" as it did
+    // before, nor for Google or Apple without an address: the register route
+    // takes neither, so the company form could only fail.
     if (!token || shouldCompleteOauthWithoutOrgForm(provider.toUpperCase())) {
       throw new Error('Invalid user');
     }

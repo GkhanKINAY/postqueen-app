@@ -54,6 +54,7 @@ after(() => {
 // REDIS_URL: these never reach a real one.
 let store: Map<string, string>;
 let ttls: Map<string, number>;
+let reads: string[];
 let originalRedis: Record<'get' | 'set' | 'del', any>;
 beforeEach(() => {
   delete process.env.NOT_SECURED;
@@ -62,8 +63,12 @@ beforeEach(() => {
   }
   store = new Map();
   ttls = new Map();
+  reads = [];
   originalRedis = { get: ioRedis.get, set: ioRedis.set, del: ioRedis.del };
-  ioRedis.get = async (key: string) => store.get(key) ?? null;
+  ioRedis.get = async (key: string) => {
+    reads.push(key);
+    return store.get(key) ?? null;
+  };
   ioRedis.set = async (key: string, value: string, ex?: string, ttl?: number) => {
     store.set(key, value);
     if (ex === 'EX') {
@@ -219,6 +224,8 @@ describe('the provider token behind the company form', () => {
     });
     assert.deepEqual(seen.getUser, []);
     assert.deepEqual(seen.created, []);
+    // Not the shape of a handle, so it is not even looked up.
+    assert.deepEqual(reads, []);
   });
 
   it('registers once with a handle the server issued', async () => {

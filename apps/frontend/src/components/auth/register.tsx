@@ -126,6 +126,9 @@ export function RegisterAfter({
           String(password ?? '') &&
           String(company ?? '').trim(),
       );
+  // After a provider round-trip only Organization is on the form, so an
+  // answer such as an expired or already used sign-in shows there.
+  const errorField = isAfterProvider ? 'company' : 'email';
   const onSubmit: SubmitHandler<Inputs> = async (data) => {
     setLoading(true);
     await fetchData('/auth/register', {
@@ -149,13 +152,13 @@ export function RegisterAfter({
             }
           });
         } else {
-          form.setError('email', {
+          form.setError(errorField, {
             message: await response.text(),
           });
         }
       })
       .catch((e) => {
-        form.setError('email', {
+        form.setError(errorField, {
           message:
             'General error: ' +
             e.toString() +
