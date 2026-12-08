@@ -7,12 +7,28 @@ import { PixelProviderManager } from '@gitroom/nestjs-libraries/track/pixel.prov
 import { PixelEvent } from '@gitroom/nestjs-libraries/track/pixel.provider.interface';
 
 // What a browser may report through /t. StartTrial and Purchase are sent only
-// by the Stripe webhooks, so a request cannot invent a sale.
-const BROWSER_EVENTS = [
-  TrackEnum.ViewContent,
-  TrackEnum.CompleteRegistration,
-  TrackEnum.InitiateCheckout,
-];
+// by the Stripe webhooks, so a request cannot invent a sale, and
+// CompleteRegistration only where the account is created (AuthService), so a
+// request cannot invent a sign-up.
+const BROWSER_EVENTS = [TrackEnum.ViewContent, TrackEnum.InitiateCheckout];
+
+// The most a browser may say a checkout is worth: above every plan's yearly
+// price, far below a value that would distort the ads platforms' reports.
+const MAX_BROWSER_VALUE = 100000;
+
+// The value a browser reported, when it is a plausible amount
+const browserValue = (value: unknown) => {
+  const amount = Number(value);
+  return Number.isFinite(amount) && amount >= 0 && amount <= MAX_BROWSER_VALUE
+    ? amount
+    : undefined;
+};
+
+// The currency a browser reported, when it is an ISO 4217 code
+const browserCurrency = (currency: unknown) =>
+  typeof currency === 'string' && /^[A-Za-z]{3}$/.test(currency)
+    ? currency
+    : undefined;
 
 @Injectable()
 export class TrackService {
@@ -63,8 +79,8 @@ export class TrackService {
     }
   }
 
-  // An event the browser reports, through /t: only the ones a browser sees,
-  // with a value and a currency only of the types the platforms take.
+  // An event the browser reports, through /t: only the ones a browser sees.
+  // A value or a currency out of bounds is dropped, the event still goes.
   trackBrowserEvent(event: PixelEvent) {
     const tt = Number(event?.event);
     if (!BROWSER_EVENTS.includes(tt)) {
@@ -73,11 +89,8 @@ export class TrackService {
     return this.track({
       ...event,
       event: tt,
-      value: Number.isFinite(Number(event.value))
-        ? Number(event.value)
-        : undefined,
-      currency:
-        typeof event.currency === 'string' ? event.currency : undefined,
+      value: browserValue(event.value),
+      currency: browserCurrency(event.currency),
     });
   }
 

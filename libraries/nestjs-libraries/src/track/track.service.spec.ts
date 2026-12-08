@@ -132,7 +132,13 @@ describe('the /t allow-list', () => {
     x();
     linkedin();
     const track = service();
-    for (const event of [TrackEnum.StartTrial, TrackEnum.Purchase]) {
+    // a sale comes from the Stripe webhooks and a sign-up from the account's
+    // creation, never from a browser
+    for (const event of [
+      TrackEnum.CompleteRegistration,
+      TrackEnum.StartTrial,
+      TrackEnum.Purchase,
+    ]) {
       // a browser sends the number, or the number as a string
       for (const tt of [event, String(event)]) {
         await track.trackBrowserEvent({
@@ -186,6 +192,35 @@ describe('the /t allow-list', () => {
     assert.equal(toX.body.conversions[0].price_currency, 'USD');
     // neither platform threw on the currency
     assert.ok(!warned.some((w) => /could not send/.test(w)));
+  });
+
+  it('drops a value or a currency out of bounds, and sends the event', async () => {
+    meta();
+    const checkout = (value: unknown, currency: unknown) =>
+      service().trackBrowserEvent({
+        eventId: 'e1',
+        event: TrackEnum.InitiateCheckout,
+        ip: '203.0.113.1',
+        userAgent: 'UA',
+        value: value as any,
+        currency: currency as any,
+        identifiers: {},
+      });
+    const customData = () => sent.pop()!.body.data[0].custom_data;
+
+    await checkout(49, 'eur');
+    assert.deepEqual(customData(), { value: 49, currency: 'EUR' });
+    await checkout(100000, 'USD');
+    assert.deepEqual(customData(), { value: 100000, currency: 'USD' });
+    for (const value of [-1, 100001, Infinity, NaN, 'abc', {}, [5, 6]]) {
+      await checkout(value, 'USD');
+      assert.equal(customData(), undefined, String(value));
+    }
+    for (const currency of ['US', 'USDT', 'u$d', '', 978, null]) {
+      await checkout(49, currency);
+      // the default currency instead
+      assert.deepEqual(customData(), { value: 49, currency: 'USD' }, String(currency));
+    }
   });
 
   it('sends nothing for an event the app does not know', async () => {

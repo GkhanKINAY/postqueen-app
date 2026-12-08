@@ -168,6 +168,11 @@ export class PublicController {
     return this._postsService.createPublicComment(postId, body, null);
   }
 
+  // Called by the app at most a few times per visit, and only while an ads
+  // pixel is on; capped per client address so a flood cannot reach the ads
+  // platforms through it.
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 60, ttl: 3600000 } })
   @Post('/t')
   async trackEvent(
     @Res() res: Response,

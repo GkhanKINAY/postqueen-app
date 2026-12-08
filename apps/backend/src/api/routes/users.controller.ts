@@ -46,6 +46,8 @@ import {
 } from '@gitroom/helpers/auth/account-security';
 import { HttpForbiddenException } from '@gitroom/nestjs-libraries/services/exception.filter';
 import { ClientIp } from '@gitroom/nestjs-libraries/user/client.ip';
+import { Throttle } from '@nestjs/throttler';
+import { ThrottlerRealIpGuard } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
 import { UserAgent } from '@gitroom/nestjs-libraries/user/user.agent';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import { TrackService } from '@gitroom/nestjs-libraries/track/track.service';
@@ -660,6 +662,10 @@ export class UsersController {
     response.status(200).send();
   }
 
+  // Called by the app at most a few times per visit, and only while an ads
+  // pixel is on; capped per client address, as /public/t is.
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 60, ttl: 3600000 } })
   @Post('/t')
   async trackEvent(
     @Res({ passthrough: true }) res: Response,
