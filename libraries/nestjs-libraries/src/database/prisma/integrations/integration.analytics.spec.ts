@@ -214,6 +214,56 @@ describe(
       );
     });
 
+    it('keeps an empty answer for five minutes, not the hour', async () => {
+      // A provider answers [] for a rate limit or an outage as well, or its
+      // metrics without a single point: kept briefly, so the numbers show
+      // soon after they are back, without a provider call on every view.
+      const analytics = providers.linkedin.analytics;
+      const set = ioRedis.set;
+      const env = process.env.NODE_ENV;
+      const kept: Array<[string, unknown, unknown]> = [];
+      ioRedis.set = async (key: string, value: string, mode: string, ttl: number) => {
+        kept.push([key, mode, ttl]);
+        return set.call(ioRedis, key, value, mode, ttl);
+      };
+      process.env.NODE_ENV = 'production';
+      try {
+        let org = 0;
+        for (const empty of [[], [{ label: 'Impressions', data: [] }]]) {
+          providers.linkedin.analytics = async (_: string, __: string, days: number) => {
+            reads.push(days);
+            return empty;
+          };
+          await service().checkAnalytics({ id: `org-f${++org}` }, 'li-1', '7');
+        }
+        providers.linkedin.analytics = analytics;
+        assert.deepEqual(
+          await service().checkAnalytics({ id: 'org-f3' }, 'li-1', '7'),
+          totalled
+        );
+        assert.deepEqual(reads, [7, 7, 7]);
+        assert.deepEqual(kept, [
+          ['integration:org-f1:li-1:7', 'EX', 300],
+          ['integration:org-f2:li-1:7', 'EX', 300],
+          ['integration:org-f3:li-1:7', 'EX', 3600],
+        ]);
+        // Within those five minutes a view reads the stored answer.
+        assert.deepEqual(
+          await service().checkAnalytics({ id: 'org-f1' }, 'li-1', '7'),
+          []
+        );
+        assert.deepEqual(reads, [7, 7, 7]);
+      } finally {
+        providers.linkedin.analytics = analytics;
+        ioRedis.set = set;
+        if (env === undefined) {
+          delete process.env.NODE_ENV;
+        } else {
+          process.env.NODE_ENV = env;
+        }
+      }
+    });
+
     it('never reads a previous period for a manual-only provider, even one that could', async () => {
       providers.x.analyticsPreviousPeriod = true;
       providers.x.analyticsIntervals = [7];

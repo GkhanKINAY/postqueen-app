@@ -44,19 +44,19 @@ import { timer } from '@gitroom/helpers/utils/timer';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import isSameOrAfter from 'dayjs/plugin/isSameOrAfter';
 import isSameOrBefore from 'dayjs/plugin/isSameOrBefore';
-import { random } from 'lodash';
 import { extend } from 'dayjs';
 import {
   timePattern,
   is12HourClock,
   useDateFormat,
 } from './helpers/date.format';
-import { useInterval } from '@mantine/hooks';
 import { StatisticsModal } from '@gitroom/frontend/components/launches/statistics';
 import { MissingReleaseModal } from '@gitroom/frontend/components/launches/missing-release.modal';
 import {
   canJustUpdateDate,
   dateChangeActionForDrop,
+  hourDropAt,
+  isPastSlot,
   monthDropAt,
 } from '@gitroom/frontend/components/launches/calendar.drop';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
@@ -1399,7 +1399,6 @@ export const CalendarColumn: FC<{
   const { formatShortWeekdayTime } = useDateFormat();
 
   const { getDate, randomHour, outOfMonth } = props;
-  const [num, setNum] = useState(0);
   const user = useUser();
   const {
     integrations,
@@ -1412,6 +1411,7 @@ export const CalendarColumn: FC<{
     signature,
     loading,
     openPostsForDay,
+    currentHour,
   } = useCalendar();
   const modal = useModals();
   const fetch = useFetch();
@@ -1468,49 +1468,43 @@ export const CalendarColumn: FC<{
       : false;
   const cellClampTwo = display === 'week' && list.length >= 2;
 
-  const isBeforeNow = useMemo(() => {
-    const originalUtc = getDate.startOf('hour');
-    return originalUtc
-      .startOf('hour')
-      .isBefore(newDayjs().startOf('hour').utc());
-  }, [getDate, num]);
-
-  const { start, stop } = useInterval(
-    useCallback(() => {
-      if (isBeforeNow) {
-        return;
-      }
-      setNum(num + 1);
-    }, [isBeforeNow]),
-    random(120000, 150000)
+  // `currentHour` is the calendar's one clock (calendar.context.tsx), so an
+  // hour that passes while the calendar stays open stops taking drops. Each
+  // cell used to run its own timer, which stopped after its first tick: the
+  // cell kept accepting drops, and `schedule` at a past hour publishes at once.
+  const isBeforeNow = useMemo(
+    () => isPastSlot(getDate, currentHour),
+    [getDate, currentHour]
   );
 
-  useEffect(() => {
-    start();
-    return () => {
-      stop();
-    };
-  }, []);
   const [{ canDrop, isTarget }, drop] = useDrop(
     () => ({
       accept: 'post',
       drop: async (item: any) => {
         if (isBeforeNow) return;
+        // Asked again at the moment of the drop: the shared clock checks once
+        // a minute, and a computer waking from sleep can be up to that behind.
+        if (isPastSlot(getDate, newDayjs())) {
+          toaster.show(t('date_passed', 'Date passed'), 'warning');
+          return;
+        }
 
         // Find the post to check its state (list-rail drops carry `item.state`
         // when the card is not in this week's `posts` array).
         const post = posts.find((p) => p.id === item.id);
 
         // Month cells arrive as endOf('day'); schedule at noon instead of
-        // 23:59, and never at a time today that has already passed.
-        const dropAt =
+        // 23:59, and never at a time today that has already passed. An hour
+        // cell keeps its time, except the current hour (see hourDropAt).
+        const landAt = () =>
           display === 'month'
             ? monthDropAt(
                 getDate,
                 newDayjs(),
                 post ? fromUtc(post.publishDate) : item.date
               )
-            : getDate;
+            : hourDropAt(getDate, newDayjs());
+        let dropAt = landAt();
         let action: 'schedule' | 'update' = dateChangeActionForDrop(
           post?.state || item.state
         );
@@ -1589,6 +1583,14 @@ export const CalendarColumn: FC<{
             return;
           }
           action = whatToDo;
+
+          // The choice can take a while: the hour may have passed meanwhile,
+          // and the time worked out before it may now be behind us.
+          if (isPastSlot(getDate, newDayjs())) {
+            toaster.show(t('date_passed', 'Date passed'), 'warning');
+            return;
+          }
+          dropAt = landAt();
         }
 
         if (!item.interval) {
@@ -3153,6 +3155,7 @@ const DayHourSection: FC<{ hour: number; day: dayjs.Dayjs }> = memo(
       sets,
       signature,
       loading,
+      currentHour,
     } = useCalendar();
     const modal = useModals();
     const fetch = useFetch();
@@ -3177,13 +3180,13 @@ const DayHourSection: FC<{ hour: number; day: dayjs.Dayjs }> = memo(
       );
     }, [posts, postDates, getDate]);
 
-    // One clock for both the past/future split and the now marker below.
+    // The past/future split reads the calendar's hour clock, as the week
+    // cells do; the minute tick moves the now marker below.
     const hourTick = useMinuteTick();
-    const isBeforeNow = useMemo(() => {
-      return getDate
-        .startOf('hour')
-        .isBefore(newDayjs().startOf('hour').utc());
-    }, [getDate, hourTick]);
+    const isBeforeNow = useMemo(
+      () => isPastSlot(getDate, currentHour),
+      [getDate, currentHour]
+    );
 
     const isNowHour = useMemo(() => {
       const now = newDayjs();
@@ -3195,8 +3198,15 @@ const DayHourSection: FC<{ hour: number; day: dayjs.Dayjs }> = memo(
         accept: 'post',
         drop: async (item: any) => {
           if (isBeforeNow) return;
+          // As in the week drop: the clock at the moment of the drop decides.
+          if (isPastSlot(getDate, newDayjs())) {
+            toaster.show(t('date_passed', 'Date passed'), 'warning');
+            return;
+          }
 
           const post = posts.find((p) => p.id === item.id);
+          // The hour's own time, except the current hour (see hourDropAt).
+          let dropAt = hourDropAt(getDate, newDayjs());
           let action: 'schedule' | 'update' = dateChangeActionForDrop(
             post?.state || item.state
           );
@@ -3222,7 +3232,7 @@ const DayHourSection: FC<{ hour: number; day: dayjs.Dayjs }> = memo(
                     </div>
                     <div className="flex w-full gap-[10px]">
                       {/* As in the week drop: no `update` to a time already past. */}
-                      {canJustUpdateDate(post.state, getDate, newDayjs()) && (
+                      {canJustUpdateDate(post.state, dropAt, newDayjs()) && (
                         <div className="flex-1 flex">
                           <Button
                             type="button"
@@ -3262,10 +3272,17 @@ const DayHourSection: FC<{ hour: number; day: dayjs.Dayjs }> = memo(
               return;
             }
             action = whatToDo;
+
+            // As in the week drop: asked again once the choice is made.
+            if (isPastSlot(getDate, newDayjs())) {
+              toaster.show(t('date_passed', 'Date passed'), 'warning');
+              return;
+            }
+            dropAt = hourDropAt(getDate, newDayjs());
           }
 
           if (!item.interval) {
-            changeDate(item.id, getDate);
+            changeDate(item.id, dropAt);
           }
 
           // Same optimistic move / no failure branch as the month-week cell
@@ -3275,7 +3292,7 @@ const DayHourSection: FC<{ hour: number; day: dayjs.Dayjs }> = memo(
             ({ status } = await fetch(`/posts/${item.id}/date`, {
               method: 'PUT',
               body: JSON.stringify({
-                date: getDate.utc().format('YYYY-MM-DDTHH:mm:ss'),
+                date: dropAt.utc().format('YYYY-MM-DDTHH:mm:ss'),
                 action,
                 // Same opt-in as the week drop: a published post only gets
                 // here after "Reschedule the post" in the modal above, and
@@ -3301,7 +3318,7 @@ const DayHourSection: FC<{ hour: number; day: dayjs.Dayjs }> = memo(
               toaster.show(
                 t('scheduled_for_when', 'Scheduled for {when}').replace(
                   '{when}',
-                  formatShortWeekdayTime(getDate)
+                  formatShortWeekdayTime(dropAt)
                 ),
                 'success'
               );

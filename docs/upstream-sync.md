@@ -634,8 +634,8 @@ Left for later:
   they need a PNG of the mark, which `scripts/email-icons.mjs` could draw.
   The empty-state art (`no-channels.svg`, `no-channels-colors.svg`) has a
   tilted YouTube icon among its decorations, which is a design question for
-  the owner. `MenuComponent` in `launches.component.tsx` still has its own
-  YouTube case, but nothing renders it.
+  the owner. (`MenuComponent` in `launches.component.tsx` had its own
+  YouTube case; nothing rendered it, and it was removed in December 2026.)
 - An X article with a soft break has not been tried against X's API.
 
 Taken after the sync:

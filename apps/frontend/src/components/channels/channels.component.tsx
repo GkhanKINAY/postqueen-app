@@ -409,10 +409,18 @@ const ChannelSettingsGroups: FC<{
     ) {
       return;
     }
-    await fetch('/integrations/disable', {
+    const res = await fetch('/integrations/disable', {
       method: 'POST',
       body: JSON.stringify({ id: integration.id }),
     });
+    // As in enableChannel below: no "Channel Disabled" for a channel the
+    // server did not disable.
+    if (!res.ok) {
+      if (res.status !== 402 && res.status !== 499) {
+        toast.show(t('something_went_wrong', 'Something went wrong'), 'warning');
+      }
+      return;
+    }
     toast.show(t('channel_disabled', 'Channel Disabled'), 'success');
     mutate();
   }, [fetch, integration.id, mutate, t, toast]);

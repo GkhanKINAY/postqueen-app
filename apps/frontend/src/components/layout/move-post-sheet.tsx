@@ -17,13 +17,14 @@ import { dateChangeActionForDrop } from '@gitroom/frontend/components/launches/c
 
 /**
  * Touch replacement for calendar HTML5 drag-reschedule. The caller still
- * owns the PUT — this only collects a local datetime.
+ * owns the PUT — this only collects a local datetime. `onConfirm` answering
+ * `false` keeps the sheet open, with the time that was picked.
  */
 export const MovePostSheet: FC<{
   open: boolean;
   onClose: () => void;
   current: dayjs.Dayjs | Date | string;
-  onConfirm: (next: dayjs.Dayjs) => void | Promise<void>;
+  onConfirm: (next: dayjs.Dayjs) => void | boolean | Promise<void | boolean>;
 }> = ({ open, onClose, current, onConfirm }) => {
   const t = useT();
   const initial = useMemo(
@@ -46,8 +47,9 @@ export const MovePostSheet: FC<{
           onClick={async () => {
             setSaving(true);
             try {
-              await onConfirm(newDayjs(value));
-              onClose();
+              if ((await onConfirm(newDayjs(value))) !== false) {
+                onClose();
+              }
             } finally {
               setSaving(false);
             }
@@ -61,6 +63,9 @@ export const MovePostSheet: FC<{
         {t('date', 'Date')}
         <input
           type="datetime-local"
+          // The picker offers no time already past; `confirm` below is what
+          // refuses one typed in.
+          min={newDayjs().format('YYYY-MM-DDTHH:mm')}
           value={value}
           onChange={(e) => setValue(e.target.value)}
           className="h-[44px] w-full rounded-[10px] bg-pqTableHeader px-[12px] text-[16px] text-pqText shadow-[inset_0_0_0_1px_var(--border)] outline-none focus:shadow-[inset_0_0_0_1px_var(--brand)]"
@@ -80,6 +85,9 @@ type MovablePost = {
  * Same PUT as HTML5 drop (`/posts/${id}/date`), including `action`. Without
  * it the server defaults to `update`, which re-arms a queued post for its new
  * time but refuses a time already past, where a drop schedules.
+ *
+ * And, like a drop on a past hour, no time already past: `schedule` there
+ * publishes at once. The sheet picks a minute, so a past minute is refused.
  */
 const useReschedule = (post: MovablePost) => {
   const t = useT();
@@ -90,6 +98,10 @@ const useReschedule = (post: MovablePost) => {
   const current = fromUtc(post.publishDate);
   const confirm = async (next: dayjs.Dayjs) => {
     const item = post;
+    if (next.isBefore(newDayjs().startOf('minute'))) {
+      toaster.show(t('date_passed', 'Date passed'), 'warning');
+      return false;
+    }
     changeDate(item.id, next);
     const { status } = await fetch(`/posts/${item.id}/date`, {
       method: 'PUT',

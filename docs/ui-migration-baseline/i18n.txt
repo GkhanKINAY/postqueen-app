@@ -461,7 +461,6 @@ channel_connected
 channel_connected_description
 channel_deleted
 channel_disabled
-channel_disabled_upgrade_plan
 channel_disconnected_click_to_reconnect
 channel_enabled
 channel_group
@@ -2240,6 +2239,7 @@ no_integrations_yet_description
 no_matching_integrations
 no_media_found
 no_media_library_integrations_description
+no_media_match_search
 no_missing_content
 no_more_posts_found
 no_notifications
@@ -2595,6 +2595,7 @@ scheduled_for_when
 scheduled_times
 search_channels
 search_chats
+search_media_by_name
 search_posts
 search_posts_failed
 search_posts_hint
@@ -2622,7 +2623,6 @@ select_local_integration
 select_matching_content
 select_media_to_import
 select_one_page_or_account
-select_or_upload_media
 select_role
 select_set
 select_the_page_or_account

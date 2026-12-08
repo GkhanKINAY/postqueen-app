@@ -1113,5 +1113,7 @@
   "integrations_admin_only": "Nur ein Admin dieses Arbeitsbereichs kann API-Schlüssel hinzufügen oder entfernen. Die verbundenen Dienste können Sie weiterhin im Editor und unter Medien nutzen.",
   "shortlink_admin_only": "Nur ein Admin dieses Arbeitsbereichs kann das ändern.",
   "team_removed_admin_rotate_key": "Mitglied entfernt. Admins können den API-Schlüssel des Arbeitsbereichs sehen. Erwägen Sie daher, ihn unter Einstellungen, API-Schlüssel zu erneuern.",
-  "invite_for_other_email": "Diese Einladung wurde an eine andere E-Mail-Adresse gesendet. Melden Sie sich mit dieser Adresse an, um dem Arbeitsbereich beizutreten."
+  "invite_for_other_email": "Diese Einladung wurde an eine andere E-Mail-Adresse gesendet. Melden Sie sich mit dieser Adresse an, um dem Arbeitsbereich beizutreten.",
+  "search_media_by_name": "Nach Dateiname suchen",
+  "no_media_match_search": "Keine Medien entsprechen Ihrer Suche"
 }

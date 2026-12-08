@@ -1113,5 +1113,7 @@
   "integrations_admin_only": "Solo un amministratore di questo spazio di lavoro può aggiungere o rimuovere le chiavi API. Puoi comunque usare i servizi collegati nell'editor e in Media.",
   "shortlink_admin_only": "Solo un amministratore di questo spazio di lavoro può modificare questa impostazione.",
   "team_removed_admin_rotate_key": "Membro rimosso. Gli amministratori possono vedere la chiave API dello spazio di lavoro, quindi valuta di rigenerarla in Impostazioni, Chiavi API.",
-  "invite_for_other_email": "Questo invito è stato inviato a un altro indirizzo email. Accedi con quell'indirizzo per unirti allo spazio di lavoro."
+  "invite_for_other_email": "Questo invito è stato inviato a un altro indirizzo email. Accedi con quell'indirizzo per unirti allo spazio di lavoro.",
+  "search_media_by_name": "Cerca per nome file",
+  "no_media_match_search": "Nessun file multimediale corrisponde alla tua ricerca"
 }

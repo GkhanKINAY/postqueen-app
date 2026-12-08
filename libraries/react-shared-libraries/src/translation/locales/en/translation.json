@@ -1590,5 +1590,7 @@
   "integrations_admin_only": "Only an admin of this workspace can add or remove API keys. You can still use the connected services in the composer and Media.",
   "shortlink_admin_only": "Only an admin of this workspace can change this.",
   "team_removed_admin_rotate_key": "Member removed. Admins can see the workspace API key, so consider rotating it under Settings, API Keys.",
-  "invite_for_other_email": "This invitation was sent to another email address. Sign in with that address to join the workspace."
+  "invite_for_other_email": "This invitation was sent to another email address. Sign in with that address to join the workspace.",
+  "search_media_by_name": "Search by file name",
+  "no_media_match_search": "No media matches your search"
 }
