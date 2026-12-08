@@ -5,6 +5,7 @@ import { useCallback, useEffect } from 'react';
 import { getCookie, setCookie } from 'react-use-cookie';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
+import { useTrackingAllowed } from '@gitroom/frontend/components/layout/untracked.pages';
 
 // X's script installs itself on window; nothing in the app declares it.
 declare global {
@@ -69,20 +70,24 @@ const saveXClickIdFromUrl = (frontEndUrl: string) => {
 };
 
 // The automatic features read the page (button texts, every input for an
-// email / phone / name, the GTM dataLayer, time on page), the app's pages
-// hold private data, so only the conversions the app sends itself go to X.
-// The switches aren't documented by X, they are read from uwt.js and only
-// work with the string 'false' and the pixel id.
+// email / phone / name, the GTM dataLayer, time on page), and the app's pages
+// hold private data, so they are off. The switches aren't documented by X,
+// they are read from uwt.js and only work with the string 'false' and the
+// pixel id. hide_page_location blanks the page's address and the referrer
+// in everything the pixel sends, what it sends on its own once configured
+// and the conversions the app fires. It does not load at all on a page whose
+// address carries a secret (untracked.pages.ts).
 export const XPixelComponent = () => {
   const { xPixel, frontEndUrl } = useVariables();
+  const trackingAllowed = useTrackingAllowed();
 
   useEffect(() => {
-    if (xPixel) {
+    if (xPixel && trackingAllowed) {
       saveXClickIdFromUrl(frontEndUrl);
     }
-  }, [xPixel, frontEndUrl]);
+  }, [xPixel, frontEndUrl, trackingAllowed]);
 
-  if (!xPixel) {
+  if (!xPixel || !trackingAllowed) {
     return null;
   }
 
@@ -97,7 +102,7 @@ twq('set','autoConfig','false',${pixel});
 twq('set','autoAdvancedMatching','false',${pixel});
 twq('set','dataLayerTracking','false',${pixel});
 twq('set','autoDwellTracking','false',${pixel});
-twq('config',${pixel});
+twq('config',${pixel},{hide_page_location:true});
 `}
     </Script>
   );

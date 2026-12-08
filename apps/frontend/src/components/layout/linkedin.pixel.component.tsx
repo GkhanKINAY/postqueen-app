@@ -5,6 +5,7 @@ import { useCallback, useEffect } from 'react';
 import { getCookie, setCookie } from 'react-use-cookie';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
+import { useTrackingAllowed } from '@gitroom/frontend/components/layout/untracked.pages';
 
 // LinkedIn's script installs itself on window; nothing in the app declares it.
 declare global {
@@ -65,17 +66,20 @@ const saveLinkedInClickIdFromUrl = (frontEndUrl: string) => {
 };
 
 // Unlike X's, LinkedIn's script has no switches for its automatic features:
-// it reports the page views and the text and link of the clicked elements.
+// it reports the page views, with the page's address, and the text and link
+// of the clicked elements. So it does not load at all on a page whose
+// address carries a secret (untracked.pages.ts).
 export const LinkedInPixelComponent = () => {
   const { linkedinPixel, frontEndUrl } = useVariables();
+  const trackingAllowed = useTrackingAllowed();
 
   useEffect(() => {
-    if (linkedinPixel) {
+    if (linkedinPixel && trackingAllowed) {
       saveLinkedInClickIdFromUrl(frontEndUrl);
     }
-  }, [linkedinPixel, frontEndUrl]);
+  }, [linkedinPixel, frontEndUrl, trackingAllowed]);
 
-  if (!linkedinPixel) {
+  if (!linkedinPixel || !trackingAllowed) {
     return null;
   }
 

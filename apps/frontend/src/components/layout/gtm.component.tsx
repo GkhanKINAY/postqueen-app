@@ -4,6 +4,7 @@ import Script from 'next/script';
 import { FC, useEffect } from 'react';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
+import { useTrackingAllowed } from '@gitroom/frontend/components/layout/untracked.pages';
 
 export const TrialTracker: FC = () => {
   const user = useUser();
@@ -37,7 +38,9 @@ export const TrialTracker: FC = () => {
 export const GoogleTagManagerComponent: FC<{ gtmId?: string }> = ({
   gtmId,
 }) => {
-  if (!gtmId) {
+  // not on a page whose address carries a secret (untracked.pages.ts)
+  const trackingAllowed = useTrackingAllowed();
+  if (!gtmId || !trackingAllowed) {
     return null;
   }
   return (

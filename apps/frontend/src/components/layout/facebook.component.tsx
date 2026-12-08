@@ -2,14 +2,16 @@
 
 import Script from 'next/script';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
+import { useTrackingAllowed } from '@gitroom/frontend/components/layout/untracked.pages';
 
 export const FacebookComponent = () => {
   // From context, not process.env: this is a client component, so NEXT_PUBLIC_*
   // is inlined when the image is built and is undefined in every published
   // build. The pixel therefore never loaded for anyone, including us.
   const { facebookPixel } = useVariables();
+  const trackingAllowed = useTrackingAllowed();
 
-  if (!facebookPixel) {
+  if (!facebookPixel || !trackingAllowed) {
     return null;
   }
   return (
@@ -23,6 +25,7 @@ t.src=v;t.onerror=function(){var c=b.createElement(e);c.async=!0;c.src='https://
 s=b.getElementsByTagName(e)[0];
 s.parentNode.insertBefore(t,s)}(window, document,'script',
 '/f.js');
+fbq('set', 'autoConfig', false, '${facebookPixel}');
 fbq('init', '${facebookPixel}');
 `}
     </Script>
