@@ -11,7 +11,13 @@ export interface Values {
   id: string;
   content: string;
   delay: number;
-  media: { id: string; path: string; thumbnail?: string }[];
+  media: {
+    id: string;
+    path: string;
+    thumbnail?: string;
+    /** Made by one of our generators: ticks the "Made with AI" label. */
+    aiGenerated?: boolean | null;
+  }[];
 }
 
 export interface Internal {

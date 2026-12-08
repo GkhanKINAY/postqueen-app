@@ -46,6 +46,11 @@ This is also how to pick up files the user uploaded on the Media page of PostQue
             originalName: z.string().nullable(),
             path: z.string(),
             createdAt: z.string(),
+            aiGenerated: z
+              .boolean()
+              .describe(
+                'Made by a PostQueen generator (AI image or video). A post it is attached to gets the channel\'s "Made with AI" label unless you set that setting yourself.'
+              ),
           })
         ),
       }),
@@ -69,6 +74,7 @@ This is also how to pick up files the user uploaded on the Media page of PostQue
             originalName: p.originalName,
             path: p.path,
             createdAt: p.createdAt.toISOString(),
+            aiGenerated: !!p.aiGenerated,
           })),
         };
       },

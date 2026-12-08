@@ -327,6 +327,8 @@ export interface Integrations {
   refreshNeeded?: boolean;
   inBetweenSteps: boolean;
   editor: 'none' | 'normal' | 'markdown' | 'html';
+  /** The settings key of the platform's "Made with AI" label, if it has one. */
+  aiLabelSetting?: string | null;
   stripLinks?: boolean;
   /** `!!provider.comment` — the same signal the post workflow acts on. */
   canComment?: boolean;

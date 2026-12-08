@@ -28,10 +28,18 @@ export type VideoJobStatus = {
   /** From the live media row, so a card drawn again keeps the poster it has. */
   thumbnail?: string | null;
   alt?: string | null;
+  /** Made by one of our generators, which a finished video always is. */
+  aiGenerated?: boolean | null;
   error?: string;
 };
 
-export type VideoJobMedia = { id: string; path: string; thumbnail?: string };
+export type VideoJobMedia = {
+  id: string;
+  path: string;
+  thumbnail?: string;
+  /** Attaching it ticks the platform's "Made with AI" label. */
+  aiGenerated?: boolean;
+};
 
 /**
  * Starts a video job on `/media/generate-video/start`, the async path the
@@ -229,8 +237,11 @@ export const useVideoJobResult = (
       thumbnail: done.thumbnail || undefined,
       alt: done.alt || undefined,
     };
+    const made = done.aiGenerated ? { aiGenerated: true } : {};
     savePoster(row).then((thumbnail) => {
-      const result = thumbnail ? { id: row.id, path: row.path, thumbnail } : { id: row.id, path: row.path };
+      const result = thumbnail
+        ? { id: row.id, path: row.path, thumbnail, ...made }
+        : { id: row.id, path: row.path, ...made };
       setReady({ jobId, media: result });
       callbacksRef.current?.onReady?.(result);
     });

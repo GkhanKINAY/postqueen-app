@@ -51,7 +51,7 @@ const THREADS_CONTAINER_ERRORS: Record<string, string> = {
 };
 
 @Rules(
-  'If the content of the post (text, pictures or video) was made with AI, ask the user if they want to mark it as AI, and set made_with_ai to true only when they say yes.'
+  'If the content of the post (text, pictures or video) was made with AI, ask the user if they want to mark it as AI, and set made_with_ai to true only when they say yes. When made_with_ai is left out, PostQueen sets it to true for media its own generators made (aiGenerated in mediaListTool); send false only when the user wants that post unlabeled.'
 )
 export class ThreadsProvider extends SocialAbstract implements SocialProvider {
   identifier = 'threads';
@@ -72,6 +72,7 @@ export class ThreadsProvider extends SocialAbstract implements SocialProvider {
   refreshCron = true;
 
   editor = 'normal' as const;
+  aiLabelSetting = 'made_with_ai';
   dto = ThreadsDto;
   maxLength() {
     return 500;

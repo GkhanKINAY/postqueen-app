@@ -40,6 +40,7 @@ before(async () => {
 let writes: {
   integration: string;
   value: any[];
+  settings?: any;
   date: string;
   batchId?: string;
 }[];
@@ -87,6 +88,7 @@ const service = () =>
         writes.push({
           integration: post.integration.id,
           value: post.value,
+          settings: post.settings,
           date,
           batchId,
         });
@@ -504,6 +506,83 @@ describe(
       ]);
       stripHtmlValidation('normal', post.value[0].content, true);
       assert.ok(Date.now() - started < 5_000, `took ${Date.now() - started} ms`);
+    });
+  }
+);
+
+// Media our generators made carries the platform's "Made with AI" label on a
+// post made outside the app. The provider names the label's settings key; the
+// composer ticks it in the app, where the person can untick it.
+describe(
+  'the "Made with AI" label for media our generators made',
+  {
+    skip: !canLoadService,
+  },
+  () => {
+    const labelled = (aiMedia: string[]) => {
+      const instance = service();
+      instance._integrationManager = {
+        getSocialIntegration: (type: string) =>
+          type === 'threads' ? { aiLabelSetting: 'made_with_ai' } : {},
+      };
+      instance._mediaService.findAiGeneratedMediaIds = async (
+        org: string,
+        ids: string[]
+      ) => ids.filter((id) => aiMedia.includes(id)).map((id) => ({ id }));
+      return instance;
+    };
+    const withMedia = (settings: Record<string, unknown>, id = 'media-ai') =>
+      request({
+        posts: [
+          {
+            ...channel('first', [
+              { content: '<p>first</p>', image: [{ id, path: '' }] },
+            ]),
+            settings: { __type: 'threads', ...settings },
+          },
+        ],
+      });
+
+    it('ticks the label of an API or MCP post with generated media', async () => {
+      await labelled(['media-ai']).createPost('org-1', withMedia({}), 'API');
+      assert.equal(writes[0].settings.made_with_ai, true);
+      writes = [];
+      await labelled(['media-ai']).createPost('org-1', withMedia({}), 'MCP');
+      assert.equal(writes[0].settings.made_with_ai, true);
+    });
+
+    it('keeps the label a caller set, either way', async () => {
+      await labelled(['media-ai']).createPost(
+        'org-1',
+        withMedia({ made_with_ai: false }),
+        'API'
+      );
+      assert.equal(writes[0].settings.made_with_ai, false);
+    });
+
+    it('leaves media that was uploaded, a platform with no label and the app alone', async () => {
+      await labelled(['media-ai']).createPost(
+        'org-1',
+        withMedia({}, 'media-uploaded'),
+        'API'
+      );
+      assert.equal(writes[0].settings.made_with_ai, undefined);
+      writes = [];
+      await labelled(['media-ai']).createPost(
+        'org-1',
+        request({
+          posts: [
+            channel('first', [
+              { content: '<p>first</p>', image: [{ id: 'media-ai', path: '' }] },
+            ]),
+          ],
+        }),
+        'API'
+      );
+      assert.equal(writes[0].settings.made_with_ai, undefined);
+      writes = [];
+      await labelled(['media-ai']).createPost('org-1', withMedia({}), 'WEB');
+      assert.equal(writes[0].settings.made_with_ai, undefined);
     });
   }
 );

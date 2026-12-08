@@ -214,6 +214,29 @@ describe('The AI post generator and credits', { skip: !canLoadService }, () => {
     assert.deepEqual(calls, [['refund', 'org-1', 'generator:abc:pictures']]);
   });
 
+  it('saves its pictures as made with AI', async () => {
+    const saved: unknown[][] = [];
+    const generator = new AgentGraphService(
+      {},
+      {
+        async saveGeneratedFile(...args: unknown[]) {
+          saved.push(args);
+          return { id: 'media-1', path: args[2], aiGenerated: true };
+        },
+      },
+      credits
+    );
+    const { content } = await generator.uploadPictures({
+      orgId: 'org-1',
+      creditKey: 'generator:abc',
+      content: [{ content: 'One', image: 'https://cdn.example/one.png' }],
+    });
+    assert.deepEqual(saved, [
+      ['org-1', 'one.png', 'https://cdn.example/one.png'],
+    ]);
+    assert.equal(content[0].image.aiGenerated, true);
+  });
+
   it('finishes without pictures when the balance cannot pay for them all', async () => {
     // The text is written and paid for; a balance spent elsewhere meanwhile
     // costs the run its pictures, not the run.

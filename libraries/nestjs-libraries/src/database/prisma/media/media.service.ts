@@ -120,6 +120,12 @@ export class MediaService {
     return this._mediaRepository.findOwnedMediaByPaths(org, paths);
   }
 
+  findAiGeneratedMediaIds(org: string, ids: string[]) {
+    return ids.length
+      ? this._mediaRepository.findAiGeneratedMediaIds(org, ids)
+      : Promise.resolve([]);
+  }
+
   getMediaById(id: string) {
     return this._mediaRepository.getMediaById(id);
   }
@@ -194,7 +200,7 @@ export class MediaService {
       const file = await this.storage.uploadSimple(
         'data:image/png;base64,' + image
       );
-      return await this.saveFile(org.id, file.split('/').pop(), file);
+      return await this.saveGeneratedFile(org.id, file.split('/').pop()!, file);
     } catch (err) {
       // Made and paid for, but it never reached the library: the charge
       // goes back.
@@ -272,6 +278,29 @@ export class MediaService {
       originalName,
       fileSize,
       thumbnail
+    );
+  }
+
+  /**
+   * A file one of our generators made (an AI image, an AI video, the
+   * generator's pictures), saved like any other and marked as made with AI,
+   * so a post it goes on can carry the platform's "Made with AI" label.
+   */
+  saveGeneratedFile(
+    org: string,
+    fileName: string,
+    filePath: string,
+    fileSize?: number,
+    thumbnail?: string
+  ) {
+    return this._mediaRepository.saveFile(
+      org,
+      fileName,
+      filePath,
+      undefined,
+      fileSize,
+      thumbnail,
+      true
     );
   }
 
@@ -736,11 +765,10 @@ export class MediaService {
             const rendered = spooledFile(result.outputPath, 'video/mp4', 'video.mp4');
             const uploaded = await this.storage.uploadFile(rendered);
             const thumbnail = await this.uploadPoster(result.posterPath);
-            return this.saveFile(
+            return this.saveGeneratedFile(
               org.id,
               uploaded.originalname,
               uploaded.path,
-              undefined,
               rendered.size,
               thumbnail
             );
@@ -807,6 +835,8 @@ export class MediaService {
     /** From the live row: a poster made by an earlier reader stays. */
     thumbnail?: string | null;
     alt?: string | null;
+    /** Whether one of our generators made it (always, for a video job). */
+    aiGenerated?: boolean | null;
     error?: string;
   }> {
     // the job id carries the organization, so one org can't poll another's job

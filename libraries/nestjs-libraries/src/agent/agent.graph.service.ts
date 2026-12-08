@@ -417,7 +417,7 @@ export class AgentGraphService {
           // Already in storage (see `generatePictures`); only the library
           // row is missing.
           const name = p.image.split('/').pop()!;
-          const uploadWithId = await this._mediaService.saveFile(
+          const uploadWithId = await this._mediaService.saveGeneratedFile(
             state.orgId,
             name,
             p.image

@@ -60,6 +60,7 @@ export class TiktokBusinessProvider
   override maxConcurrentJob = 10000;
   dto = TikTokDto;
   editor = 'normal' as const;
+  aiLabelSetting = 'video_made_with_ai';
   maxLength() {
     // Business API caption limit for videos (photos allow 4,000)
     return 2200;

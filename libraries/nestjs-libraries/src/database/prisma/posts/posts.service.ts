@@ -1690,6 +1690,37 @@ export class PostsService {
     }
   }
 
+  /**
+   * A post made over MCP, the public API or the CLI with media our generators
+   * made carries the platform's own "Made with AI" label (the provider names
+   * its settings key), the way the composer ticks it. A caller that set the
+   * label, either way, keeps what it set.
+   */
+  private async labelAiMedia(
+    orgId: string,
+    aiLabelSetting: string | undefined,
+    post: CreatePostDto['posts'][number]
+  ) {
+    const settings = post.settings as unknown as Record<string, unknown>;
+    if (!aiLabelSetting || !settings || settings[aiLabelSetting] != null) {
+      return;
+    }
+    const mediaIds = [
+      ...new Set(
+        (post.value || [])
+          .flatMap((p) => p.image || [])
+          .map((image: any) => image?.id)
+          .filter((id): id is string => typeof id === 'string' && !!id)
+      ),
+    ];
+    if (
+      (await this._mediaService.findAiGeneratedMediaIds(orgId, mediaIds))
+        .length
+    ) {
+      settings[aiLabelSetting] = true;
+    }
+  }
+
   async createPost(
     orgId: string,
     body: CreatePostDto,
@@ -1848,6 +1879,10 @@ export class PostsService {
         const finished = this.withThreadFinisher(post);
         post.value = finished.value;
         post.settings = finished.settings;
+        // The app's composer ticks the label itself, where the person sees it.
+        if (creationMethod !== 'WEB') {
+          await this.labelAiMedia(orgId, provider?.aiLabelSetting, post);
+        }
       }
 
       const messages = (post.value || []).map((p) => p.content);

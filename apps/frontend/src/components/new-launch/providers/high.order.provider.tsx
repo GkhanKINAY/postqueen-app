@@ -18,6 +18,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { GeneralPreviewComponent } from '@gitroom/frontend/components/launches/general.preview.component';
 import { postHasPreview } from '@gitroom/frontend/components/new-launch/preview-media-aspect';
 import { IntegrationContext } from '@gitroom/frontend/components/launches/helpers/use.integration';
+import { useExistingData } from '@gitroom/frontend/components/launches/helpers/use.existing.data';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import useSWR from 'swr';
@@ -264,6 +265,43 @@ export const withProvider = function <T extends object>(params: {
         setSettingsOpen(true);
       }
     }, [form.formState.errors]);
+
+    // Media our generators made (an AI image, an AI video, the generator's
+    // pictures) ticks this platform's own "Made with AI" label when it is
+    // attached; the provider names the label's settings key. Never over the
+    // person's choice: a box they clicked stays as they left it, and a post
+    // opened for editing keeps what it was saved with for the media it
+    // already had. Only media attached since then ticks it.
+    const aiLabelSetting = selectedIntegration.integration.aiLabelSetting;
+    const existingData = useExistingData();
+    const aiMediaIds = useMemo(
+      () =>
+        value
+          .flatMap((item) => item.media || [])
+          .filter((media) => media.aiGenerated)
+          .map((media) => media.id)
+          .join(','),
+      [value]
+    );
+    const aiMediaSeen = useRef<Set<string> | null>(null);
+    useEffect(() => {
+      const ids = aiMediaIds ? aiMediaIds.split(',') : [];
+      if (!aiMediaSeen.current) {
+        aiMediaSeen.current = new Set(existingData.integration ? ids : []);
+      }
+      const seen = aiMediaSeen.current;
+      const fresh = ids.filter((id) => !seen.has(id));
+      fresh.forEach((id) => seen.add(id));
+      if (
+        !aiLabelSetting ||
+        !fresh.length ||
+        form.getFieldState(aiLabelSetting).isTouched ||
+        form.getValues(aiLabelSetting) === true
+      ) {
+        return;
+      }
+      form.setValue(aiLabelSetting, true, { shouldDirty: true });
+    }, [aiMediaIds, aiLabelSetting, existingData.integration, form]);
 
     const revealChannel = () => {
       setCurrent(props.id);

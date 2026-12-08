@@ -453,6 +453,13 @@ export interface SocialProvider
   isChromeExtension?: boolean;
   extensionCookies?: { name: string; domain: string }[];
   editor: 'none' | 'normal' | 'markdown' | 'html';
+  /**
+   * The settings key of this platform's own "Made with AI" label (a boolean
+   * in the post's settings). Media made by our generators ticks it: the
+   * composer when such media is attached, and a post made over MCP or the
+   * public API whose caller left the key out. Unset: the platform has none.
+   */
+  aiLabelSetting?: string;
   inlineImages?: (settings?: any) => boolean;
   customFields?: () => Promise<
     {

@@ -162,6 +162,7 @@ export class XProvider extends SocialAbstract implements SocialProvider {
   // The provider receives the rich HTML so articles keep their formatting;
   // regular tweets are stripped to plain text inside the provider.
   editor = 'html' as const;
+  aiLabelSetting = 'made_with_ai';
   dto = XDto;
 
   /**

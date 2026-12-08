@@ -232,7 +232,14 @@ const BulkCheck: FC<{ picked: boolean; compact?: boolean }> = ({
 );
 
 export const MediaBox: FC<{
-  setMedia: (params: { id: string; path: string; thumbnail?: string }[]) => void;
+  setMedia: (
+    params: {
+      id: string;
+      path: string;
+      thumbnail?: string;
+      aiGenerated?: boolean;
+    }[]
+  ) => void;
   /** Already on the post — shown selected; cannot be re-added. */
   attachedMedia?: Array<{ id: string; path: string }>;
   standalone?: boolean;
@@ -263,7 +270,7 @@ export const MediaBox: FC<{
   const mediaDirectory = useMediaDirectory();
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<
-    { id: string; path: string; thumbnail?: string }[]
+    { id: string; path: string; thumbnail?: string; aiGenerated?: boolean }[]
   >([]);
   const [uploads, setUploads] = useState<UploadTile[]>([]);
   // /media only: a selection for deleting several files at once. The picker's
@@ -500,7 +507,13 @@ export const MediaBox: FC<{
       }
       setSelected([
         ...selected,
-        { id: media.id, path: media.path },
+        {
+          id: media.id,
+          path: media.path,
+          // Made by one of our generators: the composer ticks the
+          // platform's "Made with AI" label when it is attached.
+          ...(media.aiGenerated ? { aiGenerated: true } : {}),
+        },
       ]);
     },
     [selected, standalone, toaster, t, attachedIds]

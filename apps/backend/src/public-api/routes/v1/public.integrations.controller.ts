@@ -138,6 +138,7 @@ export class PublicIntegrationsController {
         originalName: p.originalName,
         path: p.path,
         createdAt: p.createdAt,
+        aiGenerated: !!p.aiGenerated,
       })),
     };
   }

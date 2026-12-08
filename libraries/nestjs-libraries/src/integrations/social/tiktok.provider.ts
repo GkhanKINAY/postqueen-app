@@ -81,6 +81,7 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
   dailyPostingAccountCap = 300;
   dto = TikTokDto;
   editor = 'normal' as const;
+  aiLabelSetting = 'video_made_with_ai';
   maxLength() {
     return 2000;
   }
