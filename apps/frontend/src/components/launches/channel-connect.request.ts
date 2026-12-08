@@ -45,6 +45,8 @@ export function channelConnectEndpoints(opts: {
   return logged ? [auth] : [];
 }
 
+// 429: the public route is capped per IP for connect links, which have no
+// session; a signed-in save goes on to its own route instead.
 export function shouldTryNextConnectEndpoint(status: number) {
-  return status === 401 || status === 403 || status === 404;
+  return status === 401 || status === 403 || status === 404 || status === 429;
 }

@@ -439,6 +439,24 @@ describe('IntegrationService.saveProviderPage and the plan', { skip: !canLoadSer
     assert.deepEqual(writes, ['page:p1', 'extra:p2']);
   });
 
+  it("counts a page this login's own row holds as new, since the row moves on to the first page", async () => {
+    // a channel put back to pick its page again still holds it
+    const { save, writes } = workspace([waiting('login-row', 'p2'), channel('a')], 2);
+
+    assert.ok(overTheLimit(await save('login-row', ['p1', 'p2'])));
+    assert.deepEqual(writes, []);
+  });
+
+  it("gives no slot back for the login's row while it is disconnected", async () => {
+    const { save, writes } = workspace(
+      [{ ...waiting(), refreshNeeded: true }, channel('a')],
+      1
+    );
+
+    assert.ok(overTheLimit(await save('login-row', ['p1'])));
+    assert.deepEqual(writes, []);
+  });
+
   it('counts the same page picked twice once', async () => {
     const { save, writes } = workspace([waiting(), channel('a')], 3);
 
@@ -496,6 +514,9 @@ describe('IntegrationService.saveProviderPage and the plan', { skip: !canLoadSer
 
   it('takes no turn when billing is off', async () => {
     const { service } = workspace([]);
+    const keys = ['STRIPE_PUBLISHABLE_KEY', 'STRIPE_SECRET_KEY'];
+    const before = keys.map((key) => process.env[key]);
+    keys.forEach((key) => delete process.env[key]);
     let asked = 0;
     ioRedis.set = async () => {
       asked++;
@@ -505,8 +526,21 @@ describe('IntegrationService.saveProviderPage and the plan', { skip: !canLoadSer
       assert.equal(await service.withChannelSlots('org', async () => 'saved'), 'saved');
     } finally {
       Object.assign(ioRedis, redis);
+      keys.forEach((key, i) =>
+        before[i] === undefined ? undefined : (process.env[key] = before[i])
+      );
     }
     assert.equal(asked, 0);
+  });
+
+  it('keeps a finished save when its turn cannot be given back', async () => {
+    const { service } = workspace([]);
+    await withTurns(async () => {
+      ioRedis.del = async () => {
+        throw new Error('Redis went away');
+      };
+      assert.equal(await service.withChannelSlots('org', async () => 'saved'), 'saved');
+    });
   });
 
   it('gives its turn back when the save fails', async () => {

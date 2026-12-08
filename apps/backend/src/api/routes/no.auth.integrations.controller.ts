@@ -355,7 +355,9 @@ export class NoAuthIntegrationsController {
     // checked when the auth URL or connect link was made, up to an hour ago,
     // or never for an enterprise one. A channel the workspace has already (a
     // reconnect, or one the migration above moved to this id) takes no new
-    // slot. ?refresh= is only the caller's word, so it exempts nothing. The
+    // slot, a disconnected one included: a workspace past its limit (a
+    // downgrade keeps its channels) must still be able to repair the channels
+    // it has. ?refresh= is only the caller's word, so it exempts nothing. The
     // count and the save take one turn, so two connects finished together
     // cannot both take the last slot.
     const createUpdate = await this._integrationService.withChannelSlots(

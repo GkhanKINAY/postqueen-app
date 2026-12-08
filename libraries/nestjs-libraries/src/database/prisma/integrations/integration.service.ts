@@ -77,8 +77,10 @@ export const CHANNEL_LIMIT_REACHED =
 const MAX_PAGES_PER_SAVE = 100;
 
 // One save at a time adds channels to a workspace (withChannelSlots): how
-// long a save may hold its turn, and how long the next one waits for it.
-const CHANNEL_SLOTS_HOLD_SECONDS = 120;
+// long a save may hold its turn (a save gives it back itself; this is for one
+// that crashed, and must outlast 100 pages with their pictures), and how long
+// the next one waits for it.
+const CHANNEL_SLOTS_HOLD_SECONDS = 600;
 const CHANNEL_SLOTS_WAIT_MS = 30 * 1000;
 const CHANNEL_SLOTS_POLL_MS = 200;
 
@@ -1265,9 +1267,17 @@ export class IntegrationService implements OnModuleInit {
     try {
       return await save();
     } finally {
-      // Its own turn only: past the expiry another save may hold it.
-      if ((await ioRedis.get(key)) === holder) {
-        await ioRedis.del(key);
+      // Its own turn only: past the expiry another save may hold it. A
+      // failure here must not fail a save that is done; the key expires.
+      try {
+        if ((await ioRedis.get(key)) === holder) {
+          await ioRedis.del(key);
+        }
+      } catch (err) {
+        console.log(
+          'Could not give back the turn to add channels:',
+          (err as Error)?.message || String(err)
+        );
       }
     }
   }
