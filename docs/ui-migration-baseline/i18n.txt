@@ -2358,6 +2358,7 @@ plan_meta_current
 plan_meta_founding_trial
 plan_meta_free
 plan_meta_renews
+plan_meta_set_by_team
 plan_meta_trial
 plan_meta_trial_until
 plan_n_channels

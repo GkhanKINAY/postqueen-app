@@ -943,6 +943,7 @@
   "delete_account_confirm_subscription": "Ihr Konto, Ihre Organisationen, Kanäle und Beiträge werden gelöscht und Ihr Abonnement wird sofort gekündigt. Dies kann nicht rückgängig gemacht werden.",
   "delete_account_confirm_members": "Ihr Konto, Ihre Organisationen, Kanäle und Beiträge werden gelöscht und die anderen Teammitglieder werden aus Ihrer Organisation entfernt. Dies kann nicht rückgängig gemacht werden.",
   "plan_meta_renews": "PostQueen {{tier}} · verlängert sich am {{date}}",
+  "plan_meta_set_by_team": "PostQueen {{tier}} · von unserem Team eingerichtet. Zum Ändern oder Kündigen schreiben Sie an {{email}}",
   "plan_meta_trial_until": "PostQueen {{tier}} · kostenloser Testzeitraum bis {{date}}",
   "trial_banner_active_until": "Ihr kostenloser Testzeitraum läuft bis {{date}}. Danach wird Ihre erste Zahlung von ${{price}} abgebucht.",
   "billing_pending_payment_cta": "Karte aktualisieren und bezahlen",
