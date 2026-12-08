@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import * as nodeModule from 'node:module';
+import { createHmac } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { after, before, beforeEach, describe, it } from 'node:test';
 
@@ -95,5 +96,155 @@ describe('/public/stream', { skip: !canLoad }, () => {
       [400, 'Blocked URL'],
     ]);
     assert.deepEqual(fetched, []);
+  });
+});
+
+// /public/automations/:platform, Meta's comment automation webhook
+describe('the comment automations webhook', { skip: !canLoad }, () => {
+  const SWITCHES = [
+    'AUTOMATIONS_VERIFY_TOKEN',
+    'AUTOMATIONS_WEBHOOKS_ONLY',
+    'FACEBOOK_APP_SECRET',
+  ];
+  const saved = Object.fromEntries(
+    SWITCHES.map((key) => [key, process.env[key]])
+  );
+  let read: string[];
+  beforeEach(() => {
+    read = [];
+    for (const key of SWITCHES) {
+      delete process.env[key];
+    }
+  });
+  after(() => {
+    for (const key of SWITCHES) {
+      if (saved[key] === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = saved[key];
+      }
+    }
+  });
+
+  const controller = async () => {
+    const { AutomationService } = await import(
+      '../../../../../libraries/nestjs-libraries/src/database/prisma/automations/automation.service.ts'
+    );
+    const { FacebookProvider } = await import(
+      '../../../../../libraries/nestjs-libraries/src/integrations/social/facebook.provider.ts'
+    );
+    const facebook = new FacebookProvider();
+    const automations = new AutomationService(
+      {
+        getIntegrationsByInternalId: async (_: string[], id: string) => {
+          read.push(id);
+          return [];
+        },
+      } as any,
+      {
+        getSocialIntegration: (name: string) =>
+          name === 'facebook' ? facebook : undefined,
+        getAllowedSocialsIntegrations: () => ['facebook'],
+        isHiddenProvider: () => false,
+      } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any
+    );
+    return new PublicController({}, {}, {}, {}, {}, {}, {}, automations);
+  };
+
+  const answer = () => {
+    const sent: { status?: number; body?: unknown } = {};
+    const res: any = {
+      status: (code: number) => {
+        sent.status = code;
+        return res;
+      },
+      type: () => res,
+      send: (body?: unknown) => {
+        sent.body = body;
+        return res;
+      },
+      json: (body: unknown) => {
+        sent.body = body;
+        return res;
+      },
+    };
+    return { res, sent };
+  };
+
+  const body = JSON.stringify({
+    object: 'page',
+    entry: [
+      {
+        id: '111',
+        changes: [
+          {
+            field: 'feed',
+            value: {
+              item: 'comment',
+              verb: 'add',
+              post_id: '111_222',
+              comment_id: '222_333',
+              from: { id: '444' },
+              message: 'LINK',
+            },
+          },
+        ],
+      },
+    ],
+  });
+  const signed = (secret: string) => ({
+    method: 'POST',
+    query: {},
+    headers: {
+      'x-hub-signature-256':
+        'sha256=' + createHmac('sha256', secret).update(body).digest('hex'),
+    },
+    rawBody: Buffer.from(body),
+  });
+  const handshake = {
+    method: 'GET',
+    query: {
+      'hub.mode': 'subscribe',
+      'hub.verify_token': 'verify',
+      'hub.challenge': '1158',
+    },
+    headers: {},
+  };
+
+  it('refuses the handshake and every delivery while switched off', async () => {
+    process.env.FACEBOOK_APP_SECRET = 'secret';
+    const routes = await controller();
+    let { res, sent } = answer();
+    await routes.verifyAutomationWebhook('facebook', handshake, res);
+    assert.equal(sent.status, 403);
+    ({ res, sent } = answer());
+    await routes.automationWebhook('facebook', signed('secret'), res);
+    assert.equal(sent.status, 404);
+    assert.deepEqual(read, []);
+  });
+
+  it('answers the handshake, refuses a bad signature and reads a signed delivery when on', async () => {
+    process.env.AUTOMATIONS_VERIFY_TOKEN = 'verify';
+    process.env.FACEBOOK_APP_SECRET = 'secret';
+    const routes = await controller();
+    let { res, sent } = answer();
+    await routes.verifyAutomationWebhook('facebook', handshake, res);
+    assert.deepEqual(sent, { status: 200, body: '1158' });
+    ({ res, sent } = answer());
+    await routes.automationWebhook('facebook', signed('another'), res);
+    assert.equal(sent.status, 403);
+    assert.deepEqual(read, []);
+    ({ res, sent } = answer());
+    await routes.automationWebhook('facebook', signed('secret'), res);
+    assert.deepEqual(sent, { status: 200, body: { received: true } });
+    assert.deepEqual(read, ['111']);
+    ({ res, sent } = answer());
+    await routes.automationWebhook('youtube', signed('secret'), res);
+    assert.equal(sent.status, 404);
   });
 });

@@ -306,7 +306,8 @@ export const AutomationModal: FC<{
   type: AutomationTypeInterface;
   automation?: AutomationInterface;
   draft?: AutomationDraft;
-  reload: () => void;
+  // the list again; awaited, so `onSaved` can pick an id the list has
+  reload: () => unknown;
   // the comment automation was saved, with its id
   onSaved?: (id: string) => void;
 }> = ({ type, automation, draft, reload, onSaved }) => {
@@ -514,7 +515,7 @@ export const AutomationModal: FC<{
               ),
         'success',
       );
-      reload();
+      await reload();
       if (id) {
         onSaved?.(id);
       }

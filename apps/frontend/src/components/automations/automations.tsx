@@ -2,7 +2,7 @@
 
 import { FC, useCallback, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { Slider } from '@gitroom/react/form/slider';
 import SafeImage from '@gitroom/react/helpers/safe.image';
@@ -298,7 +298,7 @@ const AutomationsList: FC<{
   type: AutomationTypeInterface;
   automations: AutomationInterface[];
   channels: any[];
-  reload: () => void;
+  reload: () => unknown;
 }> = ({ type, automations, channels, reload }) => {
   const t = useT();
   const modals = useModals();
@@ -498,8 +498,10 @@ export const Automations = () => {
   const { billingEnabled } = useVariables();
   const { mobile, touch } = useViewport();
   const rowRef = useRef<HTMLDivElement>(null);
-  const [current, setCurrent] = useState('');
-  const [detailOpen, setDetailOpen] = useState(false);
+  // Channels links here with its platform (`?platform=`), which opens it
+  const searchParams = useSearchParams();
+  const [current, setCurrent] = useState(searchParams.get('platform') || '');
+  const [detailOpen, setDetailOpen] = useState(!!searchParams.get('platform'));
   const closeDetail = useCallback(() => setDetailOpen(false), []);
 
   const {
@@ -534,9 +536,7 @@ export const Automations = () => {
   const platform =
     platforms.find((p) => p.identifier === current) || platforms[0];
 
-  const reload = useCallback(() => {
-    mutate();
-  }, [mutate]);
+  const reload = useCallback(() => mutate(), [mutate]);
 
   if (typesLoading || channelsLoading || automationsLoading) {
     return <PageContentSkeleton />;

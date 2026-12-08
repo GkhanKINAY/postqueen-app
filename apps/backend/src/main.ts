@@ -4,7 +4,7 @@ import compression from 'compression';
 
 import { loadSwagger } from '@gitroom/helpers/swagger/load.swagger';
 import { PublicApiModule } from '@gitroom/backend/public-api/public.api.module';
-import { json, raw } from 'express';
+import { json } from 'express';
 import { Runtime } from '@temporalio/worker';
 Runtime.install({ shutdownSignals: [] });
 
@@ -24,6 +24,7 @@ import { ConfigurationChecker } from '@gitroom/helpers/configuration/configurati
 import { startMcp } from '@gitroom/nestjs-libraries/chat/start.mcp';
 import { areCookiesSecured } from '@gitroom/helpers/utils/cookies.secured';
 import { copilotJsonOnly } from '@gitroom/backend/services/auth/copilot.json.middleware';
+import { automationsRawBody } from '@gitroom/backend/services/auth/automations.raw.body.middleware';
 
 async function start() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -88,18 +89,7 @@ async function start() {
     json({ limit: '50mb' })(req, res, next);
   });
 
-  // Meta delivers many comments in one comment automation webhook: the bytes
-  // are kept as they came, the signature is checked over them and only then
-  // they are parsed. Keep parsers wrapped like the one above: a json or
-  // urlencoded parser registered directly makes Nest skip its global one.
-  app.use('/public/automations', (req: any, res: any, next: any) => {
-    raw({ type: '*/*', limit: '5mb' })(req, res, (err?: any) => {
-      if (!err && Buffer.isBuffer(req.body)) {
-        req.rawBody = req.body;
-      }
-      next(err);
-    });
-  });
+  app.use('/public/automations', automationsRawBody);
 
   app.use(cookieParser());
   app.use(

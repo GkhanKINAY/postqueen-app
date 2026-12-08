@@ -22,7 +22,7 @@ export const ChannelCommentAutomations: FC<{
 }> = ({ integration, reconnect }) => {
   const t = useT();
   const { data: types } = useAutomationTypes();
-  const { data: automations, isLoading } = useAutomations();
+  const { data: automations, isLoading, error } = useAutomations();
 
   const type = (types || []).find(
     (p) => p.identifier === integration.identifier,
@@ -41,10 +41,13 @@ export const ChannelCommentAutomations: FC<{
         automation.channels.includes(integration.id)),
   ).length;
 
-  // connected before comment automations, or a permission was declined
-  const missing = type.actions.some(
-    (action) => !(integration.automations || []).includes(action.type),
-  );
+  // connected before comment automations, or a permission was declined; a
+  // disabled channel sends nothing anyway
+  const missing =
+    !integration.disabled &&
+    type.actions.some(
+      (action) => !(integration.automations || []).includes(action.type),
+    );
 
   return (
     <div
@@ -70,7 +73,7 @@ export const ChannelCommentAutomations: FC<{
           <span className="min-w-0 flex-1 truncate text-[13.5px] font-[600] text-pqText">
             {t('comment_automations', 'Comment automations')}
           </span>
-          {isLoading ? (
+          {error ? null : isLoading ? (
             <Skeleton className="h-[20px] w-[52px] shrink-0 rounded-full" />
           ) : (
             <span
@@ -109,7 +112,9 @@ export const ChannelCommentAutomations: FC<{
             </button>
           )}
           <Link
-            href="/automations"
+            href={`/automations?platform=${encodeURIComponent(
+              integration.identifier,
+            )}`}
             className={clsx(
               'grid h-[30px] place-items-center rounded-pqSm px-[12px] text-[12.5px] font-[600]',
               missing

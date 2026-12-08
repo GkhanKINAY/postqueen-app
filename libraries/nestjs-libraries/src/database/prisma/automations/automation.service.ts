@@ -724,9 +724,12 @@ export class AutomationService {
         // an event the database refuses would fail every delivery again,
         // only a failure of the infrastructure is worth one more delivery
         if (this.isPermanentFailure(err)) {
+          // the error's name and code only: a database error repeats the
+          // values it was given, a commenter's name and text
           console.error(
             '[automations] dropped an event the database refused:',
-            (err as Error)?.message
+            (err as any)?.name,
+            (err as any)?.code || ''
           );
           continue;
         }
@@ -1227,7 +1230,8 @@ export class AutomationService {
         if (attempt === 2) {
           console.error(
             `[automations] could not store what run ${runId} sent:`,
-            (err as Error)?.message
+            (err as any)?.name,
+            (err as any)?.code || ''
           );
           return;
         }

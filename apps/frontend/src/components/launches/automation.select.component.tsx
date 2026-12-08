@@ -6,6 +6,7 @@ import { useWatch } from 'react-hook-form';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { Select } from '@gitroom/react/form/select';
 import { FormSection } from '@gitroom/react/form/form.section';
+import { Skeleton } from '@gitroom/react/ui/skeleton';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import { useSettings } from '@gitroom/frontend/components/launches/helpers/use.values';
 import { useIntegration } from '@gitroom/frontend/components/launches/helpers/use.integration';
@@ -38,7 +39,12 @@ export const AutomationSelect: FC = () => {
   const existingData = useExistingData();
   const { data: channels, isLoading: channelsLoading } = useIntegrationList();
   const { data: types } = useAutomationTypes();
-  const { data: automations, mutate } = useAutomations();
+  const {
+    data: automations,
+    mutate,
+    isLoading: automationsLoading,
+    error: automationsError,
+  } = useAutomations();
   const automationId: string =
     useWatch({ control: form.control, name: 'automationId' }) || '';
   const [showRuns, setShowRuns] = useState(false);
@@ -127,12 +133,43 @@ export const AutomationSelect: FC = () => {
     return null;
   }
 
+  // The post's automation stays in the form whatever is drawn below: a
+  // list that is loading or failed must never read as "no automation".
+  const field = <input type="hidden" {...form.register('automationId')} />;
+
+  if (automationsLoading) {
+    return (
+      <FormSection>
+        {field}
+        <Skeleton className="h-[40px] w-full rounded-[10px]" />
+      </FormSection>
+    );
+  }
+
+  if (automationsError) {
+    return (
+      <FormSection>
+        {field}
+        <div className="text-[12.5px] leading-[1.45] text-pqMuted">
+          {t(
+            'comment_automations_not_loaded',
+            'Comment automations could not be loaded. Please try again.',
+          )}
+        </div>
+      </FormSection>
+    );
+  }
+
   return (
     <FormSection>
+      {field}
       <Select
         label={t('comment_automation', 'Comment automation')}
+        name="automationId"
+        disableForm={true}
         hideErrors={true}
-        {...form.register('automationId')}
+        value={automationId}
+        onChange={(event) => pick(event.target.value)}
       >
         <option value="">
           {t('comment_automation_none', 'No comment automation')}

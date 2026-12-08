@@ -123,9 +123,12 @@ export class PublicController {
         .json(await this._automationService.processWebhook(platform, payload));
     } catch (err) {
       // the platform delivers the events again
+      // the error's name and code only: a database error repeats the
+      // values it was given, a commenter's name and text
       console.error(
         `[automations] could not queue a webhook of ${platform}:`,
-        (err as Error)?.message
+        (err as any)?.name,
+        (err as any)?.code || ''
       );
       return res.status(500).send();
     }
