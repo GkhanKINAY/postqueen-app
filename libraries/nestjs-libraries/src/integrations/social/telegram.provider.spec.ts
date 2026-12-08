@@ -396,3 +396,14 @@ describe('Telegram connecting', () => {
     assert.doesNotMatch(screen, /makeId/);
   });
 });
+
+describe('Telegram connect log', () => {
+  it("logs the chat's id and kind, never the whole getChat answer", () => {
+    // which can carry a private chat's invite link
+    assert.doesNotMatch(provider, /console\.\w+\(\s*(JSON\.stringify\()?chat\)?\s*\)/);
+    assert.match(
+      provider,
+      /console\.log\(JSON\.stringify\(\{ id: chat\?\.id, type: chat\?\.type \}\)\);/
+    );
+  });
+});
