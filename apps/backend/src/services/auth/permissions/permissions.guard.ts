@@ -32,11 +32,11 @@ export class PoliciesGuard implements CanActivate {
     //     evaluating a policy here would throw rather than deny.
     //   - `/integrations/provider/:id/connect` finishes a connect whose row
     //     ALREADY exists as `inBetweenSteps`, and the CHANNEL count includes it
-    //     (permissions.service.ts:84-94). Enforcing the limit here would 402 the
+    //     (PermissionsService.check). Enforcing the limit here would 402 the
     //     page-selection step for anyone connecting their last allowed channel.
-    // The real quota gap this leaves is at integration-creation time; see
-    // the launch plan — it needs enforcement inside the create path, excluding
-    // the row being created, not a guard change.
+    // Both count channels where they are saved instead: the callback checks
+    // the plan before it saves a channel the workspace does not have yet, and
+    // the page save counts every page past the first (saveProviderPage).
     if (
       request.path === '/auth' ||
       request.path.startsWith('/auth/') ||

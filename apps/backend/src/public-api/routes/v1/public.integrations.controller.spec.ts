@@ -54,7 +54,7 @@ describe('the trial lock reads one derived flag', () => {
     for (const source of [middleware, connect, clipping, integrations]) {
       assert.match(
         source,
-        /import \{ effectiveIsTrailing \} from '@gitroom\/nestjs-libraries\/database\/prisma\/subscriptions\/pricing';/
+        /import \{[^}]*\beffectiveIsTrailing\b[^}]*\} from '@gitroom\/nestjs-libraries\/database\/prisma\/subscriptions\/pricing';/
       );
     }
     assert.doesNotMatch(middleware, /const effectiveIsTrailing =/);
@@ -151,16 +151,17 @@ describe('a deleted channel', () => {
     );
     assert.match(
       integrations,
-      /async saveProviderPage\(org: string, id: string, data: any\) \{\s*const getIntegration =\s*await this\._integrationRepository\.getIntegrationByIdNotDeleted\(org, id\);/
+      /async saveProviderPage\(\s*org: string,\s*id: string,\s*data: any,[\s\S]*?\n  \) \{\s*const getIntegration =\s*await this\._integrationRepository\.getIntegrationByIdNotDeleted\(org, id\);/
     );
     assert.match(
       clipping,
       /!\(await this\._integrationService\.getIntegrationByIdNotDeleted\(\s*org\.id,\s*integration\s*\)\)/
     );
-    // A removed channel named in ?refresh= is counted like a new one.
+    // A removed channel named in ?refresh= is counted like a new one, by its
+    // internal id or (the public API) by its row id.
     assert.match(
       permissions,
-      /if \(refreshChannelId\) \{\s*const existingIntegration =\s*await this\._integrationService\.getIntegrationByInternalId\(/
+      /if \(refreshChannelId\) \{\s*const existingIntegration =\s*\(await this\._integrationService\.getIntegrationByInternalId\([^)]*\)\) \|\|\s*\(await this\._integrationService\.getIntegrationByIdNotDeleted\(/
     );
     // ...whose lookup skips a removed channel too.
     assert.match(

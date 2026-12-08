@@ -275,3 +275,41 @@ describe('the auth URL of a connect', { skip: !canLoad }, () => {
     assert.equal(writes['refresh:state-1'], 'account-1');
   });
 });
+
+describe('a page save of a signed-in workspace', { skip: !canLoad }, () => {
+  it("hands the save a count of the channels the plan has left, and the plan's channel count as /enable reads it", async () => {
+    const calls: any[][] = [];
+    const counted: string[] = [];
+    const controller = new IntegrationsController(
+      {},
+      {
+        saveProviderPage: async (...args: any[]) => {
+          calls.push(args);
+          return { success: true };
+        },
+      },
+      {},
+      {},
+      {
+        channelsLeft: async (org: string) => {
+          counted.push(org);
+          return 0;
+        },
+      }
+    );
+
+    const body = { pages: [{ page: 'p1' }, { page: 'p2' }] };
+    await controller.saveProviderPage(
+      { id: 'org-1', subscription: { totalChannels: 7 } },
+      'row-1',
+      body
+    );
+    await controller.saveProviderPage({ id: 'org-1' }, 'row-1', body);
+
+    assert.deepEqual(calls[0].slice(0, 3), ['org-1', 'row-1', body]);
+    assert.equal(await calls[0][3](), 0);
+    assert.deepEqual(counted, ['org-1']);
+    // a workspace with no subscription has the free plan's
+    assert.deepEqual([calls[0][4], calls[1][4]], [7, 0]);
+  });
+});

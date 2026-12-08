@@ -1,10 +1,11 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import * as nodeModule from 'node:module';
-import { after, before, describe, it } from 'node:test';
+import { after, before, describe, it, mock } from 'node:test';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setTimeout as wait } from 'node:timers/promises';
 
 // As in integration.pages.spec.ts: tsx follows tsconfig's mapping of
 // `file-type` and `mime` to their declarations, so the code the controller
@@ -28,10 +29,12 @@ if (canLoad) {
 }
 
 let NoAuthIntegrationsController: any;
+let IntegrationService: any;
 let NotEnoughScopes: any;
 let ioRedis: any;
 let redisGet: any;
 let redisDel: any;
+let redisSet: any;
 before(async () => {
   process.env.DATABASE_URL ||= 'postgresql://spec:spec@127.0.0.1:1/spec';
   if (!canLoad) {
@@ -46,15 +49,25 @@ before(async () => {
   ({ NotEnoughScopes } = await import(
     '../../../../../libraries/nestjs-libraries/src/integrations/social.abstract.ts'
   ));
+  ({ IntegrationService } = await import(
+    '../../../../../libraries/nestjs-libraries/src/database/prisma/integrations/integration.service.ts'
+  ));
   redisGet = ioRedis.get;
   redisDel = ioRedis.del;
+  redisSet = ioRedis.set;
 });
 after(() => {
   if (ioRedis) {
     ioRedis.get = redisGet;
     ioRedis.del = redisDel;
+    ioRedis.set = redisSet;
   }
 });
+
+// A workspace whose plan has room: the turn to add a channel is taken at once
+// and the plan says yes
+const turnAtOnce = (_org: string, save: () => Promise<unknown>) => save();
+const planWithRoom = { check: async () => ({ can: () => true }) };
 
 // The arguments of createOrUpdateIntegration after the connect: the person
 // (platformUserId, 17th) and the login the channel belongs to from now on
@@ -83,6 +96,8 @@ const attempt = async (
       checkPreviousConnections: async () => false,
       migrateIntegration: async () => undefined,
       migrateIntegrationOnConnect: async () => undefined,
+      withChannelSlots: turnAtOnce,
+      getIntegrationByInternalId: async () => null,
       createOrUpdateIntegration: async (...args: any[]) => {
         writes.push(args);
         return { id: 'channel-1' };
@@ -93,7 +108,8 @@ const attempt = async (
     },
     { startRefreshWorkflow: async () => false },
     { getOrgById: async () => ({ id: 'org-1', isTrailing: false }) },
-    {}
+    {},
+    planWithRoom
   );
 
   const result = await controller
@@ -291,6 +307,8 @@ describe('a connect link', { skip: !canLoad }, () => {
         checkPreviousConnections: async () => false,
         migrateIntegration: async () => undefined,
         migrateIntegrationOnConnect: async () => undefined,
+        withChannelSlots: turnAtOnce,
+        getIntegrationByInternalId: async () => null,
         createOrUpdateIntegration: async () => ({ id: 'channel-1' }),
         spendConnectLink: async () => undefined,
         getConnectLinkOrganization: async () => 'org-1',
@@ -426,6 +444,7 @@ const connectAs = async (
         lookups.push(id);
         return existing;
       },
+      withChannelSlots: turnAtOnce,
       createOrUpdateIntegration: async (...args: any[]) => {
         writes.push(args);
         return { id: 'channel-1' };
@@ -434,7 +453,8 @@ const connectAs = async (
     },
     { startRefreshWorkflow: async () => false },
     { getOrgById: async () => ({ id: 'org-1', isTrailing: false }) },
-    {}
+    {},
+    planWithRoom
   );
   const result = await controller
     .connectSocialMedia(integration, {
@@ -548,7 +568,329 @@ describe("another provider's channel", { skip: !canLoad }, () => {
       taken
     );
     assert.equal(writes.length, 1);
-    assert.deepEqual(lookups, []);
+    // the channel limit's lookup only: the id is a channel here already
+    assert.deepEqual(lookups, ['1234567890']);
+  });
+});
+
+// The callback of a workspace that has the channels `channels` (internal
+// ids, the `disconnected` ones among them waiting for a reconnect) and whose
+// plan takes `slots`. The plan answers as PermissionsService.check does, from
+// what is saved by the time it is asked, a disconnected channel left out; a
+// save takes a moment, as a database write does.
+const limited = (
+  channels: string[],
+  slots: number,
+  provider: Record<string, unknown>,
+  redis: Record<string, string>,
+  turn: (
+    org: string,
+    save: () => Promise<unknown>,
+    busy?: string
+  ) => Promise<unknown> = turnAtOnce,
+  disconnected: string[] = []
+) => {
+  const saved = new Set(channels);
+  const writes: any[][] = [];
+  const asked: unknown[] = [];
+  ioRedis.get = async (key: string) => redis[key] ?? null;
+  ioRedis.del = async () => 1;
+  const controller = new NoAuthIntegrationsController(
+    {
+      getAllowedSocialsIntegrations: () => ['network'],
+      getSocialIntegration: () => provider,
+    },
+    {
+      assertConnectAllowed: () => undefined,
+      checkPreviousConnections: async () => false,
+      // moves the channel to the id the new provider answers with
+      migrateIntegration: async (
+        _org: string,
+        from: string,
+        _provider: string,
+        auth: { id: string }
+      ) => {
+        if (saved.delete(from)) {
+          saved.add(auth.id);
+        }
+      },
+      migrateIntegrationOnConnect: async () => undefined,
+      withChannelSlots: turn,
+      getIntegrationByInternalId: async (_org: string, id: string) =>
+        saved.has(id) ? { internalId: id, providerIdentifier: 'network' } : null,
+      createOrUpdateIntegration: async (...args: any[]) => {
+        await wait(30);
+        saved.add(String(args[6]));
+        writes.push(args);
+        return { id: `row-${args[6]}` };
+      },
+      spendConnectLink: async () => undefined,
+    },
+    { startRefreshWorkflow: async () => false },
+    {
+      getOrgById: async () => ({
+        id: 'org-1',
+        isTrailing: false,
+        createdAt: new Date(),
+      }),
+    },
+    {},
+    {
+      check: async (...args: unknown[]) => {
+        asked.push(args);
+        return {
+          can: () =>
+            [...saved].filter((id) => !disconnected.includes(id)).length < slots,
+        };
+      },
+    }
+  );
+  const connect = (code = 'code') =>
+    controller
+      .connectSocialMedia('network', { state: 'state-1', code, timezone: '0' })
+      .catch((err: unknown) => ({ failed: err }));
+  return { connect, writes, asked, saved };
+};
+
+const overTheLimit = (result: any) =>
+  result.failed instanceof NotEnoughScopes &&
+  /reached the channel limit of its plan/.test(result.failed.message);
+
+describe('the channel limit when the callback saves a channel', { skip: !canLoad }, () => {
+  const oauth = { isBetweenSteps: false, authenticate: login('account-1') };
+
+  it('refuses a new channel once the plan has no slot left, before saving it, an enterprise connect too', async () => {
+    for (const state of [
+      live,
+      // what POST /enterprise/url stores with the state
+      {
+        ...live,
+        'webhookUrl:state-1': 'https://reseller.example/hook',
+        'redirect:state-1': 'https://reseller.example/done',
+      },
+    ]) {
+      const { connect, writes } = limited(['a', 'b'], 2, oauth, state);
+      assert.ok(overTheLimit(await connect()));
+      assert.equal(writes.length, 0);
+    }
+  });
+
+  it('saves a new channel while the plan has room', async () => {
+    const { connect, writes } = limited(['a'], 2, oauth, live);
+    await connect();
+    assert.equal(writes.length, 1);
+  });
+
+  it('lets a reconnect of a channel the workspace has through at the limit, without asking the plan', async () => {
+    const { connect, writes, asked } = limited(['account-1', 'b'], 2, oauth, {
+      ...live,
+      'refresh:state-1': 'account-1',
+    });
+    await connect();
+    assert.equal(writes.length, 1);
+    assert.equal(asked.length, 0);
+  });
+
+  it('lets a reconnect of a disconnected channel through at the limit, taking no slot', async () => {
+    // one slot, held by "b": the disconnected channel holds none
+    const { connect, writes, asked, saved } = limited(
+      ['account-1', 'b'],
+      1,
+      oauth,
+      { ...live, 'refresh:state-1': 'account-1' },
+      turnAtOnce,
+      ['account-1']
+    );
+    const result: any = await connect();
+    assert.equal(result.failed, undefined);
+    assert.equal(writes.length, 1);
+    assert.equal(asked.length, 0);
+    assert.deepEqual([...saved], ['account-1', 'b']);
+  });
+
+  it('saves a reconnect without waiting for the turn a page save holds', { timeout: 5000 }, async () => {
+    let turns = 0;
+    const { connect, writes } = limited(
+      ['account-1'],
+      1,
+      oauth,
+      { ...live, 'refresh:state-1': 'account-1' },
+      () => {
+        turns++;
+        // held by a page save that does not finish
+        return new Promise(() => undefined);
+      }
+    );
+    const result: any = await connect();
+    assert.equal(result.failed, undefined);
+    assert.equal(writes.length, 1);
+    assert.equal(turns, 0);
+  });
+
+  it('asks a new channel that waited 30 seconds for the turn to start again from Add Channel', async () => {
+    const keys = ['STRIPE_PUBLISHABLE_KEY', 'STRIPE_SECRET_KEY'];
+    const before = keys.map((key) => process.env[key]);
+    process.env.STRIPE_PUBLISHABLE_KEY = 'pk_spec';
+    process.env.STRIPE_SECRET_KEY = 'sk_spec';
+    const { connect, writes } = limited(
+      ['a'],
+      2,
+      oauth,
+      live,
+      IntegrationService.prototype.withChannelSlots
+    );
+    // another save holds the turn throughout
+    ioRedis.set = async () => null;
+    mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    try {
+      let settled: any;
+      connect().then((result) => (settled = result));
+      let waited = 0;
+      while (!settled && waited < 60 * 1000) {
+        await new Promise((resolve) => setImmediate(resolve));
+        if (!settled) {
+          mock.timers.tick(200);
+          waited += 200;
+        }
+      }
+      assert.ok(waited >= 30 * 1000 && waited <= 30 * 1000 + 400, `${waited}`);
+      assert.equal(settled.failed?.getStatus?.(), 409);
+      assert.match(settled.failed.message, /start again from Add Channel/);
+      assert.equal(writes.length, 0);
+    } finally {
+      mock.timers.reset();
+      ioRedis.set = redisSet;
+      keys.forEach((key, i) =>
+        before[i] === undefined
+          ? delete process.env[key]
+          : (process.env[key] = before[i])
+      );
+    }
+  });
+
+  it('counts a connect whose ?refresh= names an account the workspace does not have', async () => {
+    const { connect, writes } = limited(['a', 'b'], 2, oauth, {
+      ...live,
+      'refresh:state-1': 'account-1',
+    });
+    assert.ok(overTheLimit(await connect()));
+    assert.equal(writes.length, 0);
+  });
+
+  it('lets a channel a migration moved to its new id through at the limit', async () => {
+    const { connect, writes } = limited(['old-1'], 1, oauth, {
+      ...live,
+      'refresh:state-1': 'old-1',
+    });
+    await connect();
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0][6], 'account-1');
+  });
+
+  it('lets only one of two connects finished together take the last slot', async () => {
+    const keys = ['STRIPE_PUBLISHABLE_KEY', 'STRIPE_SECRET_KEY'];
+    const before = keys.map((key) => process.env[key]);
+    process.env.STRIPE_PUBLISHABLE_KEY = 'pk_spec';
+    process.env.STRIPE_SECRET_KEY = 'sk_spec';
+    try {
+      // A credential provider keeps its state until a channel is saved, so
+      // one state can carry two accounts typed in two tabs.
+      const { connect, writes } = limited(
+        ['a'],
+        2,
+        {
+          customFields: async () => [],
+          isBetweenSteps: false,
+          authenticate: async ({ code }: { code: string }) =>
+            login(Buffer.from(code, 'base64').toString())(),
+        },
+        live,
+        IntegrationService.prototype.withChannelSlots
+      );
+      // Redis as the turn uses it: SET NX answers null while the key is held
+      const held = new Map<string, string>();
+      const states = ioRedis.get;
+      ioRedis.set = async (key: string, value: string, ...args: unknown[]) => {
+        if (args.includes('NX') && held.has(key)) {
+          return null;
+        }
+        held.set(key, value);
+        return 'OK';
+      };
+      ioRedis.get = async (key: string) => held.get(key) ?? states(key);
+      ioRedis.del = async (key: string) => (held.delete(key) ? 1 : 0);
+
+      const results = await Promise.all(
+        ['account-1', 'account-2'].map((id) =>
+          connect(Buffer.from(id).toString('base64'))
+        )
+      );
+
+      assert.equal(writes.length, 1);
+      assert.equal(results.filter(overTheLimit).length, 1);
+      assert.equal(held.size, 0);
+    } finally {
+      keys.forEach((key, i) =>
+        before[i] === undefined
+          ? delete process.env[key]
+          : (process.env[key] = before[i])
+      );
+    }
+  });
+});
+
+describe("a connect link's page save", { skip: !canLoad }, () => {
+  it("hands the save a count of the channels the plan has left, and the plan's channel count", async () => {
+    ioRedis.get = async (key: string) =>
+      ({ 'organization:state-1': 'org-1' } as Record<string, string>)[key] ??
+      null;
+    const calls: any[][] = [];
+    const counted: string[] = [];
+    const controller = new NoAuthIntegrationsController(
+      {},
+      {
+        saveProviderPage: async (...args: any[]) => {
+          calls.push(args);
+          return { success: true };
+        },
+      },
+      {},
+      {
+        getOrgByIdWithSubscription: async () => ({
+          id: 'org-1',
+          subscription: { totalChannels: 7 },
+        }),
+      },
+      {},
+      {
+        channelsLeft: async (org: string) => {
+          counted.push(org);
+          return 3;
+        },
+      }
+    );
+
+    const body = { state: 'state-1', pages: [{ page: 'p1' }] };
+    await controller.saveProviderPage('row-1', body);
+
+    assert.deepEqual(calls[0].slice(0, 3), ['org-1', 'row-1', body]);
+    assert.equal(await calls[0][3](), 3);
+    assert.deepEqual(counted, ['org-1']);
+    assert.equal(calls[0][4], 7);
+  });
+
+  it('is capped per IP like starting the link', () => {
+    const throttling = (name: string) => {
+      const handler = NoAuthIntegrationsController.prototype[name];
+      return Object.fromEntries(
+        Reflect.getMetadataKeys(handler)
+          .filter((key: unknown) => /THROTTLER|__guards__/.test(String(key)))
+          .map((key: unknown) => [String(key), Reflect.getMetadata(key, handler)])
+      );
+    };
+    const save = throttling('saveProviderPage');
+    assert.ok(Object.keys(save).length > 1);
+    assert.deepEqual(save, throttling('startConnectLink'));
   });
 });
 

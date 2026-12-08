@@ -1,4 +1,5 @@
-import React, { FC, useCallback, useEffect, useMemo } from 'react';
+import React, { FC, useCallback, useEffect, useMemo, useState } from 'react';
+import { HttpStatusCode } from 'axios';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { TopTitle } from '@gitroom/frontend/components/launches/helpers/top.title.component';
 import { IntegrationContext } from '@gitroom/frontend/components/launches/helpers/use.integration';
@@ -9,6 +10,7 @@ import { continueProviderList } from '@gitroom/frontend/components/new-launch/pr
 import { newDayjs } from '@gitroom/frontend/components/layout/set.timezone';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import { useIntegrationList } from '@gitroom/frontend/components/launches/helpers/use.integration.list';
+import { useT } from '@gitroom/react/translation/get.transation.service.client';
 export const Null: FC<{
   onSave: (data: any) => Promise<void>;
   existingId: string[];
@@ -62,46 +64,105 @@ const ModalContent: FC<{
   integrations: string[];
 }> = ({ continueId, added, provider: Provider, closeModal, integrations }) => {
   const fetch = useFetch();
+  const t = useT();
+  const [isSaving, setIsSaving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  // A refused save keeps the dialog open with the server's message, as the
+  // picker of the connect page does: the channel still waits for its page,
+  // and a smaller pick may fit the plan. The payment and trial dialogs have
+  // answered a 402 or 406 already: what comes back then is the 402, or the
+  // 499 custom.fetch hands back when the dialog leaves the request there.
   const onSave = useCallback(
     async (data: any) => {
-      await fetch(`/integrations/provider/${continueId}/connect`, {
-        method: 'POST',
-        body: JSON.stringify(data),
-      });
-      closeModal();
+      setIsSaving(true);
+      setErrorMessage(null);
+      try {
+        const response = await fetch(
+          `/integrations/provider/${continueId}/connect`,
+          {
+            method: 'POST',
+            body: JSON.stringify(data),
+          }
+        );
+        if (
+          response.status === HttpStatusCode.Ok ||
+          response.status === HttpStatusCode.Created
+        ) {
+          closeModal();
+          return;
+        }
+        if (
+          response.status === HttpStatusCode.PaymentRequired ||
+          response.status === 499
+        ) {
+          return;
+        }
+        const errorData = await response.json().catch(() => ({}));
+        setErrorMessage(
+          errorData.message ||
+            errorData.msg ||
+            t(
+              'failed_to_save_channel_configuration',
+              'Failed to save channel configuration'
+            )
+        );
+      } catch {
+        setErrorMessage(
+          t(
+            'channel_save_network_error',
+            'Could not reach PostQueen to save this channel. Check your connection and try again.'
+          )
+        );
+      } finally {
+        setIsSaving(false);
+      }
     },
-    [continueId, closeModal]
+    [continueId, closeModal, fetch, t]
   );
 
   return (
-    <IntegrationContext.Provider
-      value={{
-        date: newDayjs(),
-        value: [],
-        allIntegrations: [],
-        integration: {
-          editor: 'normal',
-          additionalSettings: '',
-          display: '',
-          time: [
-            {
-              time: 0,
-            },
-          ],
-          id: continueId,
-          type: '',
-          name: '',
-          picture: '',
-          inBetweenSteps: true,
-          changeNickName: false,
-          changeProfilePicture: false,
-          identifier: added,
-        },
-      }}
-    >
-      <Provider onSave={onSave} existingId={integrations} />
-    </IntegrationContext.Provider>
+    <>
+      {errorMessage && (
+        <div
+          role="alert"
+          className="mb-[16px] rounded-pqMd bg-pqDangerSoft px-[14px] py-[12px] text-[13.5px] text-pqDanger shadow-[inset_0_0_0_1px_var(--dangerLine)]"
+        >
+          {errorMessage}
+        </div>
+      )}
+      <IntegrationContext.Provider
+        value={{
+          date: newDayjs(),
+          value: [],
+          allIntegrations: [],
+          integration: {
+            editor: 'normal',
+            additionalSettings: '',
+            display: '',
+            time: [
+              {
+                time: 0,
+              },
+            ],
+            id: continueId,
+            type: '',
+            name: '',
+            picture: '',
+            inBetweenSteps: true,
+            changeNickName: false,
+            changeProfilePicture: false,
+            identifier: added,
+          },
+        }}
+      >
+        <Provider
+          onSave={onSave}
+          existingId={integrations}
+          isSaving={isSaving}
+        />
+      </IntegrationContext.Provider>
+    </>
   );
 };
 
