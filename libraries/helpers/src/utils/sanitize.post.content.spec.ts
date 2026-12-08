@@ -1,9 +1,49 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { JSDOM } from 'jsdom';
+import { generateHTML, generateJSON, mergeAttributes } from '@tiptap/core';
+import Document from '@tiptap/extension-document';
+import Paragraph from '@tiptap/extension-paragraph';
+import Text from '@tiptap/extension-text';
+import Mention from '@tiptap/extension-mention';
 import {
   sanitizePostContent,
   sanitizePreviewHtml,
 } from './sanitize.post.content.ts';
+
+// The composer's mention as editor.tsx configures it, with the nodes around
+// it. TipTap reads and writes HTML through the DOM, so it gets a window for
+// the call only.
+const mentionEditor = [
+  Document,
+  Paragraph.configure({ HTMLAttributes: { dir: 'auto' } }),
+  Text,
+  Mention.configure({
+    HTMLAttributes: { class: 'mention' },
+    renderHTML({ options, node }) {
+      return [
+        'span',
+        mergeAttributes(options.HTMLAttributes, {
+          'data-mention-id': node.attrs.id || '',
+          'data-mention-label': node.attrs.label || '',
+        }),
+        `@${node.attrs.label}`,
+      ];
+    },
+  }),
+];
+const withWindow = <T>(run: () => T): T => {
+  const { window } = new JSDOM('');
+  const global = globalThis as any;
+  global.window = window;
+  global.document = window.document;
+  try {
+    return run();
+  } finally {
+    delete global.window;
+    delete global.document;
+  }
+};
 
 describe('sanitizePostContent', () => {
   it('keeps the dir attribute the editor writes', () => {
@@ -298,6 +338,51 @@ describe('sanitizePostContent', () => {
     const html =
       '<p dir="auto">Hi <strong>you</strong></p><ul><li><p dir="auto">one</p></li></ul>';
     assert.equal(sanitizePostContent(html), html);
+  });
+
+  it('drops data attributes the editor does not write', () => {
+    assert.equal(
+      sanitizePostContent(
+        '<p>a <span data-tooltip-id="tooltip" data-tooltip-html="<b>x</b>" data-x="1">b</span></p>'
+      ),
+      '<p>a <span>b</span></p>'
+    );
+  });
+
+  it('keeps a mention through save, opening the post again and saving it again', () => {
+    const mention = {
+      type: 'mention',
+      attrs: {
+        id: 'urn:li:organization:123',
+        label: 'Ana & Co',
+        mentionSuggestionChar: '@',
+      },
+    };
+    const doc = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [{ type: 'text', text: 'hi ' }, mention],
+        },
+      ],
+    };
+    withWindow(() => {
+      const saved = sanitizePostContent(generateHTML(doc, mentionEditor));
+      const reopened = generateJSON(saved, mentionEditor);
+      // still a mention node, not "@Ana & Co" as text
+      const { type, attrs } = reopened.content?.[0]?.content?.[1] || {};
+      assert.deepEqual({ type, attrs: { ...attrs } }, mention);
+      const savedAgain = sanitizePostContent(
+        generateHTML(reopened, mentionEditor)
+      );
+      assert.equal(savedAgain, saved);
+      // what publishing reads to turn it into the network's own mention
+      assert.match(
+        savedAgain,
+        /data-mention-id="urn:li:organization:123" data-mention-label="Ana &amp; Co">@Ana &amp; Co<\/span>/
+      );
+    });
   });
 
   // Shift+Enter in the editor writes a <br> inside the paragraph, and pasted

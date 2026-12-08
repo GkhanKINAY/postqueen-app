@@ -79,6 +79,15 @@ export class AuthController {
     @ClientIp() ip: string,
     @UserAgent() userAgent: string,
   ) {
+    // JSON only, as on /oauth/:provider/exists: a form on another site
+    // cannot send a JSON body, and every client of ours does. `req.is` reads
+    // the media type itself (as copilot.json.middleware.ts does), so
+    // `text/plain;application/json` is not JSON.
+    if (!req.is('application/json')) {
+      response.status(400).send('Invalid request');
+      return;
+    }
+
     if (await this.isAbusive('register', body.email, ip)) {
       response.status(429).send('Too many requests, please try again later');
       return;
@@ -148,6 +157,12 @@ export class AuthController {
     @ClientIp() ip: string,
     @UserAgent() userAgent: string,
   ) {
+    // JSON only, as on /register.
+    if (!req.is('application/json')) {
+      response.status(400).send('Invalid request');
+      return;
+    }
+
     if (await this.isAbusive('login', body.email, ip)) {
       response.status(429).send('Too many requests, please try again later');
       return;
@@ -364,7 +379,7 @@ export class AuthController {
     @Res({ passthrough: false }) response: Response,
   ) {
     // a cross-site form post can spoof any body field, a json body cannot
-    if (!req.headers['content-type']?.includes('application/json')) {
+    if (!req.is('application/json')) {
       return response.status(400).send('Invalid request');
     }
 
