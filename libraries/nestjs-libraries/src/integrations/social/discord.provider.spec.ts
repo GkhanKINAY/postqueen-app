@@ -1,7 +1,33 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { DiscordProvider } from './discord.provider.ts';
+import { DiscordDto } from '../../dtos/posts/providers-settings/discord.dto.ts';
+
+// Discord's answers: the server's channels (text, voice, announcement) for
+// the channel list, and `answer` for anything else.
+const discordFetch = (
+  provider: DiscordProvider,
+  answer: () => unknown = () => ({ id: 'root-message' })
+) => {
+  const requested: string[] = [];
+  (provider as any).fetch = async (url: string) => {
+    requested.push(url);
+    return {
+      json: async () =>
+        /\/guilds\/guild\/channels$/.test(url)
+          ? [
+              { id: 111, name: 'general', type: 0 },
+              { id: 222, name: 'voice', type: 2 },
+              { id: 333, name: 'news', type: 5 },
+            ]
+          : answer(),
+    };
+  };
+  return requested;
+};
 
 const bits = (value: bigint) =>
   Array.from({ length: 50 }, (_, i) => BigInt(i)).filter(
@@ -53,12 +79,8 @@ describe('Discord channel picker', () => {
 describe('Discord follow-ups', () => {
   const run = async (lastCommentId?: string) => {
     const provider = new DiscordProvider();
-    const threadsCreated: string[] = [];
     const sentTo: string[] = [];
-    (provider as any).fetch = async (url: string) => {
-      threadsCreated.push(url);
-      return { json: async () => ({ id: 'root-message' }) };
-    };
+    const requested = discordFetch(provider);
     (provider as any).sendMessageWithMedia = async (channel: string) => {
       sentTo.push(channel);
       return { id: 'reply' };
@@ -68,16 +90,17 @@ describe('Discord follow-ups', () => {
       'root-message',
       lastCommentId,
       'token',
-      [{ id: 'c', message: 'hi', settings: { channel: 'channel-1' } }] as any,
+      [{ id: 'c', message: 'hi', settings: { channel: '111' } }] as any,
       {} as any
     );
+    const threadsCreated = requested.filter((url) => /\/threads$/.test(url));
     return { threadsCreated, sentTo };
   };
 
   it('start a thread on the post with the first one', async () => {
     const { threadsCreated, sentTo } = await run(undefined);
     assert.equal(threadsCreated.length, 1);
-    assert.match(threadsCreated[0], /channels\/channel-1\/messages\/root-message\/threads$/);
+    assert.match(threadsCreated[0], /channels\/111\/messages\/root-message\/threads$/);
     assert.deepEqual(sentTo, ['root-message']);
   });
 
@@ -85,6 +108,95 @@ describe('Discord follow-ups', () => {
     const { threadsCreated, sentTo } = await run('previous-reply');
     assert.deepEqual(threadsCreated, []);
     assert.deepEqual(sentTo, ['root-message']);
+  });
+});
+
+// The bot token is shared by every server, so the channel a post names is
+// checked against the server its channel is connected to before anything is
+// sent. This runs at publish time, whatever made the post.
+describe('Discord publishing only to channels of the connected server', () => {
+  const refused = async (run: () => Promise<unknown>) => {
+    await assert.rejects(run, (err: any) => {
+      assert.equal(err.type, 'bad_body');
+      assert.match(err.message, /not a text or announcement channel of the connected Discord server/);
+      return true;
+    });
+  };
+
+  for (const channel of ['999', '222', '111/../../guilds/guild/roles', '']) {
+    it(`refuses a post to ${JSON.stringify(channel)} and sends nothing`, async () => {
+      const provider = new DiscordProvider();
+      const requested = discordFetch(provider);
+      const sentTo: string[] = [];
+      (provider as any).sendMessageWithMedia = async (to: string) => {
+        sentTo.push(to);
+        return { id: 'm' };
+      };
+      await refused(() =>
+        provider.post('guild', 'token', [
+          { id: 'p', message: 'hi', settings: { channel } },
+        ] as any)
+      );
+      assert.deepEqual(sentTo, []);
+      assert.deepEqual(requested, ['https://discord.com/api/guilds/guild/channels']);
+    });
+  }
+
+  it('refuses a comment to a channel of another server and opens no thread', async () => {
+    const provider = new DiscordProvider();
+    const requested = discordFetch(provider);
+    (provider as any).sendMessageWithMedia = async () => ({ id: 'm' });
+    await refused(() =>
+      provider.comment(
+        'guild',
+        'root-message',
+        undefined,
+        'token',
+        [{ id: 'c', message: 'hi', settings: { channel: '999' } }] as any,
+        {} as any
+      )
+    );
+    assert.deepEqual(requested, ['https://discord.com/api/guilds/guild/channels']);
+  });
+
+  it('publishes to a text or announcement channel of the server', async () => {
+    for (const channel of ['111', '333']) {
+      const provider = new DiscordProvider();
+      discordFetch(provider);
+      const sentTo: string[] = [];
+      (provider as any).sendMessageWithMedia = async (to: string) => {
+        sentTo.push(to);
+        return { id: 'm' };
+      };
+      const [result] = await provider.post('guild', 'token', [
+        { id: 'p', message: 'hi', settings: { channel } },
+      ] as any);
+      assert.deepEqual(sentTo, [channel]);
+      assert.equal(result.releaseURL, `https://discord.com/channels/guild/${channel}/m`);
+    }
+  });
+
+  it('takes only a numeric channel id in the post settings', async () => {
+    const errors = async (channel: unknown) =>
+      (await validate(plainToInstance(DiscordDto, { channel }))).length;
+    assert.equal(await errors('1234567890123456789'), 0);
+    for (const channel of ['general', '111/messages', '111?x=1', '1'.repeat(21), '']) {
+      assert.ok((await errors(channel)) > 0, channel);
+    }
+  });
+});
+
+describe('Discord member search', () => {
+  it('sends the typed query as one query value', async () => {
+    const provider = new DiscordProvider();
+    const requested = discordFetch(provider, () => []);
+    await provider.mention('token', { query: 'ana&limit=1000' }, 'guild', {} as any);
+    assert.ok(
+      requested.includes(
+        'https://discord.com/api/guilds/guild/members/search?query=ana%26limit%3D1000'
+      ),
+      requested.join('\n')
+    );
   });
 });
 
