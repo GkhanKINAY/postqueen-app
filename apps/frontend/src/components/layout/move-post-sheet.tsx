@@ -13,7 +13,10 @@ import { useCalendar } from '@gitroom/frontend/components/launches/calendar.cont
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useViewport } from '@gitroom/frontend/components/layout/use.viewport';
-import { dateChangeActionForDrop } from '@gitroom/frontend/components/launches/calendar.drop';
+import {
+  dateChangeActionForDrop,
+  isPastSlot,
+} from '@gitroom/frontend/components/launches/calendar.drop';
 
 /**
  * Touch replacement for calendar HTML5 drag-reschedule. The caller still
@@ -80,6 +83,9 @@ type MovablePost = {
  * Same PUT as HTML5 drop (`/posts/${id}/date`), including `action`. Without
  * it the server defaults to `update`, which re-arms a queued post for its new
  * time but refuses a time already past, where a drop schedules.
+ *
+ * And the same refusal as a drop: an hour already over is no slot, since
+ * `schedule` there publishes at once.
  */
 const useReschedule = (post: MovablePost) => {
   const t = useT();
@@ -90,6 +96,10 @@ const useReschedule = (post: MovablePost) => {
   const current = fromUtc(post.publishDate);
   const confirm = async (next: dayjs.Dayjs) => {
     const item = post;
+    if (isPastSlot(next, newDayjs())) {
+      toaster.show(t('date_passed', 'Date passed'), 'warning');
+      return;
+    }
     changeDate(item.id, next);
     const { status } = await fetch(`/posts/${item.id}/date`, {
       method: 'PUT',

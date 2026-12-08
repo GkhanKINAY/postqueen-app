@@ -6,11 +6,16 @@ import dayjs from 'dayjs';
 import {
   canJustUpdateDate,
   dateChangeActionForDrop,
+  isPastSlot,
   monthDropAt,
 } from './calendar.drop.ts';
 
 const calendar = readFileSync(
   fileURLToPath(new URL('./calendar.tsx', import.meta.url)),
+  'utf8',
+);
+const context = readFileSync(
+  fileURLToPath(new URL('./calendar.context.tsx', import.meta.url)),
   'utf8',
 );
 const moveSheet = readFileSync(
@@ -143,3 +148,47 @@ describe('"Just update the post details" is offered only where it works', () => 
   });
 });
 
+
+describe('a slot whose hour is over takes no post', () => {
+  const now = on('14:40:00');
+
+  it('is past from the hour before the current one, not within it', () => {
+    assert.equal(isPastSlot(on('13:00:00'), now), true);
+    assert.equal(isPastSlot(on('13:59:00'), now), true);
+    // The current hour's cell still takes a post, as it always has.
+    assert.equal(isPastSlot(on('14:00:00'), now), false);
+    assert.equal(isPastSlot(on('15:00:00'), now), false);
+    // A month cell is the end of its day: past only once the day is over.
+    assert.equal(isPastSlot(on('23:59:59'), now), false);
+    assert.equal(isPastSlot(dayjs('2026-12-07T23:59:59'), now), true);
+  });
+
+  it('week and month cells read one shared clock, not a timer of their own', () => {
+    // Each cell ran its own interval whose callback closed over the first
+    // count: after one tick it set the same value again, so `isBeforeNow`
+    // froze, a now-past hour kept taking drops, and `schedule` published at
+    // once.
+    assert.doesNotMatch(calendar, /useInterval/);
+    assert.doesNotMatch(calendar, /setNum\(num \+ 1\)/);
+    assert.match(context, /const currentHour = useNow\('hour'\);/);
+    assert.match(context, /setTimeout\(tick, 60000 - \(Date\.now\(\) % 60000\)\)/);
+    assert.match(
+      calendar,
+      /const isBeforeNow = useMemo\(\s*\(\) => isPastSlot\(getDate, currentHour\),\s*\[getDate, currentHour\]\s*\);/
+    );
+  });
+
+  it('every drop and the touch Move ask the clock at the moment they land', () => {
+    const refusals = [
+      ...calendar.matchAll(
+        /if \(isPastSlot\(getDate, newDayjs\(\)\)\) \{\s*toaster\.show\(t\('date_passed', 'Date passed'\), 'warning'\);\s*return;\s*\}/g
+      ),
+    ];
+    assert.equal(refusals.length, 2, 'week/month cell and DayHourSection');
+    // Before the card moves or anything is sent.
+    assert.match(
+      moveSheet,
+      /if \(isPastSlot\(next, newDayjs\(\)\)\) \{\s*toaster\.show\(t\('date_passed', 'Date passed'\), 'warning'\);\s*return;\s*\}\s*changeDate\(item\.id, next\);/
+    );
+  });
+});
