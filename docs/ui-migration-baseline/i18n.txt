@@ -2779,6 +2779,7 @@ use_signature
 use_this_media
 user
 user_1
+user_id
 validation_details
 video
 video_generation_cancelled
