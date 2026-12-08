@@ -1107,6 +1107,13 @@
   "comment_automations_open": "コメント自動化を開く",
   "comment_automations_supported_channels": "コメント自動化は Facebook ページと Instagram で使えます。どちらかを接続して始めましょう。",
   "subtitle_comment_automations": "Facebook と Instagram のコメントに返信",
+  "api_key_rotate_failed": "APIキーを更新できませんでした",
+  "heygen_voice_failed": "スクリプトを作成できませんでした",
+  "webhooks_admin_only": "Webhook の追加、変更、テストができるのは、このワークスペースの管理者のみです。",
+  "integrations_admin_only": "API キーの追加や削除ができるのは、このワークスペースの管理者のみです。接続済みのサービスは、引き続きエディターとメディアで使えます。",
+  "shortlink_admin_only": "これを変更できるのは、このワークスペースの管理者のみです。",
+  "team_removed_admin_rotate_key": "メンバーを削除しました。管理者はワークスペースの API キーを閲覧できるため、設定の API キーからキーの更新を検討してください。",
+  "invite_for_other_email": "この招待は別のメールアドレスに送信されました。ワークスペースに参加するには、そのアドレスでサインインしてください。",
   "search_media_by_name": "ファイル名で検索",
   "no_media_match_search": "検索に一致するメディアはありません"
 }

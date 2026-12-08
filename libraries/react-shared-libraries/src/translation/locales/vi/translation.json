@@ -1107,6 +1107,13 @@
   "comment_automations_open": "Mở tự động hóa bình luận",
   "comment_automations_supported_channels": "Tự động hóa bình luận hoạt động trên Trang Facebook và Instagram. Hãy kết nối một trong hai để bắt đầu.",
   "subtitle_comment_automations": "Trả lời bình luận trên Facebook và Instagram",
+  "api_key_rotate_failed": "Không thể xoay vòng khóa API",
+  "heygen_voice_failed": "Không thể viết kịch bản",
+  "webhooks_admin_only": "Chỉ quản trị viên của không gian làm việc này mới có thể thêm, thay đổi hoặc kiểm tra webhook.",
+  "integrations_admin_only": "Chỉ quản trị viên của không gian làm việc này mới có thể thêm hoặc xóa khóa API. Bạn vẫn có thể dùng các dịch vụ đã kết nối trong trình soạn thảo và Phương tiện.",
+  "shortlink_admin_only": "Chỉ quản trị viên của không gian làm việc này mới có thể thay đổi mục này.",
+  "team_removed_admin_rotate_key": "Đã xóa thành viên. Quản trị viên có thể xem khóa API của không gian làm việc, vì vậy hãy cân nhắc xoay vòng khóa trong Cài đặt, Khóa API.",
+  "invite_for_other_email": "Lời mời này đã được gửi đến một địa chỉ email khác. Hãy đăng nhập bằng địa chỉ đó để tham gia không gian làm việc.",
   "search_media_by_name": "Tìm theo tên tệp",
   "no_media_match_search": "Không có tệp phương tiện nào khớp với tìm kiếm của bạn"
 }

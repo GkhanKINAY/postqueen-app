@@ -69,12 +69,19 @@ export class PermissionsService {
     const { can, build } = new AbilityBuilder<
       Ability<[AuthorizationActions, Sections]>
     >(Ability as AbilityClass<AppAbility>);
+    const isAdmin = ['ADMIN', 'SUPERADMIN'].includes(permission);
 
+    // Billing off lifts the plan's limits, not the roles: ADMIN is who may
+    // act, and with every section granted a plain member could rotate and
+    // read the API key, run the OAuth app or invite an admin.
     if (
       requestedPermission.length === 0 ||
       !isBillingEnabled()
     ) {
       for (const [action, section] of requestedPermission) {
+        if (section === Sections.ADMIN && !isAdmin) {
+          continue;
+        }
         can(action, section);
       }
       return build({
@@ -160,10 +167,7 @@ export class PermissionsService {
         continue;
       }
 
-      if (
-        section === Sections.ADMIN &&
-        ['ADMIN', 'SUPERADMIN'].includes(permission)
-      ) {
+      if (section === Sections.ADMIN && isAdmin) {
         can(action, section);
         continue;
       }

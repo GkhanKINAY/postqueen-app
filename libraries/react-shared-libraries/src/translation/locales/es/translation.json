@@ -1107,6 +1107,13 @@
   "comment_automations_open": "Abrir automatizaciones de comentarios",
   "comment_automations_supported_channels": "Las automatizaciones de comentarios funcionan en Páginas de Facebook e Instagram. Conecta una de ellas para empezar.",
   "subtitle_comment_automations": "Responde a los comentarios en Facebook e Instagram",
+  "api_key_rotate_failed": "No se pudo rotar la clave de API",
+  "heygen_voice_failed": "No se pudo escribir el guion",
+  "webhooks_admin_only": "Solo un administrador de este espacio de trabajo puede añadir, cambiar o probar webhooks.",
+  "integrations_admin_only": "Solo un administrador de este espacio de trabajo puede añadir o quitar claves de API. Aún puedes usar los servicios conectados en el editor y en Medios.",
+  "shortlink_admin_only": "Solo un administrador de este espacio de trabajo puede cambiar esto.",
+  "team_removed_admin_rotate_key": "Miembro eliminado. Los administradores pueden ver la clave de API del espacio de trabajo, así que considera rotarla en Configuración, Claves de API.",
+  "invite_for_other_email": "Esta invitación se envió a otra dirección de correo. Inicia sesión con esa dirección para unirte al espacio de trabajo.",
   "search_media_by_name": "Buscar por nombre de archivo",
   "no_media_match_search": "Ningún archivo multimedia coincide con tu búsqueda"
 }
