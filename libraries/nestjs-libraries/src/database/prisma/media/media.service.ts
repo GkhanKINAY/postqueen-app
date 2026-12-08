@@ -802,9 +802,10 @@ export class MediaService {
   // job for VIDEO_IDEMPOTENCY_SECONDS: the same key again answers with the job
   // it started, running or finished, so a retry neither makes nor pays for a
   // second video. It is looked up before the request is checked, since the
-  // balance it was paid from is already spent on it. A job that failed (its
-  // charge was handed back), or one that never got started, does not hold
-  // the key: the retry starts a new one.
+  // balance it was paid from is already spent on it. The same key with a
+  // different request is refused (422) while its job holds it. A job that
+  // failed (its charge was handed back), or one that never got started, does
+  // not hold the key: the retry starts a new one.
   async startGenerateVideo(
     org: Organization,
     body: VideoDto,
@@ -816,8 +817,9 @@ export class MediaService {
           .update(key)
           .digest('hex')}`
       : '';
+    const request = slot ? this.videoRequestHash(body) : '';
     if (slot) {
-      const held = await this.videoJobForKey(slot);
+      const held = await this.videoJobForKey(slot, request);
       if (held) {
         return { jobId: held };
       }
@@ -847,9 +849,10 @@ export class MediaService {
 
     for (let attempt = 0; attempt < 3; attempt++) {
       const jobId = `video_${org.id}_${makeId(10)}`;
-      // The job id and when it was claimed: a claim whose job never appears
-      // (the request that made it died before starting it) is let go of.
-      const claim = `${jobId} ${Date.now()}`;
+      // The job id, when it was claimed (a claim whose job never appears,
+      // because the request that made it died before starting it, is let go
+      // of) and the request it was claimed for.
+      const claim = `${jobId} ${Date.now()} ${request}`;
       if (
         await ioRedis.set(
           slot,
@@ -871,7 +874,7 @@ export class MediaService {
         return { jobId };
       }
 
-      const held = await this.videoJobForKey(slot);
+      const held = await this.videoJobForKey(slot, request);
       if (held) {
         return { jobId: held };
       }
@@ -930,25 +933,25 @@ export class MediaService {
 
   /**
    * The job a key names while it still answers for it: running, finished,
-   * or claimed a moment ago by a request that is still starting it. A key
-   * whose job failed, or whose claim never got a job, is freed here. A
+   * or claimed a moment ago by a request that is still starting it. Asked
+   * for with another request than the one it was claimed for, that is a 422.
+   * A key whose job failed, or whose claim never got a job, is freed here. A
    * status the runner cannot give right now is a 503, never a reason to
    * start (and charge) a second job.
    */
-  private async videoJobForKey(slot: string) {
+  private async videoJobForKey(slot: string, request: string) {
     const claim = await ioRedis.get(slot);
     if (!claim) {
       return null;
     }
-    const [jobId, claimedAt] = claim.split(' ');
+    const [jobId, claimedAt, claimedFor] = claim.split(' ');
+    let holds = false;
     try {
       const handle = await this._temporalService.client.getWorkflowHandle(
         jobId
       );
       const status = (await handle.describe()).status.name;
-      if (status === 'RUNNING' || status === 'COMPLETED') {
-        return jobId;
-      }
+      holds = status === 'RUNNING' || status === 'COMPLETED';
     } catch (err: any) {
       if (err?.name !== 'WorkflowNotFoundError') {
         throw new HttpException(
@@ -956,17 +959,52 @@ export class MediaService {
           503
         );
       }
-      if (Date.now() - Number(claimedAt) < VIDEO_CLAIM_START_MS) {
-        return jobId;
-      }
+      holds = Date.now() - Number(claimedAt) < VIDEO_CLAIM_START_MS;
     }
-    await this.releaseVideoSlot(slot, claim);
+    if (holds) {
+      if (claimedFor !== request) {
+        throw new HttpException(
+          'Idempotency-Key was already used with a different request',
+          422
+        );
+      }
+      return jobId;
+    }
+    await this.releaseVideoSlot(slot, claim).catch((err) =>
+      this.logger.error(`Could not free a video key: ${err}`)
+    );
     return null;
+  }
+
+  /** What a request asked for, the same however its keys were ordered. */
+  private videoRequestHash(body: VideoDto) {
+    const normalized = (value: unknown): unknown =>
+      Array.isArray(value)
+        ? value.map(normalized)
+        : value && typeof value === 'object'
+        ? Object.fromEntries(
+            Object.keys(value)
+              .sort()
+              .map((key) => [key, normalized((value as any)[key])])
+          )
+        : value;
+    return createHash('sha256')
+      .update(JSON.stringify(normalized(body)))
+      .digest('hex');
   }
 
   // In one step, and only while the key still holds this claim: two retries
   // that both found the same failed job must not free each other's new one.
-  private releaseVideoSlot(slot: string, claim: string) {
+  // Without a Redis server (the in-memory stand-in has no scripts) it reads
+  // and deletes in turn.
+  private async releaseVideoSlot(slot: string, claim: string) {
+    if (typeof ioRedis.eval !== 'function') {
+      if ((await ioRedis.get(slot)) !== claim) {
+        return 0;
+      }
+      await ioRedis.del(slot);
+      return 1;
+    }
     return ioRedis.eval(
       "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0",
       1,

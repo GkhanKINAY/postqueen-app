@@ -200,15 +200,64 @@ describe('Video jobs and the Idempotency-Key', { skip: !canLoadService }, () => 
     const slot = `videoIdempotency:org-1:${createHash('sha256')
       .update('run-1')
       .digest('hex')}`;
-    store.set(slot, `video_org-1_starting ${Date.now() - 5000}`);
+    const request = service().videoRequestHash(body);
+    store.set(slot, `video_org-1_starting ${Date.now() - 5000} ${request}`);
     assert.deepEqual(await service().startGenerateVideo(org, body, 'run-1'), {
       jobId: 'video_org-1_starting',
     });
     assert.deepEqual(started, []);
-    store.set(slot, `video_org-1_never ${Date.now() - 2 * 60 * 1000}`);
+    store.set(slot, `video_org-1_never ${Date.now() - 2 * 60 * 1000} ${request}`);
     const { jobId } = await service().startGenerateVideo(org, body, 'run-1');
     assert.deepEqual(started, [jobId]);
     assert.match(store.get(slot)!, new RegExp(`^${jobId} `));
+  });
+
+  it('refuses the same key with another request while its job holds it', async () => {
+    const { jobId } = await service().startGenerateVideo(org, body, 'run-1');
+    const other = {
+      ...body,
+      customParams: { prompt: 'a different harbour' },
+    };
+    await assert.rejects(
+      service().startGenerateVideo(org, other, 'run-1'),
+      (err: any) =>
+        err instanceof HttpException &&
+        err.getStatus() === 422 &&
+        /already used with a different request/.test(err.message)
+    );
+    // the same request with its keys in another order is the same request
+    assert.deepEqual(
+      await service().startGenerateVideo(
+        org,
+        { customParams: {}, output: 'vertical', type: 'seedance' },
+        'run-1'
+      ),
+      { jobId }
+    );
+    // a job that failed frees the key, for this request or another
+    jobs.get(jobId)!.status = 'FAILED';
+    const { jobId: next } = await service().startGenerateVideo(org, other, 'run-1');
+    assert.deepEqual(started, [jobId, next]);
+  });
+
+  it('frees a key without a Redis server, which runs no scripts', async () => {
+    const script = redis.eval;
+    try {
+      redis.eval = undefined;
+      const instance = service();
+      store.set('slot', 'video_org-1_new 1');
+      assert.equal(await instance.releaseVideoSlot('slot', 'video_org-1_old 1'), 0);
+      assert.equal(store.get('slot'), 'video_org-1_new 1');
+      assert.equal(await instance.releaseVideoSlot('slot', 'video_org-1_new 1'), 1);
+      assert.equal(store.size, 0);
+      // and a failed job's key is still freed for the retry
+      const { jobId } = await service().startGenerateVideo(org, body, 'run-1');
+      jobs.get(jobId)!.status = 'FAILED';
+      const { jobId: retried } = await service().startGenerateVideo(org, body, 'run-1');
+      assert.notEqual(retried, jobId);
+    } finally {
+      redis.eval = script;
+    }
   });
 
   it('frees a key only while it still holds the claim it read', async () => {
