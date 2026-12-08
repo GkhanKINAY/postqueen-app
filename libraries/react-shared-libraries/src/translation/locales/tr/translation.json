@@ -1002,5 +1002,9 @@
   "youtube_made_with_ai": "Yapay zeka ile oluşturuldu (gerçekçi, değiştirilmiş veya sentetik içerik)",
   "post_unconfirmed_check_first": "Önce platformu kontrol edin. Gönderi orada değilse yeniden zamanlayın ya da şimdi paylaşın.",
   "oauth_consent_workspace": "Erişim bu çalışma alanına verilecek",
-  "oauth_consent_workspace_switch": "Başka bir çalışma alanını bağlamak için PostQueen'de o çalışma alanına geçin ve bu sayfayı yeniden açın."
+  "oauth_consent_workspace_switch": "Başka bir çalışma alanını bağlamak için PostQueen'de o çalışma alanına geçin ve bu sayfayı yeniden açın.",
+  "page_already_connected": "Zaten bağlı",
+  "channels_left_on_plan": "Planda kalan kanal: {{count}}",
+  "no_channels_left_for_page": "Planda başka bir sayfa için kanal kalmadı. Farklı bir sayfa seçmek için birinin seçimini kaldırın.",
+  "select_one_page_or_account": "Bağlamak istediğiniz {{provider}} sayfasını veya hesabını seçin."
 }

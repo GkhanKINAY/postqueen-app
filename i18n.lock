@@ -817,3 +817,7 @@ checksums:
     post_unconfirmed_check_first: be43341b84305aefaac42fcb0108dae0
     oauth_consent_workspace: f65c18daba09ce8ba8d81c47b87585d8
     oauth_consent_workspace_switch: fc5543973ffd2b297f74bcc9703c70f0
+    page_already_connected: 2ab2655bdc0d7b4413032c54ce742c4e
+    channels_left_on_plan: 07c05540aa23d8735f35b7110513d0e8
+    no_channels_left_for_page: a70cb4833378b4f4c3d08854596b3aea
+    select_one_page_or_account: 21a7dd182bf52e2eed873bef1c9f072f

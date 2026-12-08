@@ -312,4 +312,34 @@ describe('a page save of a signed-in workspace', { skip: !canLoad }, () => {
     // a workspace with no subscription has the free plan's
     assert.deepEqual([calls[0][4], calls[1][4]], [7, 0]);
   });
+
+  it("tells the Configure Channel dialog the room the save gives, from the plan's count", async () => {
+    const calls: any[][] = [];
+    const counted: string[] = [];
+    const controller = new IntegrationsController(
+      {},
+      {
+        pagePickerLimits: async (...args: any[]) => {
+          calls.push(args);
+          return { connectedIds: [], maxNew: 4 };
+        },
+      },
+      {},
+      {},
+      {
+        channelsLeft: async (org: string) => {
+          counted.push(org);
+          return 3;
+        },
+      }
+    );
+
+    assert.deepEqual(
+      await controller.getProviderPageLimits({ id: 'org-1' }, 'row-1'),
+      { connectedIds: [], maxNew: 4 }
+    );
+    assert.deepEqual(calls[0].slice(0, 3), ['org-1', 'row-1', []]);
+    assert.equal(await calls[0][3](), 3);
+    assert.deepEqual(counted, ['org-1']);
+  });
 });

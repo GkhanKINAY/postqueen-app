@@ -14,7 +14,15 @@ const facebookSource = readFileSync(
 
 describe('continue picker multi-select', () => {
   it('toggles checkboxes instead of replacing a radio selection', () => {
-    assert.match(pickerSource, /role="checkbox"/);
+    // A radio group only for a connect link that allows one page
+    assert.match(
+      pickerSource,
+      /const multi = density !== 'confirm' && !single;/,
+    );
+    assert.match(
+      pickerSource,
+      /const itemRole = multi \? 'checkbox' : 'radio';/,
+    );
     assert.match(pickerSource, /toggleContinueSelection/);
     assert.doesNotMatch(pickerSource, /role="radio"/);
   });
@@ -63,25 +71,82 @@ describe('continue picker options that cannot be picked', () => {
     }
     assert.match(
       pickerSource,
-      /if \(getDisabledMessage\?\.\(item\)\) \{\s*return \(\s*<div\s*key=\{getItemId\(item\)\}\s*role="checkbox"\s*aria-checked="false"\s*aria-disabled="true"/,
+      /if \(getDisabledMessage\?\.\(item\)\) \{\s*return \(\s*<div\s*key=\{getItemId\(item\)\}\s*role=\{itemRole\}\s*aria-checked="false"\s*aria-disabled="true"/,
     );
     // Clicking one, Select all and the one-option Save leave it out.
     assert.match(
       pickerSource,
-      /if \(getDisabledMessage\?\.\(item\)\) \{\s*return;\s*\}\s*if \(multi\)/,
+      /if \(getDisabledMessage\?\.\(item\) \|\| isCapped\(item\)\) \{\s*return;\s*\}\s*if \(multi\)/,
     );
     assert.match(
       pickerSource,
-      /setSelection\(selectableData\.map\(\(item\) => getSelectionValue\(item\)\)\)/,
+      /selectAllWithinRoom\(\s*selectableData,/,
     );
     assert.match(
       pickerSource,
-      /filteredData\.length === 1 && selectableData\.length === 1/,
+      /filteredData\.length === 1 &&\s*selectableData\.length === 1/,
     );
   });
 
   it('offers a way back from the full-page landing', () => {
     assert.match(pickerSource, /t\('back_to_postqueen', 'Back to PostQueen'\)/);
     assert.match(pickerSource, /\{hasDisabled && backButton\}/);
+  });
+});
+
+describe("continue picker within the plan's room", () => {
+  const integrationSource = readFileSync(
+    fileURLToPath(
+      new URL('../../../launches/continue.integration.tsx', import.meta.url)
+    ),
+    'utf8',
+  );
+  const dialogSource = readFileSync(
+    fileURLToPath(
+      new URL('../../../layout/continue.provider.tsx', import.meta.url)
+    ),
+    'utf8',
+  );
+
+  it('caps the new pages at the count the server sent, never a page that is a channel already', () => {
+    assert.match(
+      pickerSource,
+      /const room = continuePickerRoom\(maxNew, multi \? newPicked : 0\);/,
+    );
+    assert.match(
+      pickerSource,
+      /room <= 0 &&\s*!isConnected\(item\) &&\s*!itemIsContinueSelected\(item, selection, isSelected\)/,
+    );
+    // a capped option says why, and cannot be picked
+    assert.match(pickerSource, /aria-disabled=\{capped \|\| undefined\}/);
+    assert.match(pickerSource, /'data-tooltip-content': roomHint/);
+    assert.match(pickerSource, /t\(\s*'no_channels_left_for_page',/);
+    assert.match(pickerSource, /t\('channels_left_on_plan',/);
+  });
+
+  it('marks a page that is a channel of the workspace already', () => {
+    assert.match(
+      pickerSource,
+      /t\('page_already_connected', 'Already connected'\)/,
+    );
+  });
+
+  it('takes the marks, the cap and the one-page rule from the callback on the connect page', () => {
+    assert.match(integrationSource, /connectedIds=\{twoStepState\.connectedIds\}/);
+    assert.match(integrationSource, /maxNew=\{twoStepState\.maxNew\}/);
+    assert.match(integrationSource, /single=\{twoStepState\.singlePage\}/);
+    assert.match(integrationSource, /singlePage: singlePage === true/);
+  });
+
+  it("asks the server for the dialog's cap and opens the picker once it has the answer", () => {
+    assert.match(
+      dialogSource,
+      /useSWR\(`\/integrations\/provider\/\$\{continueId\}\/connect`, load/,
+    );
+    assert.match(dialogSource, /if \(limitsLoading\) \{/);
+    assert.match(
+      dialogSource,
+      /typeof limits\?\.maxNew === 'number' \? limits\.maxNew : undefined/,
+    );
   });
 });

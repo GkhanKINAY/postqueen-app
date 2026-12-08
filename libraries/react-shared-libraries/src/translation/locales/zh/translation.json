@@ -984,5 +984,9 @@
   "youtube_made_with_ai": "由AI制作（逼真的修改或合成内容）",
   "post_unconfirmed_check_first": "请先在该平台上查看。如果帖子不在那里，请重新安排或立即发布。",
   "oauth_consent_workspace": "将授予对此工作区的访问权限",
-  "oauth_consent_workspace_switch": "要连接其他工作区，请先在 PostQueen 中切换到该工作区，然后重新打开此页面。"
+  "oauth_consent_workspace_switch": "要连接其他工作区，请先在 PostQueen 中切换到该工作区，然后重新打开此页面。",
+  "page_already_connected": "已连接",
+  "channels_left_on_plan": "套餐剩余渠道：{{count}}",
+  "no_channels_left_for_page": "套餐中已没有可用于其他页面的渠道。请取消选择一个页面，以选择其他页面。",
+  "select_one_page_or_account": "请选择要连接的 {{provider}} 页面或账号。"
 }

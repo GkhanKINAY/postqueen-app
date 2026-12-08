@@ -481,6 +481,7 @@ channel_will_post_again
 channel_will_post_again_now
 channel_will_post_now
 channels
+channels_left_on_plan
 channels_list_empty_hint
 charge_disputed_no_refund
 chat_actions
@@ -2128,6 +2129,7 @@ no_approved_apps
 no_cancel
 no_channels
 no_channels_available_to_pick
+no_channels_left_for_page
 no_channels_match
 no_charges
 no_chats_match
@@ -2214,6 +2216,7 @@ original_date
 original_link
 other_sessions_signed_out
 own_version
+page_already_connected
 paid
 password
 password_confirm_sent
@@ -2503,6 +2506,7 @@ select_frame
 select_local_integration
 select_matching_content
 select_media_to_import
+select_one_page_or_account
 select_or_upload_media
 select_role
 select_set

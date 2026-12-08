@@ -467,7 +467,8 @@ export class PublicIntegrationsController {
       return await this._integrationService.createConnectLink(
         org,
         body.integration,
-        body.redirectUrl
+        body.redirectUrl,
+        body.allowMultiple
       );
     } catch (err) {
       // Refused integrations keep this route's { msg } error shape

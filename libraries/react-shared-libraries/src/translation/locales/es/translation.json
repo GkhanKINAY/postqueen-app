@@ -984,5 +984,9 @@
   "youtube_made_with_ai": "Hecho con IA (contenido alterado o sintético realista)",
   "post_unconfirmed_check_first": "Comprueba primero la red. Si la publicación no está allí, prográmala de nuevo o publícala ahora.",
   "oauth_consent_workspace": "Se concederá acceso a este espacio de trabajo",
-  "oauth_consent_workspace_switch": "Para conectar otro espacio de trabajo, cámbiate a él en PostQueen y vuelve a abrir esta página."
+  "oauth_consent_workspace_switch": "Para conectar otro espacio de trabajo, cámbiate a él en PostQueen y vuelve a abrir esta página.",
+  "page_already_connected": "Ya conectado",
+  "channels_left_on_plan": "Canales disponibles en el plan: {{count}}",
+  "no_channels_left_for_page": "No quedan canales en el plan para otra página. Deselecciona una para elegir otra.",
+  "select_one_page_or_account": "Selecciona la página o cuenta de {{provider}} que quieras conectar."
 }

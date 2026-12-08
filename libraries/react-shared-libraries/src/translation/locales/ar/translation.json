@@ -984,5 +984,9 @@
   "youtube_made_with_ai": "تم الإنشاء بالذكاء الاصطناعي (محتوى واقعي معدَّل أو اصطناعي)",
   "post_unconfirmed_check_first": "تحقق من الشبكة أولًا. إذا لم يكن المنشور موجودًا هناك، فأعد جدولته أو انشره الآن.",
   "oauth_consent_workspace": "سيتم منح الوصول إلى مساحة العمل هذه",
-  "oauth_consent_workspace_switch": "لربط مساحة عمل أخرى، انتقل إليها في PostQueen ثم افتح هذه الصفحة مرة أخرى."
+  "oauth_consent_workspace_switch": "لربط مساحة عمل أخرى، انتقل إليها في PostQueen ثم افتح هذه الصفحة مرة أخرى.",
+  "page_already_connected": "متصل بالفعل",
+  "channels_left_on_plan": "القنوات المتبقية في الخطة: {{count}}",
+  "no_channels_left_for_page": "لم تتبقَّ في الخطة قنوات لصفحة أخرى. ألغِ تحديد صفحة لاختيار صفحة مختلفة.",
+  "select_one_page_or_account": "اختر صفحة أو حساب {{provider}} الذي تريد ربطه."
 }

@@ -12,7 +12,9 @@ import {
 } from './continue-picker.density';
 import {
   asContinueSelectionList,
+  continuePickerRoom,
   itemIsContinueSelected,
+  selectAllWithinRoom,
   toggleContinueSelection,
 } from './continue-picker-selection';
 
@@ -35,6 +37,14 @@ export interface ContinueProviderProps {
   // no dialog to close: on the empty state, and beside Save when some option
   // cannot be picked.
   onBack?: () => void;
+  // Pages that are channels of the workspace already: picking one reconnects
+  // it and takes no room on the plan, so it is marked and never capped.
+  connectedIds?: string[];
+  // How many pages that are not channels yet one save takes, as the server
+  // counts the plan; no cap when undefined (billing off).
+  maxNew?: number;
+  // One page only: a connect link made without allowMultiple.
+  single?: boolean;
 }
 
 export interface EmptyStateMessage {
@@ -116,7 +126,16 @@ export function withContinueProvider<TItem, TSelection>(
   } = config;
 
   return function ContinueProviderComponent(props: ContinueProviderProps) {
-    const { onSave, existingId, initialData, isSaving, onBack } = props;
+    const {
+      onSave,
+      existingId,
+      initialData,
+      isSaving,
+      onBack,
+      connectedIds,
+      maxNew,
+      single,
+    } = props;
     const call = useCustomProviderFunction();
     const t = useT();
     const [selection, setSelection] = useState<TSelection | TSelection[] | null>(
@@ -168,14 +187,14 @@ export function withContinueProvider<TItem, TSelection>(
       [filteredData]
     );
     const hasDisabled = selectableData.length < filteredData.length;
-    // The only option, when it can be picked.
-    const onlyOption =
-      filteredData.length === 1 && selectableData.length === 1
-        ? selectableData[0]
-        : undefined;
+
+    const isConnected = useCallback(
+      (item: TItem) => !!connectedIds?.includes(getItemId(item)),
+      [connectedIds]
+    );
 
     const density = continuePickerDensity(filteredData.length);
-    const multi = density !== 'confirm';
+    const multi = density !== 'confirm' && !single;
 
     const visibleData = useMemo(() => {
       if (density !== 'list') {
@@ -185,6 +204,39 @@ export function withContinueProvider<TItem, TSelection>(
     }, [density, filteredData, search]);
 
     const chosen = asContinueSelectionList(selection);
+
+    // The plan's room for pages that are not channels yet. A one-page picker
+    // replaces its pick, so only what the plan takes counts there.
+    const newPicked = selectableData.filter(
+      (item) =>
+        !isConnected(item) &&
+        itemIsContinueSelected(item, selection, isSelected)
+    ).length;
+    const room = continuePickerRoom(maxNew, multi ? newPicked : 0);
+    const isCapped = useCallback(
+      (item: TItem) =>
+        room <= 0 &&
+        !isConnected(item) &&
+        !itemIsContinueSelected(item, selection, isSelected),
+      [room, isConnected, selection]
+    );
+    const newOptions = selectableData.filter(
+      (item) => !isConnected(item)
+    ).length;
+    // Said only while the plan takes fewer than the pages there are to add
+    const showRoom = multi && maxNew !== undefined && newOptions > maxNew;
+    const roomHint = t(
+      'no_channels_left_for_page',
+      'No channels left on the plan for another page. Unselect one to pick a different page.'
+    );
+
+    // The only option, when it can be picked.
+    const onlyOption =
+      filteredData.length === 1 &&
+      selectableData.length === 1 &&
+      !(maxNew !== undefined && maxNew < 1 && !isConnected(selectableData[0]))
+        ? selectableData[0]
+        : undefined;
 
     // One channel and a disabled Save looks like a selected card that does
     // nothing. Pre-select the only option so Save is actually armed.
@@ -197,7 +249,7 @@ export function withContinueProvider<TItem, TSelection>(
 
     const handleSelect = useCallback(
       (item: TItem) => () => {
-        if (getDisabledMessage?.(item)) {
+        if (getDisabledMessage?.(item) || isCapped(item)) {
           return;
         }
         if (multi) {
@@ -208,21 +260,33 @@ export function withContinueProvider<TItem, TSelection>(
         }
         setSelection(getSelectionValue(item));
       },
-      [multi]
+      [multi, isCapped]
     );
 
+    // Everything that can be picked is: the plan's room is used, or there
+    // is none.
+    const allVisibleSelected =
+      filteredData.length > 1 &&
+      chosen.length > 0 &&
+      selectableData.every(
+        (item) =>
+          itemIsContinueSelected(item, selection, isSelected) || isCapped(item)
+      );
+
     const handleToggleAll = useCallback(() => {
-      if (
-        selectableData.length > 0 &&
-        selectableData.every((item) =>
-          itemIsContinueSelected(item, selection, isSelected)
-        )
-      ) {
+      if (allVisibleSelected) {
         setSelection([]);
         return;
       }
-      setSelection(selectableData.map((item) => getSelectionValue(item)));
-    }, [selectableData, selection]);
+      setSelection(
+        selectAllWithinRoom(
+          selectableData,
+          (item) => !isConnected(item),
+          (item) => itemIsContinueSelected(item, selection, isSelected),
+          maxNew
+        ).map((item) => getSelectionValue(item))
+      );
+    }, [allVisibleSelected, selectableData, selection, isConnected, maxNew]);
 
     const handleSave = useCallback(async () => {
       const picked =
@@ -240,12 +304,6 @@ export function withContinueProvider<TItem, TSelection>(
     }, [onSave, chosen, onlyOption]);
 
     const saveEnabled = !isSaving && (chosen.length > 0 || !!onlyOption);
-    const allVisibleSelected =
-      filteredData.length > 1 &&
-      selectableData.length > 0 &&
-      selectableData.every((item) =>
-        itemIsContinueSelected(item, selection, isSelected)
-      );
 
     const backButton = onBack ? (
       <Button type="button" variant="outline" onClick={onBack}>
@@ -334,6 +392,17 @@ export function withContinueProvider<TItem, TSelection>(
       );
     }
 
+    // A page that is a channel of the workspace already
+    const connectedMark = (item: TItem) =>
+      isConnected(item) ? (
+        <span className="!flex-none rounded-full bg-pqOkSoft px-[8px] py-[2px] text-[11px] font-[600] text-pqOk">
+          {t('page_already_connected', 'Already connected')}
+        </span>
+      ) : null;
+
+    // A one-page picker is a radio group, any other a group of checkboxes
+    const itemRole = multi ? 'checkbox' : 'radio';
+
     const saveButton = (
       <Button
         disabled={!saveEnabled}
@@ -380,13 +449,48 @@ export function withContinueProvider<TItem, TSelection>(
           )}
         </div>
 
+        {showRoom && (
+          <div aria-live="polite">
+            {room > 0 ? (
+              <div className="text-[12.5px] text-pqMuted">
+                {t('channels_left_on_plan', 'Channels left on the plan: {{count}}', {
+                  count: room,
+                })}
+              </div>
+            ) : (
+              <div className="flex items-start gap-[9px] rounded-pqMd bg-pqAmberSoft px-[12px] py-[10px] text-[13px] leading-[19px] text-pqText shadow-[inset_0_0_0_1px_var(--amberLine)]">
+                <svg
+                  viewBox="0 0 24 24"
+                  width="16"
+                  height="16"
+                  fill="none"
+                  aria-hidden="true"
+                  className="mt-[1.5px] shrink-0 text-pqAmber"
+                >
+                  <path
+                    d="M12 9v4M12 16.5h.01M10.3 3.9 2.6 17.2A1.9 1.9 0 0 0 4.3 20h15.4a1.9 1.9 0 0 0 1.7-2.8L13.7 3.9a1.9 1.9 0 0 0-3.4 0Z"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <span>{roomHint}</span>
+              </div>
+            )}
+          </div>
+        )}
+
         {density === 'confirm' && filteredData[0] && (
           <div className="flex flex-col items-center gap-[18px] rounded-pqLg bg-pqPop px-[24px] py-[28px] text-center shadow-[inset_0_0_0_1px_var(--border)]">
-            {onlyOption && (
-              <span className="rounded-full bg-pqBrandSoft px-[10px] py-[3px] text-[11.5px] font-[600] text-pqFocused">
-                {t('ready_to_connect', 'Ready to connect')}
-              </span>
-            )}
+            {onlyOption &&
+              (isConnected(onlyOption) ? (
+                connectedMark(onlyOption)
+              ) : (
+                <span className="rounded-full bg-pqBrandSoft px-[10px] py-[3px] text-[11.5px] font-[600] text-pqFocused">
+                  {t('ready_to_connect', 'Ready to connect')}
+                </span>
+              ))}
             <div
               className={clsx(
                 'flex flex-col items-center gap-[12px]',
@@ -404,8 +508,12 @@ export function withContinueProvider<TItem, TSelection>(
                   'This is the only option on this account. Confirm to connect.'
                 )}
               </p>
-            ) : (
+            ) : getDisabledMessage?.(filteredData[0]) ? (
               disabledNote(filteredData[0])
+            ) : (
+              <p className="max-w-[380px] text-pretty text-[13.5px] leading-[20px] text-pqMuted">
+                {roomHint}
+              </p>
             )}
             {saveButton}
             {hasDisabled && backButton}
@@ -415,7 +523,7 @@ export function withContinueProvider<TItem, TSelection>(
         {density === 'grid' && (
           <>
             <div
-              role="group"
+              role={multi ? 'group' : 'radiogroup'}
               aria-label={t(titleKey, titleDefault)}
               className="grid grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-[10px]"
             >
@@ -429,7 +537,7 @@ export function withContinueProvider<TItem, TSelection>(
                   return (
                     <div
                       key={getItemId(item)}
-                      role="checkbox"
+                      role={itemRole}
                       aria-checked="false"
                       aria-disabled="true"
                       className={clsx(
@@ -445,32 +553,53 @@ export function withContinueProvider<TItem, TSelection>(
                     </div>
                   );
                 }
+                const capped = isCapped(item);
                 return (
                   <button
                     type="button"
-                    role="checkbox"
+                    role={itemRole}
                     aria-checked={selected}
+                    aria-disabled={capped || undefined}
                     key={getItemId(item)}
                     className={clsx(
-                      'relative flex min-h-[156px] cursor-pointer flex-col items-center justify-center gap-[10px] rounded-pqMd px-[14px] py-[18px] text-center transition-colors',
+                      'relative flex min-h-[156px] flex-col items-center justify-center gap-[10px] rounded-pqMd px-[14px] py-[18px] text-center transition-colors',
                       gridAvatarClass,
                       gridAvatarBoxClass,
                       selected
-                        ? 'bg-pqNavActive shadow-[inset_0_0_0_1.5px_var(--brand)]'
-                        : 'shadow-[inset_0_0_0_1px_var(--border)] hover:bg-pqHover'
+                        ? 'cursor-pointer bg-pqNavActive shadow-[inset_0_0_0_1.5px_var(--brand)]'
+                        : capped
+                          ? 'cursor-not-allowed shadow-[inset_0_0_0_1px_var(--border)]'
+                          : 'cursor-pointer shadow-[inset_0_0_0_1px_var(--border)] hover:bg-pqHover'
                     )}
+                    {...(capped
+                      ? {
+                          'data-tooltip-id': 'tooltip',
+                          'data-tooltip-place': 'bottom',
+                          'data-tooltip-class-name':
+                            '!max-w-[360px] whitespace-pre-line break-words',
+                          'data-tooltip-content': roomHint,
+                        }
+                      : {})}
                     onClick={handleSelect(item)}
                   >
                     {selected && (
                       <SelectedMark className="absolute end-[10px] top-[10px] size-[22px]" />
                     )}
-                    {renderItem(item, selected)}
+                    <span
+                      className={clsx(
+                        'flex max-w-full flex-col items-center gap-[10px]',
+                        capped && 'opacity-60'
+                      )}
+                    >
+                      {renderItem(item, selected)}
+                      {connectedMark(item)}
+                    </span>
                   </button>
                 );
               })}
             </div>
             <div className="flex flex-wrap items-center gap-[12px]">
-              {selectableData.length > 0 && (
+              {multi && selectableData.length > 0 && (
                 <button
                   type="button"
                   onClick={handleToggleAll}
@@ -519,7 +648,7 @@ export function withContinueProvider<TItem, TSelection>(
               />
             </div>
             <div
-              role="group"
+              role={multi ? 'group' : 'radiogroup'}
               aria-label={t(titleKey, titleDefault)}
               className="flex max-h-[360px] flex-col gap-[6px] overflow-y-auto"
             >
@@ -538,7 +667,7 @@ export function withContinueProvider<TItem, TSelection>(
                   return (
                     <div
                       key={getItemId(item)}
-                      role="checkbox"
+                      role={itemRole}
                       aria-checked="false"
                       aria-disabled="true"
                       className={clsx(
@@ -557,32 +686,50 @@ export function withContinueProvider<TItem, TSelection>(
                     </div>
                   );
                 }
+                const capped = isCapped(item);
                 return (
                   <button
                     type="button"
-                    role="checkbox"
+                    role={itemRole}
                     aria-checked={selected}
+                    aria-disabled={capped || undefined}
                     key={getItemId(item)}
                     className={clsx(
-                      'flex w-full cursor-pointer items-center gap-[12px] rounded-pqMd px-[14px] py-[10px] text-start transition-colors',
+                      'flex w-full items-center gap-[12px] rounded-pqMd px-[14px] py-[10px] text-start transition-colors',
                       listAvatarClass,
                       listAvatarBoxClass,
                       selected
-                        ? 'bg-pqNavActive shadow-[inset_0_0_0_1.5px_var(--brand)]'
-                        : 'shadow-[inset_0_0_0_1px_var(--border)] hover:bg-pqHover'
+                        ? 'cursor-pointer bg-pqNavActive shadow-[inset_0_0_0_1.5px_var(--brand)]'
+                        : capped
+                          ? 'cursor-not-allowed opacity-60 shadow-[inset_0_0_0_1px_var(--border)]'
+                          : 'cursor-pointer shadow-[inset_0_0_0_1px_var(--border)] hover:bg-pqHover'
                     )}
+                    {...(capped
+                      ? {
+                          'data-tooltip-id': 'tooltip',
+                          'data-tooltip-place': 'bottom',
+                          'data-tooltip-class-name':
+                            '!max-w-[360px] whitespace-pre-line break-words',
+                          'data-tooltip-content': roomHint,
+                        }
+                      : {})}
                     onClick={handleSelect(item)}
                   >
                     {renderItem(item, selected)}
-                    {selected && (
-                      <SelectedMark className="ms-auto size-[20px] shrink-0" />
+                    {(selected || isConnected(item)) && (
+                      <span className="ms-auto flex !flex-none items-center gap-[8px]">
+                        {connectedMark(item)}
+                        {selected && (
+                          <SelectedMark className="size-[20px] shrink-0" />
+                        )}
+                      </span>
                     )}
                   </button>
                 );
               })}
             </div>
             <div className="flex flex-wrap items-center gap-[12px]">
-              {selectableData.length > 0 && (
+              {multi && selectableData.length > 0 && (
                 <button
                   type="button"
                   onClick={handleToggleAll}
