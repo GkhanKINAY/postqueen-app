@@ -138,7 +138,8 @@ async function refreshAllCookies(): Promise<void> {
 
       const base64Cookies = btoa(JSON.stringify(cookieResult.cookies));
 
-      await fetch(`${entry.backendUrl}/integrations/extension-refresh`, {
+      const backendUrl = withoutTrailingSlash(entry.backendUrl);
+      await fetch(`${backendUrl}/integrations/extension-refresh`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ jwt: entry.jwt, cookies: base64Cookies }),
@@ -232,7 +233,7 @@ chrome.runtime.onMessageExternal.addListener(
           const entries = await getStoredEntries();
           entries[message.integrationId] = {
             jwt: message.jwt,
-            backendUrl: message.backendUrl,
+            backendUrl: withoutTrailingSlash(message.backendUrl),
             provider: message.provider,
           };
           await setStoredEntries(entries);

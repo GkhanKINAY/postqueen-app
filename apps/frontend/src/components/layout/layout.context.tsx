@@ -72,13 +72,11 @@ function LayoutContextInner(params: { children: ReactNode }) {
         markTourPending();
       }
       // A workspace or impersonation that is gone was refused (403 + reload).
-      // Under NOT_SECURED the backend cannot clear cookies this page set, so
-      // they go here, before either reload branch below navigates.
-      if (
-        response.status === 403 &&
-        response?.headers?.get('reload') &&
-        !isSecured
-      ) {
+      // The backend cannot clear copies this page set (NOT_SECURED, or left
+      // over from it), so they go here, before either reload branch below
+      // navigates; otherwise the reload would send them again. The secured
+      // httpOnly cookies are out of reach here and the backend clears those.
+      if (response.status === 403 && response?.headers?.get('reload')) {
         setCookie('showorg', '', -10);
         setCookie('impersonate', '', -10);
       }

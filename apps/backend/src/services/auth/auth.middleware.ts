@@ -29,7 +29,10 @@ export const removeAuth = (res: Response) => {
 
 // the selected org or impersonated user is gone: refuse the request instead
 // of running it elsewhere, and let the app reload without the stale cookie
-const refuseStaleSelection = (res: Response, cookie: string) => {
+const refuseStaleSelection = (
+  res: Response,
+  cookie: 'showorg' | 'impersonate'
+) => {
   res.cookie(cookie, '', {
     domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
     ...(areCookiesSecured()

@@ -180,6 +180,15 @@ describe('the workspace a request runs in', () => {
     assert.equal(res.headers.reload, 'true');
   });
 
+  it('reads an empty showorg header as no choice, as accepting an invite sends it', async () => {
+    const { req, nexted } = await run({
+      cookies: { auth: session('member') },
+      headers: { showorg: '' },
+    });
+    assert.equal(nexted, true);
+    assert.equal(req.org.id, 'org-own');
+  });
+
   it('clears the cookie without the secure flags when cookies are not secured', async () => {
     process.env.NOT_SECURED = 'true';
     const { res } = await run({

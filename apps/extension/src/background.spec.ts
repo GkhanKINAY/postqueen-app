@@ -112,10 +112,14 @@ describe('the API the refreshed cookies go to', () => {
       storage.refreshEntries['integration-1'].backendUrl,
       'https://app.example.com/api',
     );
-    // The same address with a trailing slash is the same API.
+    // The same address with a trailing slash is the same API, stored without.
     assert.deepEqual(await store('https://app.example.com/api/'), {
       success: true,
     });
+    assert.equal(
+      storage.refreshEntries['integration-1'].backendUrl,
+      'https://app.example.com/api',
+    );
   });
 
   for (const backendUrl of [
@@ -147,6 +151,21 @@ describe('the API the refreshed cookies go to', () => {
       ['https://app.example.com/api/integrations/extension-refresh'],
     );
     assert.equal(posted[0].body.jwt, 'refresh-jwt');
+  });
+
+  it('refreshes an older entry stored with a trailing slash at the same path', async () => {
+    storage.refreshEntries = {
+      'integration-1': {
+        jwt: 'refresh-jwt',
+        backendUrl: 'https://app.example.com/api/',
+        provider: 'skool',
+      },
+    };
+    await refresh();
+    assert.deepEqual(
+      posted.map((p) => p.url),
+      ['https://app.example.com/api/integrations/extension-refresh'],
+    );
   });
 
   it('skips an entry an older version stored for another server', async () => {
