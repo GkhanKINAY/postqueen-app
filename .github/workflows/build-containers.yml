@@ -20,8 +20,11 @@ jobs:
         # The ref name is read as data from the runner's environment, never
         # pasted into the script, and must look like an image tag before it is
         # used anywhere: a tag or branch name is chosen by whoever pushes it.
+        # At most 122 characters, so the per-arch tag (`-amd64`) still fits
+        # the 128 an image tag may have.
+        shell: bash
         run: |
-          if ! printf '%s' "$GITHUB_REF_NAME" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'; then
+          if [[ ! "$GITHUB_REF_NAME" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,121}$ ]]; then
             echo "::error::'$GITHUB_REF_NAME' is not a valid image tag"
             exit 1
           fi
