@@ -132,6 +132,7 @@
 /posts/group/${post.group}/debug-export
 /posts/list
 /posts/old
+/posts/search
 /posts/separate-posts
 /posts/should-shortlink
 /posts/tags

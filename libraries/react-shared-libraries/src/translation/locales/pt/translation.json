@@ -991,5 +991,15 @@
   "post_unconfirmed_check_first": "Verifique primeiro na rede. Se a publicação não estiver lá, agende-a novamente ou publique-a agora.",
   "oauth_consent_workspace": "O acesso será concedido a este espaço de trabalho",
   "oauth_consent_workspace_switch": "Para conectar outro espaço de trabalho, mude para ele no PostQueen e abra esta página novamente.",
-  "user_id": "ID do usuário"
+  "user_id": "ID do usuário",
+  "search_posts": "Pesquisar publicações",
+  "search_posts_placeholder": "Pesquisar publicações por palavras-chave",
+  "search_posts_hint": "Digite pelo menos 2 caracteres para pesquisar suas publicações",
+  "no_posts_found": "Nenhuma publicação encontrada",
+  "no_more_posts_found": "Não há mais publicações",
+  "load_more": "Carregar mais",
+  "search_posts_failed": "Não foi possível pesquisar suas publicações, tente novamente",
+  "search_posts_keep_looking": "Nenhum resultado ainda. Ainda há publicações mais antigas para pesquisar.",
+  "search_posts_no_results_hint": "Tente outras palavras ou limpe os filtros.",
+  "clear_search": "Limpar pesquisa"
 }

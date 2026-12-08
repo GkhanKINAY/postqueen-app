@@ -991,5 +991,15 @@
   "post_unconfirmed_check_first": "בדוק קודם ברשת. אם הפוסט לא שם, תזמן אותו שוב או פרסם אותו עכשיו.",
   "oauth_consent_workspace": "הגישה תינתן לסביבת העבודה הזו",
   "oauth_consent_workspace_switch": "כדי לחבר סביבת עבודה אחרת, עברו אליה ב-PostQueen ופתחו את הדף הזה שוב.",
-  "user_id": "מזהה משתמש"
+  "user_id": "מזהה משתמש",
+  "search_posts": "חיפוש פוסטים",
+  "search_posts_placeholder": "חיפוש פוסטים לפי מילות מפתח",
+  "search_posts_hint": "יש להקליד לפחות 2 תווים כדי לחפש בפוסטים שלך",
+  "no_posts_found": "לא נמצאו פוסטים",
+  "no_more_posts_found": "לא נמצאו פוסטים נוספים",
+  "load_more": "טעינת פוסטים נוספים",
+  "search_posts_failed": "לא ניתן היה לחפש בפוסטים שלך, יש לנסות שוב",
+  "search_posts_keep_looking": "עדיין אין תוצאות. נותרו פוסטים ישנים יותר לחיפוש.",
+  "search_posts_no_results_hint": "נסו מילים אחרות, או נקו את המסננים.",
+  "clear_search": "ניקוי החיפוש"
 }

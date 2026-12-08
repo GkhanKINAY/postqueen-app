@@ -2024,6 +2024,7 @@ list_empty_all_hint
 list_empty_draft_hint
 list_empty_published_hint
 list_empty_scheduled_hint
+load_more
 loading
 loading_voices
 login_failed_try_again
@@ -2150,6 +2151,7 @@ no_matching_integrations
 no_media_found
 no_media_library_integrations_description
 no_missing_content
+no_more_posts_found
 no_notifications
 no_notifications_hint
 no_original_urls
@@ -2157,6 +2159,7 @@ no_pickable_channels
 no_plugs_for_these_channels
 no_post_performance
 no_posts
+no_posts_found
 no_posts_yet
 no_published_posts
 no_short_link_results
@@ -2489,6 +2492,12 @@ scheduled_for_when
 scheduled_times
 search_channels
 search_chats
+search_posts
+search_posts_failed
+search_posts_hint
+search_posts_keep_looking
+search_posts_no_results_hint
+search_posts_placeholder
 search_settings
 secret_only_shown_on_creation
 see_all_n_posts

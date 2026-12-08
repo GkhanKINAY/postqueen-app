@@ -122,3 +122,24 @@ describe('The dashboard routes read posts as they will be saved', () => {
     );
   });
 });
+
+describe('Search posts by keyword', () => {
+  const route = controller.indexOf("@Get('/search')");
+
+  it('is declared before /:id, which would take "search" for a post id', () => {
+    const byId = controller.indexOf("@Get('/:id')");
+    assert.ok(route > -1 && byId > -1);
+    assert.ok(route < byId);
+  });
+
+  it('is rate limited and scoped to the organization', () => {
+    assert.match(
+      controller,
+      /@UseGuards\(ThrottlerRealIpGuard\)\s*@Throttle\(\{ default: \{ limit: \d+, ttl: \d+ \} \}\)\s*@Get\('\/search'\)/
+    );
+    assert.match(
+      controller.slice(route, controller.indexOf('}', route)),
+      /searchPosts\(org\.id, query\)/
+    );
+  });
+});
