@@ -1187,7 +1187,7 @@ Skipped, deliberately:
 | `121190358` `9100d79e7` | Empty commits |
 | `ac36d5a6a` `f4d8f6aab` `455cfa637` `c7ded1076` `eb14d73b6` | Upstream's CI: a runner setting for private copies, CodeQL in public repositories only, the removal of two workflows we never took, and their release-from-tag flow |
 | `d23311257` | Hides the Agents / Dev tab from the User role. Here API Keys and Developers show to every role on purpose: members see the key masked, and Developers does not call the admin endpoint |
-| `c94eee8c5` | Moves image generation from `chatgpt-image-latest` to `gpt-image-2.6-sunburst`. This fork left `chatgpt-image-latest` in October for `gpt-image-2.5-flare`, which still works; sunburst measured the same price and about twice as slow, and its strength is editing, which nothing here does |
+| `c94eee8c5` | Moves image generation from `chatgpt-image-latest` to `gpt-image-2.6-sunburst`. This fork left `chatgpt-image-latest` in October for `gpt-image-2.5-flare`, which still works and is the model credit prices are set for |
 | `74534b681` | Logs the text of every Telegram `/connect` message a poll did not match. Here that text can be another workspace's pending connect word, which must stay out of logs; connecting Telegram is also deferred here |
 
 Already here, or empty once picked (second sync):
