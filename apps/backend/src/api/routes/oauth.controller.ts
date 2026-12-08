@@ -84,17 +84,10 @@ export class OAuthController {
     const basic = extractBasicCredentials(authorization);
     const clientId = basic?.clientId || body.client_id;
 
-    // Only HubSpot's app gets refresh tokens; the service answers every other
-    // client with unsupported_grant_type, as before
-    if (body.grant_type === 'refresh_token') {
-      return this._oauthService.refreshAccessToken(
-        clientId,
-        body.refresh_token,
-        basic?.clientSecret || body.client_secret
-      );
-    }
-
-    if (body.grant_type !== 'authorization_code') {
+    if (
+      body.grant_type !== 'authorization_code' &&
+      body.grant_type !== 'refresh_token'
+    ) {
       throw new HttpException(
         { error: 'unsupported_grant_type' },
         HttpStatus.BAD_REQUEST
@@ -105,6 +98,16 @@ export class OAuthController {
       throw new HttpException(
         { error: 'invalid_client' },
         HttpStatus.UNAUTHORIZED
+      );
+    }
+
+    // Only static apps get refresh tokens; the service answers a dynamically
+    // registered client with unsupported_grant_type, as before
+    if (body.grant_type === 'refresh_token') {
+      return this._oauthService.refreshAccessToken(
+        clientId,
+        body.refresh_token,
+        basic?.clientSecret || body.client_secret
       );
     }
 

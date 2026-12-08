@@ -186,3 +186,58 @@ describe('Pinterest pin create handshake', () => {
     }
   });
 });
+
+describe('Pinterest alt text', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  // The Create Pin body for these attachments, through the whole
+  // pending -> arm -> confirm -> create flow of an image pin.
+  const createBody = async (media: { path: string; alt?: string }[]) => {
+    const provider = new PinterestProvider();
+    let body: any;
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/pins')) {
+        body = JSON.parse(String(init?.body));
+        return new Response('{"id":"pin-1"}', { status: 200 });
+      }
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+    const [pending] = await provider.postPending('id', 'token', [
+      { id: 'p', message: 'Hello', settings: { board: 'b1' }, media },
+    ] as any);
+    const armed: any = await provider.finalizePost(
+      'token',
+      (pending as any).pendingData,
+      {} as any
+    );
+    const witnessed: any = await provider.checkPostStatus(
+      'token',
+      armed.pendingData,
+      {} as any
+    );
+    const created = await provider.finalizePost(
+      'token',
+      witnessed.pendingData,
+      {} as any
+    );
+    assert.equal(created.status, 'completed');
+    return body;
+  };
+
+  it("sends the first image's alt text as the pin's, cut at 500 characters", async () => {
+    const body = await createBody([
+      { path: 'https://cdn.test/a.jpg', alt: 'x'.repeat(600) },
+      { path: 'https://cdn.test/b.jpg', alt: 'second' },
+    ]);
+    assert.equal(body.alt_text, 'x'.repeat(500));
+  });
+
+  it('sends no alt_text when the image has none', async () => {
+    const body = await createBody([{ path: 'https://cdn.test/a.jpg' }]);
+    assert.equal('alt_text' in body, false);
+    assert.equal(body.board_id, 'b1');
+  });
+});

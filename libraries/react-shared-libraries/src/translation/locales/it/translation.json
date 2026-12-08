@@ -991,6 +991,7 @@
   "post_unconfirmed_check_first": "Controlla prima sulla piattaforma. Se il post non c'è, programmalo di nuovo o pubblicalo ora.",
   "oauth_consent_workspace": "L'accesso verrà concesso a questo spazio di lavoro",
   "oauth_consent_workspace_switch": "Per collegare un altro spazio di lavoro, passa a quello in PostQueen e riapri questa pagina.",
+  "user_id": "ID utente",
   "search_posts": "Cerca post",
   "search_posts_placeholder": "Cerca post per parole chiave",
   "search_posts_hint": "Digita almeno 2 caratteri per cercare nei tuoi post",

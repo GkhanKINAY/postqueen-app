@@ -991,6 +991,7 @@
   "post_unconfirmed_check_first": "먼저 해당 네트워크에서 확인하세요. 게시물이 없다면 다시 예약하거나 지금 게시하세요.",
   "oauth_consent_workspace": "이 워크스페이스에 대한 액세스 권한이 부여됩니다",
   "oauth_consent_workspace_switch": "다른 워크스페이스를 연결하려면 PostQueen에서 해당 워크스페이스로 전환한 뒤 이 페이지를 다시 여세요.",
+  "user_id": "사용자 ID",
   "search_posts": "게시물 검색",
   "search_posts_placeholder": "키워드로 게시물 검색",
   "search_posts_hint": "게시물을 검색하려면 두 글자 이상 입력하세요",

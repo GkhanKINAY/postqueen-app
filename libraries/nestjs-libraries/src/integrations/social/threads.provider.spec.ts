@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it, type TestContext } from 'node:test';
 import { ThreadsProvider } from './threads.provider.ts';
 
 const provider = new ThreadsProvider();
@@ -156,5 +156,72 @@ describe('Threads Made with AI', () => {
     );
     assert.match(url, /media_type=CAROUSEL/);
     assert.doesNotMatch(url, /is_made_with_ai/);
+  });
+});
+
+describe('Threads auto plug text', () => {
+  const integration = { token: 'token', internalId: 'user' } as any;
+  // The text of the reply the plug posts, with the post past its likes.
+  const reply = async (t: TestContext, post: string) => {
+    const plugProvider = new ThreadsProvider();
+    const forms: Record<string, string>[] = [];
+    t.mock.method(
+      globalThis,
+      'fetch',
+      async () =>
+        new Response(
+          JSON.stringify({
+            data: [{ name: 'likes', values: [{ value: 250 }] }],
+          })
+        )
+    );
+    (plugProvider as any).fetch = async (
+      _url: string,
+      init: RequestInit = {}
+    ) => {
+      if (init.body instanceof FormData) {
+        forms.push(Object.fromEntries(init.body as any));
+      }
+      return new Response(JSON.stringify({ id: 'reply-1' }));
+    };
+    // It waits two seconds before replying.
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let result: boolean | undefined;
+    let failure: unknown;
+    const done = plugProvider
+      .autoPlugPost(integration, 'post-7', { likesAmount: '200', post })
+      .then(
+        (value) => (result = value),
+        (err) => {
+          failure = err;
+          result = false;
+        }
+      );
+    while (result === undefined) {
+      await new Promise((resolve) => setImmediate(resolve));
+      t.mock.timers.tick(2000);
+    }
+    await done;
+    if (failure) {
+      throw failure;
+    }
+    assert.equal(result, true);
+    assert.equal(forms.length, 1);
+    assert.equal(forms[0].reply_to_id, 'post-7');
+    return forms[0].text;
+  };
+
+  // What the plug form (a plain textarea) saves goes out as written.
+  for (const text of ['Tom & Jerry', 'Use code <SAVE10>', 'Thanks <3']) {
+    it(`posts "${text}" as written`, async (t) => {
+      assert.equal(await reply(t, text), text);
+    });
+  }
+
+  it('converts a plug saved as HTML the way a post is', async (t) => {
+    assert.equal(
+      await reply(t, '<p>Tom &amp; <strong>Jerry</strong></p>'),
+      'Tom & 𝗝𝗲𝗿𝗿𝘆'
+    );
   });
 });

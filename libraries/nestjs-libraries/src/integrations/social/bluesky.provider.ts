@@ -35,7 +35,7 @@ import {
 import sharp from 'sharp';
 import { Plug } from '@gitroom/helpers/decorators/plug.decorator';
 import { timer } from '@gitroom/helpers/utils/timer';
-import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validation';
+import { plugPostText } from '@gitroom/helpers/utils/strip.html.validation';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 
@@ -1066,7 +1066,7 @@ export class BlueskyProvider extends SocialAbstract implements SocialProvider {
     if (getThread.data.thread.post?.likeCount >= +fields.likesAmount) {
       await timer(2000);
       const rt = new RichText({
-        text: stripHtmlValidation('normal', fields.post, true),
+        text: plugPostText(fields.post),
       });
 
       await agent.post({

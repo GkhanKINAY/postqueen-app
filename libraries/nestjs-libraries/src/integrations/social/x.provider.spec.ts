@@ -372,6 +372,74 @@ describe('X plugs read the like count from the post', () => {
   });
 });
 
+describe('X auto plug text', () => {
+  const integration = { token: 'a:b', internalId: '42' } as any;
+  // The reply the plug posts for this text, with the post past its likes.
+  const reply = async (t: TestContext, post: string) => {
+    const tweets: any[] = [];
+    t.mock.method(provider, 'stripLinks', () => false);
+    t.mock.getter(TwitterApi.prototype, 'v2', () => ({
+      singleTweet: async (id: string) => ({
+        data: { id, public_metrics: { like_count: 250 } },
+      }),
+      tweet: async (body: any) => {
+        tweets.push(body);
+        return { data: { id: 'reply-1' } };
+      },
+    }));
+    // It waits two seconds before replying.
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let result: boolean | undefined;
+    let failure: unknown;
+    const done = provider
+      .autoPlugPost(integration, '7', { likesAmount: '200', post })
+      .then(
+        (value) => (result = value),
+        (err) => {
+          failure = err;
+          result = false;
+        }
+      );
+    while (result === undefined) {
+      await new Promise((resolve) => setImmediate(resolve));
+      t.mock.timers.tick(2000);
+    }
+    await done;
+    if (failure) {
+      throw failure;
+    }
+    assert.equal(result, true);
+    assert.equal(tweets.length, 1);
+    assert.deepEqual(tweets[0].reply, { in_reply_to_tweet_id: '7' });
+    return tweets[0].text;
+  };
+
+  // What the plug form (a plain textarea) saves goes out as written.
+  for (const text of ['Tom & Jerry', 'Use code <SAVE10>', 'Thanks <3']) {
+    it(`posts "${text}" as written`, async (t) => {
+      assert.equal(await reply(t, text), text);
+    });
+  }
+
+  it('converts a plug saved as HTML the way a post is', async (t) => {
+    assert.equal(
+      await reply(t, '<p>Tom &amp; <strong>Jerry</strong></p>'),
+      'Tom & 𝗝𝗲𝗿𝗿𝘆'
+    );
+  });
+
+  it('prices the text it posts', (t) => {
+    t.mock.method(provider, 'stripLinks', () => false);
+    const price = (post: string) =>
+      provider.creditCost(
+        { type: 'plug-trigger', plug: 'autoPlugPost', fields: { post } },
+        'legacy'
+      );
+    assert.equal(price('Tom & Jerry'), 40);
+    assert.equal(price('Get it at https://example.com'), 500);
+  });
+});
+
 describe('X channel analytics read each post once', () => {
   // A timeline of pages, each the number of posts it holds, with every post
   // X returns counted: X bills each one.

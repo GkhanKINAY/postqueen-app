@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { afterEach, describe, it } from 'node:test';
+import { afterEach, describe, it, type TestContext } from 'node:test';
 import { createServer } from 'node:http';
 import { BskyAgent } from '@atproto/api';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
@@ -217,6 +217,112 @@ describe('Bluesky post statistics', () => {
     assert.deepEqual(
       await new BlueskyProvider().postAnalytics!('did', 'jwt', 'at://x', 7),
       []
+    );
+  });
+});
+
+describe('Bluesky auto plug text', () => {
+  // The text of the reply the plug posts, with the post past its likes.
+  const reply = async (t: TestContext, post: string) => {
+    process.env.JWT_SECRET ||= 'test-secret';
+    const posts: any[] = [];
+    // Login, the thread read and the reply, answered here.
+    globalThis.fetch = (async (input: any, init: any) => {
+      const url = String(input?.url ?? input);
+      const json = (body: unknown) =>
+        new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      if (url.includes('createSession')) {
+        return json({
+          did: 'did:plc:me',
+          handle: 'me.test',
+          accessJwt: 'a',
+          refreshJwt: 'r',
+        });
+      }
+      if (url.includes('getPostThread')) {
+        return json({
+          thread: {
+            $type: 'app.bsky.feed.defs#threadViewPost',
+            post: {
+              uri: 'at://did:plc:me/app.bsky.feed.post/7',
+              cid: 'bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm',
+              author: { did: 'did:plc:me', handle: 'me.test' },
+              record: {},
+              indexedAt: '2026-12-08T10:00:00.000Z',
+              likeCount: 250,
+            },
+          },
+        });
+      }
+      // The client sends the record as a Request or as bytes.
+      const body =
+        init?.body ?? (input instanceof Request ? await input.text() : '');
+      posts.push(
+        JSON.parse(
+          typeof body === 'string' ? body : new TextDecoder().decode(body)
+        ).record
+      );
+      return json({
+        uri: 'at://did:plc:me/app.bsky.feed.post/reply',
+        cid: 'bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm',
+      });
+    }) as typeof fetch;
+    const integration = {
+      customInstanceDetails: AuthService.fixedEncryption(
+        JSON.stringify({
+          service: 'https://bsky.social',
+          identifier: 'me.test',
+          password: 'p',
+        })
+      ),
+    } as any;
+    // It waits two seconds before replying.
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let result: boolean | undefined;
+    let failure: unknown;
+    const done = new BlueskyProvider()
+      .autoPlugPost(integration, 'at://did:plc:me/app.bsky.feed.post/7', {
+        likesAmount: '200',
+        post,
+      })
+      .then(
+        (value) => (result = value),
+        (err) => {
+          failure = err;
+          result = false;
+        }
+      );
+    while (result === undefined) {
+      await new Promise((resolve) => setImmediate(resolve));
+      t.mock.timers.tick(2000);
+    }
+    await done;
+    if (failure) {
+      throw failure;
+    }
+    assert.equal(result, true);
+    assert.equal(posts.length, 1);
+    assert.equal(
+      posts[0].reply.parent.uri,
+      'at://did:plc:me/app.bsky.feed.post/7'
+    );
+    return posts[0].text;
+  };
+
+  // What the plug form (a plain textarea) saves goes out as written.
+  for (const text of ['Tom & Jerry', 'Use code <SAVE10>', 'Thanks <3']) {
+    it(`posts "${text}" as written`, async (t) => {
+      assert.equal(await reply(t, text), text);
+    });
+  }
+
+  it('converts a plug saved as HTML the way a post is', async (t) => {
+    assert.equal(
+      await reply(t, '<p>Tom &amp; <strong>Jerry</strong></p>'),
+      'Tom & 𝗝𝗲𝗿𝗿𝘆'
     );
   });
 });

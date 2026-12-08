@@ -119,6 +119,7 @@ const ChannelPlugRow: FC<{
               value={activated ? 'on' : 'off'}
               onChange={changeActivated}
               fill={true}
+              label={plug.title}
             />
           </div>
         )}

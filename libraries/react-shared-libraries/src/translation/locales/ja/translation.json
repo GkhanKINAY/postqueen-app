@@ -991,6 +991,7 @@
   "post_unconfirmed_check_first": "まず投稿先のサービスで確認してください。投稿が見当たらない場合は、もう一度予約するか、今すぐ投稿してください。",
   "oauth_consent_workspace": "このワークスペースへのアクセスが許可されます",
   "oauth_consent_workspace_switch": "別のワークスペースを接続するには、PostQueen でそのワークスペースに切り替えてから、このページを開き直してください。",
+  "user_id": "ユーザーID",
   "search_posts": "投稿を検索",
   "search_posts_placeholder": "キーワードで投稿を検索",
   "search_posts_hint": "投稿を検索するには、2文字以上入力してください",

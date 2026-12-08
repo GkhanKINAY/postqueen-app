@@ -696,3 +696,149 @@ describe('YouTube upload batches on a busy store', () => {
     assert.equal(data.storeBusy, 0);
   });
 });
+
+// YouTube ignores a custom thumbnail set before the video finished
+// processing (a Short loses it), so the post waits for processing first.
+describe('YouTube thumbnail after processing', () => {
+  const pendingData = {
+    uploadUri: 'https://upload.test/session',
+    videoSize: 10,
+    path: 'https://cdn.test/clip.mp4',
+    uploadedBytes: 10,
+    thumbnail: 'https://cdn.test/thumb.jpg',
+    postDbId: 'post-1',
+  };
+
+  // `processing` is what videos.list answers: a status, no listing yet
+  // (undefined), or a refused read (an Error).
+  const youtube = (processing?: string | Error) => {
+    const provider = new YoutubeProvider() as any;
+    const reads: string[] = [];
+    provider.probeUploadSession = async () => ({ videoId: 'vid-1' });
+    provider.fetch = async (url: string) => {
+      reads.push(url);
+      if (processing instanceof Error) {
+        throw processing;
+      }
+      return new Response(
+        JSON.stringify({
+          items: processing
+            ? [{ processingDetails: { processingStatus: processing } }]
+            : [],
+        })
+      );
+    };
+    return { provider, reads };
+  };
+
+  it('stays pending with the video id once the last byte is in, without setting the thumbnail', async () => {
+    const { provider } = youtube('processing');
+    let thumbnails = 0;
+    provider.runInConcurrent = async () => {
+      thumbnails++;
+    };
+    const answer = await provider.finalizePost('token', pendingData, {} as any);
+    assert.equal(answer.status, 'pending');
+    assert.equal(answer.pendingData.videoId, 'vid-1');
+    assert.equal(thumbnails, 0);
+  });
+
+  it('waits while YouTube says the video is processing, and remembers since when', async () => {
+    const { provider, reads } = youtube('processing');
+    const answer = await provider.checkPostStatus(
+      'token',
+      { ...pendingData, videoId: 'vid-1' },
+      {} as any
+    );
+    assert.equal(answer.status, 'pending');
+    assert.equal(typeof answer.pendingData.processingSince, 'number');
+    // A video that exists is never asked about its upload session again.
+    assert.deepEqual(reads, [
+      'https://www.googleapis.com/youtube/v3/videos?part=processingDetails&id=vid-1',
+    ]);
+    const again = await provider.checkPostStatus(
+      'token',
+      { ...pendingData, videoId: 'vid-1', processingSince: 1000 },
+      {} as any
+    );
+    assert.equal(again.pendingData.processingSince, 1000);
+  });
+
+  it('hands over to the thumbnail once processing ended, however it ended', async () => {
+    for (const status of ['succeeded', 'failed', 'terminated']) {
+      const { provider } = youtube(status);
+      const answer = await provider.checkPostStatus(
+        'token',
+        { ...pendingData, videoId: 'vid-1' },
+        {} as any
+      );
+      assert.equal(answer.status, 'ready', status);
+      assert.equal(answer.pendingData.videoId, 'vid-1', status);
+    }
+  });
+
+  it('keeps waiting, never failing, while the video is not listed or the read is refused', async () => {
+    for (const processing of [undefined, new BadBody('youtube', '{}', '{}', 'nope')]) {
+      const { provider } = youtube(processing);
+      const answer = await provider.checkPostStatus(
+        'token',
+        { ...pendingData, videoId: 'vid-1' },
+        {} as any
+      );
+      assert.equal(answer.status, 'pending');
+    }
+  });
+
+  it('sets the thumbnail anyway after ten minutes, without asking again', async () => {
+    const { provider, reads } = youtube('processing');
+    const answer = await provider.checkPostStatus(
+      'token',
+      {
+        ...pendingData,
+        videoId: 'vid-1',
+        processingSince: Date.now() - 10 * 60 * 1000,
+      },
+      {} as any
+    );
+    assert.equal(answer.status, 'ready');
+    assert.deepEqual(reads, []);
+  });
+
+  it('waits for processing when a check finds the upload already completed', async () => {
+    const { provider } = youtube('processing');
+    const answer = await provider.checkPostStatus('token', pendingData, {} as any);
+    assert.equal(answer.status, 'pending');
+    assert.equal(answer.pendingData.videoId, 'vid-1');
+  });
+
+  it('completes at once a video without a thumbnail, as before', async () => {
+    const { provider, reads } = youtube('processing');
+    const answer = await provider.checkPostStatus(
+      'token',
+      { ...pendingData, thumbnail: '' },
+      {} as any
+    );
+    assert.equal(answer.status, 'completed');
+    assert.equal(answer.postId, 'vid-1');
+    assert.deepEqual(reads, []);
+  });
+
+  it('sets the thumbnail on the finalize after processing and completes the post', async () => {
+    const { provider } = youtube('succeeded');
+    let thumbnails = 0;
+    provider.runInConcurrent = async () => {
+      thumbnails++;
+    };
+    const answer = await provider.finalizePost(
+      'token',
+      { ...pendingData, videoId: 'vid-1', processingSince: 1000 },
+      {} as any
+    );
+    assert.equal(thumbnails, 1);
+    assert.deepEqual(answer, {
+      status: 'completed',
+      postId: 'vid-1',
+      releaseURL: 'https://www.youtube.com/watch?v=vid-1',
+    });
+  });
+});

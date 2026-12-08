@@ -48,6 +48,8 @@ async function getAudioDuration(buffer: Buffer): Promise<number> {
 
 /** Each slide stays one second past its narration before the next fades in. */
 const SLIDE_TAIL_SECONDS = 1;
+/** The most slides one video gets, as the slides schema asks the model. */
+const MAX_SLIDES = 5;
 /** A generated slide image is small; anything larger is not the image we asked for. */
 const MAX_SLIDE_IMAGE_BYTES = 32 * 1024 * 1024;
 
@@ -106,9 +108,15 @@ export class ImagesSlides extends VideoAbstract<ImagesSlidesParams> {
     output: 'vertical' | 'horizontal',
     customParams: ImagesSlidesParams
   ): Promise<VideoOutput> {
-    const list = await this._openaiService.generateSlidesFromText(
-      customParams.prompt
-    );
+    // The price is flat while every slide costs an image and a narration, so
+    // a model that ignores the schema's 3-5 bound is held to five here.
+    const list = (
+      await this._openaiService.generateSlidesFromText(customParams.prompt)
+    ).slice(0, MAX_SLIDES);
+
+    if (!list.length) {
+      throw new Error('No slides could be generated from the prompt');
+    }
 
     // The spool directory is made on first use, as the upload interceptor does.
     await fsp.mkdir(uploadTempDir(), { recursive: true });

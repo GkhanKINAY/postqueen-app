@@ -22,7 +22,7 @@ import {
 import { capitalize, chunk } from 'lodash';
 import { Plug } from '@gitroom/helpers/decorators/plug.decorator';
 import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
-import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validation';
+import { plugPostText } from '@gitroom/helpers/utils/strip.html.validation';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 import { ThreadsDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/threads.dto';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
@@ -931,7 +931,7 @@ export class ThreadsProvider extends SocialAbstract implements SocialProvider {
 
       const form = new FormData();
       form.append('media_type', 'TEXT');
-      form.append('text', stripHtmlValidation('normal', fields.post, true));
+      form.append('text', plugPostText(fields.post));
       form.append('reply_to_id', id);
       form.append('access_token', integration.token);
 

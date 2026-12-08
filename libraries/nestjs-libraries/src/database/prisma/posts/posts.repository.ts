@@ -856,6 +856,8 @@ export class PostsRepository {
         state: 'PUBLISHED',
         releaseURL,
         releaseId: postId,
+        // When the platform confirmed it; publishDate is when it was due.
+        publishedAt: new Date(),
         // The publish settled, so the run that claimed it lets go.
         publishClaim: null,
       },
@@ -1032,6 +1034,7 @@ export class PostsRepository {
         state: 'DRAFT',
         releaseId: null,
         releaseURL: null,
+        publishedAt: null,
       },
     });
   }
@@ -1076,6 +1079,7 @@ export class PostsRepository {
               state: 'QUEUE',
               releaseId: null,
               releaseURL: null,
+              publishedAt: null,
             }
           : {}),
       },

@@ -73,6 +73,7 @@ import { validate } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
 import {
   hasHtmlTag,
+  startsWithBlockTag,
   stripHtmlValidation,
 } from '@gitroom/helpers/utils/strip.html.validation';
 import { countLength } from '@gitroom/helpers/utils/count.length';
@@ -1397,7 +1398,7 @@ export class PostsService {
 
     // The rich editor always opened with a block tag; "<me>" in plain text
     // is not HTML.
-    const html = /^<(p|div|h[1-6]|ul|ol|blockquote)\b/i.test(text)
+    const html = startsWithBlockTag(text)
       ? text
       : text
           .split('\n')
