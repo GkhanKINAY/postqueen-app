@@ -32,6 +32,8 @@ export class LinkedinPageProvider
 {
   override identifier = 'linkedin-page';
   analyticsIntervals = [7, 30, 90] as const;
+  // LinkedIn keeps 12 months of statistics, so the previous period loads too
+  analyticsPreviousPeriod = true;
   category = 'social' as const;
   override name = 'LinkedIn Page';
   override isBetweenSteps = true;
@@ -368,10 +370,13 @@ export class LinkedinPageProvider
   async analytics(
     id: string,
     accessToken: string,
-    date: number
+    date: number,
+    offset = 0
   ): Promise<AnalyticsData[]> {
-    const endDate = dayjs().unix() * 1000;
-    const startDate = dayjs().subtract(date, 'days').unix() * 1000;
+    // offset moves the window back, its length stays `date` days
+    const end = dayjs().subtract(offset, 'days');
+    const endDate = end.unix() * 1000;
+    const startDate = end.subtract(date, 'days').unix() * 1000;
 
     const pageStatsResponse = await fetch(
       `https://api.linkedin.com/v2/organizationPageStatistics?q=organization&organization=${encodeURIComponent(

@@ -153,3 +153,70 @@ describe('Bluesky login identifier', () => {
     assert.equal(provider.loginIdentifier({}), '');
   });
 });
+
+describe('Bluesky post statistics', () => {
+  it('reads the counts from the public AppView, without a login', async () => {
+    const asked: { url: string; auth?: string }[] = [];
+    globalThis.fetch = (async (input: any, init: any) => {
+      asked.push({
+        url: String(input?.url ?? input),
+        auth: init?.headers?.Authorization,
+      });
+      return new Response(
+        JSON.stringify({
+          posts: [
+            {
+              uri: 'at://did:plc:me/app.bsky.feed.post/3k',
+              likeCount: 12,
+              repostCount: 3,
+              replyCount: 2,
+              quoteCount: 1,
+              bookmarkCount: 4,
+            },
+          ],
+        })
+      );
+    }) as typeof fetch;
+
+    const series = await new BlueskyProvider().postAnalytics!(
+      'did:plc:me',
+      'jwt',
+      'at://did:plc:me/app.bsky.feed.post/3k',
+      7
+    );
+
+    assert.equal(asked.length, 1);
+    assert.equal(
+      asked[0].url,
+      'https://public.api.bsky.app/xrpc/app.bsky.feed.getPosts?uris=' +
+        encodeURIComponent('at://did:plc:me/app.bsky.feed.post/3k')
+    );
+    assert.equal(asked[0].auth, undefined);
+    assert.deepEqual(
+      series.map((s) => [s.label, s.data[0].total]),
+      [
+        ['Likes', '12'],
+        ['Reposts', '3'],
+        ['Replies', '2'],
+        ['Quotes', '1'],
+        ['Bookmarks', '4'],
+      ]
+    );
+  });
+
+  it('answers nothing for a deleted post or an outage', async () => {
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ posts: [] }))) as typeof fetch;
+    assert.deepEqual(
+      await new BlueskyProvider().postAnalytics!('did', 'jwt', 'at://gone', 7),
+      []
+    );
+    globalThis.fetch = (async () => {
+      throw new TypeError('fetch failed');
+    }) as typeof fetch;
+    assert.deepEqual(
+      await new BlueskyProvider().postAnalytics!('did', 'jwt', 'at://x', 7),
+      []
+    );
+  });
+});

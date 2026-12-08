@@ -320,6 +320,7 @@ describe('platform field maps', () => {
     assert.equal(mapped.impressions, 50);
     assert.equal(mapped.comments, 2);
     assert.equal(mapped.shares, 1);
+    assert.equal(mapped.raw?.reposts, 1);
   });
 
   it('leaves Pinterest reactions and comments null', () => {

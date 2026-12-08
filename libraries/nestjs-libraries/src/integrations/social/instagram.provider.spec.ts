@@ -190,15 +190,30 @@ describe('Instagram post analytics, media by media', () => {
 
 describe('Instagram story metrics', () => {
   // Graph's answer per media id and metric list, with every request counted.
-  const graph = (answer: (id: string, metrics: string) => [number, object]) => {
+  // The media type lookup answers `mediaType`, or fails without one.
+  const graph = (
+    answer: (id: string, metrics: string, breakdown: string | null) => [number, object],
+    mediaType?: string
+  ) => {
     const original = globalThis.fetch;
     const asked: string[] = [];
     globalThis.fetch = (async (url: string) => {
       const [path, query] = String(url).split('/insights?');
+      if (query === undefined) {
+        const id = path.split('?')[0].split('/').pop()!;
+        asked.push(`${id}:media_product_type`);
+        return mediaType
+          ? new Response(JSON.stringify({ media_product_type: mediaType, id }))
+          : new Response(JSON.stringify({ error: { message: 'down', code: 2 } }), {
+              status: 500,
+            });
+      }
       const id = path.split('/').pop()!;
-      const metrics = new URLSearchParams(query).get('metric')!;
-      asked.push(`${id}:${metrics}`);
-      const [status, body] = answer(id, metrics);
+      const params = new URLSearchParams(query);
+      const metrics = params.get('metric')!;
+      const breakdown = params.get('breakdown');
+      asked.push(`${id}:${metrics}${breakdown ? `/${breakdown}` : ''}`);
+      const [status, body] = answer(id, metrics, breakdown);
       return new Response(JSON.stringify(body), { status });
     }) as typeof fetch;
     return {
@@ -263,18 +278,252 @@ describe('Instagram story metrics', () => {
     });
 
     it(`${name}: shows a story's own metrics in the Statistics modal too`, async () => {
+      // the type lookup failed: the refused post metrics still find the story
       const g = graph((id, metrics) =>
-        metrics.includes('saved') ? [400, notForStories] : [200, storyData]
+        metrics.includes('saved')
+          ? [400, notForStories]
+          : metrics.startsWith('views')
+            ? [200, storyData]
+            : [200, { data: [] }]
       );
       try {
         const series = await provider.postAnalytics!('ig', 'token', 'story1', 7);
         assert.deepEqual(g.asked, [
+          'story1:media_product_type',
           'story1:views,reach,saved,likes,comments,shares',
           'story1:views,reach,shares,replies,total_interactions',
+          'story1:follows,profile_visits,navigation',
+          'story1:navigation/story_navigation_action_type',
         ]);
         assert.deepEqual(
           series.map((s) => s.label),
           ['Views', 'Reach', 'Shares', 'Replies', 'Interactions']
+        );
+      } finally {
+        g.restore();
+      }
+    });
+
+    it(`${name}: asks a story it knows for its own metrics straight away, with how viewers moved on`, async () => {
+      const g = graph((id, metrics, breakdown) => {
+        if (metrics.startsWith('views')) return [200, storyData];
+        if (breakdown) {
+          return [
+            200,
+            {
+              data: [
+                {
+                  name: 'navigation',
+                  total_value: {
+                    value: 9,
+                    breakdowns: [
+                      {
+                        dimension_keys: ['story_navigation_action_type'],
+                        results: [
+                          { dimension_values: ['tap_forward'], value: 5 },
+                          { dimension_values: ['tap_exit'], value: 3 },
+                          { dimension_values: ['swipe_forward'], value: 1 },
+                        ],
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          ];
+        }
+        return [
+          200,
+          {
+            data: [
+              { name: 'follows', total_value: { value: 2 } },
+              { name: 'profile_visits', total_value: { value: 7 } },
+              { name: 'navigation', total_value: { value: 9 } },
+            ],
+          },
+        ];
+      }, 'STORY');
+      try {
+        const series = await provider.postAnalytics!('ig', 'token', 'story1', 7);
+        assert.deepEqual(g.asked, [
+          'story1:media_product_type',
+          'story1:views,reach,shares,replies,total_interactions',
+          'story1:follows,profile_visits,navigation',
+          'story1:navigation/story_navigation_action_type',
+        ]);
+        assert.deepEqual(
+          series.map((s) => [s.label, s.data[0].total]),
+          [
+            ['Views', '8'],
+            ['Reach', '6'],
+            ['Shares', '0'],
+            ['Replies', '0'],
+            ['Interactions', '4'],
+            ['Follows', '2'],
+            ['Profile Visits', '7'],
+            ['Story Navigation', '9'],
+          ]
+        );
+        const navigation = series.find((s) => s.label === 'Story Navigation')!;
+        assert.deepEqual(navigation.breakdowns, [
+          {
+            label: 'Action',
+            values: [
+              { label: 'Tap forward', total: '5' },
+              { label: 'Tap back', total: '0' },
+              { label: 'Exit', total: '3' },
+              { label: 'Swipe forward', total: '1' },
+            ],
+          },
+        ]);
+      } finally {
+        g.restore();
+      }
+    });
+
+    it(`${name}: gives a reel its watch time in seconds and its skip rate as a rate`, async () => {
+      const g = graph((id, metrics) =>
+        metrics.includes('saved')
+          ? [200, postData]
+          : [
+              200,
+              {
+                data: [
+                  { name: 'reposts', total_value: { value: 3 } },
+                  { name: 'ig_reels_avg_watch_time', total_value: { value: 12400 } },
+                  { name: 'ig_reels_video_view_total_time', total_value: { value: 600000 } },
+                  { name: 'reels_skip_rate', total_value: { value: 41.5 } },
+                ],
+              },
+            ],
+        'REELS'
+      );
+      try {
+        const series = await provider.postAnalytics!('ig', 'token', 'reel1', 7);
+        // a reel has no split, so nothing is asked by action
+        assert.deepEqual(g.asked, [
+          'reel1:media_product_type',
+          'reel1:views,reach,saved,likes,comments,shares',
+          'reel1:reposts,total_interactions,ig_reels_avg_watch_time,ig_reels_video_view_total_time,reels_skip_rate',
+        ]);
+        const byLabel = Object.fromEntries(series.map((s) => [s.label, s]));
+        assert.equal(byLabel['Reposts'].data[0].total, '3');
+        assert.equal(byLabel['Average Watch Time'].data[0].total, '12');
+        assert.equal(byLabel['Average Watch Time'].average, true);
+        assert.equal(byLabel['Average Watch Time'].unit, 'seconds');
+        assert.equal(byLabel['Minutes Watched'].data[0].total, '10');
+        assert.equal(byLabel['Minutes Watched'].average, undefined);
+        assert.equal(byLabel['Skip Rate'].data[0].total, '41.5');
+        assert.equal(byLabel['Skip Rate'].unit, 'percent');
+        assert.ok(series.every((s) => !('ratio' in s)));
+      } finally {
+        g.restore();
+      }
+    });
+
+    it(`${name}: asks a reel for its watch time alone when the newer metrics are refused`, async () => {
+      const g = graph(
+        (id, metrics) =>
+          metrics.includes('saved')
+            ? [200, postData]
+            : metrics.includes('reels_skip_rate')
+              ? [400, { error: { message: '(#100) metric[4] must be one of...', code: 100 } }]
+              : [
+                  200,
+                  {
+                    data: [
+                      { name: 'ig_reels_avg_watch_time', total_value: { value: 8600 } },
+                      { name: 'ig_reels_video_view_total_time', total_value: { value: 120000 } },
+                    ],
+                  },
+                ],
+        'REELS'
+      );
+      try {
+        const series = await provider.postAnalytics!('ig', 'token', 'reel1', 7);
+        assert.deepEqual(g.asked, [
+          'reel1:media_product_type',
+          'reel1:views,reach,saved,likes,comments,shares',
+          'reel1:reposts,total_interactions,ig_reels_avg_watch_time,ig_reels_video_view_total_time,reels_skip_rate',
+          'reel1:ig_reels_avg_watch_time,ig_reels_video_view_total_time',
+        ]);
+        assert.deepEqual(
+          series.map((s) => [s.label, s.data[0].total]),
+          [
+            ['Views', '125'],
+            ['Likes', '5'],
+            ['Comments', '1'],
+            ['Average Watch Time', '9'],
+            ['Minutes Watched', '2'],
+          ]
+        );
+      } finally {
+        g.restore();
+      }
+    });
+
+    it(`${name}: asks the watch time once only, refused again or not`, async () => {
+      const g = graph(
+        (id, metrics) =>
+          metrics.includes('saved')
+            ? [200, postData]
+            : [400, { error: { message: '(#100) metric[0] must be one of...', code: 100 } }],
+        'REELS'
+      );
+      try {
+        const series = await provider.postAnalytics!('ig', 'token', 'reel1', 7);
+        assert.equal(g.asked.length, 4);
+        assert.deepEqual(
+          series.map((s) => s.label),
+          ['Views', 'Likes', 'Comments']
+        );
+      } finally {
+        g.restore();
+      }
+    });
+
+    it(`${name}: never asks again for a reel when the refusal is not about a metric`, async () => {
+      for (const error of [
+        { message: 'Error validating access token', code: 190 },
+        { message: 'Application request limit reached', code: 4 },
+        { message: 'Object with ID does not exist', code: 100, error_subcode: 33 },
+      ]) {
+        const g = graph(
+          (id, metrics) =>
+            metrics.includes('saved') ? [200, postData] : [400, { error }],
+          'REELS'
+        );
+        try {
+          await provider.postAnalytics!('ig', 'token', 'reel1', 7);
+          assert.equal(g.asked.length, 3, error.message);
+        } finally {
+          g.restore();
+        }
+      }
+    });
+
+    it(`${name}: keeps a post's metrics when the newer ones are refused`, async () => {
+      const g = graph(
+        (id, metrics) =>
+          metrics.includes('saved')
+            ? [200, postData]
+            : [400, { error: { message: '(#100) metric[0] must be one of...', code: 100 } }],
+        'FEED'
+      );
+      try {
+        const series = await provider.postAnalytics!('ig', 'token', 'post1', 7);
+        assert.deepEqual(
+          g.asked,
+          [
+            'post1:media_product_type',
+            'post1:views,reach,saved,likes,comments,shares',
+            'post1:reposts,total_interactions,follows,profile_visits',
+            'post1:profile_activity/action_type',
+          ]
+        );
+        assert.deepEqual(
+          series.map((s) => s.label),
+          ['Views', 'Likes', 'Comments']
         );
       } finally {
         g.restore();

@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { describe, it, type TestContext } from 'node:test';
 import { TwitterApi } from 'twitter-api-v2';
-import { XProvider } from './x.provider.ts';
+import { X_ANALYTICS_MAX_PAGES, XProvider } from './x.provider.ts';
 
 // TwitterApi refuses to build a client without consumer keys.
 process.env.X_API_KEY = process.env.X_API_KEY || 'x-spec-key';
@@ -369,6 +369,102 @@ describe('X plugs read the like count from the post', () => {
     t.mock.getter(TwitterApi.prototype, 'v2', () => client(0, calls));
     await provider.repostPostUsers(integration, integration, '7', {});
     assert.deepEqual(calls, ['repost 7 as 42']);
+  });
+});
+
+describe('X channel analytics read each post once', () => {
+  // A timeline of pages, each the number of posts it holds, with every post
+  // X returns counted: X bills each one.
+  const timeline = (pages: number[], calls: string[]) => {
+    const read = { posts: 0 };
+    let next = 0;
+    return {
+      read,
+      client: {
+        userTimeline: async (_: string, params: any) => {
+          const page = next++;
+          calls.push(`timeline ${params.pagination_token || 'first'} ${params['tweet.fields']}`);
+          const data = Array.from({ length: pages[page] || 0 }, (_, i) => ({
+            id: `${page}-${i}`,
+            text: '',
+            public_metrics: {
+              impression_count: 10,
+              like_count: 1,
+              retweet_count: 0,
+              reply_count: 0,
+              quote_count: 0,
+              bookmark_count: 0,
+            },
+          }));
+          read.posts += data.length;
+          return {
+            data: { data },
+            meta: page + 1 < pages.length ? { next_token: `t${page + 1}` } : {},
+          };
+        },
+        tweets: async (ids: string[]) => {
+          calls.push(`lookup ${ids.length}`);
+          read.posts += ids.length;
+          return {
+            data: ids.map((id) => ({
+              id,
+              public_metrics: { impression_count: 10, like_count: 1 },
+            })),
+          };
+        },
+      },
+    };
+  };
+
+  const totals = (series: any[]) =>
+    Object.fromEntries(series.map((s) => [s.label, s.data[s.data.length - 1].total]));
+
+  it('takes the metrics from the timeline, with no lookup by ids', async (t) => {
+    const calls: string[] = [];
+    const x = timeline([100, 20], calls);
+    t.mock.getter(TwitterApi.prototype, 'v2', () => x.client);
+
+    const series = await provider.analytics!('42', 'a:b', 7);
+
+    assert.deepEqual(calls, [
+      'timeline first public_metrics',
+      'timeline t1 public_metrics',
+    ]);
+    // 120 posts, each billed once (the lookup billed them a second time)
+    assert.equal(x.read.posts, 120);
+    assert.equal(totals(series).Impressions, '1200');
+    assert.equal(totals(series).Likes, '120');
+    assert.ok(series.every((s: any) => s.notDaily === true));
+  });
+
+  it('pages past a short page while X says more follow', async (t) => {
+    const calls: string[] = [];
+    // replies and reposts are filtered out of a page, so 37 is not the end
+    const x = timeline([37, 100, 5], calls);
+    t.mock.getter(TwitterApi.prototype, 'v2', () => x.client);
+
+    await provider.analytics!('42', 'a:b', 7);
+
+    assert.equal(calls.length, 3);
+    assert.equal(x.read.posts, 142);
+  });
+
+  it(`stops after ${X_ANALYTICS_MAX_PAGES} pages`, async (t) => {
+    const calls: string[] = [];
+    const x = timeline(Array.from({ length: 40 }, () => 100), calls);
+    t.mock.getter(TwitterApi.prototype, 'v2', () => x.client);
+
+    const series = await provider.analytics!('42', 'a:b', 7);
+
+    assert.equal(calls.length, X_ANALYTICS_MAX_PAGES);
+    assert.equal(x.read.posts, X_ANALYTICS_MAX_PAGES * 100);
+    assert.equal(totals(series).Impressions, String(X_ANALYTICS_MAX_PAGES * 1000));
+  });
+
+  it('stays out of the previous-period comparison, which would be a second billed read', () => {
+    assert.equal(provider.analyticsManualOnly, true);
+    assert.equal(provider.analyticsLookbackDays, 7);
+    assert.ok(!(provider as any).analyticsPreviousPeriod);
   });
 });
 

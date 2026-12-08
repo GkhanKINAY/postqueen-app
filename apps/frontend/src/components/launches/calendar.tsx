@@ -2696,9 +2696,17 @@ const ListItem: FC<{
     missingRelease,
     post,
   } = props;
-  const { disableXAnalytics } = useVariables();
+  const { disableXAnalytics, shortLinkEnabled } = useVariables();
   const { integrations } = useCalendar();
   const state = displayPostState(post.state, post.publishDate);
+  // Statistics shows the network's numbers for the post, or its short link
+  // clicks: with neither, the modal could only say it has nothing. A channel
+  // the list does not carry keeps the button, as before.
+  const statisticsChannel = integrations.find(
+    (integration) => integration.id === post.integration.id
+  );
+  const noStatistics =
+    statisticsChannel?.postStatistics === false && !shortLinkEnabled;
   const {
     headerRef,
     leadRef,
@@ -2747,6 +2755,7 @@ const ListItem: FC<{
   const onStatistics =
     demo ||
     (post.integration.providerIdentifier === 'x' && disableXAnalytics) ||
+    noStatistics ||
     !post.releaseId
       ? undefined
       : post.releaseId === 'missing'
@@ -3055,6 +3064,7 @@ const ListItem: FC<{
           !(
             (post.integration.providerIdentifier === 'x' &&
               disableXAnalytics) ||
+            noStatistics ||
             !post.releaseId
           ) &&
           (post.releaseId === 'missing' && missingRelease ? (

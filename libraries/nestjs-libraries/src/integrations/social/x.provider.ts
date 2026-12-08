@@ -81,6 +81,12 @@ type XPendingData = {
   confirmed?: boolean;
 };
 
+// The most timeline pages one analytics read asks for. X bills every post a
+// page returns, and our window is 7 days (analyticsLookbackDays): 10 pages of
+// 100 is 1,000 posts in a week, far more than a channel publishes, while a
+// runaway pager stops long before X's own limit of 3,200 posts (32 pages).
+export const X_ANALYTICS_MAX_PAGES = 10;
+
 // Shown before scheduling and again if X refuses the post at publish time.
 const CASHTAG_LIMIT =
   'X allows only one cashtag (like $TSLA) per post sent through its API. Remove the others.';
@@ -1703,9 +1709,13 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     until: string,
     since: string,
     token = '',
+    page = 1,
   ): Promise<TweetV2[]> => {
+    // Each post comes with its metrics, so no lookup by ids follows: it was a
+    // second request for posts just read (X bills a post once per UTC day,
+    // so it cost nothing more), and X refuses more than 100 ids in one.
     const tweets = await client.v2.userTimeline(id, {
-      'tweet.fields': ['id'],
+      'tweet.fields': ['public_metrics'],
       'user.fields': [],
       'poll.fields': [],
       'place.fields': [],
@@ -1719,15 +1729,19 @@ export class XProvider extends SocialAbstract implements SocialProvider {
 
     const list = tweets.data.data || [];
 
+    // A page can hold fewer than 100 posts while more follow (replies and
+    // reposts are filtered out of it), so it pages on next_token alone, up
+    // to X_ANALYTICS_MAX_PAGES.
     return [
       ...list,
-      ...(list.length === 100 && tweets.meta.next_token
+      ...(tweets.meta.next_token && page < X_ANALYTICS_MAX_PAGES
         ? await this.loadAllTweets(
             client,
             id,
             until,
             since,
             tweets.meta.next_token,
+            page + 1,
           )
         : []),
     ];
@@ -1768,15 +1782,8 @@ export class XProvider extends SocialAbstract implements SocialProvider {
         return [];
       }
 
-      const data = await client.v2.tweets(
-        tweets.map((p) => p.id),
-        {
-          'tweet.fields': ['public_metrics'],
-        },
-      );
-
       const metrics = sumXPublicMetrics(
-        data.data.map((tweet) => tweet.public_metrics)
+        tweets.map((tweet) => tweet.public_metrics)
       );
 
       const xChannelLabels: Record<string, string> = {
@@ -1791,6 +1798,8 @@ export class XProvider extends SocialAbstract implements SocialProvider {
       return Object.entries(metrics).map(([key, value]) => ({
         label: xChannelLabels[key] || key,
         percentageChange: 5,
+        // a start and an end value, the window's total: not a daily series
+        notDaily: true,
         data: [
           {
             total: String(0),
