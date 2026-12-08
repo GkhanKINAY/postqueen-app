@@ -468,6 +468,20 @@ export const hasPlainContent = (html: string | undefined): boolean => {
 };
 
 /**
+ * The text a composer preview shows, decoded, so the preview can escape it
+ * before it adds markup of its own. Content with no paragraph and no line
+ * break (plain text sent through the API or MCP) is read as one paragraph:
+ * stripHtmlValidation alone hands such content back still encoded, and
+ * escaped again it would show "&amp;" and its tags as text.
+ */
+export const previewText = (content: string): string =>
+  stripHtmlValidation(
+    'normal',
+    /<(?:p|br)[\s/>]/i.test(content) ? content : `<p>${content}</p>`,
+    true
+  );
+
+/**
  * Keep the root post even when empty (that still fails validation). Drop
  * follow-up items — first comments, extra comments, thread slots — that have
  * no text and no media so they are neither previewed nor published.

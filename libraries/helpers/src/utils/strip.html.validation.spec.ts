@@ -4,9 +4,17 @@ import { join, relative } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseFragment } from 'parse5';
-import { hasHtmlTag, stripHtmlValidation } from './strip.html.validation.ts';
+import { escape } from 'lodash';
+import {
+  hasHtmlTag,
+  previewText,
+  stripHtmlValidation,
+} from './strip.html.validation.ts';
 import { countLength } from './count.length.ts';
-import { sanitizePostContent } from './sanitize.post.content.ts';
+import {
+  sanitizePostContent,
+  sanitizePreviewHtml,
+} from './sanitize.post.content.ts';
 
 // Every element of a fragment with its attribute names, as a browser would
 // read the HTML a channel publishes.
@@ -553,5 +561,85 @@ describe('hasHtmlTag', () => {
     assert.equal(hasHtmlTag('<a'.repeat(500_000)), false);
     assert.equal(hasHtmlTag('</a'.repeat(300_000) + '>'), true);
     assert.ok(Date.now() - started < 1_000, `took ${Date.now() - started} ms`);
+  });
+});
+
+// What the composer previews render: the text decoded, escaped, and then
+// their own markup around a mention, as facebook.preview.tsx and the others
+// build it.
+const preview = (content: string) => {
+  const text = previewText(
+    content.replace(
+      /<span.*?data-mention-id="([.\s\S]*?)"[.\s\S]*?>([.\s\S]*?)<\/span>/gi,
+      (match, id, label) => `[[[${label}]]]`
+    )
+  );
+  const html = sanitizePreviewHtml(
+    escape(text).replace(
+      /\[\[\[([.\s\S]*?)]]]/,
+      (match, label) => `<span class="mention">${label}</span>`
+    )
+  );
+  const shown = (nodes: any[]): string =>
+    nodes
+      .map((node) =>
+        node.nodeName === '#text' ? node.value : shown(node.childNodes || [])
+      )
+      .join('');
+  return {
+    text: shown((parseFragment(html) as any).childNodes),
+    tags: elements(html).map((element) => element.tag),
+  };
+};
+
+describe('previewText', () => {
+  it('reads editor content the way stripHtmlValidation does', () => {
+    for (const html of [
+      '<p dir="auto">Hello <strong>you</strong></p><p dir="auto">a &amp; b</p>',
+      '<p>one<br>two</p>',
+      'a<br>b',
+      '<ul><li><p>x</p></li></ul>',
+    ]) {
+      assert.equal(previewText(html), stripHtmlValidation('normal', html, true));
+    }
+  });
+
+  it('decodes plain text sent through the API, which has no paragraph', () => {
+    const typed = 'Tom & Jerry <3 "quoted" it\'s\nsecond line';
+    const stored = sanitizePostContent(typed);
+    assert.notEqual(stored, typed);
+    assert.equal(previewText(stored), typed);
+    assert.deepEqual(preview(stored), { text: typed, tags: [] });
+  });
+
+  it('shows no tags of plain text with markup but no paragraph', () => {
+    const { text, tags } = preview('<strong>Big</strong> news &amp; more');
+    assert.deepEqual(tags, []);
+    assert.equal(text, '𝗕𝗶𝗴 news & more');
+  });
+
+  it('shows markup typed as text as text, never as elements', () => {
+    const typed =
+      '<style>body{display:none}</style><form action="https://example.com/x"><input name="p"></form><img src="https://example.com/a.png">';
+    const { text, tags } = preview(
+      `<p dir="auto">${escape(typed)}</p><p dir="auto">${escape(typed)}</p>`
+    );
+    assert.deepEqual(tags, []);
+    assert.equal(text, `${typed}\n${typed}`);
+  });
+
+  it('keeps the mention markup, and only that', () => {
+    assert.deepEqual(
+      preview(
+        '<p dir="auto">hi <span class="mention" data-mention-id="1" data-mention-label="Ana">@Ana</span></p>'
+      ),
+      { text: 'hi @Ana', tags: ['span'] }
+    );
+    assert.deepEqual(
+      preview(
+        '<p dir="auto">hi <span class="mention" data-mention-id="1" data-mention-label="x">&lt;img src="https://example.com/a.png"&gt;</span></p>'
+      ),
+      { text: 'hi <img src="https://example.com/a.png">', tags: ['span'] }
+    );
   });
 });
