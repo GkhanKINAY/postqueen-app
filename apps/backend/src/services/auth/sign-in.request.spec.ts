@@ -1,0 +1,181 @@
+import 'reflect-metadata';
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+
+// What the password sign-in and sign-up routes accept before they look at an
+// account: a JSON body only, and an email sign-up always carries a valid
+// address and password, whatever else is in the body.
+
+const ENV = ['JWT_SECRET', 'FRONTEND_URL', 'DATABASE_URL'];
+const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
+
+let AuthController: any;
+let CreateOrgUserDto: any;
+let validate: any;
+let plainToInstance: any;
+
+before(async () => {
+  process.env.JWT_SECRET ||= 'sign-in-request-spec-secret';
+  process.env.DATABASE_URL ||= 'postgresql://spec:spec@127.0.0.1:1/spec';
+  process.env.FRONTEND_URL = 'https://app.example.com';
+  ({ AuthController } = await import('../../api/routes/auth.controller.ts'));
+  ({ CreateOrgUserDto } = await import(
+    '@gitroom/nestjs-libraries/dtos/auth/create.org.user.dto'
+  ));
+  ({ validate } = await import('class-validator'));
+  ({ plainToInstance } = await import('class-transformer'));
+});
+
+after(() => {
+  for (const k of ENV) {
+    if (saved[k] === undefined) {
+      delete process.env[k];
+    } else {
+      process.env[k] = saved[k];
+    }
+  }
+});
+
+const fakeResponse = () => {
+  const res: any = {
+    cookies: {} as Record<string, unknown>,
+    headers: {} as Record<string, string>,
+    statusCode: 200,
+    body: undefined as unknown,
+    cookie: (name: string, value: string) => {
+      res.cookies[name] = value;
+      return res;
+    },
+    header: (name: string, value: string) => {
+      res.headers[name] = value;
+      return res;
+    },
+    status: (code: number) => {
+      res.statusCode = code;
+      return res;
+    },
+    json: (body: unknown) => {
+      res.body = body;
+      return res;
+    },
+    type: () => res,
+    send: (body: unknown) => {
+      res.body = body;
+      return res;
+    },
+  };
+  return res;
+};
+
+// A service that signs anyone in, so only the controller's own checks decide.
+const makeController = () => {
+  const routed: unknown[] = [];
+  const controller = new AuthController(
+    {
+      getOrgFromCookie: () => false,
+      routeAuth: async (...args: unknown[]) => {
+        routed.push(args);
+        return { jwt: 'session-token', addedOrg: false };
+      },
+    },
+    { hasProvider: () => false },
+    { challenge: async () => ({ allow: true }) },
+  );
+  return { controller, routed };
+};
+
+const body = {
+  email: 'member@example.com',
+  password: 'correct horse battery',
+  provider: 'LOCAL',
+  company: 'Acme',
+};
+
+const call = async (
+  route: 'login' | 'register',
+  headers: Record<string, string>,
+) => {
+  const { controller, routed } = makeController();
+  const res = fakeResponse();
+  await controller[route](
+    { headers, cookies: {} },
+    { ...body },
+    res,
+    '203.0.113.7',
+    'spec',
+  );
+  return { res, routed };
+};
+
+describe('password sign-in and sign-up take a JSON body only', () => {
+  for (const route of ['login', 'register'] as const) {
+    for (const type of [
+      'application/x-www-form-urlencoded',
+      'multipart/form-data; boundary=x',
+      'text/plain',
+    ]) {
+      it(`/auth/${route} refuses ${type.split(';')[0]}`, async () => {
+        const { res, routed } = await call(route, { 'content-type': type });
+        assert.equal(res.statusCode, 400);
+        assert.deepEqual(routed, []);
+        assert.deepEqual(res.cookies, {});
+      });
+    }
+
+    it(`/auth/${route} refuses a body with no content type`, async () => {
+      const { res, routed } = await call(route, {});
+      assert.equal(res.statusCode, 400);
+      assert.deepEqual(routed, []);
+    });
+
+    it(`/auth/${route} signs in from JSON, as our forms send it`, async () => {
+      const { res, routed } = await call(route, {
+        'content-type': 'application/json',
+      });
+      assert.equal(res.statusCode, 200);
+      assert.equal(routed.length, 1);
+      assert.equal(res.cookies.auth, 'session-token');
+    });
+  }
+});
+
+const errorsOn = async (plain: Record<string, unknown>) =>
+  (await validate(plainToInstance(CreateOrgUserDto, plain))).map(
+    (e: any) => e.property,
+  );
+
+describe('the sign-up body', () => {
+  it('checks the address and password of an email sign-up that carries a provider token', async () => {
+    const errors = await errorsOn({
+      provider: 'LOCAL',
+      providerToken: 'anything',
+      email: 'not-an-address',
+      password: 'a',
+      company: 'Acme',
+    });
+    assert.ok(errors.includes('email'));
+    assert.ok(errors.includes('password'));
+  });
+
+  it('keeps the eight-character minimum', async () => {
+    const errors = await errorsOn({ ...body, password: 'seven77' });
+    assert.deepEqual(errors, ['password']);
+  });
+
+  it('takes a valid email sign-up', async () => {
+    assert.deepEqual(await errorsOn(body), []);
+  });
+
+  it('takes a provider sign-up with only a handle and a company, as the form after a provider sends it', async () => {
+    for (const provider of ['GITHUB', 'GENERIC', 'FARCASTER', 'WALLET']) {
+      assert.deepEqual(
+        await errorsOn({
+          provider,
+          providerToken: 'A'.repeat(64),
+          company: 'Acme',
+        }),
+        [],
+      );
+    }
+  });
+});

@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 
 // When a provider sign-in still needs the company form, the client gets a
@@ -86,6 +87,13 @@ afterEach(() => {
 // A token the provider would accept, for an identity nobody here has yet.
 const PROVIDER_TOKEN = 'gho_provider-access-token';
 const EXISTING_TOKEN = 'gho_existing-user-token';
+// A token the provider no longer stands behind (a Farcaster signer that was
+// revoked): it answers with an empty identity rather than none.
+const REVOKED_TOKEN = 'signer-revoked';
+
+// Where a handle lives in Redis: under its sha256, never the handle itself.
+const keyOf = (provider: string, handle: string) =>
+  `providerToken:${provider}:${createHash('sha256').update(handle).digest('hex')}`;
 
 const existingUser = {
   id: 'user-existing',
@@ -94,17 +102,33 @@ const existingUser = {
   providerName: 'GITHUB',
 };
 
-const makeService = (options: { createFails?: () => boolean } = {}) => {
-  const seen: { getUser: string[]; created: any[] } = {
+const makeService = (
+  options: {
+    createFails?: () => boolean;
+    // An account whose provider id was stored empty, which a lookup by an
+    // empty id would find.
+    emptyIdAccount?: boolean;
+  } = {},
+) => {
+  const seen: { getUser: string[]; created: any[]; linked: string[] } = {
     getUser: [],
     created: [],
+    linked: [],
   };
   const users = {
     getUserByEmail: async () => null,
     getUserByEmailWithPassword: async () => null,
     getUserByEmailAnyProvider: async () => null,
     getUserByProvider: async (providerId: string) =>
-      providerId === 'gh-existing' ? { ...existingUser } : null,
+      providerId === 'gh-existing' ||
+      (options.emptyIdAccount && providerId === '')
+        ? { ...existingUser }
+        : null,
+    getUserById: async (id: string) =>
+      id === existingUser.id ? { ...existingUser } : null,
+    linkIdentity: async (_userId: string, _provider: string, id: string) => {
+      seen.linked.push(id);
+    },
     ensureIdentity: async () => undefined,
     activateUser: async () => undefined,
     attachProviderId: async () => undefined,
@@ -141,6 +165,8 @@ const makeService = (options: { createFails?: () => boolean } = {}) => {
           ? EXISTING_TOKEN
           : code === 'code-empty'
           ? ''
+          : code === 'code-revoked'
+          ? REVOKED_TOKEN
           : PROVIDER_TOKEN,
       getUser: async (token: string) => {
         seen.getUser.push(token);
@@ -149,7 +175,7 @@ const makeService = (options: { createFails?: () => boolean } = {}) => {
         }
         // Farcaster answers a signer that is not approved with an empty
         // identity rather than none.
-        if (!token) {
+        if (!token || token === REVOKED_TOKEN) {
           return { id: '', email: '' };
         }
         return { id: 'gh-new', email: 'new.person@example.com' };
@@ -207,14 +233,24 @@ describe('the provider token behind the company form', () => {
 
     assert.notEqual(handle, PROVIDER_TOKEN);
     assert.match(handle, /^[A-Za-z0-9]{64}$/);
-    assert.equal(store.get(`providerToken:GITHUB:${handle}`), PROVIDER_TOKEN);
-    assert.equal(ttls.get(`providerToken:GITHUB:${handle}`), 3600);
+    assert.equal(store.get(keyOf('GITHUB', handle)), PROVIDER_TOKEN);
+    assert.equal(ttls.get(keyOf('GITHUB', handle)), 3600);
+  });
+
+  it('keeps only its sha256 in Redis, never the handle itself', async () => {
+    const { service } = makeService();
+    const { token: handle } = await exists(service, 'GITHUB');
+
+    assert.equal(store.size, 1);
+    const [key] = [...store.keys()];
+    assert.equal(key, keyOf('GITHUB', handle));
+    assert.equal(key.includes(handle), false);
   });
 
   it('keys the handle on the upper-cased provider', async () => {
     const { service } = makeService();
     const { token: handle } = await exists(service, 'github');
-    assert.equal(store.get(`providerToken:GITHUB:${handle}`), PROVIDER_TOKEN);
+    assert.equal(store.get(keyOf('GITHUB', handle)), PROVIDER_TOKEN);
   });
 
   it('refuses a provider token the client brings itself', async () => {
@@ -239,7 +275,7 @@ describe('the provider token behind the company form', () => {
     assert.deepEqual(seen.getUser, [PROVIDER_TOKEN]);
     assert.equal(seen.created.length, 1);
     assert.equal(seen.created[0].providerId, 'gh-new');
-    assert.equal(store.has(`providerToken:GITHUB:${handle}`), false);
+    assert.equal(store.has(keyOf('GITHUB', handle)), false);
   });
 
   it('refuses the same handle a second time', async () => {
@@ -283,12 +319,12 @@ describe('the provider token behind the company form', () => {
     await assert.rejects(register(service, 'GITHUB', handle), {
       message: 'Connection terminated',
     });
-    assert.equal(store.has(`providerToken:GITHUB:${handle}`), true);
+    assert.equal(store.has(keyOf('GITHUB', handle)), true);
 
     fail = false;
     assert.ok((await register(service, 'GITHUB', handle)).jwt);
     assert.equal(seen.created.length, 1);
-    assert.equal(store.has(`providerToken:GITHUB:${handle}`), false);
+    assert.equal(store.has(keyOf('GITHUB', handle)), false);
   });
 
   it('spends the handle when it signs in an account that exists by then', async () => {
@@ -296,11 +332,11 @@ describe('the provider token behind the company form', () => {
     // Issued as for a new account, then the account turns up before the form
     // is sent (another tab finished first).
     const handle = 'B'.repeat(64);
-    store.set(`providerToken:GITHUB:${handle}`, EXISTING_TOKEN);
+    store.set(keyOf('GITHUB', handle), EXISTING_TOKEN);
 
     assert.ok((await register(service, 'GITHUB', handle)).jwt);
     assert.deepEqual(seen.created, []);
-    assert.equal(store.has(`providerToken:GITHUB:${handle}`), false);
+    assert.equal(store.has(keyOf('GITHUB', handle)), false);
     await assert.rejects(register(service, 'GITHUB', handle), {
       message: 'Invalid provider token',
     });
@@ -320,6 +356,56 @@ describe('the provider token behind the company form', () => {
       message: 'Invalid user',
     });
     assert.equal(store.size, 0);
+  });
+});
+
+// Farcaster and the wallet answer a refusal with `{ id: '', email: '' }`.
+// An empty id names nobody, so it must not reach a lookup that could find an
+// account by it, link it, or open an account with it.
+describe('an empty provider identity', () => {
+  it('signs nobody in on the exists answer', async () => {
+    const { service, seen } = makeService({ emptyIdAccount: true });
+    await assert.rejects(exists(service, 'FARCASTER', 'code-revoked'), {
+      message: 'Invalid user',
+    });
+    assert.deepEqual(seen.created, []);
+    assert.equal(store.size, 0);
+  });
+
+  it('is not linked to the signed-in account', async () => {
+    const { service, seen } = makeService();
+    const nonce = 'n'.repeat(16);
+    const state = `link-${nonce}`;
+    await assert.rejects(
+      service.checkExists(
+        'FARCASTER',
+        'code-revoked',
+        undefined,
+        state,
+        state,
+        '203.0.113.7',
+        'spec',
+        service.oauthLinkTicket(existingUser.id, nonce),
+        false,
+      ),
+      { message: 'Invalid user' },
+    );
+    assert.deepEqual(seen.linked, []);
+  });
+
+  it('signs nobody in from the company form, and opens no account', async () => {
+    for (const emptyIdAccount of [true, false]) {
+      const { service, seen } = makeService({ emptyIdAccount });
+      // Issued while the signer was approved, revoked before the form is sent.
+      // Stored where the service looks, whatever the key's shape.
+      const handle = 'D'.repeat(64);
+      store.set(service.providerTokenKey('FARCASTER', handle), REVOKED_TOKEN);
+
+      await assert.rejects(register(service, 'FARCASTER', handle), {
+        message: 'Invalid provider token',
+      });
+      assert.deepEqual(seen.created, []);
+    }
   });
 });
 
@@ -346,14 +432,14 @@ describe('provider combinations no client of ours sends', () => {
       { message: 'Invalid provider token' },
     );
     assert.deepEqual(seen.getUser, []);
-    assert.equal(store.has(`providerToken:GITHUB:${handle}`), true);
+    assert.equal(store.has(keyOf('GITHUB', handle)), true);
   });
 
   for (const provider of ['GOOGLE', 'APPLE']) {
     it(`refuses ${provider} on the register route`, async () => {
       const { service, seen } = makeService();
       const handle = 'C'.repeat(64);
-      store.set(`providerToken:${provider}:${handle}`, PROVIDER_TOKEN);
+      store.set(keyOf(provider, handle), PROVIDER_TOKEN);
 
       await assert.rejects(register(service, provider, handle), {
         message: 'Invalid provider token',

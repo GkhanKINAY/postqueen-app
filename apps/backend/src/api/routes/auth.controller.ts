@@ -79,6 +79,13 @@ export class AuthController {
     @ClientIp() ip: string,
     @UserAgent() userAgent: string,
   ) {
+    // JSON only, as on /oauth/:provider/exists: a form on another site
+    // cannot send a JSON body, and every client of ours does.
+    if (!req.headers['content-type']?.includes('application/json')) {
+      response.status(400).send('Invalid request');
+      return;
+    }
+
     if (await this.isAbusive('register', body.email, ip)) {
       response.status(429).send('Too many requests, please try again later');
       return;
@@ -148,6 +155,12 @@ export class AuthController {
     @ClientIp() ip: string,
     @UserAgent() userAgent: string,
   ) {
+    // JSON only, as on /register.
+    if (!req.headers['content-type']?.includes('application/json')) {
+      response.status(400).send('Invalid request');
+      return;
+    }
+
     if (await this.isAbusive('login', body.email, ip)) {
       response.status(429).send('Too many requests, please try again later');
       return;

@@ -494,6 +494,7 @@ describe('the invite cookies on a password login', () => {
     const res = fakeResponse();
     await makeController(makeAuthService(joined, joins)).login(
       {
+        headers: { 'content-type': 'application/json' },
         cookies: {
           org: AuthChecker.signJWT({
             ...invite,
@@ -517,7 +518,10 @@ describe('the invite cookies on a password login', () => {
   it('signs in and drops the invite when the join is refused', async () => {
     const res = fakeResponse();
     await makeController(makeAuthService(alreadyInOrg, [])).login(
-      { cookies: { org: inviteCookie() } },
+      {
+        headers: { 'content-type': 'application/json' },
+        cookies: { org: inviteCookie() },
+      },
       { email: existingUser.email, password: 'correct horse', provider: 'LOCAL' },
       res,
       '203.0.113.7',

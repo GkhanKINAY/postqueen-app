@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { randomBytes, randomInt } from 'crypto';
+import { createHash, randomBytes, randomInt } from 'crypto';
 import {
   OtpPurpose,
   Provider,
@@ -470,7 +470,9 @@ export class AuthService {
     );
     const providerUser = await providerInstance.getUser(providerToken);
 
-    if (!providerUser) {
+    // Farcaster and the wallet answer a refusal with an empty identity rather
+    // than none: an empty id names nobody, so it signs nobody in.
+    if (!providerUser || !providerUser.id) {
       throw new Error('Invalid provider token');
     }
 
@@ -533,8 +535,12 @@ export class AuthService {
   // the form posts the handle back. So the only provider token that ever
   // signs anyone in is one this server got from its own code exchange. The
   // provider is part of the key, so a handle works for its own provider only.
+  // The handle itself is stored as its sha256, like a connect link, so the
+  // Redis keys alone sign nobody in.
   private providerTokenKey(provider: string, handle: string) {
-    return `providerToken:${provider.toUpperCase()}:${handle}`;
+    return `providerToken:${provider.toUpperCase()}:${createHash('sha256')
+      .update(handle)
+      .digest('hex')}`;
   }
 
   private async storeProviderToken(provider: string, token: string) {
@@ -864,7 +870,9 @@ export class AuthService {
     const providerInstance = this._providerManager.getProvider(provider);
     const token = await providerInstance.getToken(code, redirectUri);
     const identity = await providerInstance.getUser(token);
-    if (!identity) {
+    // An empty id names nobody (see loginOrRegisterProvider): it neither signs
+    // in, nor links to the account below, nor opens one.
+    if (!identity || !identity.id) {
       throw new Error('Invalid user');
     }
 
