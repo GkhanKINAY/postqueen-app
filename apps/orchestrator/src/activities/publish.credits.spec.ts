@@ -351,6 +351,25 @@ describe("The didn't go out notice", () => {
     assert.equal(notified, 0);
   });
 
+  it('tells the calendar it is trying again after a bug, not to post it again', async () => {
+    const bug = failed('postSocialPending', 'TypeError', 'fetch failed');
+    await run('postWorkflowV1012', bug);
+    assert.deepEqual(stored, {
+      err: bug,
+      reason:
+        'Something went wrong while sending this post, and we are trying again. Please do not post it again yourself.',
+    });
+    assert.equal(notified, 0);
+
+    // once every attempt failed, the run's last word replaces it
+    await run('postWorkflowV1012', 'Could not publish after several attempts');
+    assert.equal(stored.reason, 'Could not publish after several attempts');
+
+    // a run that ends without its own notice keeps the line that says it failed
+    await run('postWorkflowV105', bug);
+    assert.match(stored.reason ?? '', /so it was not published/);
+  });
+
   it('still speaks for runs that do not publish again, and outside a run', async () => {
     for (const type of ['postWorkflowV101', 'postWorkflowV105', 'postWorkflowV107', '']) {
       notified = 0;
