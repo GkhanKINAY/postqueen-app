@@ -43,6 +43,22 @@ export class PermissionsService {
     };
   }
 
+  // How many more channels the plan takes, counted like the CHANNEL check
+  // below (which allows one more while this is above 0); undefined when there
+  // is no limit
+  async channelsLeft(orgId: string) {
+    if (!isBillingEnabled()) {
+      return undefined;
+    }
+    const { subscription, options } = await this.getPackageOptions(orgId);
+    const used = (
+      await this._integrationService.getIntegrationsList(orgId)
+    ).filter((f) => !f.refreshNeeded).length;
+    return (
+      Math.max(options.channel || 0, subscription?.totalChannels || 0) - used
+    );
+  }
+
   async check(
     orgId: string,
     created_at: Date,
@@ -77,14 +93,21 @@ export class PermissionsService {
         // but only if the channel actually belongs to this org and is still
         // connected. A removed channel comes back through Add Channel, which
         // counts against the limit; naming it here must not skip that count.
-        // ?refresh= carries the provider-side internalId (Reconnect on the
-        // Channels page), not the row id, so the lookup is by internalId.
+        // ?refresh= carries the provider-side internalId on Reconnect in the
+        // Channels page, and the row id on the public API
+        // (GET /public/v1/social/:integration), so both are looked up. Either
+        // way it is the caller's own word: the OAuth callback counts the
+        // channel again when it is saved.
         if (refreshChannelId) {
           const existingIntegration =
-            await this._integrationService.getIntegrationByInternalId(
+            (await this._integrationService.getIntegrationByInternalId(
               orgId,
               refreshChannelId
-            );
+            )) ||
+            (await this._integrationService.getIntegrationByIdNotDeleted(
+              orgId,
+              refreshChannelId
+            ));
           if (existingIntegration) {
             can(action, section);
             continue;

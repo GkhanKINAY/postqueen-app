@@ -45,6 +45,27 @@ function isOriginAllowed(origin: string | undefined): boolean {
   return ALLOWED_ORIGIN_PATTERNS.some((pattern) => pattern.test(origin));
 }
 
+function withoutTrailingSlash(url: string): string {
+  return url.replace(/\/+$/, '');
+}
+
+/**
+ * The API the refreshed cookies go to: the NEXT_PUBLIC_BACKEND_URL this build
+ * was made with (vite.config.base.ts refuses a release build without it), not
+ * whatever a page sends. A page could otherwise have them sent to its own
+ * server, and entries stored by an older version can point anywhere.
+ */
+const BACKEND_URL = withoutTrailingSlash(
+  import.meta.env?.NEXT_PUBLIC_BACKEND_URL || ''
+);
+
+function isOwnBackend(backendUrl: unknown): backendUrl is string {
+  if (typeof backendUrl !== 'string') return false;
+  if (BACKEND_URL) return withoutTrailingSlash(backendUrl) === BACKEND_URL;
+  // A development build made without one: only an API on this machine.
+  return /^https?:\/\/localhost(:\d+)?(\/[^?#]*)?$/.test(backendUrl);
+}
+
 async function extractCookies(provider: CookieProvider): Promise<GetCookiesResponse> {
   const allCookies = await chrome.cookies.getAll({ url: provider.url });
 
@@ -110,12 +131,15 @@ async function refreshAllCookies(): Promise<void> {
       const provider = getProvider(entry.provider);
       if (!provider) continue;
 
+      if (!isOwnBackend(entry.backendUrl)) continue;
+
       const cookieResult = await extractCookies(provider);
       if (!cookieResult.success) continue;
 
       const base64Cookies = btoa(JSON.stringify(cookieResult.cookies));
 
-      await fetch(`${entry.backendUrl}/integrations/extension-refresh`, {
+      const backendUrl = withoutTrailingSlash(entry.backendUrl);
+      await fetch(`${backendUrl}/integrations/extension-refresh`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ jwt: entry.jwt, cookies: base64Cookies }),
@@ -200,11 +224,16 @@ chrome.runtime.onMessageExternal.addListener(
       }
 
       case 'STORE_REFRESH_TOKEN': {
+        if (!isOwnBackend(message.backendUrl)) {
+          sendResponse({ success: false });
+          break;
+        }
+
         (async () => {
           const entries = await getStoredEntries();
           entries[message.integrationId] = {
             jwt: message.jwt,
-            backendUrl: message.backendUrl,
+            backendUrl: withoutTrailingSlash(message.backendUrl),
             provider: message.provider,
           };
           await setStoredEntries(entries);

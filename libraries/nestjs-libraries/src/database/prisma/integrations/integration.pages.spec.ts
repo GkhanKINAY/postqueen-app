@@ -2,7 +2,8 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import * as nodeModule from 'node:module';
 import { tmpdir } from 'node:os';
-import { after, before, describe, it } from 'node:test';
+import { after, before, describe, it, mock } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
 
 // As in integration.profile.spec.ts: tsx follows tsconfig's mapping of
 // `file-type` and `mime` to their declarations, so the code the service
@@ -27,6 +28,8 @@ if (canLoadService) {
 
 let IntegrationService: any;
 let IntegrationRepository: any;
+let ioRedis: any;
+let redis: Record<string, any> = {};
 // The repository builds its storage when constructed: keep it the local one.
 const KEYS = ['STORAGE_PROVIDER', 'UPLOAD_DIRECTORY'];
 const previous = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
@@ -36,9 +39,14 @@ before(async () => {
   if (canLoadService) {
     ({ IntegrationService } = await import('./integration.service.ts'));
     ({ IntegrationRepository } = await import('./integration.repository.ts'));
+    ({ ioRedis } = await import('../../../redis/redis.service.ts'));
+    redis = { set: ioRedis.set, get: ioRedis.get, del: ioRedis.del };
   }
 });
 after(() => {
+  if (ioRedis) {
+    Object.assign(ioRedis, redis);
+  }
   for (const key of KEYS) {
     if (previous[key] === undefined) {
       delete process.env[key];
@@ -224,6 +232,532 @@ describe('IntegrationService.saveProviderPage', { skip: !canLoadService }, () =>
       service.saveProviderPage('org', 'fresh', { page: 'page-1' }),
       (err: any) => err?.getStatus?.() === 400
     );
+  });
+});
+
+// A picker save in a workspace whose channels are `rows` and whose plan
+// takes `slots`. `channelsLeft` answers as PermissionsService.channelsLeft
+// does, from the live channels saved by the time it is asked (undefined
+// slots: billing off, no limit); a write takes a moment, as a database
+// write does. `enabled` records what each write was allowed to switch back
+// on, and a row that may be switched on is.
+type Row = {
+  id: string;
+  internalId: string;
+  providerIdentifier: string;
+  inBetweenSteps?: boolean;
+  refreshNeeded?: boolean;
+  disabled?: boolean;
+  autoDisabledAt?: Date | null;
+  deletedAt?: Date | null;
+};
+const workspace = (rows: Row[], slots?: number) => {
+  const writes: string[] = [];
+  const enabled: Record<string, boolean> = {};
+  const fetched: unknown[] = [];
+  const live = () => rows.filter((row) => !row.deletedAt);
+  const switchOn = (row: Row | undefined, mayEnable: boolean) => {
+    if (row?.disabled && row.autoDisabledAt && mayEnable) {
+      Object.assign(row, { disabled: false, autoDisabledAt: null });
+    }
+  };
+  const service = new IntegrationService(
+    {
+      getIntegrationsList: async () => live(),
+      getIntegrationByIdNotDeleted: async (_org: string, id: string) =>
+        live().find((row) => row.id === id) ?? null,
+      getIntegrationByInternalId: async (_org: string, internalId: string) =>
+        live().find((row) => row.internalId === internalId) ?? null,
+      checkForDeletedOnceAndUpdate: async () => undefined,
+      updateIntegration: async (
+        id: string,
+        params: Record<string, any>,
+        _read: unknown,
+        mayEnable: boolean
+      ) => {
+        await wait(5);
+        enabled[params.internalId] = mayEnable;
+        const row = live().find((r) => r.id === id && r.inBetweenSteps);
+        if (!row) {
+          return null;
+        }
+        const earlier = live().find(
+          (r) => r.internalId === params.internalId && r.id !== id
+        );
+        switchOn(earlier || row, mayEnable);
+        if (earlier) {
+          row.deletedAt = new Date();
+          Object.assign(earlier, { refreshNeeded: false });
+        } else {
+          Object.assign(row, {
+            internalId: params.internalId,
+            inBetweenSteps: false,
+            refreshNeeded: false,
+          });
+        }
+        writes.push(`page:${params.internalId}`);
+        return { id: earlier?.id ?? id };
+      },
+      createExtraProviderPage: async (
+        template: Row,
+        page: { internalId: string },
+        mayEnable: boolean
+      ) => {
+        await wait(5);
+        enabled[page.internalId] = mayEnable;
+        const earlier = rows.find((r) => r.internalId === page.internalId);
+        switchOn(earlier, mayEnable);
+        if (earlier) {
+          Object.assign(earlier, { deletedAt: null, refreshNeeded: false });
+        } else {
+          rows.push({
+            id: `row-${page.internalId}`,
+            internalId: page.internalId,
+            providerIdentifier: template.providerIdentifier,
+          });
+        }
+        writes.push(`extra:${page.internalId}`);
+        return { id: earlier?.id ?? `row-${page.internalId}` };
+      },
+    },
+    {},
+    {
+      getSocialIntegration: () => ({
+        fetchPageInformation: async (_token: string, data: any) => {
+          fetched.push(data);
+          return {
+            id: data.page,
+            name: `Page ${data.page}`,
+            picture: '',
+            access_token: `token-${data.page}`,
+            username: data.page,
+          };
+        },
+      }),
+    },
+    {},
+    {},
+    {},
+    {}
+  );
+  const channelsLeft = async () =>
+    slots === undefined
+      ? undefined
+      : slots - live().filter((row) => !row.refreshNeeded).length;
+  const save = (login: string, pages: string[]) =>
+    service
+      .saveProviderPage(
+        'org',
+        login,
+        { pages: pages.map((page) => ({ page })) },
+        channelsLeft,
+        slots ?? 0
+      )
+      .catch((err: unknown) => ({ failed: err }));
+  return { save, writes, enabled, fetched, rows, service };
+};
+
+// The row a Facebook login left waiting for its pages, and a page channel
+const waiting = (id = 'login-row', internalId = 'login-1'): Row => ({
+  id,
+  internalId,
+  providerIdentifier: 'facebook',
+  inBetweenSteps: true,
+});
+const channel = (internalId: string, fields: Partial<Row> = {}): Row => ({
+  id: `row-${internalId}`,
+  internalId,
+  providerIdentifier: 'facebook',
+  ...fields,
+});
+const overTheLimit = (result: any) =>
+  result?.failed?.getStatus?.() === 400 &&
+  /reached the channel limit of its plan/.test(result.failed.message);
+
+// Billing on, and Redis as the turn uses it: SET NX answers null while the
+// key is held. Returns the keys still held.
+const withTurns = async (run: () => Promise<void>) => {
+  const keys = ['STRIPE_PUBLISHABLE_KEY', 'STRIPE_SECRET_KEY'];
+  const before = keys.map((key) => process.env[key]);
+  process.env.STRIPE_PUBLISHABLE_KEY = 'pk_spec';
+  process.env.STRIPE_SECRET_KEY = 'sk_spec';
+  const held = new Map<string, string>();
+  ioRedis.set = async (key: string, value: string, ...args: unknown[]) => {
+    if (args.includes('NX') && held.has(key)) {
+      return null;
+    }
+    held.set(key, value);
+    return 'OK';
+  };
+  ioRedis.get = async (key: string) => held.get(key) ?? null;
+  ioRedis.del = async (key: string) => (held.delete(key) ? 1 : 0);
+  try {
+    await run();
+  } finally {
+    Object.assign(ioRedis, redis);
+    keys.forEach((key, i) =>
+      before[i] === undefined
+        ? delete process.env[key]
+        : (process.env[key] = before[i])
+    );
+  }
+  return held;
+};
+
+describe('IntegrationService.saveProviderPage and the plan', { skip: !canLoadService }, () => {
+  it('refuses the whole save, before writing anything, when the pages past the first need more slots than are left', async () => {
+    // 3 of 4 slots used, the login's row included: two pages fit, three do not
+    const { save, writes } = workspace([waiting(), channel('a'), channel('b')], 4);
+
+    assert.ok(overTheLimit(await save('login-row', ['p1', 'p2', 'p3'])));
+    assert.deepEqual(writes, []);
+  });
+
+  it('saves every page while they fit', async () => {
+    const { save, writes } = workspace([waiting(), channel('a'), channel('b')], 4);
+
+    const result = await save('login-row', ['p1', 'p2']);
+    assert.equal(result.failed, undefined);
+    assert.deepEqual(writes, ['page:p1', 'extra:p2']);
+  });
+
+  it('takes no slot for a page that is a live channel already', async () => {
+    const { save, writes } = workspace(
+      [waiting(), channel('a'), channel('p2'), channel('p3')],
+      4
+    );
+
+    await save('login-row', ['p1', 'p2', 'p3']);
+    assert.deepEqual(writes, ['page:p1', 'extra:p2', 'extra:p3']);
+  });
+
+  it('counts a page whose channel is disconnected as new', async () => {
+    // 2 of 2 slots used: the disconnected channel holds none
+    const { save, writes } = workspace(
+      [waiting(), channel('a'), channel('p2', { refreshNeeded: true })],
+      2
+    );
+
+    assert.ok(overTheLimit(await save('login-row', ['p1', 'p2'])));
+    assert.deepEqual(writes, []);
+  });
+
+  it('counts a page whose channel was removed as new', async () => {
+    const { save, writes } = workspace(
+      [waiting(), channel('a'), channel('p2', { deletedAt: new Date() })],
+      2
+    );
+
+    assert.ok(overTheLimit(await save('login-row', ['p1', 'p2'])));
+    assert.deepEqual(writes, []);
+  });
+
+  it("gives the login's slot back when the first page is a channel already", async () => {
+    // the login's row goes away, so the new second page takes its slot
+    const { save, writes } = workspace([waiting(), channel('p1')], 2);
+
+    await save('login-row', ['p1', 'p2']);
+    assert.deepEqual(writes, ['page:p1', 'extra:p2']);
+  });
+
+  it("counts a page this login's own row holds as new, since the row moves on to the first page", async () => {
+    // a channel put back to pick its page again still holds it
+    const { save, writes } = workspace([waiting('login-row', 'p2'), channel('a')], 2);
+
+    assert.ok(overTheLimit(await save('login-row', ['p1', 'p2'])));
+    assert.deepEqual(writes, []);
+  });
+
+  it("gives no slot back for the login's row while it is disconnected", async () => {
+    const { save, writes } = workspace(
+      [{ ...waiting(), refreshNeeded: true }, channel('a')],
+      1
+    );
+
+    assert.ok(overTheLimit(await save('login-row', ['p1'])));
+    assert.deepEqual(writes, []);
+  });
+
+  it('counts the same page picked twice once', async () => {
+    const { save, writes } = workspace([waiting(), channel('a')], 3);
+
+    await save('login-row', ['p1', 'p2', 'p2']);
+    assert.deepEqual(writes, ['page:p1', 'extra:p2']);
+  });
+
+  it('still saves a single page for a workspace at its limit, or past it', async () => {
+    for (const slots of [2, 1]) {
+      const { save, writes } = workspace([waiting(), channel('a')], slots);
+
+      await save('login-row', ['p1']);
+      assert.deepEqual(writes, ['page:p1']);
+    }
+  });
+
+  it('takes any number of pages when there is no limit (billing off)', async () => {
+    const { save, writes } = workspace([waiting()], undefined);
+    const pages = Array.from({ length: 100 }, (_, i) => `p${i}`);
+
+    await save('login-row', pages);
+    assert.equal(writes.length, 100);
+  });
+
+  it('refuses more than 100 pages before asking the platform about any', async () => {
+    const { save, writes, fetched } = workspace([waiting()], undefined);
+    const pages = Array.from({ length: 101 }, (_, i) => `p${i}`);
+
+    const result = await save('login-row', pages);
+    assert.equal(result.failed?.getStatus?.(), 400);
+    assert.match(result.failed.message, /at most 100/);
+    assert.deepEqual(fetched, []);
+    assert.deepEqual(writes, []);
+  });
+
+  it('lets only one of two saves finished together take the last slot', async () => {
+    // two logins waiting for their pages, one slot left between them
+    const { save, writes } = workspace(
+      [waiting('login-a', 'login-1'), waiting('login-b', 'login-2')],
+      3
+    );
+
+    let results: any[] = [];
+    const held = await withTurns(async () => {
+      results = await Promise.all([
+        save('login-a', ['a1', 'a2']),
+        save('login-b', ['b1', 'b2']),
+      ]);
+    });
+
+    assert.equal(results.filter(overTheLimit).length, 1);
+    assert.equal(writes.filter((write) => write.startsWith('extra:')).length, 1);
+    assert.equal(held.size, 0);
+  });
+
+  it('takes no turn when billing is off', async () => {
+    const { service } = workspace([]);
+    const keys = ['STRIPE_PUBLISHABLE_KEY', 'STRIPE_SECRET_KEY'];
+    const before = keys.map((key) => process.env[key]);
+    keys.forEach((key) => delete process.env[key]);
+    let asked = 0;
+    ioRedis.set = async () => {
+      asked++;
+      return 'OK';
+    };
+    try {
+      assert.equal(await service.withChannelSlots('org', async () => 'saved'), 'saved');
+    } finally {
+      Object.assign(ioRedis, redis);
+      keys.forEach((key, i) =>
+        before[i] === undefined ? undefined : (process.env[key] = before[i])
+      );
+    }
+    assert.equal(asked, 0);
+  });
+
+  it('answers 409 when the turn has not come after 30 seconds, without saving', async () => {
+    const { service } = workspace([]);
+    let saved = false;
+    let settled: any;
+    let waited = 0;
+    await withTurns(async () => {
+      // another save holds the turn throughout
+      ioRedis.set = async () => null;
+      mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+      try {
+        service
+          .withChannelSlots('org', async () => {
+            saved = true;
+          })
+          .then(
+            () => (settled = {}),
+            (failed: unknown) => (settled = { failed })
+          );
+        while (!settled && waited < 60 * 1000) {
+          await new Promise((resolve) => setImmediate(resolve));
+          if (!settled) {
+            mock.timers.tick(200);
+            waited += 200;
+          }
+        }
+      } finally {
+        mock.timers.reset();
+      }
+    });
+    assert.ok(waited >= 30 * 1000 && waited <= 30 * 1000 + 400, `${waited}`);
+    assert.equal(settled.failed?.getStatus?.(), 409);
+    assert.match(settled.failed.message, /Please try again in a moment/);
+    assert.equal(saved, false);
+  });
+
+  it('keeps a finished save when its turn cannot be given back', async () => {
+    const { service } = workspace([]);
+    await withTurns(async () => {
+      ioRedis.del = async () => {
+        throw new Error('Redis went away');
+      };
+      assert.equal(await service.withChannelSlots('org', async () => 'saved'), 'saved');
+    });
+  });
+
+  it('gives its turn back when the save fails', async () => {
+    const { service } = workspace([]);
+    const held = await withTurns(async () => {
+      await assert.rejects(
+        service.withChannelSlots('org', async () => {
+          throw new Error('failed');
+        })
+      );
+      assert.equal(await service.withChannelSlots('org', async () => 'saved'), 'saved');
+    });
+    assert.equal(held.size, 0);
+  });
+});
+
+describe('IntegrationService.saveProviderPage and channels switched off', { skip: !canLoadService }, () => {
+  const downgraded = (internalId: string) =>
+    channel(internalId, {
+      disabled: true,
+      autoDisabledAt: new Date('2026-11-01T00:00:00Z'),
+    });
+  const byHand = (internalId: string) =>
+    channel(internalId, { disabled: true, autoDisabledAt: null });
+  const isOff = (rows: Row[], internalId: string) =>
+    !!rows.find((row) => row.internalId === internalId && !row.deletedAt)
+      ?.disabled;
+
+  it('keeps a page a downgrade switched off, off while the plan has no channel to switch on', async () => {
+    // two channels on, the login's row included, of two
+    const { save, enabled, rows, writes } = workspace(
+      [waiting(), channel('a'), downgraded('p2')],
+      2
+    );
+
+    await withTurns(async () => {
+      await save('login-row', ['p1', 'p2']);
+    });
+
+    assert.deepEqual(writes, ['page:p1', 'extra:p2']);
+    assert.equal(enabled.p2, false);
+    assert.equal(isOff(rows, 'p2'), true);
+  });
+
+  it('switches it back on while enableChannel would', async () => {
+    const { save, enabled, rows } = workspace(
+      [waiting(), channel('a'), downgraded('p2')],
+      3
+    );
+
+    await withTurns(async () => {
+      await save('login-row', ['p1', 'p2']);
+    });
+
+    assert.equal(enabled.p2, true);
+    assert.equal(isOff(rows, 'p2'), false);
+  });
+
+  it('switches on no more than the plan has room for, page by page', async () => {
+    const { save, enabled, rows } = workspace(
+      [waiting(), downgraded('p2'), downgraded('p3')],
+      2
+    );
+
+    await withTurns(async () => {
+      await save('login-row', ['p1', 'p2', 'p3']);
+    });
+
+    assert.deepEqual([enabled.p2, enabled.p3], [true, false]);
+    assert.deepEqual([isOff(rows, 'p2'), isOff(rows, 'p3')], [false, true]);
+  });
+
+  it('applies the same to the first page, landing on a channel that is off', async () => {
+    // the login's row goes with the first page, and leaves its room to p1
+    const { save, enabled, rows } = workspace([waiting(), downgraded('p1')], 1);
+
+    await withTurns(async () => {
+      await save('login-row', ['p1']);
+    });
+
+    assert.equal(enabled.p1, true);
+    assert.equal(isOff(rows, 'p1'), false);
+
+    // with another channel on, a plan of one has no room for it all the same
+    const full = workspace([waiting(), channel('a'), downgraded('p1')], 1);
+
+    await withTurns(async () => {
+      await full.save('login-row', ['p1']);
+    });
+
+    assert.equal(full.enabled.p1, false);
+    assert.equal(isOff(full.rows, 'p1'), true);
+  });
+
+  it('keeps a page switched off by hand, off', async () => {
+    const { save, enabled, rows } = workspace(
+      [waiting(), byHand('p2')],
+      10
+    );
+
+    await withTurns(async () => {
+      await save('login-row', ['p1', 'p2']);
+    });
+
+    assert.equal(enabled.p2, false);
+    assert.equal(isOff(rows, 'p2'), true);
+  });
+
+  it('switches a page a downgrade switched off back on when billing is off', async () => {
+    const keys = ['STRIPE_PUBLISHABLE_KEY', 'STRIPE_SECRET_KEY'];
+    const before = keys.map((key) => process.env[key]);
+    keys.forEach((key) => delete process.env[key]);
+    try {
+      const { save, enabled } = workspace([waiting(), downgraded('p2')]);
+      await save('login-row', ['p1', 'p2']);
+      assert.equal(enabled.p2, true);
+    } finally {
+      keys.forEach((key, i) =>
+        before[i] === undefined ? undefined : (process.env[key] = before[i])
+      );
+    }
+  });
+});
+
+describe('IntegrationService.enableChannel', { skip: !canLoadService }, () => {
+  const enabling = (on: number) => {
+    const switchedOn: string[] = [];
+    const service = new IntegrationService(
+      {
+        getIntegrationsList: async () => [
+          ...Array.from({ length: on }, (_, i) => ({ id: `on-${i}`, disabled: false })),
+          { id: 'off', disabled: true },
+        ],
+        enableChannel: async (_org: string, id: string) => {
+          switchedOn.push(id);
+        },
+      },
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {}
+    );
+    return { service, switchedOn };
+  };
+
+  it('switches a channel on below the plan, and refuses with a 402 at it', async () => {
+    await withTurns(async () => {
+      const below = enabling(1);
+      await below.service.enableChannel('org', 2, 'off');
+      assert.deepEqual(below.switchedOn, ['off']);
+
+      const at = enabling(2);
+      await assert.rejects(
+        at.service.enableChannel('org', 2, 'off'),
+        (err: any) => err?.getStatus?.() === 402
+      );
+      assert.deepEqual(at.switchedOn, []);
+    });
   });
 });
 

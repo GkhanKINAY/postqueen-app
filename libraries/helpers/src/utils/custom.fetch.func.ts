@@ -14,8 +14,11 @@ export const customFetch = (
   secured: boolean = true
 ) => {
   return async function newFetch(url: string, options: RequestInit = {}) {
+    // A session token in the address, for the /provider/ pages only: anywhere
+    // else a link could make the page act as another account.
     const loggedAuth =
-      typeof window === 'undefined'
+      typeof window === 'undefined' ||
+      !window.location.pathname.startsWith('/provider/')
         ? undefined
         : new URL(window.location.href).searchParams.get('loggedAuth');
     const newRequestObject = await params?.beforeRequest?.(url, options);
