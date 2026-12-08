@@ -49,8 +49,9 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 import { CreditsService } from '@gitroom/nestjs-libraries/database/prisma/credits/credits.service';
 import { isBillingEnabled } from '@gitroom/helpers/utils/billing.enabled';
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
+import { timer } from '@gitroom/helpers/utils/timer';
 
 /**
  * Whether this video type is held back because the organization is still on
@@ -85,6 +86,12 @@ const NO_PROCESSOR = 'No media processor is available to convert this file';
 /** How much scratch space a normalize needs beside the source: the output and the poster. */
 const SCRATCH_FACTOR = 2.5;
 const SCRATCH_FLOOR_BYTES = 100 * 1024 * 1024;
+/**
+ * How long a video request's Idempotency-Key names the job it started: well
+ * inside the time the workflow runner keeps a finished job, so a key always
+ * finds its job's result while it holds.
+ */
+const VIDEO_IDEMPOTENCY_SECONDS = 12 * 60 * 60;
 
 /** A file the normalizer cannot make anything of; retrying would not change that. */
 export class MediaProcessingError extends Error {
@@ -786,8 +793,19 @@ export class MediaService {
   }
 
   // Generating a video takes minutes, longer than an MCP request can stay open,
-  // so the generation runs in a workflow and the caller polls its status by job id
-  async startGenerateVideo(org: Organization, body: VideoDto) {
+  // so the generation runs in a workflow and the caller polls its status by job id.
+  //
+  // An `idempotencyKey` (the public API's Idempotency-Key header) names the
+  // job for VIDEO_IDEMPOTENCY_SECONDS: the same key again answers with the job
+  // it started, running or finished, so a retry neither makes nor pays for a
+  // second video. A job that failed (its charge was handed back) or that the
+  // runner no longer knows does not hold the key: the retry starts a new one.
+  async startGenerateVideo(
+    org: Organization,
+    body: VideoDto,
+    idempotencyKey?: string
+  ) {
+    const key = this.videoIdempotencyKey(idempotencyKey);
     // validated here as well as in the workflow so bad input fails before a job exists
     try {
       await this.validateVideoRequest(
@@ -804,25 +822,147 @@ export class MediaService {
       throw new HttpException('Video generation is not available', 503);
     }
 
-    const jobId = `video_${org.id}_${makeId(10)}`;
-    await client.workflow.start('generateVideoWorkflow', {
-      workflowId: jobId,
-      taskQueue: 'main',
-      args: [
-        {
-          organizationId: org.id,
-          body,
-        },
-      ],
-      typedSearchAttributes: new TypedSearchAttributes([
-        {
-          key: organizationId,
-          value: org.id,
-        },
-      ]),
-    });
+    if (!key) {
+      const jobId = `video_${org.id}_${makeId(10)}`;
+      await this.startVideoWorkflow(org.id, jobId, body);
+      return { jobId };
+    }
 
-    return { jobId };
+    const slot = `videoIdempotency:${org.id}:${createHash('sha256')
+      .update(key)
+      .digest('hex')}`;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const jobId = `video_${org.id}_${makeId(10)}`;
+      if (
+        await ioRedis.set(
+          slot,
+          jobId,
+          'EX',
+          VIDEO_IDEMPOTENCY_SECONDS,
+          'NX'
+        )
+      ) {
+        try {
+          await this.startVideoWorkflow(org.id, jobId, body);
+        } catch (err) {
+          await this.releaseVideoSlot(slot, jobId);
+          throw err;
+        }
+        return { jobId };
+      }
+
+      const existing = await ioRedis.get(slot);
+      if (existing && (await this.videoJobHoldsKey(existing))) {
+        return { jobId: existing };
+      }
+      if (existing) {
+        await this.releaseVideoSlot(slot, existing);
+      }
+    }
+    throw new HttpException(
+      'Another request with this Idempotency-Key is starting a video. Try again in a few seconds.',
+      409
+    );
+  }
+
+  /**
+   * The public API's synchronous video, for a caller that sends an
+   * Idempotency-Key: the job `startGenerateVideo` starts or finds for the key,
+   * waited for here. A retry of a request a proxy cut off waits for the same
+   * video instead of paying for another. Answers the media row, as the route
+   * does without a key.
+   */
+  async generateVideoOnce(
+    org: Organization,
+    body: VideoDto,
+    idempotencyKey: string
+  ) {
+    const { jobId } = await this.startGenerateVideo(org, body, idempotencyKey);
+    const client = this._temporalService.client.getRawClient()!;
+    // A job another request has just claimed the key for can still be a
+    // moment away from existing.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return (await client.workflow.getHandle(jobId).result()) as Awaited<
+          ReturnType<MediaService['saveFile']>
+        >;
+      } catch (err: any) {
+        if (err?.name === 'WorkflowNotFoundError' && attempt < 5) {
+          await timer(1000);
+          continue;
+        }
+        if (err?.name === 'WorkflowNotFoundError') {
+          throw new HttpException('Video job not found', 404);
+        }
+        throw generationError(new Error(this.videoFailureMessage(err)));
+      }
+    }
+  }
+
+  /** An Idempotency-Key as sent, or none for an empty one. */
+  private videoIdempotencyKey(key?: string) {
+    const trimmed = typeof key === 'string' ? key.trim() : '';
+    if (trimmed.length > 255 || /[^\x20-\x7e]/.test(trimmed)) {
+      throw new HttpException(
+        'Idempotency-Key must be at most 255 printable ASCII characters',
+        400
+      );
+    }
+    return trimmed;
+  }
+
+  /**
+   * Whether the job a key named still answers for it: running, finished, or
+   * not visible yet (just claimed by a request that is still starting it).
+   */
+  private async videoJobHoldsKey(jobId: string) {
+    try {
+      const handle = await this._temporalService.client.getWorkflowHandle(
+        jobId
+      );
+      const status = (await handle.describe()).status.name;
+      return status === 'RUNNING' || status === 'COMPLETED';
+    } catch (err: any) {
+      return err?.name === 'WorkflowNotFoundError';
+    }
+  }
+
+  // Only while it still names this job: another request may have claimed the
+  // key for a new one since.
+  private async releaseVideoSlot(slot: string, jobId: string) {
+    if ((await ioRedis.get(slot)) === jobId) {
+      await ioRedis.del(slot);
+    }
+  }
+
+  private startVideoWorkflow(orgId: string, jobId: string, body: VideoDto) {
+    return this._temporalService.client
+      .getRawClient()!
+      .workflow.start('generateVideoWorkflow', {
+        workflowId: jobId,
+        taskQueue: 'main',
+        args: [
+          {
+            organizationId: orgId,
+            body,
+          },
+        ],
+        typedSearchAttributes: new TypedSearchAttributes([
+          {
+            key: organizationId,
+            value: orgId,
+          },
+        ]),
+      });
+  }
+
+  // the workflow failure wraps the activity failure which wraps the actual error
+  private videoFailureMessage(err: any) {
+    let cause: any = err;
+    while (cause?.cause && cause.cause !== cause) {
+      cause = cause.cause;
+    }
+    return cause?.message || String(err);
   }
 
   async getGenerateVideoStatus(
@@ -870,16 +1010,12 @@ export class MediaService {
         path: media.path,
         thumbnail: row?.thumbnail ?? null,
         alt: row?.alt ?? null,
+        aiGenerated: row?.aiGenerated ?? null,
       };
     } catch (err) {
-      // the workflow failure wraps the activity failure which wraps the actual error
-      let cause: any = err;
-      while (cause?.cause && cause.cause !== cause) {
-        cause = cause.cause;
-      }
       return {
         status: 'failed',
-        error: cause?.message || String(err),
+        error: this.videoFailureMessage(err),
       };
     }
   }
