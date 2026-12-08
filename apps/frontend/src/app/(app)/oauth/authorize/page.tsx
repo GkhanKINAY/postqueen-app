@@ -15,7 +15,7 @@ const useConsentUser = () => {
   const fetch = useFetch();
   const load = useCallback(async (path: string) => {
     return await (await fetch(path)).json();
-  }, []);
+  }, [fetch]);
   return useSWR<{ orgId?: string; orgName?: string }>('/user/self', load, {
     revalidateOnFocus: false,
   });
@@ -26,7 +26,7 @@ const useOrganizations = () => {
   const fetch = useFetch();
   const load = useCallback(async () => {
     return await (await fetch('/user/organizations')).json();
-  }, []);
+  }, [fetch]);
   return useSWR('organizations', load, {
     revalidateIfStale: false,
     revalidateOnFocus: false,
