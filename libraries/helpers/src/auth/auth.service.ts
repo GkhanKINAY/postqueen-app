@@ -136,6 +136,21 @@ export class AuthService {
   }
 
   /**
+   * Whether a token was signed before `date`, a user's `sessionsNotBefore`:
+   * such a token is no longer accepted. `iat` is in seconds and the column is
+   * stored rounded down to one, so a token signed in that same second stays
+   * good. A token without `iat` counts as signed before.
+   */
+  static issuedBefore(payload: unknown, date?: Date | string | null) {
+    if (!date) {
+      return false;
+    }
+
+    const iat = (payload as { iat?: unknown } | null)?.iat;
+    return typeof iat !== 'number' || iat * 1000 < new Date(date).getTime();
+  }
+
+  /**
    * Verify a token that must NOT be interchangeable with a session cookie.
    *
    * `signJWT` sets no audience, no issuer and no expiry, so every token this

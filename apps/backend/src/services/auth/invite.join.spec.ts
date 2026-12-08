@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
+import express from 'express';
 
 // A team invite opened while logged out travels as the `org` cookie and is
 // joined by whichever path signs the person in. These run each path on fakes
@@ -417,10 +418,16 @@ const makeController = (service: any) =>
     challenge: async () => ({ allow: true }),
   });
 
-const oauthRequest = (cookies: Record<string, string>) => ({
-  headers: { 'content-type': 'application/json' },
-  cookies: { oauth_state: 'login-abc', ...cookies },
-});
+// A JSON post as our forms send it, on Express's own request so `req.is`
+// reads the type as it does in the app.
+const jsonRequest = (cookies: Record<string, string>) =>
+  Object.assign(Object.create(express.request), {
+    headers: { 'content-type': 'application/json', 'content-length': '64' },
+    cookies,
+  });
+
+const oauthRequest = (cookies: Record<string, string>) =>
+  jsonRequest({ oauth_state: 'login-abc', ...cookies });
 
 describe('the invite cookies on an OAuth sign-in', () => {
   it('opens the joined workspace and drops the used invite', async () => {
@@ -470,7 +477,7 @@ describe('the invite cookies on an OAuth sign-in', () => {
     process.env.NOT_SECURED = 'true';
     const res = fakeResponse();
     await makeController(makeAuthService(joined, [])).oauthExists(
-      { ...oauthRequest({ org: inviteCookie() }) },
+      oauthRequest({ org: inviteCookie() }),
       'existing',
       // The mobile flow passes a redirect_uri and no state.
       'postqueen://auth/callback',
@@ -493,15 +500,13 @@ describe('the invite cookies on a password login', () => {
     const joins: unknown[][] = [];
     const res = fakeResponse();
     await makeController(makeAuthService(joined, joins)).login(
-      {
-        cookies: {
-          org: AuthChecker.signJWT({
-            ...invite,
-            email: 'someone.else@example.com',
-            timeLimit: new Date(Date.now() + 86_400_000).toISOString(),
-          }),
-        },
-      },
+      jsonRequest({
+        org: AuthChecker.signJWT({
+          ...invite,
+          email: 'someone.else@example.com',
+          timeLimit: new Date(Date.now() + 86_400_000).toISOString(),
+        }),
+      }),
       { email: existingUser.email, password: 'correct horse', provider: 'LOCAL' },
       res,
       '203.0.113.7',
@@ -517,7 +522,7 @@ describe('the invite cookies on a password login', () => {
   it('signs in and drops the invite when the join is refused', async () => {
     const res = fakeResponse();
     await makeController(makeAuthService(alreadyInOrg, [])).login(
-      { cookies: { org: inviteCookie() } },
+      jsonRequest({ org: inviteCookie() }),
       { email: existingUser.email, password: 'correct horse', provider: 'LOCAL' },
       res,
       '203.0.113.7',

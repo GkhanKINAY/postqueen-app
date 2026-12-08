@@ -16,7 +16,10 @@ export class CreateOrgUserDto {
   @MinLength(8)
   @MaxLength(64)
   @IsDefined()
-  @ValidateIf((o) => !o.providerToken)
+  // An email sign-up always has its own address and password, whatever else
+  // the body carries: a provider token only stands in for them on a provider
+  // sign-up.
+  @ValidateIf((o) => o.provider === Provider.LOCAL || !o.providerToken)
   password: string;
 
   @IsString()
@@ -31,7 +34,7 @@ export class CreateOrgUserDto {
 
   @IsEmail()
   @IsDefined()
-  @ValidateIf((o) => !o.providerToken)
+  @ValidateIf((o) => o.provider === Provider.LOCAL || !o.providerToken)
   email: string;
 
   @IsString()
