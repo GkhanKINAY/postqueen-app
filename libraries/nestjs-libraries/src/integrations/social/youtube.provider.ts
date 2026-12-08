@@ -112,6 +112,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
 
   editor = 'normal' as const;
   aiLabelSetting = 'made_with_ai';
+  aiLabelAutoApply = true;
   maxLength() {
     return 5000;
   }

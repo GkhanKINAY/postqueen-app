@@ -1,7 +1,9 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as nodeModule from 'node:module';
 import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { afterEach, before, beforeEach, describe, it } from 'node:test';
 import { BadRequestException } from '@nestjs/common';
 import { stripHtmlValidation } from '../../../../../helpers/src/utils/strip.html.validation.ts';
@@ -657,7 +659,11 @@ describe(
       const instance = service();
       instance._integrationManager = {
         getSocialIntegration: (type: string) =>
-          type === 'threads' ? { aiLabelSetting: 'made_with_ai' } : {},
+          type === 'threads'
+            ? { aiLabelSetting: 'made_with_ai', aiLabelAutoApply: true }
+            : type === 'instagram'
+            ? { aiLabelSetting: 'made_with_ai' }
+            : {},
       };
       instance._mediaService.findAiGeneratedMediaIds = async (
         org: string,
@@ -699,6 +705,26 @@ describe(
       }
     });
 
+    // A label parameter a platform added recently can fail a publish for
+    // some accounts: such a provider keeps the composer's tick only.
+    it('sets no label on a provider that does not ask for it', async () => {
+      await labelled(['media-ai']).createPost(
+        'org-1',
+        request({
+          posts: [
+            {
+              ...channel('first', [
+                { content: '<p>first</p>', image: [{ id: 'media-ai', path: '' }] },
+              ]),
+              settings: { __type: 'instagram' },
+            },
+          ],
+        }),
+        'API'
+      );
+      assert.equal(writes[0].settings.made_with_ai, undefined);
+    });
+
     it('leaves media that was uploaded and a platform with no label alone', async () => {
       await labelled(['media-ai']).createPost(
         'org-1',
@@ -722,3 +748,34 @@ describe(
     });
   }
 );
+
+// Which providers get the label set on the server: the ones where sending it
+// is safe for every account. Meta's labels went live recently and keep the
+// composer's tick only.
+describe('providers that set the Made with AI label on the server', () => {
+  const provider = (name: string) =>
+    readFileSync(
+      fileURLToPath(
+        new URL(
+          `../../../integrations/social/${name}.provider.ts`,
+          import.meta.url
+        )
+      ),
+      'utf8'
+    );
+
+  it('are X, YouTube, TikTok and TikTok Business', () => {
+    for (const name of ['x', 'youtube', 'tiktok', 'tiktok.business']) {
+      assert.match(provider(name), /\n  aiLabelAutoApply = true;\n/, name);
+    }
+    for (const name of [
+      'facebook',
+      'instagram',
+      'instagram.standalone',
+      'threads',
+    ]) {
+      assert.match(provider(name), /\n  aiLabelSetting = 'made_with_ai';\n/, name);
+      assert.doesNotMatch(provider(name), /aiLabelAutoApply/, name);
+    }
+  });
+});

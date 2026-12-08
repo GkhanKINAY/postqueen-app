@@ -455,11 +455,19 @@ export interface SocialProvider
   editor: 'none' | 'normal' | 'markdown' | 'html';
   /**
    * The settings key of this platform's own "Made with AI" label (a boolean
-   * in the post's settings). Media made by our generators ticks it: the
-   * composer when such media is attached, and a post made over MCP or the
-   * public API whose caller left the key out. Unset: the platform has none.
+   * in the post's settings). The composer ticks it when media our generators
+   * made is attached, where the person sees it and can untick it. Unset: the
+   * platform has none.
    */
   aiLabelSetting?: string;
+  /**
+   * Whether a post saved without the label (MCP, the public API, the CLI,
+   * Auto Post, a Copilot card) gets it set for media our generators made.
+   * Only where sending the label is safe for every account: a label
+   * parameter a platform added recently can fail a publish for some, and
+   * those keep the composer's tick only.
+   */
+  aiLabelAutoApply?: boolean;
   inlineImages?: (settings?: any) => boolean;
   customFields?: () => Promise<
     {
