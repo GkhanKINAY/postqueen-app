@@ -1118,5 +1118,11 @@
   "invite_for_other_email": "Questo invito è stato inviato a un altro indirizzo email. Accedi con quell'indirizzo per unirti allo spazio di lavoro.",
   "search_media_by_name": "Cerca per nome file",
   "no_media_match_search": "Nessun file multimediale corrisponde alla tua ricerca",
-  "copilot_message_paste_cut": "I messaggi ad AI Copilot possono contenere fino a 20.000 caratteri, quindi il testo incollato è stato tagliato."
+  "copilot_message_paste_cut": "I messaggi ad AI Copilot possono contenere fino a 20.000 caratteri, quindi il testo incollato è stato tagliato.",
+  "instagram_audio_login_expired": "L'elenco musicale di Instagram non è disponibile: l'accesso a Facebook con cui è stato collegato questo canale è scaduto. I post vengono comunque pubblicati.",
+  "label_who_can_see_this_post": "Chi può vedere questo post?",
+  "your_photo_will_be_labeled_paid_partnership": "La tua foto sarà etichettata come \"Partnership a pagamento\".",
+  "your_photo_will_be_labeled_promotional": "La tua foto sarà etichettata come \"Contenuto promozionale\".",
+  "this_cannot_be_changed_once_photo_posted": "Questo non può essere modificato una volta che la foto è stata pubblicata.",
+  "tiktok_processing_notice": "Dopo la pubblicazione, il tuo post potrebbe richiedere alcuni minuti per essere elaborato e comparire sul tuo profilo."
 }

@@ -1118,5 +1118,11 @@
   "invite_for_other_email": "この招待は別のメールアドレスに送信されました。ワークスペースに参加するには、そのアドレスでサインインしてください。",
   "search_media_by_name": "ファイル名で検索",
   "no_media_match_search": "検索に一致するメディアはありません",
-  "copilot_message_paste_cut": "AI Copilot へのメッセージは最大 20,000 文字です。貼り付けたテキストは切り詰められました。"
+  "copilot_message_paste_cut": "AI Copilot へのメッセージは最大 20,000 文字です。貼り付けたテキストは切り詰められました。",
+  "instagram_audio_login_expired": "Instagram の音楽リストを利用できません。このチャンネルの接続に使った Facebook ログインの有効期限が切れています。投稿は引き続き公開されます。",
+  "label_who_can_see_this_post": "この投稿を見られる人",
+  "your_photo_will_be_labeled_paid_partnership": "あなたの写真には「有料パートナーシップ」とラベルが付きます。",
+  "your_photo_will_be_labeled_promotional": "あなたの写真には「プロモーションコンテンツ」とラベルが付きます。",
+  "this_cannot_be_changed_once_photo_posted": "写真を投稿すると、これは変更できません。",
+  "tiktok_processing_notice": "公開後、投稿が処理されてプロフィールに表示されるまで数分かかる場合があります。"
 }

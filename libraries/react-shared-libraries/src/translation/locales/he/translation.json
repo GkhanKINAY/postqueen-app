@@ -1118,5 +1118,11 @@
   "invite_for_other_email": "ההזמנה הזו נשלחה לכתובת אימייל אחרת. יש להתחבר עם הכתובת הזו כדי להצטרף לסביבת העבודה.",
   "search_media_by_name": "חיפוש לפי שם קובץ",
   "no_media_match_search": "אין מדיה שתואמת לחיפוש שלך",
-  "copilot_message_paste_cut": "הודעות ל-AI Copilot יכולות להכיל עד 20,000 תווים, ולכן הטקסט שהודבק קוצר."
+  "copilot_message_paste_cut": "הודעות ל-AI Copilot יכולות להכיל עד 20,000 תווים, ולכן הטקסט שהודבק קוצר.",
+  "instagram_audio_login_expired": "רשימת המוזיקה של Instagram אינה זמינה: תוקף ההתחברות ל-Facebook שדרכה חובר הערוץ פג. הפוסטים עדיין מתפרסמים.",
+  "label_who_can_see_this_post": "מי יכול לראות את הפוסט הזה?",
+  "your_photo_will_be_labeled_paid_partnership": "התמונה שלך תסומן כ\"שותפות בתשלום\".",
+  "your_photo_will_be_labeled_promotional": "התמונה שלך תסומן כ\"תוכן פרסומי\".",
+  "this_cannot_be_changed_once_photo_posted": "לא ניתן לשנות זאת לאחר שהתמונה פורסמה.",
+  "tiktok_processing_notice": "לאחר הפרסום, ייתכן שיחלפו כמה דקות עד שהפוסט יעובד ויופיע בפרופיל שלך."
 }

@@ -1118,5 +1118,11 @@
   "invite_for_other_email": "Lời mời này đã được gửi đến một địa chỉ email khác. Hãy đăng nhập bằng địa chỉ đó để tham gia không gian làm việc.",
   "search_media_by_name": "Tìm theo tên tệp",
   "no_media_match_search": "Không có tệp phương tiện nào khớp với tìm kiếm của bạn",
-  "copilot_message_paste_cut": "Tin nhắn gửi AI Copilot có thể dài tối đa 20.000 ký tự, nên văn bản đã dán bị cắt bớt."
+  "copilot_message_paste_cut": "Tin nhắn gửi AI Copilot có thể dài tối đa 20.000 ký tự, nên văn bản đã dán bị cắt bớt.",
+  "instagram_audio_login_expired": "Danh sách nhạc của Instagram không khả dụng: phiên đăng nhập Facebook dùng để kết nối kênh này đã hết hạn. Bài đăng vẫn được đăng.",
+  "label_who_can_see_this_post": "Ai có thể xem bài đăng này?",
+  "your_photo_will_be_labeled_paid_partnership": "Ảnh của bạn sẽ được dán nhãn \"Hợp tác có trả phí\".",
+  "your_photo_will_be_labeled_promotional": "Ảnh của bạn sẽ được dán nhãn \"Nội dung quảng cáo\".",
+  "this_cannot_be_changed_once_photo_posted": "Điều này không thể thay đổi sau khi ảnh đã được đăng.",
+  "tiktok_processing_notice": "Sau khi đăng, bài đăng của bạn có thể mất vài phút để xử lý và hiển thị trên trang cá nhân."
 }

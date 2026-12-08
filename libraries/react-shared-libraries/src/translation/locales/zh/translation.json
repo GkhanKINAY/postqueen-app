@@ -1118,5 +1118,11 @@
   "invite_for_other_email": "此邀请已发送到另一个电子邮件地址。请使用该地址登录以加入工作区。",
   "search_media_by_name": "按文件名搜索",
   "no_media_match_search": "没有与您的搜索匹配的媒体",
-  "copilot_message_paste_cut": "发给 AI Copilot 的消息最多 20,000 个字符，粘贴的文本已被截断。"
+  "copilot_message_paste_cut": "发给 AI Copilot 的消息最多 20,000 个字符，粘贴的文本已被截断。",
+  "instagram_audio_login_expired": "Instagram 的音乐列表不可用：连接此频道时使用的 Facebook 登录已过期。帖子仍会正常发布。",
+  "label_who_can_see_this_post": "谁可以查看此帖子？",
+  "your_photo_will_be_labeled_paid_partnership": "您的照片将被标记为“付费合作”。",
+  "your_photo_will_be_labeled_promotional": "您的照片将被标记为“推广内容”。",
+  "this_cannot_be_changed_once_photo_posted": "照片发布后此项不可更改。",
+  "tiktok_processing_notice": "发布后，您的帖子可能需要几分钟才能处理完成并显示在您的个人主页上。"
 }

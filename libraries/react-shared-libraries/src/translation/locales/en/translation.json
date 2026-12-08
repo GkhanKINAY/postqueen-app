@@ -219,8 +219,8 @@
   "this_feature_available_only_for_photos": "This feature available only for photos, it will add a default music that you can change later.",
   "allow_user_to": "Allow User To:",
   "tiktok_video_features": "Video features",
-  "your_video_will_be_labeled_promotional": "Your video will be labeled \"Promotional Content\".",
-  "your_video_will_be_labeled_paid_partnership": "Your video will be labeled \"Paid partnership\".",
+  "your_video_will_be_labeled_promotional": "Your video will be labeled as \"Promotional content\".",
+  "your_video_will_be_labeled_paid_partnership": "Your video will be labeled as \"Paid partnership\".",
   "tiktok_disclose_choose_brand": "You need to indicate if your content promotes yourself, a third party, or both.",
   "tiktok_branded_cannot_be_private": "Branded content visibility cannot be set to private.",
   "tiktok_cannot_post_now": "TikTok says this account cannot post right now. Try again later.",
@@ -1595,5 +1595,11 @@
   "invite_for_other_email": "This invitation was sent to another email address. Sign in with that address to join the workspace.",
   "search_media_by_name": "Search by file name",
   "no_media_match_search": "No media matches your search",
-  "copilot_message_paste_cut": "AI Copilot messages can be up to 20,000 characters, so the pasted text was cut."
+  "copilot_message_paste_cut": "AI Copilot messages can be up to 20,000 characters, so the pasted text was cut.",
+  "instagram_audio_login_expired": "Instagram's music list is not available: the Facebook login this channel was connected with has expired. Posts still publish.",
+  "label_who_can_see_this_post": "Who can see this post?",
+  "your_photo_will_be_labeled_paid_partnership": "Your photo will be labeled as \"Paid partnership\".",
+  "your_photo_will_be_labeled_promotional": "Your photo will be labeled as \"Promotional content\".",
+  "this_cannot_be_changed_once_photo_posted": "This cannot be changed once your photo is posted.",
+  "tiktok_processing_notice": "After it is published, your post may take a few minutes to process and appear on your profile."
 }
