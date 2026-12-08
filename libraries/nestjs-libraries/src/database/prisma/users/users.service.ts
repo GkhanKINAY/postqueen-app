@@ -310,6 +310,10 @@ export class UsersService {
     return this._usersRepository.updatePassword(id, password);
   }
 
+  resetPassword(id: string, password: string, linkIssuedAt: Date) {
+    return this._usersRepository.resetPassword(id, password, linkIssuedAt);
+  }
+
   getPersonal(userId: string) {
     return this._usersRepository.getPersonal(userId);
   }

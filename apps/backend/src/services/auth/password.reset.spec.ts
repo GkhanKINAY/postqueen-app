@@ -5,7 +5,7 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 // A password reset link works once. The reset moves the account's
 // `sessionsNotBefore` to now, and a link signed before it is refused, so the
 // same link (or an older one from the same inbox) cannot set the password
-// again for the rest of its 20 minutes.
+// again for the rest of its 20 minutes, not even when sent twice at once.
 
 const ENV = ['JWT_SECRET', 'FRONTEND_URL', 'DATABASE_URL'];
 const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
@@ -38,7 +38,9 @@ after(() => {
 });
 
 // One account, kept in memory. The password write goes through the real
-// repository, so the spec also covers what a reset stores.
+// repository, so the spec also covers what a reset stores and the condition
+// it stores it under. The stand-in applies that condition and the write in
+// one step, as the database does.
 let row: any;
 let writes: number;
 beforeEach(() => {
@@ -56,11 +58,25 @@ const makeService = () => {
     {
       model: {
         user: {
-          update: async ({ where, data }: any) => {
-            assert.equal(where.id, row.id);
+          updateMany: async ({ where, data }: any) => {
+            await Promise.resolve();
+            const matches =
+              where.id === row.id &&
+              where.deletedAt === null &&
+              !row.deletedAt &&
+              where.OR.some(
+                (c: any) =>
+                  (c.sessionsNotBefore === null &&
+                    row.sessionsNotBefore === null) ||
+                  (c.sessionsNotBefore?.lte &&
+                    row.sessionsNotBefore &&
+                    row.sessionsNotBefore.getTime() <=
+                      c.sessionsNotBefore.lte.getTime()),
+              );
+            if (!matches) return { count: 0 };
             writes++;
             Object.assign(row, data);
-            return row;
+            return { count: 1 };
           },
         },
       },
@@ -69,9 +85,8 @@ const makeService = () => {
     {},
   );
   const users = {
-    getUserById: async (id: string) => (id === row.id ? { ...row } : null),
-    updatePassword: (id: string, password: string) =>
-      repository.updatePassword(id, password),
+    resetPassword: (id: string, password: string, linkIssuedAt: Date) =>
+      repository.resetPassword(id, password, linkIssuedAt),
   };
   return new AuthService(users, {}, {}, {}, {}, {}, {});
 };
@@ -113,6 +128,17 @@ describe('a password reset link', () => {
     assert.equal(row.password, afterFirst);
   });
 
+  it('works once when the same link is submitted twice at the same moment', async () => {
+    const service = makeService();
+    const token = link();
+    const results = await Promise.all([
+      reset(service, token, 'first new password'),
+      reset(service, token, 'second new password'),
+    ]);
+    assert.deepEqual(results.map(Boolean).sort(), [false, true]);
+    assert.equal(writes, 1);
+  });
+
   it('is refused once any other link of the same account was used', async () => {
     const service = makeService();
     const older = link(120);
@@ -132,6 +158,8 @@ describe('a password reset link', () => {
       await reset(makeService(), link(60, { id: 'user-gone' })),
       false,
     );
+    row.deletedAt = new Date();
+    assert.equal(await reset(makeService(), link(60)), false);
     assert.equal(writes, 0);
   });
 

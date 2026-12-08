@@ -22,6 +22,7 @@ import { OtpService } from '@gitroom/nestjs-libraries/database/prisma/otp/otp.se
 import { AbuseGuardService } from '@gitroom/nestjs-libraries/services/abuse-guard.service';
 import { isEmailActivationRequired } from '@gitroom/helpers/utils/activation.required';
 import { isWalletLoginEnabled } from '@gitroom/helpers/utils/wallet.login';
+import { areCookiesSecured } from '@gitroom/helpers/utils/cookies.secured';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import {
@@ -682,14 +683,16 @@ export class AuthService {
 
     // A link works once. The reset it makes moves `sessionsNotBefore` to now,
     // which ends this link and every other one sent before it, the same way
-    // it ends the sessions signed before it.
-    const account = await this._userService.getUserById(user.id);
-    if (!account || AuthChecker.issuedBefore(user, account.sessionsNotBefore)) {
+    // it ends the sessions signed before it. The check and the write are one
+    // conditional update, so of two submits at the same moment only one lands.
+    if (typeof user.iat !== 'number') {
       return false;
     }
-
-    // Also ends every session signed before now (users.repository).
-    return this._userService.updatePassword(user.id, body.password);
+    return this._userService.resetPassword(
+      user.id,
+      body.password,
+      new Date(user.iat * 1000),
+    );
   }
 
   async activate(code: string, tracking: string) {
@@ -854,9 +857,10 @@ export class AuthService {
     addToOrg?: InviteToOrg,
   ) {
     // the mobile app passes redirect_uri and keeps no cookies, the web flow
-    // never passes it, so the state nonce is only enforced for the web flow
+    // never passes it, so the state nonce is only enforced for the web flow.
+    // `areCookiesSecured()`, as everywhere else: NOT_SECURED=false is secured.
     if (
-      !process.env.NOT_SECURED &&
+      areCookiesSecured() &&
       !redirectUri &&
       (!state || state !== stateCookie)
     ) {

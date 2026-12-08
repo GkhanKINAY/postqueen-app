@@ -463,3 +463,39 @@ describe('provider combinations no client of ours sends', () => {
     assert.equal(store.size, 0);
   });
 });
+
+// The web flow carries a state nonce that must match its cookie; only the
+// mobile flow (a redirect_uri, no cookies) and NOT_SECURED=true go without.
+describe('the web sign-in state', () => {
+  const withState = (service: any, state: string, cookie?: string) =>
+    service.checkExists(
+      'GITHUB',
+      'code-existing',
+      undefined,
+      state,
+      cookie,
+      '203.0.113.7',
+      'spec',
+      undefined,
+      false,
+    );
+
+  for (const notSecured of [undefined, 'false', '0']) {
+    it(`is checked with NOT_SECURED=${notSecured ?? '(unset)'}`, async () => {
+      if (notSecured !== undefined) process.env.NOT_SECURED = notSecured;
+      const { service } = makeService();
+      await assert.rejects(withState(service, 'login-abc', 'login-other'), {
+        message: 'Invalid state',
+      });
+      await assert.rejects(withState(service, 'login-abc'), {
+        message: 'Invalid state',
+      });
+    });
+  }
+
+  it('is not checked with NOT_SECURED=true', async () => {
+    process.env.NOT_SECURED = 'true';
+    const { service } = makeService();
+    assert.ok((await withState(service, 'login-abc', 'login-other')).jwt);
+  });
+});

@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
+import express from 'express';
 
 // What the password sign-in and sign-up routes accept before they look at an
 // account: a JSON body only, and an email sign-up always carries a valid
@@ -77,6 +78,10 @@ const makeController = () => {
         routed.push(args);
         return { jwt: 'session-token', addedOrg: false };
       },
+      checkExists: async (...args: unknown[]) => {
+        routed.push(args);
+        return { jwt: 'session-token', addedOrg: false };
+      },
     },
     { hasProvider: () => false },
     { challenge: async () => ({ allow: true }) },
@@ -97,8 +102,13 @@ const call = async (
 ) => {
   const { controller, routed } = makeController();
   const res = fakeResponse();
+  // Express's own request, so `req.is` reads the type as it does in the app.
+  const req = Object.assign(Object.create(express.request), {
+    headers: { 'content-length': '96', ...headers },
+    cookies: {},
+  });
   await controller[route](
-    { headers, cookies: {} },
+    req,
     { ...body },
     res,
     '203.0.113.7',
@@ -113,8 +123,10 @@ describe('password sign-in and sign-up take a JSON body only', () => {
       'application/x-www-form-urlencoded',
       'multipart/form-data; boundary=x',
       'text/plain',
+      // A simple request a page on another site can send without asking.
+      'text/plain;application/json',
     ]) {
-      it(`/auth/${route} refuses ${type.split(';')[0]}`, async () => {
+      it(`/auth/${route} refuses ${type}`, async () => {
         const { res, routed } = await call(route, { 'content-type': type });
         assert.equal(res.statusCode, 400);
         assert.deepEqual(routed, []);
@@ -128,15 +140,51 @@ describe('password sign-in and sign-up take a JSON body only', () => {
       assert.deepEqual(routed, []);
     });
 
-    it(`/auth/${route} signs in from JSON, as our forms send it`, async () => {
-      const { res, routed } = await call(route, {
-        'content-type': 'application/json',
+    for (const type of ['application/json', 'application/json; charset=utf-8']) {
+      it(`/auth/${route} signs in from ${type}, as our forms send it`, async () => {
+        const { res, routed } = await call(route, { 'content-type': type });
+        assert.equal(res.statusCode, 200);
+        assert.equal(routed.length, 1);
+        assert.equal(res.cookies.auth, 'session-token');
       });
-      assert.equal(res.statusCode, 200);
-      assert.equal(routed.length, 1);
-      assert.equal(res.cookies.auth, 'session-token');
+    }
+  }
+});
+
+describe('the provider sign-in answer takes a JSON body only', () => {
+  const exists = async (type: string) => {
+    const { controller, routed } = makeController();
+    const res = fakeResponse();
+    const req = Object.assign(Object.create(express.request), {
+      headers: { 'content-type': type, 'content-length': '64' },
+      cookies: { oauth_state: 'login-abc' },
+    });
+    await controller.oauthExists(
+      req,
+      'code',
+      undefined,
+      'login-abc',
+      'GITHUB',
+      '203.0.113.7',
+      'spec',
+      res,
+    );
+    return { res, routed };
+  };
+
+  for (const type of ['text/plain;application/json', 'text/plain']) {
+    it(`/auth/oauth/:provider/exists refuses ${type}`, async () => {
+      const { res, routed } = await exists(type);
+      assert.equal(res.statusCode, 400);
+      assert.deepEqual(routed, []);
     });
   }
+
+  it('/auth/oauth/:provider/exists answers JSON', async () => {
+    const { res, routed } = await exists('application/json');
+    assert.equal(res.statusCode, 200);
+    assert.equal(routed.length, 1);
+  });
 });
 
 const errorsOn = async (plain: Record<string, unknown>) =>
