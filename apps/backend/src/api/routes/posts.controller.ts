@@ -18,6 +18,7 @@ import { Organization, User } from '@gitroom/nestjs-libraries/database/prisma/ge
 import { GetPostsDto } from '@gitroom/nestjs-libraries/dtos/posts/get.posts.dto';
 import { GetPostsListDto } from '@gitroom/nestjs-libraries/dtos/posts/get.posts.list.dto';
 import { GetPostsCountDto } from '@gitroom/nestjs-libraries/dtos/posts/get.posts.count.dto';
+import { SearchPostsDto } from '@gitroom/nestjs-libraries/dtos/posts/search.posts.dto';
 import { CheckPolicies } from '@gitroom/backend/services/auth/permissions/permissions.ability';
 import { ApiTags } from '@nestjs/swagger';
 import { GeneratorDto } from '@gitroom/nestjs-libraries/dtos/generator/generator.dto';
@@ -192,6 +193,19 @@ export class PostsController {
     @Query() query: GetPostsCountDto
   ) {
     return this._postsService.countPostsByState(org.id, query.integration);
+  }
+
+  // Declared before `/:id`, which would otherwise take `search` as a post id.
+  // Each request can run up to ten queries over the workspace's posts, and
+  // the dialog sends one per debounced keystroke, so it gets its own limit.
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @Get('/search')
+  searchPosts(
+    @GetOrgFromRequest() org: Organization,
+    @Query() query: SearchPostsDto
+  ) {
+    return this._postsService.searchPosts(org.id, query);
   }
 
   @Get('/old')
