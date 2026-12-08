@@ -225,10 +225,25 @@ export function withContinueProvider<TItem, TSelection>(
     ).length;
     // Said only while the plan takes fewer than the pages there are to add
     const showRoom = multi && maxNew !== undefined && newOptions > maxNew;
-    const roomHint = t(
-      'no_channels_left_for_page',
-      'No channels left on the plan for another page. Unselect one to pick a different page.'
-    );
+    // "Unselect one" only once a new page is picked
+    const roomHint =
+      newPicked > 0 && multi
+        ? t(
+            'no_channels_left_for_page',
+            'No channels left on the plan for another page. Unselect one to pick a different page.'
+          )
+        : t(
+            'no_channels_left_on_plan',
+            'No channels left on the plan for a new page.'
+          );
+    // Nothing that can be picked fits the plan: the landing offers its way
+    // back, as it does when some option cannot be picked.
+    const nothingFits =
+      maxNew !== undefined &&
+      maxNew < 1 &&
+      selectableData.length > 0 &&
+      selectableData.every((item) => !isConnected(item));
+    const showBack = hasDisabled || nothingFits;
 
     // The only option, when it can be picked.
     const onlyOption =
@@ -516,7 +531,7 @@ export function withContinueProvider<TItem, TSelection>(
               </p>
             )}
             {saveButton}
-            {hasDisabled && backButton}
+            {showBack && backButton}
           </div>
         )}
 
@@ -611,7 +626,7 @@ export function withContinueProvider<TItem, TSelection>(
                 </button>
               )}
               {saveButton}
-              {hasDisabled && backButton}
+              {showBack && backButton}
             </div>
           </>
         )}
@@ -701,7 +716,7 @@ export function withContinueProvider<TItem, TSelection>(
                       selected
                         ? 'cursor-pointer bg-pqNavActive shadow-[inset_0_0_0_1.5px_var(--brand)]'
                         : capped
-                          ? 'cursor-not-allowed opacity-60 shadow-[inset_0_0_0_1px_var(--border)]'
+                          ? 'cursor-not-allowed shadow-[inset_0_0_0_1px_var(--border)]'
                           : 'cursor-pointer shadow-[inset_0_0_0_1px_var(--border)] hover:bg-pqHover'
                     )}
                     {...(capped
@@ -715,7 +730,14 @@ export function withContinueProvider<TItem, TSelection>(
                       : {})}
                     onClick={handleSelect(item)}
                   >
-                    {renderItem(item, selected)}
+                    <span
+                      className={clsx(
+                        'flex min-w-0 flex-1 items-center gap-[12px]',
+                        capped && 'opacity-60'
+                      )}
+                    >
+                      {renderItem(item, selected)}
+                    </span>
                     {(selected || isConnected(item)) && (
                       <span className="ms-auto flex !flex-none items-center gap-[8px]">
                         {connectedMark(item)}
@@ -741,7 +763,7 @@ export function withContinueProvider<TItem, TSelection>(
                 </button>
               )}
               {saveButton}
-              {hasDisabled && backButton}
+              {showBack && backButton}
             </div>
           </>
         )}

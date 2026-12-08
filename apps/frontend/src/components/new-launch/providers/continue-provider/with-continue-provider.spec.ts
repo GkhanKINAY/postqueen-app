@@ -90,7 +90,8 @@ describe('continue picker options that cannot be picked', () => {
 
   it('offers a way back from the full-page landing', () => {
     assert.match(pickerSource, /t\('back_to_postqueen', 'Back to PostQueen'\)/);
-    assert.match(pickerSource, /\{hasDisabled && backButton\}/);
+    assert.match(pickerSource, /const showBack = hasDisabled \|\| nothingFits;/);
+    assert.match(pickerSource, /\{showBack && backButton\}/);
   });
 });
 
@@ -120,7 +121,11 @@ describe("continue picker within the plan's room", () => {
     // a capped option says why, and cannot be picked
     assert.match(pickerSource, /aria-disabled=\{capped \|\| undefined\}/);
     assert.match(pickerSource, /'data-tooltip-content': roomHint/);
-    assert.match(pickerSource, /t\(\s*'no_channels_left_for_page',/);
+    // "Unselect one" only once a new page is picked
+    assert.match(
+      pickerSource,
+      /newPicked > 0 && multi\s*\? t\(\s*'no_channels_left_for_page',[^)]*\)\s*: t\(\s*'no_channels_left_on_plan',/,
+    );
     assert.match(pickerSource, /t\('channels_left_on_plan',/);
   });
 
@@ -141,9 +146,11 @@ describe("continue picker within the plan's room", () => {
   it("asks the server for the dialog's cap and opens the picker once it has the answer", () => {
     assert.match(
       dialogSource,
-      /useSWR\(`\/integrations\/provider\/\$\{continueId\}\/connect`, load/,
+      /useSWR\(`\/integrations\/provider\/\$\{continueId\}\/limits`, load/,
     );
     assert.match(dialogSource, /if \(limitsLoading\) \{/);
+    // asked again on every opening, never an earlier opening's count
+    assert.match(dialogSource, /revalidateOnMount: true,/);
     assert.match(
       dialogSource,
       /typeof limits\?\.maxNew === 'number' \? limits\.maxNew : undefined/,

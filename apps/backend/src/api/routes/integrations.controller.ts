@@ -75,7 +75,7 @@ export class IntegrationsController {
   // What the save above takes: how many pages that are not channels yet
   // (`maxNew`, left out without a limit), counted as the save counts them,
   // for the Configure Channel dialog's picker
-  @Get('/provider/:id/connect')
+  @Get('/provider/:id/limits')
   getProviderPageLimits(
     @GetOrgFromRequest() org: Organization,
     @Param('id') id: string

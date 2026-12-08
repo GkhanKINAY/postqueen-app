@@ -988,5 +988,6 @@
   "page_already_connected": "متصل بالفعل",
   "channels_left_on_plan": "القنوات المتبقية في الخطة: {{count}}",
   "no_channels_left_for_page": "لم تتبقَّ في الخطة قنوات لصفحة أخرى. ألغِ تحديد صفحة لاختيار صفحة مختلفة.",
-  "select_one_page_or_account": "اختر صفحة أو حساب {{provider}} الذي تريد ربطه."
+  "select_one_page_or_account": "اختر صفحة أو حساب {{provider}} الذي تريد ربطه.",
+  "no_channels_left_on_plan": "لم تتبقَّ في الخطة قنوات لصفحة جديدة."
 }

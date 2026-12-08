@@ -988,5 +988,6 @@
   "page_already_connected": "已连接",
   "channels_left_on_plan": "套餐剩余渠道：{{count}}",
   "no_channels_left_for_page": "套餐中已没有可用于其他页面的渠道。请取消选择一个页面，以选择其他页面。",
-  "select_one_page_or_account": "请选择要连接的 {{provider}} 页面或账号。"
+  "select_one_page_or_account": "请选择要连接的 {{provider}} 页面或账号。",
+  "no_channels_left_on_plan": "套餐中已没有可用于新页面的渠道。"
 }

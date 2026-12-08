@@ -988,5 +988,6 @@
   "page_already_connected": "Déjà connecté",
   "channels_left_on_plan": "Canaux restants dans l’abonnement : {{count}}",
   "no_channels_left_for_page": "Il ne reste plus de canal dans l’abonnement pour une autre page. Désélectionnez-en une pour en choisir une autre.",
-  "select_one_page_or_account": "Sélectionnez la page ou le compte {{provider}} à connecter."
+  "select_one_page_or_account": "Sélectionnez la page ou le compte {{provider}} à connecter.",
+  "no_channels_left_on_plan": "Il ne reste plus de canal dans l’abonnement pour une nouvelle page."
 }

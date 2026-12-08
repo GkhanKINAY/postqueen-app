@@ -821,3 +821,4 @@ checksums:
     channels_left_on_plan: 07c05540aa23d8735f35b7110513d0e8
     no_channels_left_for_page: a70cb4833378b4f4c3d08854596b3aea
     select_one_page_or_account: 21a7dd182bf52e2eed873bef1c9f072f
+    no_channels_left_on_plan: 4f9c4ee220746178c4bf108f25088e7f

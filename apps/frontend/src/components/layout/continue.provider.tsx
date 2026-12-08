@@ -71,10 +71,13 @@ const usePagePickerLimits = (continueId: string) => {
     },
     [fetch]
   );
-  return useSWR(`/integrations/provider/${continueId}/connect`, load, {
+  // Asked again each time the dialog opens: a count from an earlier opening
+  // may be out of date
+  return useSWR(`/integrations/provider/${continueId}/limits`, load, {
     revalidateOnFocus: false,
     revalidateOnReconnect: false,
     revalidateIfStale: false,
+    revalidateOnMount: true,
   });
 };
 

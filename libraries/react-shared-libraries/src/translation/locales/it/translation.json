@@ -988,5 +988,6 @@
   "page_already_connected": "Già collegato",
   "channels_left_on_plan": "Canali rimasti nel piano: {{count}}",
   "no_channels_left_for_page": "Non restano canali nel piano per un’altra pagina. Deselezionane una per sceglierne un’altra.",
-  "select_one_page_or_account": "Seleziona la pagina o l’account di {{provider}} da collegare."
+  "select_one_page_or_account": "Seleziona la pagina o l’account di {{provider}} da collegare.",
+  "no_channels_left_on_plan": "Non restano canali nel piano per una nuova pagina."
 }

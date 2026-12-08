@@ -988,5 +988,6 @@
   "page_already_connected": "Ya conectado",
   "channels_left_on_plan": "Canales disponibles en el plan: {{count}}",
   "no_channels_left_for_page": "No quedan canales en el plan para otra página. Deselecciona una para elegir otra.",
-  "select_one_page_or_account": "Selecciona la página o cuenta de {{provider}} que quieras conectar."
+  "select_one_page_or_account": "Selecciona la página o cuenta de {{provider}} que quieras conectar.",
+  "no_channels_left_on_plan": "No quedan canales en el plan para una página nueva."
 }

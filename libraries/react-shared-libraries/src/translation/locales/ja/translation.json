@@ -988,5 +988,6 @@
   "page_already_connected": "接続済み",
   "channels_left_on_plan": "プランの残りチャネル数: {{count}}",
   "no_channels_left_for_page": "プランに別のページ用のチャネルが残っていません。別のページを選ぶには、選択中のページを1つ解除してください。",
-  "select_one_page_or_account": "連携する{{provider}}のページまたはアカウントを選択してください。"
+  "select_one_page_or_account": "連携する{{provider}}のページまたはアカウントを選択してください。",
+  "no_channels_left_on_plan": "プランに新しいページ用のチャネルが残っていません。"
 }
