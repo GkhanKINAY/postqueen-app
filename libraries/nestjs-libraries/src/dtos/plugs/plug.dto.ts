@@ -6,9 +6,9 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
-// What a plug's field may hold, in characters. The longest post a network
-// with an auto plug takes is X Premium's 25,000; the rest is room for the
-// editor's markup.
+// What a plug's field may hold, in characters. The form is a plain textarea,
+// and the longest post a network with an auto plug takes is X Premium's
+// 25,000, so no plug text a network would take is refused.
 export const MAX_PLUG_FIELD_LENGTH = 30_000;
 
 export class FieldsDto {

@@ -132,11 +132,12 @@ describe('The post an auto plug publishes', { skip: !canLoadService }, () => {
   });
 
   it('is cut to what a field may be saved with when it was saved before the cap', async () => {
+    assert.equal(MAX_PLUG_FIELD_LENGTH, 30_000);
     await runPlug([
       { name: 'likesAmount', value: '10' },
-      { name: 'post', value: 'a'.repeat(MAX_PLUG_FIELD_LENGTH * 2) },
+      { name: 'post', value: 'a'.repeat(60_000) },
     ]);
-    assert.equal(received?.post, 'a'.repeat(MAX_PLUG_FIELD_LENGTH));
+    assert.equal(received?.post, 'a'.repeat(30_000));
   });
 
   it('is read in bounded time whatever markup it holds', async () => {
