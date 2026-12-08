@@ -765,6 +765,172 @@ describe('Instagram (Facebook login) token renewal', () => {
       undefined
     );
   });
+
+  // The stored expiry is the user token's, about 60 days; the Page token the
+  // channel publishes with does not expire. The standalone tile's Instagram
+  // token does, and is renewed before then.
+  it('never expires on its stored date, the standalone tile still does', () => {
+    assert.equal(new InstagramProvider().tokenNeverExpires, true);
+    assert.equal(
+      (new InstagramStandaloneProvider() as { tokenNeverExpires?: boolean })
+        .tokenNeverExpires,
+      undefined
+    );
+  });
+});
+
+// The Facebook-login tile stores `page___user`. The user token expires after
+// about 60 days; the Page token it publishes with does not. Every read a post
+// makes goes to the Page token first, and to the user token only when the
+// Page token is refused, so a channel whose user token expired keeps posting
+// and nothing reads worse than with the user token alone.
+describe('Instagram (Facebook login) token choice', () => {
+  const expired = JSON.stringify({
+    error: { message: 'Error validating access token: Session has expired', code: 190 },
+  });
+  const refused = (body = expired) =>
+    new RefreshToken('instagram', body, '{}', 'refused');
+
+  const run = (
+    refuse: (token: string, url: string) => boolean,
+    answer: (url: string) => object
+  ) => {
+    const provider = new InstagramProvider();
+    const calls: Array<{ token: string; path: string }> = [];
+    (provider as any).fetch = async (url: string) => {
+      const parsed = new URL(url);
+      const token = parsed.searchParams.get('access_token') || '';
+      calls.push({ token, path: parsed.pathname });
+      if (refuse(token, url)) {
+        throw refused();
+      }
+      return new Response(JSON.stringify(answer(url)));
+    };
+    return { provider, calls };
+  };
+  const graph = (url: string) =>
+    url.includes('fields=status_code')
+      ? { status_code: 'PUBLISHED' }
+      : url.includes('/media_publish')
+      ? { id: 'media-1' }
+      : url.includes('/media?fields=id')
+      ? { data: [{ id: 'media-1' }] }
+      : { permalink: 'https://www.instagram.com/p/abc/' };
+  const integration = { internalId: 'ig-1', profile: 'creator' } as any;
+  const single = { type: 'graph.facebook.com', postType: 'single', containers: ['c-1'] };
+
+  it('reads and publishes with the Page token alone when it answers', async () => {
+    const { provider, calls } = run(() => false, graph);
+
+    assert.equal(
+      (await provider.checkPostStatus('page___user', single as any, integration)).status,
+      'completed'
+    );
+    assert.deepEqual(
+      await provider.finalizePost(
+        'page___user',
+        { ...single, story: false } as any,
+        integration
+      ),
+      {
+        status: 'completed',
+        postId: 'media-1',
+        releaseURL: 'https://www.instagram.com/p/abc/',
+      }
+    );
+    assert.ok(calls.length >= 3);
+    assert.deepEqual(
+      calls.filter((c) => c.token !== 'page'),
+      []
+    );
+  });
+
+  it('keeps publishing once the user token has expired', async () => {
+    const { provider, calls } = run((token) => token === 'user', graph);
+
+    const result = await provider.finalizePost(
+      'page___user',
+      { ...single, story: false } as any,
+      integration
+    );
+    assert.equal(result.status, 'completed');
+    assert.equal(calls.some((c) => c.token === 'user'), false);
+  });
+
+  it('asks again with the user token only when the Page token is refused', async () => {
+    const { provider, calls } = run((token, url) => token === 'page' && url.includes('fields=status_code'), graph);
+
+    assert.equal(
+      (await provider.checkPostStatus('page___user', single as any, integration)).status,
+      'completed'
+    );
+    assert.deepEqual(
+      calls.map((c) => c.token),
+      ['page', 'user']
+    );
+  });
+
+  it('fails as it did with the user token when both are refused', async () => {
+    const { provider } = run(() => true, graph);
+
+    await assert.rejects(
+      provider.checkPostStatus('page___user', single as any, integration),
+      (err: Error) => err instanceof RefreshToken
+    );
+  });
+
+  it('makes one read with a token that has no user half', async () => {
+    for (const token of ['page', 'ig-login-token']) {
+      const { provider, calls } = run(() => true, graph);
+      await assert.rejects(
+        provider.checkPostStatus(token, single as any, integration),
+        (err: Error) => err instanceof RefreshToken
+      );
+      assert.deepEqual(calls.map((c) => c.token), [token]);
+    }
+  });
+
+  it('reads a comment permalink with the Page token first', async () => {
+    const { provider, calls } = run(
+      (token) => token === 'user',
+      (url) => (url.includes('/comments') ? { id: 'comment-1' } : graph(url))
+    );
+
+    const [comment] = await provider.comment(
+      'ig-1',
+      'media-1',
+      undefined,
+      'page___user',
+      [{ id: 'p', message: 'first comment', settings: {}, media: [] }] as any,
+      integration
+    );
+    assert.equal(comment.releaseURL, 'https://www.instagram.com/p/abc/');
+    assert.equal(calls.some((c) => c.token === 'user'), false);
+  });
+
+  it('searches audio with the user token, and says so softly once it expired', async () => {
+    const audio = {
+      audio: [{ audio_id: 'a-1', title: 'Song', display_artist: 'Band' }],
+    };
+    const live = run(() => false, () => audio);
+    const [track] = (await live.provider.audioSearch(
+      'page___user',
+      { q: 'song' },
+      'ig-1'
+    )) as any[];
+    assert.equal(track.id, 'a-1');
+    assert.deepEqual(live.calls.map((c) => c.token), ['user']);
+
+    // A RefreshToken here would flag the channel through the function call.
+    const lapsed = run((token) => token === 'user', () => audio);
+    const answer = await lapsed.provider.audioSearch(
+      'page___user',
+      { q: 'song' },
+      'ig-1'
+    );
+    assert.equal((answer as any).unavailable, true);
+    assert.match((answer as any).message, /Posts still publish/);
+  });
 });
 
 // The container calls a post makes, with every Graph call answered here.

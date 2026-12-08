@@ -20,6 +20,7 @@ import {
   Disconnect,
   RefreshToken,
   SocialAbstract,
+  stripQuery,
   ValidityMedia,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { InstagramDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/instagram.dto';
@@ -107,6 +108,13 @@ export class InstagramProvider
   pageRequiredToPost = true;
   // refreshToken below answers no token: there is nothing to renew with.
   cannotRefreshToken = true;
+  // The channel publishes with its Page token, which does not expire when it
+  // comes from a long-lived user token (Meta's access token guide), and
+  // every read a post makes tries it first (pageTokenRead). The user token
+  // stored beside it lasts about 60 days and is used alone only by
+  // audioSearch, which never flags the channel. So the stored expiry, the
+  // user token's, is no reason to ask for a reconnect.
+  tokenNeverExpires = true;
   toolTip = 'Instagram must be business and connected to a Facebook page';
   scopes = [
     'instagram_basic',
@@ -917,22 +925,52 @@ export class InstagramProvider
     return handle.replace(/^@+/, '');
   }
 
+  // A read a post makes, with the stored token: `page___user` on the
+  // Facebook-login tile, one Instagram token on the standalone one. The
+  // Content Publishing guide names the Page token for Facebook Login
+  // (https://developers.facebook.com/docs/instagram-platform/instagram-api-with-facebook-login/content-publishing),
+  // the IG Container reference the user token
+  // (https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-container).
+  // So the Page token, which never expires, is tried first, and only when
+  // Graph refuses it is the same read made with the user token, as every
+  // read was before: never worse than that, and a channel whose user token
+  // has expired keeps publishing.
+  private async pageTokenRead(
+    token: string,
+    url: (accessToken: string) => string
+  ): Promise<any> {
+    const [pageToken, userToken] = token.split('___');
+    try {
+      return await (
+        await this.fetch(url(pageToken), undefined, '', 0, true)
+      ).json();
+    } catch (err) {
+      if (!userToken || userToken === pageToken) {
+        throw err;
+      }
+      console.warn(
+        `[instagram] read refused with the Page token, asked with the user token: ${stripQuery(
+          url('')
+        )}`
+      );
+      return (
+        await this.fetch(url(userToken), undefined, '', 0, true)
+      ).json();
+    }
+  }
+
   // Single, read-only status check of a media container - the polling loops
   // that used to live inside post() are now driven by the post workflow.
   private async igContainerStatus(
     containerId: string,
-    checkToken: string,
+    token: string,
     type: string
   ): Promise<string> {
-    const { status_code, status } = await (
-      await this.fetch(
-        `https://${type}/${META_GRAPH_API_VERSION}/${containerId}?access_token=${checkToken}&fields=status_code,status`,
-        undefined,
-        '',
-        0,
-        true
-      )
-    ).json();
+    const { status_code, status } = await this.pageTokenRead(
+      token,
+      (accessToken) =>
+        `https://${type}/${META_GRAPH_API_VERSION}/${containerId}?access_token=${accessToken}&fields=status_code,status`
+    );
 
     if (status_code === 'ERROR' || status_code === 'EXPIRED') {
       const handleError = this.handleErrors(status || '', 200);
@@ -962,26 +1000,18 @@ export class InstagramProvider
   private async igPublishedMediaId(
     containerId: string,
     igId: string,
-    checkToken: string,
+    token: string,
     type: string
   ): Promise<string> {
     try {
-      const status = await this.igContainerStatus(
-        containerId,
-        checkToken,
-        type
-      );
+      const status = await this.igContainerStatus(containerId, token, type);
       const { data } =
         status === 'PUBLISHED'
-          ? await (
-              await this.fetch(
-                `https://${type}/${META_GRAPH_API_VERSION}/${igId}/media?fields=id&limit=1&access_token=${checkToken}`,
-                undefined,
-                '',
-                0,
-                true
-              )
-            ).json()
+          ? await this.pageTokenRead(
+              token,
+              (accessToken) =>
+                `https://${type}/${META_GRAPH_API_VERSION}/${igId}/media?fields=id&limit=1&access_token=${accessToken}`
+            )
           : { data: [] };
       const mediaId = data?.[0]?.id || '';
       console.log(
@@ -1001,16 +1031,16 @@ export class InstagramProvider
   // re-publishing) a live post over it.
   private async igPermalink(
     mediaId: string,
-    checkToken: string,
+    token: string,
     type: string,
     integration: Integration
   ): Promise<string> {
     try {
-      const { permalink } = await (
-        await this.fetch(
-          `https://${type}/${META_GRAPH_API_VERSION}/${mediaId}?fields=permalink&access_token=${checkToken}`
-        )
-      ).json();
+      const { permalink } = await this.pageTokenRead(
+        token,
+        (accessToken) =>
+          `https://${type}/${META_GRAPH_API_VERSION}/${mediaId}?fields=permalink&access_token=${accessToken}`
+      );
       return permalink;
     } catch (err) {
       return `https://www.instagram.com/${integration.profile}`;
@@ -1184,14 +1214,11 @@ export class InstagramProvider
     },
     integration: Integration
   ): Promise<PendingCheckResponse> {
-    const [accessToken, userToken] = token.split('___');
-    const checkToken = userToken || accessToken;
-
     // the carousel container was already created: wait for it
     if (pendingData.carouselId) {
       const status = await this.igContainerStatus(
         pendingData.carouselId,
-        checkToken,
+        token,
         pendingData.type
       );
 
@@ -1215,7 +1242,7 @@ export class InstagramProvider
     for (const containerId of pendingData.containers) {
       const status = await this.igContainerStatus(
         containerId,
-        checkToken,
+        token,
         pendingData.type
       );
 
@@ -1253,8 +1280,7 @@ export class InstagramProvider
     },
     integration: Integration
   ): Promise<PendingCheckResponse> {
-    const [accessToken, userToken] = token.split('___');
-    const checkToken = userToken || accessToken;
+    const [accessToken] = token.split('___');
     const igId = integration.internalId;
 
     if (pendingData.postType === 'stories') {
@@ -1264,7 +1290,7 @@ export class InstagramProvider
       for (const mediaCreationId of pendingData.containers) {
         const status = await this.igContainerStatus(
           mediaCreationId,
-          checkToken,
+          token,
           pendingData.type
         );
         if (status === 'PUBLISHED') {
@@ -1289,7 +1315,7 @@ export class InstagramProvider
           ? `https://www.instagram.com/${integration.profile}`
           : await this.igPermalink(
               lastMediaId,
-              checkToken,
+              token,
               pendingData.type,
               integration
             ),
@@ -1361,7 +1387,7 @@ export class InstagramProvider
       mediaId = await this.igPublishedMediaId(
         creationId!,
         igId,
-        checkToken,
+        token,
         pendingData.type
       );
       if (!mediaId) {
@@ -1374,7 +1400,7 @@ export class InstagramProvider
       postId: mediaId,
       releaseURL: await this.igPermalink(
         mediaId,
-        checkToken,
+        token,
         pendingData.type,
         integration
       ),
@@ -1454,7 +1480,7 @@ export class InstagramProvider
     integration: Integration,
     type = 'graph.facebook.com'
   ): Promise<PostResponse[]> {
-    const [accessToken, userToken] = token.split('___');
+    const [accessToken] = token.split('___');
     const [commentPost] = postDetails;
 
     const { id: commentId } = await (
@@ -1469,13 +1495,11 @@ export class InstagramProvider
     ).json();
 
     // Get the permalink from the parent post
-    const { permalink } = await (
-      await this.fetch(
-        `https://${type}/${META_GRAPH_API_VERSION}/${postId}?fields=permalink&access_token=${
-          userToken || accessToken
-        }`
-      )
-    ).json();
+    const { permalink } = await this.pageTokenRead(
+      token,
+      (readToken) =>
+        `https://${type}/${META_GRAPH_API_VERSION}/${postId}?fields=permalink&access_token=${readToken}`
+    );
 
     return [
       {
@@ -1764,13 +1788,30 @@ export class InstagramProvider
     const audioType =
       data?.type === 'original_sound' ? 'original_sound' : 'music';
 
-    const { audio } = await (
-      await this.fetch(
-        `https://graph.facebook.com/${META_GRAPH_API_VERSION}/ig_audio?audio_type=${audioType}&user_id=${internalId}${
-          data?.q ? `&search_query=${encodeURIComponent(data.q)}` : ''
-        }&access_token=${userToken || accessToken}`
-      )
-    ).json();
+    // The Audio API asks for a user token, the one stored beside the Page
+    // token, which lasts about 60 days. Once Graph refuses it, the channel
+    // still publishes with its Page token, so the refusal is answered here
+    // and never flags the channel for a reconnect (a RefreshToken thrown
+    // through a function call would).
+    let audio: any[] | undefined;
+    try {
+      ({ audio } = await (
+        await this.fetch(
+          `https://graph.facebook.com/${META_GRAPH_API_VERSION}/ig_audio?audio_type=${audioType}&user_id=${internalId}${
+            data?.q ? `&search_query=${encodeURIComponent(data.q)}` : ''
+          }&access_token=${userToken || accessToken}`
+        )
+      ).json());
+    } catch (err) {
+      if (err instanceof RefreshToken || err instanceof Disconnect) {
+        return {
+          unavailable: true as const,
+          message:
+            "Instagram's music list is not available: the Facebook login this channel was connected with has expired. Posts still publish.",
+        };
+      }
+      throw err;
+    }
 
     return (audio || []).map((audio: any) => ({
       id: audio.audio_id,

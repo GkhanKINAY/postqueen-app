@@ -69,6 +69,9 @@ export const InstagramAudioSelector: FC<{
   );
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<AudioResult[]>([]);
+  // Instagram refused the login the music list is read with; posting is
+  // unaffected, so this is said in the list instead of "No audio found".
+  const [loginExpired, setLoginExpired] = useState(false);
   const [loading, setLoading] = useState(false);
   const [playingId, setPlayingId] = useState<string>('');
   // The attached track's preview: the stored track has no preview link, so
@@ -130,10 +133,12 @@ export const InstagramAudioSelector: FC<{
         });
         if (!cancelled) {
           setResults(Array.isArray(list) ? list : []);
+          setLoginExpired(!!list?.unavailable);
         }
       } catch (err) {
         if (!cancelled) {
           setResults([]);
+          setLoginExpired(false);
         }
       } finally {
         if (!cancelled) {
@@ -464,7 +469,12 @@ export const InstagramAudioSelector: FC<{
               </div>
             ) : !results.length ? (
               <div className="p-[12px] text-[14px] text-pqSoft">
-                {t('instagram_no_audio_found', 'No audio found')}
+                {loginExpired
+                  ? t(
+                      'instagram_audio_login_expired',
+                      "Instagram's music list is not available: the Facebook login this channel was connected with has expired. Posts still publish."
+                    )
+                  : t('instagram_no_audio_found', 'No audio found')}
               </div>
             ) : (
               results.map((audio) => (

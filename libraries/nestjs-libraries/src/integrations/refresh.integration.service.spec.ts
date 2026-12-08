@@ -67,8 +67,16 @@ describe('RefreshIntegrationService.isExpired', { skip: !canLoad }, () => {
     assert.equal(expired('facebook', future), false);
   });
 
+  // Instagram through Facebook stored the user token's 59 days, and its
+  // channels were flagged on that date though they publish with the Page
+  // token. Rows already stored keep that date: the provider decides.
+  it('never refreshes Instagram (Facebook login) on its stored date', () => {
+    assert.equal(expired('instagram', past), false);
+    assert.equal(expired('instagram', future), false);
+  });
+
   it('still refreshes the providers whose tokens expire', () => {
-    for (const id of ['instagram', 'instagram-standalone', 'linkedin-page']) {
+    for (const id of ['instagram-standalone', 'linkedin-page']) {
       assert.equal(expired(id, past), true, id);
       assert.equal(expired(id, future), false, id);
     }
