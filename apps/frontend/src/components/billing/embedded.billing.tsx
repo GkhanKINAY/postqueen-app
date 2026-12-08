@@ -8,7 +8,6 @@ import clsx from 'clsx';
 import {
   PaymentElement,
   ExpressCheckoutElement,
-  BillingAddressElement,
   TaxIdElement,
   CheckoutProvider,
   useCheckout,
@@ -322,6 +321,7 @@ const FormWrapper: FC<{
 }) => {
   const checkoutState = useCheckout();
   const toaster = useToaster();
+  const t = useT();
   const [loading, setLoading] = useState(false);
 
   if (checkoutState.type !== 'success') {
@@ -357,13 +357,19 @@ const FormWrapper: FC<{
     const { checkout } = checkoutState;
     onSubmit?.();
 
-    const confirmResult = await checkout.confirm();
-
-    if (confirmResult.type === 'error') {
-      toaster.show(confirmResult.error.message, 'warning');
+    // A card Stripe refuses comes back as `error` and is also shown under the
+    // card field. A confirm that throws (a dropped connection) must not leave
+    // the button on "Processing" with no way to try again.
+    try {
+      const confirmResult = await checkout.confirm();
+      if (confirmResult.type === 'error') {
+        toaster.show(confirmResult.error.message, 'warning');
+      }
+    } catch (err) {
+      toaster.show(t('something_went_wrong', 'Something went wrong'), 'warning');
+    } finally {
+      setLoading(false);
     }
-
-    setLoading(false);
   };
 
   return (
@@ -482,17 +488,21 @@ const StripeInputs: FC<{
   return (
     <>
       <ExpressPay onSubmit={onSubmit} />
-      {/* The session is created with automatic_tax and
-          billing_address_collection: 'required', so the address has to be
-          collected here — Stripe Tax has no other way to learn the customer's
-          location in the embedded flow. */}
       <div>
         <h4 className="mb-[16px] text-[16px] font-[600]">
-          {checkout.type === 'loading'
-            ? ''
-            : t('billing_billing_address', 'Billing Address')}
+          {checkout.type === 'loading' ? '' : t('billing_payment', 'Payment')}
         </h4>
-        <BillingAddressElement />
+        {/* The session collects the address with 'auto', so the card form
+            asks only for what tax needs: the country, and a postcode where
+            the country uses one. Stripe Tax takes its location from that. */}
+        <PaymentElement
+          id="payment-element"
+          options={{
+            layout: 'tabs',
+            // Already offered as buttons by ExpressPay above.
+            wallets: { applePay: 'never', googlePay: 'never', link: 'never' },
+          }}
+        />
       </div>
       {/* Optional company identity, for buyers who need the invoice in a
           business name. The session sets tax_id_collection; under ui_mode
@@ -520,35 +530,21 @@ const StripeInputs: FC<{
           onChange={(e) => setTaxIdVisible(e.visible)}
         />
       </div>
-      <div className="mt-[22px]">
-        <h4 className="mb-[16px] text-[16px] font-[600]">
-          {checkout.type === 'loading' ? '' : t('billing_payment', 'Payment')}
-        </h4>
-        <PaymentElement
-          id="payment-element"
-          options={{
-            fields: { billingDetails: { address: 'never' } },
-            layout: 'tabs',
-            // Already offered as buttons by ExpressPay above.
-            wallets: { applePay: 'never', googlePay: 'never', link: 'never' },
-          }}
-        />
-        {!suppressCheckoutChrome && (
-          <OrderSummarySlot>
-            <PriceBreakdown
-              coupon={
-                showCoupon ? (
-                  <CouponInput autoApplyCoupon={autoApplyCoupon} />
-                ) : null
-              }
-            />
-          </OrderSummarySlot>
-        )}
-        {!suppressCheckoutChrome && <SubmitBar loading={loading} />}
-        {checkout.type === 'loading' ? null : (
-          <StripeTrust className="mt-[22px]" />
-        )}
-      </div>
+      {!suppressCheckoutChrome && (
+        <OrderSummarySlot>
+          <PriceBreakdown
+            coupon={
+              showCoupon ? (
+                <CouponInput autoApplyCoupon={autoApplyCoupon} />
+              ) : null
+            }
+          />
+        </OrderSummarySlot>
+      )}
+      {!suppressCheckoutChrome && <SubmitBar loading={loading} />}
+      {checkout.type === 'loading' ? null : (
+        <StripeTrust className="mt-[22px]" />
+      )}
     </>
   );
 };

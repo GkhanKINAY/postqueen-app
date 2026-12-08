@@ -2904,7 +2904,11 @@ export class StripeService extends PaymentProviderAbstract {
       ...(customer
         ? { customer_update: { address: 'auto', name: 'auto' } }
         : {}),
-      billing_address_collection: 'required',
+      // Only what tax needs: the country, and a postcode where the country
+      // uses one, asked for inside the card form. Stripe Tax finds the
+      // location from that (checked in test mode, 2026-12-09); a full street
+      // address was four more required fields in front of the card.
+      billing_address_collection: 'auto',
       subscription_data: {
         ...(allowTrial ? { trial_period_days: 7 } : {}),
         metadata: {
