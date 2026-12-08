@@ -57,9 +57,11 @@ const SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS'];
  * - reads (GET, HEAD, OPTIONS);
  * - requests without the session cookie: the public API and MCP (API key or
  *   OAuth token), webhooks, and every route that signs nobody in;
- * - requests that carry the `auth` header: the mobile apps and the app's own
- *   server-side fetches. A page on another site cannot add that header to a
- *   request without a CORS preflight, and the CORS allow-list refuses it.
+ * - requests that carry the `auth` header and no Origin: the mobile apps and
+ *   the app's own server-side fetches. A browser sends Origin with every
+ *   request a page makes that is not a GET, and the CORS allow-list lets a
+ *   few origins besides the app add that header (main.ts), so a request with
+ *   both is held to the Origin test like any other.
  */
 export const isSessionWriteAllowed = (
   req: {
@@ -81,7 +83,7 @@ export const isSessionWriteAllowed = (
     return true;
   }
 
-  if (req.headers.auth) {
+  if (req.headers.auth && !req.headers.origin) {
     return true;
   }
 

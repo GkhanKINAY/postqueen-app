@@ -147,10 +147,36 @@ describe('isSessionWriteAllowed', () => {
     );
   });
 
-  it('leaves alone a request that carries the auth header', () => {
+  it('leaves alone a request that carries the auth header and no Origin', () => {
     assert.equal(
       isSessionWriteAllowed(
         { method: 'POST', cookies: session, headers: { auth: 'jwt' } },
+        FRONTEND
+      ),
+      true
+    );
+  });
+
+  it('holds a page that adds the auth header to the Origin test', () => {
+    // CORS lets a few origins besides the app send the header
+    assert.equal(
+      isSessionWriteAllowed(
+        {
+          method: 'POST',
+          cookies: session,
+          headers: { auth: 'jwt', origin: 'http://localhost:6274' },
+        },
+        FRONTEND
+      ),
+      false
+    );
+    assert.equal(
+      isSessionWriteAllowed(
+        {
+          method: 'POST',
+          cookies: session,
+          headers: { auth: 'jwt', origin: 'https://app.postqueen.ai' },
+        },
         FRONTEND
       ),
       true

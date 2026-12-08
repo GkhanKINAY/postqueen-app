@@ -39,7 +39,7 @@ const ShortlinkPreferenceComponent = () => {
   const { data, isLoading, mutate } = useShortlinkPreference();
   // Saving is for admins (POST /settings/shortlink); a member sees the choice
   // without being offered a change the server refuses.
-  const readOnly = useUser()?.role === 'USER';
+  const readOnly = !['ADMIN', 'SUPERADMIN'].includes(useUser()?.role!);
 
   const [localValue, setLocalValue] = useState<ShortLinkPreference>('ASK');
 

@@ -173,7 +173,7 @@ const HeygenProviderComponent = () => {
     setVoiceLoading(true);
 
     // The server takes up to 5,000 characters and charges credits for the
-    // script; a refusal (no credits left) keeps the text already typed.
+    // script; a refusal keeps the text already typed.
     const result = await load('generateVoice', {
       text: thirdParty.data
         .map((p) => p.content)
@@ -183,10 +183,13 @@ const HeygenProviderComponent = () => {
 
     setVoiceLoading(false);
     if (typeof result?.voice !== 'string') {
-      toaster.show(
-        t('heygen_voice_failed', 'Could not write the script'),
-        'warning'
-      );
+      // A 402 (no credits) has had its own dialog already
+      if (result?.statusCode !== 402 && !result?.cancelled) {
+        toaster.show(
+          t('heygen_voice_failed', 'Could not write the script'),
+          'warning'
+        );
+      }
       return;
     }
 

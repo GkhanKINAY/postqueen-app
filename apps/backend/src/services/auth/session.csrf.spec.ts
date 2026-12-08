@@ -281,6 +281,23 @@ describe('a change made with the session cookie', { skip: !canLoad }, () => {
       assert.deepEqual(calls, [reached]);
     });
 
+    it(`is refused on ${path} when a page on another origin adds the header`, async () => {
+      // the CORS allow-list lets a few origins besides the app send it
+      const res = await send(
+        'POST',
+        path,
+        {
+          ...json,
+          ...cookie(),
+          auth: 'anything',
+          origin: 'http://localhost:6274',
+        },
+        '{}'
+      );
+      assert.equal(res.status, 403);
+      assert.deepEqual(calls, []);
+    });
+
     it(`goes through on ${path} with the header next to a stored cookie`, async () => {
       // a native client keeps the cookie it was handed at sign-in and sends
       // no Origin; a page on another site cannot add the header at all

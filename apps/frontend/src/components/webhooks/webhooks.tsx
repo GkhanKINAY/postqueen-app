@@ -57,7 +57,7 @@ export const Webhooks: FC = () => {
   // Every change is for admins (webhooks.controller.ts): a webhook receives
   // every post the workspace publishes, and one a member made kept receiving
   // them after the member was removed. A member sees the list, nothing more.
-  const readOnly = user?.role === 'USER';
+  const readOnly = !['ADMIN', 'SUPERADMIN'].includes(user?.role!);
   const { billingEnabled } = useVariables();
   const router = useRouter();
   const { setChromePatch } = useSettingsTabChrome();

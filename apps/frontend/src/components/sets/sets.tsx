@@ -182,7 +182,7 @@ export const Sets: FC = () => {
                     postData={data}
                     onSave={async (name: string) => {
                       try {
-                        await fetch('/sets', {
+                        const res = await fetch('/sets', {
                           method: 'POST',
                           body: JSON.stringify({
                             ...(params?.id ? { id: params.id } : {}),
@@ -190,6 +190,10 @@ export const Sets: FC = () => {
                             content: JSON.stringify(data),
                           }),
                         });
+                        // a set deleted in another tab is a 404, not a save
+                        if (!res.ok) {
+                          throw new Error('Set not saved');
+                        }
                         modal.closeAll();
                         mutate();
                         toaster.show('Set saved successfully', 'success');

@@ -36,7 +36,7 @@ export const ThirdPartyComponent = () => {
   const toaster = useToaster();
   // Adding, replacing and removing a key is for admins (third-party.controller.ts);
   // a member sees what is connected and uses it from the composer and Media.
-  const readOnly = useUser()?.role === 'USER';
+  const readOnly = !['ADMIN', 'SUPERADMIN'].includes(useUser()?.role!);
   const { mutate: globalMutate } = useSWRConfig();
   const [editing, setEditing] = useState<{
     title: string;
