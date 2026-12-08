@@ -359,11 +359,15 @@ export function mapThreadsInsights(
   const raw: Record<string, number> = {};
   const quotes = asCount(byName.quotes);
   if (quotes != null) raw.quotes = quotes;
+  // Kept under its own name too: the Statistics "Reposts" line reads it,
+  // since `shares` holds another count on other networks (Instagram's shares)
+  const reposts = asCount(byName.reposts);
+  if (reposts != null) raw.reposts = reposts;
   return row(platformPostId, {
     impressions: asCount(byName.views),
     reactions: asCount(byName.likes),
     comments: asCount(byName.replies),
-    shares: asCount(byName.reposts),
+    shares: reposts,
     raw: Object.keys(raw).length ? raw : undefined,
   });
 }

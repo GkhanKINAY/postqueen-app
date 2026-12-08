@@ -258,3 +258,35 @@ describe('Hashnode publish', () => {
     );
   });
 });
+
+describe('Hashnode post statistics', () => {
+  it('asks gql-beta for the post counts with the token', async () => {
+    answer({
+      data: {
+        post: { views: 90, reactionCount: 6, responseCount: 2, replyCount: 1 },
+      },
+    });
+    const series = await new HashnodeProvider().postAnalytics!('me', 'tok', 'p1', 7);
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://gql-beta.hashnode.com');
+    assert.equal(calls[0].headers.Authorization, 'tok');
+    assert.match(calls[0].body.query, /post\s*\(id:\s*"p1"\)/);
+    assert.deepEqual(
+      series.map((s) => [s.label, s.data[0].total]),
+      [
+        ['Views', '90'],
+        ['Likes', '6'],
+        ['Comments', '2'],
+        ['Replies', '1'],
+      ]
+    );
+  });
+
+  it('answers nothing when the post is gone or the plan is missing', async () => {
+    answer({ data: { post: null } });
+    assert.deepEqual(await new HashnodeProvider().postAnalytics!('me', 'tok', 'p1', 7), []);
+    answer({ errors: [{ message: PRO_MESSAGE }], data: null });
+    assert.deepEqual(await new HashnodeProvider().postAnalytics!('me', 'tok', 'p1', 7), []);
+  });
+});

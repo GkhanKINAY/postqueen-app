@@ -181,6 +181,63 @@ describe('platformMessage', () => {
   });
 });
 
+describe('toBreakdown', () => {
+  const breakdown = (...args: any[]) =>
+    (new Network() as any).toBreakdown(...args);
+
+  it('names the parts, keeps every named one in order, and merges the same name', () => {
+    assert.deepEqual(
+      breakdown(
+        'Reaction',
+        { like: 4, LOVE: 2, haha: 0, 'wow': 1, wow_extra: 3 },
+        { like: 'Like', love: 'Love', wow: 'Wow', sad: 'Sad' }
+      ),
+      [
+        {
+          label: 'Reaction',
+          values: [
+            { label: 'Like', total: '4' },
+            { label: 'Love', total: '2' },
+            { label: 'Wow', total: '1' },
+            { label: 'Sad', total: '0' },
+            { label: 'Haha', total: '0' },
+            { label: 'Wow extra', total: '3' },
+          ],
+        },
+      ]
+    );
+  });
+
+  it('folds everything after the five largest into Other', () => {
+    const [split] = breakdown('Country', {
+      us: 50,
+      de: 40,
+      fr: 30,
+      tr: 20,
+      jp: 10,
+      it: 5,
+      es: 4,
+      other: 1,
+    });
+    assert.deepEqual(
+      split.values.map((part: any) => [part.label, part.total]),
+      [
+        ['Us', '50'],
+        ['De', '40'],
+        ['Fr', '30'],
+        ['Tr', '20'],
+        ['Jp', '10'],
+        ['Other', '10'],
+      ]
+    );
+  });
+
+  it('gives nothing to show when every part is zero or missing', () => {
+    assert.deepEqual(breakdown('Action', { tap_back: 0 }), []);
+    assert.deepEqual(breakdown('Action', undefined, { tap_back: 'Tap back' }), []);
+  });
+});
+
 describe('runInConcurrent', () => {
   it('rethrows an error that is already classified, unchanged', async () => {
     const provider = new Network();

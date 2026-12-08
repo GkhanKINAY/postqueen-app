@@ -56,6 +56,8 @@ const THREADS_CONTAINER_ERRORS: Record<string, string> = {
 export class ThreadsProvider extends SocialAbstract implements SocialProvider {
   identifier = 'threads';
   analyticsIntervals = [7, 30] as const;
+  // User insights accept since/until back to April 13, 2024
+  analyticsPreviousPeriod = true;
   category = 'social' as const;
   name = 'Threads';
   isBetweenSteps = false;
@@ -852,10 +854,14 @@ export class ThreadsProvider extends SocialAbstract implements SocialProvider {
   async analytics(
     id: string,
     accessToken: string,
-    date: number
+    date: number,
+    offset = 0
   ): Promise<AnalyticsData[]> {
-    const until = dayjs().endOf('day').unix();
-    const since = dayjs().subtract(date, 'day').unix();
+    // offset moves the window back, its length stays `date` days; an earlier
+    // window ends the day before the current one starts
+    const end = dayjs().subtract(offset ? offset + 1 : 0, 'day');
+    const until = end.endOf('day').unix();
+    const since = end.subtract(date, 'day').unix();
 
     const response = await fetch(
       `https://graph.threads.net/v1.0/${id}/threads_insights?metric=views,likes,replies,reposts,quotes&access_token=${accessToken}&period=day&since=${since}&until=${until}`
@@ -868,8 +874,9 @@ export class ThreadsProvider extends SocialAbstract implements SocialProvider {
       (Array.isArray(data) ? data : []).map((d: any) => ({
         label: capitalize(d.name),
         percentageChange: 5,
+        // views comes per day, the others as one total of the period
         data: d.total_value
-          ? [{ total: d.total_value.value, date: dayjs().format('YYYY-MM-DD') }]
+          ? [{ total: d.total_value.value, date: end.format('YYYY-MM-DD') }]
           : Array.isArray(d.values)
             ? d.values.map((v: any) => ({
                 total: v.value,

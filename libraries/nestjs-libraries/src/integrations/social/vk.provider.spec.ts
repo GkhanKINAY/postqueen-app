@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { describe, it } from 'node:test';
 import { VkProvider } from './vk.provider.ts';
-import { BadBody } from '../social.abstract.ts';
+import { BadBody, RefreshToken } from '../social.abstract.ts';
 
 /**
  * VK answers HTTP 200 with { error } instead of { response } when it refuses
@@ -115,5 +115,52 @@ describe('VK in-body errors', () => {
       }).provider.post('1', 'token', post()),
       (err) => err instanceof BadBody && /limiting how often/.test(err.message)
     );
+  });
+});
+
+describe('VK post statistics', () => {
+  it("reads the wall post on the user's own wall", async () => {
+    const { provider, urls } = answers({
+      response: {
+        items: [
+          {
+            views: { count: 120 },
+            likes: { count: 9 },
+            reposts: { count: 2 },
+            comments: { count: 3 },
+          },
+        ],
+      },
+    });
+    const series = await provider.postAnalytics!('555', 'tok', '42', 7);
+
+    assert.equal(urls.length, 1);
+    assert.match(urls[0], /\/method\/wall\.getById\?/);
+    assert.match(urls[0], /posts=555_42/);
+    assert.deepEqual(
+      series.map((s) => [s.label, s.data[0].total]),
+      [
+        ['Views', '120'],
+        ['Likes', '9'],
+        ['Reposts', '2'],
+        ['Comments', '3'],
+      ]
+    );
+  });
+
+  it('asks for a refresh when VK refuses the token, and nothing else', async () => {
+    const refused = answers({
+      error: { error_code: 5, error_msg: 'User authorization failed' },
+    });
+    await assert.rejects(
+      refused.provider.postAnalytics!('555', 'tok', '42', 7),
+      (err: Error) => err instanceof RefreshToken
+    );
+
+    const deleted = answers({ response: { items: [] } });
+    assert.deepEqual(await deleted.provider.postAnalytics!('555', 'tok', '42', 7), []);
+
+    const limited = answers({ error: { error_code: 6, error_msg: 'Too many' } });
+    assert.deepEqual(await limited.provider.postAnalytics!('555', 'tok', '42', 7), []);
   });
 });
