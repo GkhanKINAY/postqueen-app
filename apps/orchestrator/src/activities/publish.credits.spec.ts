@@ -361,6 +361,10 @@ describe("The didn't go out notice", () => {
     });
     assert.equal(notified, 0);
 
+    // once every attempt failed, the run's last word replaces it
+    await run('postWorkflowV1012', 'Could not publish after several attempts');
+    assert.equal(stored.reason, 'Could not publish after several attempts');
+
     // a run that ends without its own notice keeps the line that says it failed
     await run('postWorkflowV105', bug);
     assert.match(stored.reason ?? '', /so it was not published/);
