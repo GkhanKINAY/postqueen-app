@@ -27,6 +27,7 @@ import { NotificationsLiveBridge } from '@gitroom/frontend/components/notificati
 import { NetworkErrorBridge } from '@gitroom/frontend/components/layout/network-error.bridge';
 import { ShowPostSelector } from '@gitroom/frontend/components/post-url-selector/post.url.selector';
 import { ContinueProvider } from '@gitroom/frontend/components/layout/continue.provider';
+import { InviteNotice } from '@gitroom/frontend/components/layout/invite.notice';
 import {
   aiAvailable,
   ContextWrapper,
@@ -410,6 +411,7 @@ const LayoutBody = ({
         <ShowPostSelector />
         <PreConditionComponent />
         <ContinueProvider />
+        <InviteNotice />
         {/* h-dvh + overflow-hidden: chrome (and the rail footer) stay
             viewport-tall. min-h-screen alone lets flex-1 grow with page
             content and parks Settings / Upgrade below the fold. */}

@@ -186,7 +186,7 @@ export async function proxy(request: NextRequest) {
   }
   try {
     if (org) {
-      const { id } = await (
+      const { id, reason } = await (
         await internalFetch('/user/join-org', {
           body: JSON.stringify({
             org,
@@ -197,8 +197,15 @@ export async function proxy(request: NextRequest) {
           headers: { showorg: '' },
         })
       ).json();
+      // An invite emailed to another address is not joined; the app says
+      // so (InviteNotice) instead of landing on the calendar in silence.
       const redirect = NextResponse.redirect(
-        new URL(`/?added=true`, nextUrl.href)
+        new URL(
+          reason === 'other_email'
+            ? `/?invite=other_email`
+            : `/?added=true`,
+          nextUrl.href
+        )
       );
       if (id) {
         redirect.cookies.set('showorg', id, {
@@ -217,14 +224,17 @@ export async function proxy(request: NextRequest) {
       return redirect;
     }
     if (nextUrl.pathname === '/') {
-      return NextResponse.redirect(
-        new URL(
-          !!process.env.IS_GENERAL
-            ? `/launches?display=week&now=${Date.now()}`
-            : `/analytics`,
-          nextUrl.href
-        )
+      const home = new URL(
+        !!process.env.IS_GENERAL
+          ? `/launches?display=week&now=${Date.now()}`
+          : `/analytics`,
+        nextUrl.href
       );
+      // the one notice the join above hands on
+      if (nextUrl.searchParams.get('invite') === 'other_email') {
+        home.searchParams.set('invite', 'other_email');
+      }
+      return NextResponse.redirect(home);
     }
 
     return topResponse;

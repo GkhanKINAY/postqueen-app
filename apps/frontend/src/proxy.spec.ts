@@ -59,3 +59,22 @@ describe('pages an email opens without a session', () => {
     });
   }
 });
+
+describe('the invite notice on the way home', () => {
+  it('keeps ?invite=other_email when / sends a signed-in person on', async () => {
+    const res = await open('/?invite=other_email', { cookie: 'auth=token-1' });
+    assert.equal(res.status, 307);
+    const location = new URL(res.headers.get('location') || '');
+    assert.notEqual(location.pathname, '/');
+    assert.equal(location.searchParams.get('invite'), 'other_email');
+  });
+
+  it('carries nothing else through', async () => {
+    const res = await open('/?invite=elsewhere&x=1', {
+      cookie: 'auth=token-1',
+    });
+    const location = new URL(res.headers.get('location') || '');
+    assert.equal(location.searchParams.get('invite'), null);
+    assert.equal(location.searchParams.get('x'), null);
+  });
+});

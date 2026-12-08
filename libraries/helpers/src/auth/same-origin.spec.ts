@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { isSameFrontendOrigin } from './same-origin.ts';
+import {
+  isSameFrontendOrigin,
+  isSessionWriteAllowed,
+  localToolOrigins,
+  requestOriginOf,
+} from './same-origin.ts';
 
 const FRONTEND = 'https://app.postqueen.ai';
 
@@ -38,5 +43,202 @@ describe('isSameFrontendOrigin', () => {
       isSameFrontendOrigin({ origin: 'https://app.postqueen.ai' }, ''),
       false
     );
+  });
+});
+
+describe('isSessionWriteAllowed', () => {
+  const session = { auth: 'jwt' };
+
+  it('refuses a change signed in by the cookie from another site', () => {
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'post']) {
+      assert.equal(
+        isSessionWriteAllowed(
+          {
+            method,
+            cookies: session,
+            headers: { origin: 'https://evil.example' },
+          },
+          FRONTEND
+        ),
+        false,
+        method
+      );
+    }
+  });
+
+  it('reads the Origin before the Referer', () => {
+    assert.equal(
+      isSessionWriteAllowed(
+        {
+          method: 'POST',
+          cookies: session,
+          headers: {
+            origin: 'https://evil.example',
+            referer: 'https://app.postqueen.ai/settings',
+          },
+        },
+        FRONTEND
+      ),
+      false
+    );
+  });
+
+  it('refuses a subdomain or another scheme of the app', () => {
+    for (const origin of [
+      'https://evil.app.postqueen.ai',
+      'http://app.postqueen.ai',
+      'https://app.postqueen.ai.evil.example',
+    ]) {
+      assert.equal(
+        isSessionWriteAllowed(
+          { method: 'POST', cookies: session, headers: { origin } },
+          FRONTEND
+        ),
+        false,
+        origin
+      );
+    }
+  });
+
+  it('lets the app post, upload and delete', () => {
+    for (const method of ['POST', 'PUT', 'DELETE']) {
+      assert.equal(
+        isSessionWriteAllowed(
+          {
+            method,
+            cookies: session,
+            headers: { origin: 'https://app.postqueen.ai' },
+          },
+          FRONTEND
+        ),
+        true,
+        method
+      );
+    }
+  });
+
+  it('leaves reads alone', () => {
+    for (const method of ['GET', 'HEAD', 'OPTIONS', undefined]) {
+      assert.equal(
+        isSessionWriteAllowed(
+          {
+            method,
+            cookies: session,
+            headers: { origin: 'https://evil.example' },
+          },
+          FRONTEND
+        ),
+        true,
+        String(method)
+      );
+    }
+  });
+
+  it('leaves alone a request without the session cookie', () => {
+    assert.equal(
+      isSessionWriteAllowed(
+        {
+          method: 'POST',
+          cookies: {},
+          headers: { origin: 'https://evil.example' },
+        },
+        FRONTEND
+      ),
+      true
+    );
+    assert.equal(
+      isSessionWriteAllowed({ method: 'POST', headers: {} }, FRONTEND),
+      true
+    );
+  });
+
+  it('leaves alone a request that carries the auth header and no Origin', () => {
+    assert.equal(
+      isSessionWriteAllowed(
+        { method: 'POST', cookies: session, headers: { auth: 'jwt' } },
+        FRONTEND
+      ),
+      true
+    );
+  });
+
+  it('holds a page that adds the auth header to the Origin test', () => {
+    // CORS lets a few origins besides the app send the header
+    assert.equal(
+      isSessionWriteAllowed(
+        {
+          method: 'POST',
+          cookies: session,
+          headers: { auth: 'jwt', origin: 'http://localhost:6274' },
+        },
+        FRONTEND
+      ),
+      false
+    );
+    assert.equal(
+      isSessionWriteAllowed(
+        {
+          method: 'POST',
+          cookies: session,
+          headers: { auth: 'jwt', origin: 'https://app.postqueen.ai' },
+        },
+        FRONTEND
+      ),
+      true
+    );
+  });
+
+  it('refuses everything when FRONTEND_URL is missing', () => {
+    assert.equal(
+      isSessionWriteAllowed(
+        {
+          method: 'POST',
+          cookies: session,
+          headers: { origin: 'https://app.postqueen.ai' },
+        },
+        ''
+      ),
+      false
+    );
+  });
+});
+
+describe('requestOriginOf', () => {
+  it('names the origin only, never a path or a query', () => {
+    assert.equal(
+      requestOriginOf({ referer: 'https://evil.example/a?token=secret' }),
+      'https://evil.example'
+    );
+    assert.equal(
+      requestOriginOf({
+        origin: 'https://app.postqueen.ai',
+        referer: 'https://other.example/',
+      }),
+      'https://app.postqueen.ai'
+    );
+  });
+
+  it('says when there is none or it cannot be read', () => {
+    assert.equal(requestOriginOf({}), 'none');
+    assert.equal(requestOriginOf({ origin: 'not a url' }), 'unreadable');
+  });
+});
+
+describe('localToolOrigins', () => {
+  it('allows the MCP Inspector for a local install', () => {
+    for (const url of ['http://localhost:4200', 'http://127.0.0.1:4007']) {
+      assert.deepEqual(localToolOrigins(url), ['http://localhost:6274'], url);
+    }
+  });
+
+  it('allows nothing for any other install', () => {
+    for (const url of [
+      'https://app.postqueen.ai',
+      'https://localhost.example.com',
+      '',
+      undefined,
+    ]) {
+      assert.deepEqual(localToolOrigins(url as any), [], String(url));
+    }
   });
 });

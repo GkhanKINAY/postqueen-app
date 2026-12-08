@@ -1106,5 +1106,12 @@
   "comment_automations_not_loaded": "לא ניתן היה לטעון את אוטומציות התגובות. נסו שוב.",
   "comment_automations_open": "פתיחת אוטומציות התגובות",
   "comment_automations_supported_channels": "אוטומציות תגובות פועלות בדפי Facebook וב-Instagram. חברו אחד מהם כדי להתחיל.",
-  "subtitle_comment_automations": "השיבו לתגובות ב-Facebook וב-Instagram"
+  "subtitle_comment_automations": "השיבו לתגובות ב-Facebook וב-Instagram",
+  "api_key_rotate_failed": "לא ניתן היה להחליף את מפתח ה-API",
+  "heygen_voice_failed": "לא ניתן היה לכתוב את התסריט",
+  "webhooks_admin_only": "רק מנהל של סביבת העבודה הזו יכול להוסיף, לשנות או לבדוק Webhooks.",
+  "integrations_admin_only": "רק מנהל של סביבת העבודה הזו יכול להוסיף או להסיר מפתחות API. עדיין אפשר להשתמש בשירותים המחוברים בעורך ובמדיה.",
+  "shortlink_admin_only": "רק מנהל של סביבת העבודה הזו יכול לשנות את זה.",
+  "team_removed_admin_rotate_key": "החבר הוסר. מנהלים יכולים לראות את מפתח ה-API של סביבת העבודה, לכן כדאי להחליף אותו בהגדרות, מפתחות API.",
+  "invite_for_other_email": "ההזמנה הזו נשלחה לכתובת אימייל אחרת. יש להתחבר עם הכתובת הזו כדי להצטרף לסביבת העבודה."
 }

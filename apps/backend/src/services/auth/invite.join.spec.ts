@@ -98,8 +98,8 @@ const makeAuthService = (join: Join, joins: unknown[][]) => {
     attachProviderId: async () => undefined,
   };
   const organizations = {
-    addUserToOrg: async (userId: string, ...rest: unknown[]) => {
-      joins.push([userId, ...rest]);
+    acceptInvite: async (userId: string, joined: any) => {
+      joins.push([userId, joined.id, joined.orgId, joined.role]);
       return join(userId);
     },
     createOrgAndUser: async (body: any) => ({

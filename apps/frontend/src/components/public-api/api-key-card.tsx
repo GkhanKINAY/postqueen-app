@@ -128,7 +128,15 @@ export const ApiKeyCard: FC<{
       cancelLabel: t('cancel', 'Cancel'),
     });
     if (!approved) return;
-    await fetch('/user/api-key/rotate', { method: 'POST' });
+    const res = await fetch('/user/api-key/rotate', { method: 'POST' });
+    // A refusal (a member, a stale session) used to be reported as a new key
+    if (!res.ok) {
+      toaster.show(
+        t('api_key_rotate_failed', 'Could not rotate the API key'),
+        'warning'
+      );
+      return;
+    }
     await mutate('/user/self');
     setReveal(false);
     onRevealChange?.(false);

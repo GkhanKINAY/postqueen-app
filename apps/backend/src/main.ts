@@ -25,6 +25,7 @@ import { startMcp } from '@gitroom/nestjs-libraries/chat/start.mcp';
 import { areCookiesSecured } from '@gitroom/helpers/utils/cookies.secured';
 import { copilotJsonOnly } from '@gitroom/backend/services/auth/copilot.json.middleware';
 import { automationsRawBody } from '@gitroom/backend/services/auth/automations.raw.body.middleware';
+import { localToolOrigins } from '@gitroom/helpers/auth/same-origin';
 
 async function start() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -55,7 +56,8 @@ async function start() {
       ],
       origin: [
         process.env.FRONTEND_URL,
-        'http://localhost:6274',
+        // The MCP Inspector, on a local install only
+        ...localToolOrigins(),
         ...(process.env.MAIN_URL ? [process.env.MAIN_URL] : []),
         // Optional: a Canva app calls the public API from its iframe origin
         // (browsers send it lowercase, e.g. https://app-aabbcc.canva-apps.com)

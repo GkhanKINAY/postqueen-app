@@ -938,4 +938,11 @@ checksums:
     comment_automations_open: 42aa8707a93a8926b77907953965613d
     comment_automations_supported_channels: 1aadf09c9c38878fa0dd8f034dd883be
     subtitle_comment_automations: a4be5354834d8ea84cd1885b1adbfe72
+    api_key_rotate_failed: 4ac885409d197a0ad0953e9ddc3c0aaf
+    heygen_voice_failed: 382b1cde14efdca46a528fe172069f88
+    webhooks_admin_only: 10a4a2a8b8ebb934fa6c2d17ed8e6d09
+    integrations_admin_only: 5f11e5ab256de9dc5022237fb0b1c737
+    shortlink_admin_only: 468faf8e51c497ed0efcbf051042b3da
+    team_removed_admin_rotate_key: 76e5078a8707c53d2f52ac30b8a45a9e
+    invite_for_other_email: c96062392f6adca4e38504d40af462b1
     plan_meta_set_by_team: 954e6292aba75771b906d65094e61359

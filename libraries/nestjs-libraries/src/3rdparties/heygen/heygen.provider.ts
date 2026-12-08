@@ -4,6 +4,8 @@ import {
 } from '@gitroom/nestjs-libraries/3rdparties/thirdparty.interface';
 import { OpenaiService } from '@gitroom/nestjs-libraries/openai/openai.service';
 import { timer } from '@gitroom/helpers/utils/timer';
+import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashboard.function.decorator';
+import { AI_FIXED_CREDIT_COSTS_PROPOSAL } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 
 @ThirdParty({
   identifier: 'heygen',
@@ -47,12 +49,21 @@ export class HeygenProvider extends ThirdPartyAbstract<{
     };
   }
 
+  // One gpt-6.2-sol call at low effort on the post's text, which the route
+  // caps at 5,000 characters: our model, not the HeyGen account's, so it is
+  // paid from the credits balance at the price of the same call on a feed
+  // item (up to 8,000 characters).
+  @DashboardFunction({
+    creditCost: (creditPricing) =>
+      AI_FIXED_CREDIT_COSTS_PROPOSAL[creditPricing].autopostText,
+  })
   async generateVoice(apiKey: string, data: { text: string }) {
     return {
       voice: await this._openaiService.generateVoiceFromText(data.text),
     };
   }
 
+  @DashboardFunction()
   async voices(apiKey: string) {
     const {
       data: { voices },
@@ -69,6 +80,7 @@ export class HeygenProvider extends ThirdPartyAbstract<{
     return voices.slice(0, 20);
   }
 
+  @DashboardFunction()
   async avatars(apiKey: string) {
     const {
       data: { avatar_group_list },

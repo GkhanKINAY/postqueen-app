@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { after, before, beforeEach, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it, mock } from 'node:test';
+import { Logger } from '@nestjs/common';
 
 // Which session and which workspace a request runs as. A workspace cookie
 // (`showorg`) or an impersonation that no longer holds is refused and cleared,
@@ -347,5 +348,39 @@ describe('which tokens are a session', () => {
       ),
     );
     await refused(AuthChecker.signJWT({ id: 'member', expires }));
+  });
+});
+
+// A self-hosted install opened at another address than FRONTEND_URL has every
+// change refused; the operator is told why, once a minute per address.
+describe('a change refused for its origin', () => {
+  const refuse = async (origin: string) => {
+    await assert.rejects(
+      run({
+        method: 'POST',
+        cookies: { auth: session('member') },
+        headers: { origin },
+      }),
+      (err: any) => err?.getStatus?.() === 403
+    );
+  };
+
+  it('is logged once a minute per origin, naming both addresses and no secret', async () => {
+    const warn = mock.method(Logger, 'warn', () => undefined);
+    try {
+      await refuse('https://refused-a.example');
+      await refuse('https://refused-a.example');
+      await refuse('https://refused-b.example');
+      const lines = warn.mock.calls.map((call) => String(call.arguments[0]));
+      assert.equal(lines.length, 2);
+      assert.match(lines[0], /origin https:\/\/refused-a\.example/);
+      assert.match(lines[0], /FRONTEND_URL is https:\/\/app\.example\.com/);
+      assert.match(lines[1], /origin https:\/\/refused-b\.example/);
+      for (const line of lines) {
+        assert.ok(!line.includes(session('member').split('.')[0]), line);
+      }
+    } finally {
+      warn.mock.restore();
+    }
   });
 });
