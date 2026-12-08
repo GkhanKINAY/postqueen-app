@@ -164,6 +164,30 @@ describe('the /t allow-list', () => {
     assert.equal(toMeta.body.data[0].event_name, 'InitiateCheckout');
   });
 
+  it('keeps an event whose value or currency a browser sent badly', async () => {
+    meta();
+    x();
+    await service().trackBrowserEvent({
+      eventId: 'e1',
+      event: TrackEnum.InitiateCheckout,
+      ip: '203.0.113.1',
+      userAgent: 'UA',
+      value: '49' as any,
+      currency: { evil: true } as any,
+      identifiers: { twclid: 'tw' },
+    });
+    assert.equal(sent.length, 2);
+    const toMeta = sent.find((s) => s.url.includes('graph.facebook.com'))!;
+    assert.deepEqual(toMeta.body.data[0].custom_data, {
+      value: 49,
+      currency: 'USD',
+    });
+    const toX = sent.find((s) => s.url.includes('ads-api.x.com'))!;
+    assert.equal(toX.body.conversions[0].price_currency, 'USD');
+    // neither platform threw on the currency
+    assert.ok(!warned.some((w) => /could not send/.test(w)));
+  });
+
   it('sends nothing for an event the app does not know', async () => {
     meta();
     x();

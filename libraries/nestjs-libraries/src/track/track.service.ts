@@ -63,13 +63,22 @@ export class TrackService {
     }
   }
 
-  // An event the browser reports, through /t: only the ones a browser sees.
+  // An event the browser reports, through /t: only the ones a browser sees,
+  // with a value and a currency only of the types the platforms take.
   trackBrowserEvent(event: PixelEvent) {
     const tt = Number(event?.event);
     if (!BROWSER_EVENTS.includes(tt)) {
       return Promise.resolve();
     }
-    return this.track({ ...event, event: tt });
+    return this.track({
+      ...event,
+      event: tt,
+      value: Number.isFinite(Number(event.value))
+        ? Number(event.value)
+        : undefined,
+      currency:
+        typeof event.currency === 'string' ? event.currency : undefined,
+    });
   }
 
   // Sends the event to every configured platform. Never throws and never

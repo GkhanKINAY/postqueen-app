@@ -100,6 +100,19 @@ describe('the visitor cookies of /t', () => {
     assert.deepEqual(Object.keys(set), ['_fbc']);
   });
 
+  it('takes no Meta ad click that does not fit the Stripe metadata', () => {
+    meta();
+    const { identifiers } = service().identify(req({ track: 't1', _fbp: 'fb.1.5.9' }), res, {
+      fbclid: 'a'.repeat(501),
+    });
+    assert.deepEqual(set, {});
+    assert.equal(identifiers.fbc, undefined);
+    service().identify(req({ track: 't1', _fbp: 'fb.1.5.9' }), res, {
+      fbclid: { not: 'a click' },
+    });
+    assert.deepEqual(set, {});
+  });
+
   it("writes X's ad click cookie in X's format once X is on", () => {
     x();
     const { identifiers } = service().identify(req({ track: 't1' }), res, {

@@ -30,7 +30,11 @@ export class FacebookPixelProvider extends PixelProviderAbstract {
   // id. They are not httpOnly because the pixel (when it loads) reuses them and
   // the billing page reads them for the Stripe metadata.
   identify(req: Request, res: Response, body: Record<string, any>) {
-    const fbclid = body.fbclid;
+    // a value that doesn't fit the Stripe metadata (500) is not a click
+    const fbclid =
+      typeof body.fbclid === 'string' && body.fbclid.length <= 500
+        ? body.fbclid
+        : undefined;
 
     // a new ad click replaces the old one, the same click keeps its creation time
     const currentFbc = req?.cookies?._fbc;
