@@ -350,7 +350,9 @@ export class IntegrationRepository {
     const rootInternalId = template.rootInternalId || template.internalId;
     // Only a row of the same provider is taken over, as in updateIntegration:
     // another provider's row with this id is left alone, and the create below
-    // then fails on the unique id instead.
+    // then fails on the unique id instead. A disconnected or removed row
+    // taken over here comes back to life, which the caller counted as a new
+    // channel against the plan (IntegrationService.savePickedPages).
     const existing = await this._integration.model.integration.findFirst({
       where: {
         organizationId: template.organizationId,

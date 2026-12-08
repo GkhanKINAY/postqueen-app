@@ -17,6 +17,7 @@ import {
 } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import {
   AnalyticsData,
+  FetchPageInformationResult,
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { Integration, Organization } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
@@ -64,6 +65,22 @@ const MANUAL_ANALYTICS_TTL_SECONDS = 90 * 24 * 60 * 60;
 const ERASE_PER_RUN = 50;
 const ERASE_RUN_BUDGET_MS = 2 * 60 * 1000;
 const REVOKE_TIMEOUT_MS = 10 * 1000;
+
+// What a workspace at its plan's channel limit is told, wherever a channel is
+// added.
+export const CHANNEL_LIMIT_REACHED =
+  'This PostQueen workspace reached the channel limit of its plan. It has to be upgraded before another channel can be added.';
+
+// The most pages one picker save takes. Each is looked up on the platform
+// with the login's token before anything is saved, also on the connect
+// link's route, which needs no sign-in.
+const MAX_PAGES_PER_SAVE = 100;
+
+// One save at a time adds channels to a workspace (withChannelSlots): how
+// long a save may hold its turn, and how long the next one waits for it.
+const CHANNEL_SLOTS_HOLD_SECONDS = 120;
+const CHANNEL_SLOTS_WAIT_MS = 30 * 1000;
+const CHANNEL_SLOTS_POLL_MS = 200;
 
 // Provider methods that publish, read analytics, handle tokens or price
 // work. The workflows and the app's own routes run them, with their checks
@@ -1217,7 +1234,52 @@ export class IntegrationService implements OnModuleInit {
     return this._integrationRepository.checkForDeletedOnceAndUpdate(org, page);
   }
 
-  async saveProviderPage(org: string, id: string, data: any) {
+  // Saves that add channels to a workspace run one at a time. The plan's
+  // count and the write are separate steps, so two saves finished together
+  // (a connect link opened twice, two tabs, a picker save sent twice) each saw
+  // the last free slot and both added a channel. A Redis turn, as for
+  // clippingStart, rather than a database transaction: a save uploads
+  // pictures and writes through several repository calls. A turn that is never
+  // given back (a crashed save) ends with its expiry. Without billing there is
+  // no limit to keep.
+  async withChannelSlots<T>(org: string, save: () => Promise<T>): Promise<T> {
+    if (!isBillingEnabled()) {
+      return save();
+    }
+
+    const key = `channelSlots:${org}`;
+    const holder = randomBytes(16).toString('hex');
+    const giveUpAt = Date.now() + CHANNEL_SLOTS_WAIT_MS;
+    while (
+      !(await ioRedis.set(key, holder, 'EX', CHANNEL_SLOTS_HOLD_SECONDS, 'NX'))
+    ) {
+      if (Date.now() >= giveUpAt) {
+        throw new HttpException(
+          'Another channel is being added to this workspace right now. Please try again in a moment.',
+          HttpStatus.CONFLICT
+        );
+      }
+      await timer(CHANNEL_SLOTS_POLL_MS);
+    }
+
+    try {
+      return await save();
+    } finally {
+      // Its own turn only: past the expiry another save may hold it.
+      if ((await ioRedis.get(key)) === holder) {
+        await ioRedis.del(key);
+      }
+    }
+  }
+
+  async saveProviderPage(
+    org: string,
+    id: string,
+    data: any,
+    // How many more channels the workspace's plan takes, undefined for no
+    // limit. The plan is read by the backend's PermissionsService.
+    channelsLeft: () => Promise<number | undefined>
+  ) {
     const getIntegration =
       await this._integrationRepository.getIntegrationByIdNotDeleted(org, id);
     if (!getIntegration) {
@@ -1242,6 +1304,13 @@ export class IntegrationService implements OnModuleInit {
     if (!selections.length) {
       throw new HttpException(
         'Select at least one page or account to connect.',
+        HttpStatus.BAD_REQUEST
+      );
+    }
+
+    if (selections.length > MAX_PAGES_PER_SAVE) {
+      throw new HttpException(
+        `Select at most ${MAX_PAGES_PER_SAVE} pages or accounts at a time.`,
         HttpStatus.BAD_REQUEST
       );
     }
@@ -1273,12 +1342,35 @@ export class IntegrationService implements OnModuleInit {
           HttpStatus.BAD_REQUEST
         );
       }
-      pages.push(getIntegrationInformation);
+      // The same page picked twice is saved, and counted, once.
+      const pageId = String(getIntegrationInformation.id);
+      if (!pages.some((page) => String(page.id) === pageId)) {
+        pages.push(getIntegrationInformation);
+      }
     }
 
+    return this.withChannelSlots(org, () =>
+      this.savePickedPages(org, id, getIntegration, pages, channelsLeft)
+    );
+  }
+
+  // The pages of saveProviderPage, looked up already, saved during the
+  // workspace's turn to add channels. Everything that can refuse the save
+  // runs before the first write.
+  private async savePickedPages(
+    org: string,
+    id: string,
+    getIntegration: Integration,
+    pages: FetchPageInformationResult[],
+    channelsLeft: () => Promise<number | undefined>
+  ) {
     // A page that is already another provider's channel here is left alone
     // (only a channel of the same provider is taken over), so it is refused
-    // before anything is written rather than failing half way.
+    // rather than failing half way. Every other page takes a slot of the plan
+    // unless a live channel has it already: a disconnected or removed channel
+    // takes one too, since saving the page brings it back. So does a page
+    // this login's own row has, which moves on to the first page.
+    let newPages = 0;
     for (const page of pages) {
       const other = await this._integrationRepository.getIntegrationByInternalId(
         org,
@@ -1292,6 +1384,23 @@ export class IntegrationService implements OnModuleInit {
           'This account is already connected as another channel, please delete one of them first',
           HttpStatus.BAD_REQUEST
         );
+      }
+      if (!other || other.id === id || other.refreshNeeded) {
+        newPages++;
+      }
+    }
+
+    // The first page takes this login's own row, which holds a slot already
+    // while it counts; a page that is a channel already gives that slot back.
+    const login = await this._integrationRepository.getIntegrationByIdNotDeleted(
+      org,
+      id
+    );
+    const needed = newPages - (login && !login.refreshNeeded ? 1 : 0);
+    if (needed > 0) {
+      const left = await channelsLeft();
+      if (left !== undefined && needed > left) {
+        throw new HttpException(CHANNEL_LIMIT_REACHED, HttpStatus.BAD_REQUEST);
       }
     }
 

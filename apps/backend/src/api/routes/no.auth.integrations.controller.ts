@@ -14,7 +14,10 @@ import { Throttle } from '@nestjs/throttler';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { ConnectIntegrationDto } from '@gitroom/nestjs-libraries/dtos/integrations/connect.integration.dto';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
-import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
+import {
+  CHANNEL_LIMIT_REACHED,
+  IntegrationService,
+} from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
 import { CheckPolicies } from '@gitroom/backend/services/auth/permissions/permissions.ability';
 import { ApiTags } from '@nestjs/swagger';
 import { NotEnoughScopesFilter } from '@gitroom/nestjs-libraries/integrations/integration.missing.scopes';
@@ -329,7 +332,8 @@ export class NoAuthIntegrationsController {
       // apps return different app-scoped ids, so the channel is matched by
       // profile and moved in place. Throws for anything else. Runs after every
       // check that can reject the connect, so a rejection can never leave a
-      // half-migrated channel behind.
+      // half-migrated channel behind. The channel limit below comes after it
+      // and refuses only a connect that migrated nothing.
       await this._integrationService.migrateIntegration(
         org.id,
         refresh,
@@ -347,44 +351,72 @@ export class NoAuthIntegrationsController {
       );
     }
 
-    const createUpdate =
-      await this._integrationService.createOrUpdateIntegration(
-        additionalSettings,
-        !!integrationProvider.oneTimeToken,
-        org.id,
-        validName.trim(),
-        picture,
-        'social',
-        String(id),
-        integration,
-        accessToken,
-        refreshToken,
-        expiresIn,
-        username,
-        refresh ? false : integrationProvider.isBetweenSteps,
-        body.refresh,
-        +body.timezone,
-        details
-          ? AuthService.fixedEncryption(details)
-          : integrationProvider.customFields
-          ? AuthService.fixedEncryption(
-              Buffer.from(body.code, 'base64').toString()
-            )
-          : integrationProvider.isChromeExtension
-          ? AuthService.fixedEncryption(
-              Buffer.from(body.code, 'base64').toString()
-            )
-          : undefined,
-        platformUserId,
-        // A oneTimeToken provider shares its tokens by root, so every connect
-        // states it: the login that reconnected, or the id it connected with
-        // (its login) when there was no page to reconnect.
-        reconnectedBy ||
-          (integrationProvider.oneTimeToken &&
-          !(refresh && integrationProvider.reConnect)
-            ? String(id)
-            : undefined)
-      );
+    // The guard skips this route (no org on the request), and the plan was
+    // checked when the auth URL or connect link was made, up to an hour ago,
+    // or never for an enterprise one. A channel the workspace has already (a
+    // reconnect, or one the migration above moved to this id) takes no new
+    // slot. ?refresh= is only the caller's word, so it exempts nothing. The
+    // count and the save take one turn, so two connects finished together
+    // cannot both take the last slot.
+    const createUpdate = await this._integrationService.withChannelSlots(
+      org.id,
+      async () => {
+        if (
+          !(await this._integrationService.getIntegrationByInternalId(
+            org.id,
+            String(id)
+          ))
+        ) {
+          const ability = await this._permissionsService.check(
+            org.id,
+            org.createdAt,
+            'USER',
+            [[AuthorizationActions.Create, Sections.CHANNEL]]
+          );
+          if (!ability.can(AuthorizationActions.Create, Sections.CHANNEL)) {
+            throw new NotEnoughScopes(CHANNEL_LIMIT_REACHED);
+          }
+        }
+
+        return this._integrationService.createOrUpdateIntegration(
+          additionalSettings,
+          !!integrationProvider.oneTimeToken,
+          org.id,
+          validName.trim(),
+          picture,
+          'social',
+          String(id),
+          integration,
+          accessToken,
+          refreshToken,
+          expiresIn,
+          username,
+          refresh ? false : integrationProvider.isBetweenSteps,
+          body.refresh,
+          +body.timezone,
+          details
+            ? AuthService.fixedEncryption(details)
+            : integrationProvider.customFields
+            ? AuthService.fixedEncryption(
+                Buffer.from(body.code, 'base64').toString()
+              )
+            : integrationProvider.isChromeExtension
+            ? AuthService.fixedEncryption(
+                Buffer.from(body.code, 'base64').toString()
+              )
+            : undefined,
+          platformUserId,
+          // A oneTimeToken provider shares its tokens by root, so every
+          // connect states it: the login that reconnected, or the id it
+          // connected with (its login) when there was no page to reconnect.
+          reconnectedBy ||
+            (integrationProvider.oneTimeToken &&
+            !(refresh && integrationProvider.reConnect)
+              ? String(id)
+              : undefined)
+        );
+      }
+    );
 
     // A credential provider's state stays usable while the typed details are
     // wrong, and is spent by the connect that saved a channel
@@ -462,6 +494,9 @@ export class NoAuthIntegrationsController {
     };
   }
 
+  // Capped per IP, since a save can ask the platform about many pages
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 30, ttl: 3600000 } })
   @Post('/public/provider/:id/connect')
   async saveProviderPage(@Param('id') id: string, @Body() body: any) {
     if (!body.state) {
@@ -478,7 +513,10 @@ export class NoAuthIntegrationsController {
       throw new HttpException('Organization not found', HttpStatus.NOT_FOUND);
     }
 
-    return this._integrationService.saveProviderPage(org.id, id, body);
+    // As on the signed-in route: every page past the first is counted
+    return this._integrationService.saveProviderPage(org.id, id, body, () =>
+      this._permissionsService.channelsLeft(org.id)
+    );
   }
 
   // The page of a connect link (POST /public/v1/integrations/connect or the
@@ -513,10 +551,7 @@ export class NoAuthIntegrationsController {
       [[AuthorizationActions.Create, Sections.CHANNEL]]
     );
     if (!ability.can(AuthorizationActions.Create, Sections.CHANNEL)) {
-      throw new HttpException(
-        'This PostQueen workspace reached the channel limit of its plan. It has to be upgraded before another channel can be added.',
-        HttpStatus.BAD_REQUEST
-      );
+      throw new HttpException(CHANNEL_LIMIT_REACHED, HttpStatus.BAD_REQUEST);
     }
 
     return this._integrationService.startConnectLink(token);
