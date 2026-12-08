@@ -288,3 +288,33 @@ describe('Discord API version', () => {
     );
   });
 });
+
+describe('Discord attachments', () => {
+  it("send each picture's alt text as its description, cut at 1,024 characters", async () => {
+    const provider = new DiscordProvider();
+    (provider as any).mediaSize = async () => 3;
+    (provider as any).mediaStream = async () => Buffer.from('abc');
+    const forms: string[] = [];
+    (provider as any).getSsrfSafeAxios = () => ({
+      post: async (url: string, form: { getBuffer: () => Buffer }) => {
+        forms.push(form.getBuffer().toString());
+        return { data: { id: 'm' } };
+      },
+    });
+
+    await (provider as any).sendMessageWithMedia('111', 'hi', [
+      { type: 'image', path: 'https://cdn.test/a.png', alt: 'A cat' },
+      { type: 'image', path: 'https://cdn.test/b.png' },
+      { type: 'image', path: 'https://cdn.test/c.png', alt: 'x'.repeat(1500) },
+    ]);
+
+    const payload = JSON.parse(
+      /name="payload_json"\r\n\r\n(.*)\r\n/.exec(forms[0])![1]
+    );
+    assert.deepEqual(payload.attachments, [
+      { id: 0, description: 'A cat', filename: 'a.png' },
+      { id: 1, filename: 'b.png' },
+      { id: 2, description: 'x'.repeat(1024), filename: 'c.png' },
+    ]);
+  });
+});

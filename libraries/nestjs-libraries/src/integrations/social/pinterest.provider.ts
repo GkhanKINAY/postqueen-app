@@ -37,6 +37,7 @@ type PinterestPendingData = {
     title?: string;
     dominant_color?: string;
     board: string;
+    made_with_ai?: boolean;
   };
   imagePaths: string[];
   coverPath?: string;
@@ -51,7 +52,10 @@ type PinterestPendingData = {
 };
 
 @Rules(
-  'Pinterest requires at least one media, if posting a video, you must have two attachment, one for video, one for the cover picture, When posting a video, there can be only one, if posting images, there can be maximum 5'
+  [
+    'Pinterest requires at least one media, if posting a video, you must have two attachment, one for video, one for the cover picture, When posting a video, there can be only one, if posting images, there can be maximum 5.',
+    'If the pictures or video were made or changed with AI, ask the user if they want to mark the Pin as AI modified, and set made_with_ai to true only when they say yes.',
+  ].join(' ')
 )
 export class PinterestProvider
   extends SocialAbstract
@@ -70,6 +74,9 @@ export class PinterestProvider
     'user_accounts:read',
   ];
   override maxConcurrentJob = 10; // Pinterest limits are per user
+  // Pinterest's "AI modified" label, ticked in the composer for media our
+  // generators made. Not set on the server: the field is new, from API 5.28.
+  aiLabelSetting = 'made_with_ai';
   // Create Pin takes a description of up to 800 characters.
   maxLength() {
     return 800;
@@ -141,6 +148,17 @@ export class PinterestProvider
         value: string;
       }
     | undefined {
+    // Pinterest refuses an app registered from 2026-09-14 on the boards and
+    // Pins of a personal account, and asks not to send the request again
+    // (https://developers.pinterest.com/docs/reference/error-codes/,
+    // https://community.pinterest.biz/t/understanding-the-pinner-data-access-denied-access-error/51738).
+    if (body.indexOf('PINNER_DATA_ACCESS_DENIED') > -1) {
+      return {
+        type: 'bad-body' as const,
+        value:
+          'Pinterest does not let apps read the boards and Pins of a personal account. Switch this Pinterest account to a free business account in its settings, then try again.',
+      };
+    }
     if (body.indexOf('constraint: maxItems=5') > -1) {
       return {
         type: 'bad-body' as const,
@@ -318,21 +336,44 @@ export class PinterestProvider
 
   @Tool({ description: 'List of boards', dataSchema: [] })
   async boards(accessToken: string) {
-    const { items } = await (
-      await fetch(this.apiUrl('/boards?page_size=250'), {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-        },
-      })
-    ).json();
+    // Pinterest lists 250 boards a page, the next page named by `bookmark`
+    // (https://developers.pinterest.com/docs/reference/pagination/), and an
+    // account holds up to 2,000 boards
+    // (https://help.pinterest.com/en/article/limits-for-pins-boards-and-follows).
+    const boards: { name: string; id: string }[] = [];
+    let bookmark: string | undefined;
+    for (let page = 0; page < 8; page++) {
+      const { items, bookmark: next } = await (
+        await this.fetch(
+          this.apiUrl(
+            `/boards?page_size=250${
+              bookmark ? `&bookmark=${encodeURIComponent(bookmark)}` : ''
+            }`
+          ),
+          {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
+          },
+          this.identifier
+        )
+      ).json();
 
-    return (
-      items?.map((item: any) => ({
-        name: item.name,
-        id: item.id,
-      })) || []
-    );
+      boards.push(
+        ...(items || []).map((item: any) => ({
+          name: item.name,
+          id: item.id,
+        }))
+      );
+
+      if (!next) {
+        break;
+      }
+      bookmark = next;
+    }
+
+    return boards;
   }
 
   async postPending(
@@ -396,6 +437,9 @@ export class PinterestProvider
             title: postDetails?.[0]?.settings.title,
             dominant_color: postDetails?.[0]?.settings.dominant_color,
             board: postDetails?.[0]?.settings.board,
+            made_with_ai: this.assetBoolean(
+              postDetails?.[0]?.settings.made_with_ai
+            ),
           },
           imagePaths: (postDetails?.[0]?.media || []).map((m) => m.path),
           coverPath: picture?.path,
@@ -551,6 +595,13 @@ export class PinterestProvider
             ? { dominant_color: pendingData.settings.dominant_color }
             : {}),
           ...(pendingData.altText ? { alt_text: pendingData.altText } : {}),
+          // Declared AI modified, the AiDisclosureItem for content made or
+          // changed with AI; the other one, SYNTHETIC_PERFORMER, is for an
+          // AI-generated person (https://developers.pinterest.com/docs/api/v5/pins-create,
+          // https://community.pinterest.biz/t/pinterest-developer-monthly-newsletter-june-2026/47488).
+          ...(pendingData.settings.made_with_ai
+            ? { ai_disclosures: { values: ['AI_MODIFIED'] } }
+            : {}),
           board_id: pendingData.settings.board,
           media_source: pendingData.mediaId
             ? {

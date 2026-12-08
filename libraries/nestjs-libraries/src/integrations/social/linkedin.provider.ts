@@ -39,6 +39,72 @@ export const LINKEDIN_API_VERSION = '202610';
 export const LINKEDIN_COMMENT_REFUSED =
   'LinkedIn did not let PostQueen add this comment. The post itself is live, so add the comment on LinkedIn.';
 
+// A post's commentary is in LinkedIn's "little" text format
+// (https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/little-text-format):
+// every reserved character is escaped with a backslash, even where no element
+// uses it, and a hashtag is the template {hashtag|\#|word}.
+const LITTLE_RESERVED = /[\\|{}@[\]()<>#*_~]/g;
+const escapeLittle = (text: string) =>
+  text.replace(LITTLE_RESERVED, (char) => `\\${char}`);
+
+// A '#' that starts a word with at least one letter in it: "#1" and "C#" stay
+// text, as they always were here. Split on, so the word is the captured part.
+const LITTLE_HASHTAG =
+  /(?<![\p{L}\p{M}\p{N}_])#([\p{L}\p{M}\p{N}_]*\p{L}[\p{L}\p{M}\p{N}_]*)/u;
+
+// Web addresses keep their '#': it is a part of the address, not a hashtag.
+const WEB_ADDRESS = /((?:https?:\/\/|www\.)\S+)/i;
+
+const littleText = (text: string) =>
+  text
+    .split(WEB_ADDRESS)
+    .map((part, i) =>
+      i % 2
+        ? escapeLittle(part)
+        : part
+            .split(LITTLE_HASHTAG)
+            .map((piece, j) =>
+              j % 2 ? `{hashtag|\\#|${escapeLittle(piece)}}` : escapeLittle(piece)
+            )
+            .join('')
+    )
+    .join('');
+
+// The Comments API takes plain text: a mention is the name in the text and
+// an attribute that links that part of it
+// (https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/comments-api#comment-mentioning).
+const MENTION = /@\[(.+?)]\((urn:li:(organization|person):[^)]+)\)/g;
+export const linkedinCommentMessage = (text: string) => {
+  const attributes: {
+    start: number;
+    length: number;
+    value: Record<string, Record<string, string>>;
+  }[] = [];
+  let plain = '';
+  let last = 0;
+  for (const match of text.matchAll(MENTION)) {
+    const [whole, name, urn, kind] = match;
+    plain += text.slice(last, match.index);
+    attributes.push({
+      start: plain.length,
+      length: name.length,
+      value: { [kind]: { [kind]: urn } },
+    });
+    plain += name;
+    last = match.index! + whole.length;
+  }
+  plain += text.slice(last);
+  return { text: plain, attributes };
+};
+
+// LinkedIn takes an image's alternative text up to 4,086 characters
+// (https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/images-api,
+// .../multiimage-post-api). Only images carry it.
+const imageAltText = (id: string, alt?: string) =>
+  alt && id.startsWith('urn:li:image:')
+    ? { altText: alt.slice(0, 4086) }
+    : {};
+
 // Travels through the workflow history between postPending, checkPostStatus
 // and finalizePost - keep it small JSON (media urns and the post content, never
 // buffers).
@@ -49,6 +115,9 @@ type LinkedinPendingData = {
   isPdf: boolean;
   pdfTitle?: string;
   mediaIds: string[];
+  // The alternative text of each of mediaIds, in the same order ('' for
+  // none). Missing on a post that went pending before it was kept.
+  altTexts?: string[];
   // Media whose processing status can be read via GET: videos for every token,
   // images/documents only for organization tokens.
   poll: { urn: string; endpoint: 'videos' | 'images' | 'documents' }[];
@@ -413,7 +482,14 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
     }
 
     const {
-      value: { uploadUrl, image, video, document, uploadInstructions, ...all },
+      value: {
+        uploadUrl,
+        image,
+        video,
+        document,
+        uploadInstructions,
+        uploadToken,
+      },
     } = await (
       await this.fetch(
         `https://api.linkedin.com/rest/${endpoint}?action=initializeUpload`,
@@ -444,28 +520,32 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
       )
     ).json();
 
-    const sendUrlRequest = uploadInstructions?.[0]?.uploadUrl || uploadUrl;
     const finalOutput = video || image || document;
 
-    const etags = [];
+    const etags: (string | null)[] = [];
     if (isVideo) {
-      // Only the Videos API uses multipart chunked uploads. Each 2MB part is
-      // PUT separately and the returned etags are passed to finalizeUpload.
-      // Each part is read on demand (mediaChunk) so only one 2MB chunk is ever
+      // Only the Videos API uses multipart uploads: initializeUpload answers
+      // one instruction per part, each with its own address and byte range
+      // (firstByte..lastByte, both inclusive, about 4 MB). Each part is PUT to
+      // its address, and the ETags go to finalizeUpload in the order of the
+      // instructions, with the upload token initializeUpload gave
+      // (https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/videos-api#upload-the-video).
+      // Each part is read on demand (mediaChunk) so only one part is ever
       // resident in memory instead of the whole video.
-      const chunkSize = 1024 * 1024 * 2;
-      for (let i = 0; i < fileSizeBytes; i += chunkSize) {
+      const parts: { uploadUrl: string; firstByte: number; lastByte: number }[] =
+        uploadInstructions || [];
+      for (const part of parts) {
         const body = Buffer.isBuffer(picture)
-          ? picture.slice(i, i + chunkSize)
+          ? picture.subarray(part.firstByte, part.lastByte + 1)
           : await this.mediaChunk(
               picture.path,
-              i,
-              Math.min(i + chunkSize, fileSizeBytes) - 1,
+              part.firstByte,
+              part.lastByte,
               this.identifier
             );
 
         const upload = await this.fetch(
-          sendUrlRequest,
+          part.uploadUrl,
           {
             method: 'PUT',
             headers: {
@@ -493,7 +573,7 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
       // multiple overwriting PUTs to the same URL, leaving LinkedIn with only
       // the final chunk and corrupting anything larger than 2MB.
       await this.fetch(
-        sendUrlRequest,
+        uploadUrl,
         {
           method: 'PUT',
           headers: {
@@ -521,7 +601,7 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
           body: JSON.stringify({
             finalizeUploadRequest: {
               video,
-              uploadToken: '',
+              uploadToken: uploadToken || '',
               uploadedPartIds: etags,
             },
           }),
@@ -589,28 +669,13 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
     ).json();
   }
 
+  // A post's commentary in the little text format: mentions are kept as they
+  // are, hashtags become hashtags, everything else is escaped.
   protected fixText(text: string) {
     const pattern = /@\[.+?]\(urn:li:organization.+?\)/g;
     const matches = text.match(pattern) || [];
     const splitAll = text.split(pattern);
-    const splitTextReformat = splitAll.map((p) => {
-      return p
-        .replace(/\\/g, '\\\\')
-        .replace(/</g, '\\<')
-        .replace(/>/g, '\\>')
-        .replace(/#/g, '\\#')
-        .replace(/~/g, '\\~')
-        .replace(/_/g, '\\_')
-        .replace(/\|/g, '\\|')
-        .replace(/\[/g, '\\[')
-        .replace(/]/g, '\\]')
-        .replace(/\*/g, '\\*')
-        .replace(/\(/g, '\\(')
-        .replace(/\)/g, '\\)')
-        .replace(/\{/g, '\\{')
-        .replace(/}/g, '\\}')
-        .replace(/@/g, '\\@');
-    });
+    const splitTextReformat = splitAll.map(littleText);
 
     const connectAll = splitTextReformat.reduce((all, current) => {
       const match = matches.shift();
@@ -691,12 +756,14 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
     type: 'company' | 'personal'
   ): Promise<{
     mediaUploads: Record<string, string[]>;
+    altTexts: Record<string, string[]>;
     poll: { urn: string; endpoint: 'videos' | 'images' | 'documents' }[];
     graceChecks: number;
   }> {
     // Media is uploaded sequentially on purpose: uploading everything with
     // Promise.all holds every file in memory at the same time.
     const mediaUploads: Record<string, string[]> = {};
+    const altTexts: Record<string, string[]> = {};
     const poll: { urn: string; endpoint: 'videos' | 'images' | 'documents' }[] =
       [];
     let graceChecks = 0;
@@ -734,6 +801,8 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
 
         mediaUploads[post.id] = mediaUploads[post.id] || [];
         mediaUploads[post.id].push(uploaded.id);
+        altTexts[post.id] = altTexts[post.id] || [];
+        altTexts[post.id].push(media.alt || '');
 
         if (uploaded.poll) {
           poll.push(uploaded.poll);
@@ -747,7 +816,7 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
       }
     }
 
-    return { mediaUploads, poll, graceChecks };
+    return { mediaUploads, altTexts, poll, graceChecks };
   }
 
   private async prepareMediaBuffer(mediaUrl: string): Promise<Buffer> {
@@ -783,7 +852,12 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
     return await (keepFormat ? pipeline : pipeline.toFormat('jpeg')).toBuffer();
   }
 
-  private buildPostContent(isPdf: boolean, mediaIds: string[], pdfTitle?: string) {
+  private buildPostContent(
+    isPdf: boolean,
+    mediaIds: string[],
+    pdfTitle?: string,
+    altTexts: string[] = []
+  ) {
     if (mediaIds.length === 0) {
       return {};
     }
@@ -794,6 +868,7 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
           media: {
             ...(isPdf ? { title: pdfTitle || 'slides' } : {}),
             id: mediaIds[0],
+            ...imageAltText(mediaIds[0], altTexts[0]),
           },
         },
       };
@@ -802,7 +877,10 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
     return {
       content: {
         multiImage: {
-          images: mediaIds.map((id) => ({ id })),
+          images: mediaIds.map((id, i) => ({
+            id,
+            ...imageAltText(id, altTexts[i]),
+          })),
         },
       },
     };
@@ -814,7 +892,8 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
     message: string,
     mediaIds: string[],
     isPdf: boolean,
-    pdfTitle?: string
+    pdfTitle?: string,
+    altTexts?: string[]
   ) {
     const author =
       type === 'personal' ? `urn:li:person:${id}` : `urn:li:organization:${id}`;
@@ -828,7 +907,7 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
         targetEntities: [] as string[],
         thirdPartyDistributionChannels: [] as string[],
       },
-      ...this.buildPostContent(isPdf, mediaIds, pdfTitle),
+      ...this.buildPostContent(isPdf, mediaIds, pdfTitle, altTexts),
       lifecycleState: 'PUBLISHED',
       isReshareDisabledByAuthor: false,
     };
@@ -841,7 +920,8 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
     mediaIds: string[],
     type: 'company' | 'personal',
     isPdf: boolean,
-    pdfTitle?: string
+    pdfTitle?: string,
+    altTexts?: string[]
   ): Promise<string> {
     const postPayload = this.createLinkedInPostPayload(
       authorId,
@@ -849,7 +929,8 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
       message,
       mediaIds,
       isPdf,
-      pdfTitle
+      pdfTitle,
+      altTexts
     );
 
     const response = await this.fetch(`https://api.linkedin.com/rest/posts`, {
@@ -885,12 +966,12 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
     const actor =
       type === 'personal' ? `urn:li:person:${id}` : `urn:li:organization:${id}`;
 
+    // Plain text: the Comments API does not read the little text format a
+    // post's commentary is in, so its escapes would show as backslashes.
     const body = JSON.stringify({
       actor,
       object: parentPostId,
-      message: {
-        text: this.fixText(post.message),
-      },
+      message: linkedinCommentMessage(post.message),
     });
     let response: Response;
     try {
@@ -964,12 +1045,13 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
     // Upload the media now; the asynchronous processing wait moves to
     // checkPostStatus and the post itself is only created by finalizePost, so
     // nothing here is irreversible - a failure leaves only orphaned media.
-    const { mediaUploads, poll, graceChecks } = await this.processMediaForPosts(
-      [processedFirstPost],
-      accessToken,
-      id,
-      type
-    );
+    const { mediaUploads, altTexts, poll, graceChecks } =
+      await this.processMediaForPosts(
+        [processedFirstPost],
+        accessToken,
+        id,
+        type
+      );
 
     return [
       {
@@ -985,7 +1067,8 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
           ...(isPdf
             ? { pdfTitle: firstPost.settings?.carousel_name || 'slides' }
             : {}),
-          mediaIds: (mediaUploads[processedFirstPost.id] || []).filter(Boolean),
+          mediaIds: mediaUploads[processedFirstPost.id] || [],
+          altTexts: altTexts[processedFirstPost.id] || [],
           poll,
           graceChecks,
         } as LinkedinPendingData,
@@ -1128,14 +1211,17 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
       };
     }
 
+    // Not filtered: altTexts follows mediaIds item for item, and postPending
+    // only keeps the ids LinkedIn gave
     const mainPostId = await this.createMainPost(
       pendingData.authorId,
       accessToken,
       pendingData.message,
-      (pendingData.mediaIds || []).filter(Boolean),
+      pendingData.mediaIds || [],
       pendingData.postType,
       pendingData.isPdf,
-      pendingData.pdfTitle
+      pendingData.pdfTitle,
+      pendingData.altTexts
     );
 
     return {

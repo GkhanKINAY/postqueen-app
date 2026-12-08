@@ -536,6 +536,19 @@ export abstract class SocialAbstract {
     );
   }
 
+  // A 502 or 503 from the platform's gateway says nothing about whether the
+  // platform acted either. A request that carries an Idempotency-Key is sent
+  // again: a platform that keeps the key answers the second copy with the
+  // first (Mastodon keeps it for an hour,
+  // https://docs.joinmastodon.org/methods/statuses/#create). Not a 504: the
+  // gateway stopped waiting while the first copy may still be running, and
+  // Mastodon only locks a key in flight since February 2026
+  // (https://github.com/mastodon/mastodon/pull/37879), so an older server
+  // would publish the second copy as well.
+  private mayResendGatewayError(status: number, headers: unknown) {
+    return [502, 503].includes(status) && hasHeader(headers, 'idempotency-key');
+  }
+
   // `request` is the call that was answered, when fetch or runStreamedUpload
   // classify it: a provider may read the same answer differently on the
   // call that publishes, where a 'retry' could post twice.
@@ -1025,6 +1038,8 @@ export abstract class SocialAbstract {
               headers: err.config?.headers,
               body: err.config?.data,
             })) ||
+          (!handleError &&
+            this.mayResendGatewayError(status, err.config?.headers)) ||
           handleError?.type === 'retry' ||
           (!handleError && /rate[ _-]?limit/i.test(json)))
       ) {
@@ -1178,7 +1193,8 @@ export abstract class SocialAbstract {
     // also wins over a body that merely mentions a rate limit.
     // An unmapped 500 is resent only where a second copy cannot be made (see
     // mayResendServerError); a 503 only when it names a Retry-After,
-    // which says the request was not taken.
+    // which says the request was not taken; a gateway error only with an
+    // Idempotency-Key (see mayResendGatewayError).
     const retryAfter = headerValue(request.headers, 'retry-after');
     if (
       totalRetries <= 2 &&
@@ -1192,6 +1208,8 @@ export abstract class SocialAbstract {
             headers: options.headers,
             body: options.body,
           })) ||
+        (!handleError &&
+          this.mayResendGatewayError(request.status, options.headers)) ||
         handleError?.type === 'retry' ||
         (!handleError && /rate[ _-]?limit/i.test(json)))
     ) {

@@ -480,6 +480,29 @@ export class WordpressProvider
       }
 
       mediaId = mediaResponse.id;
+
+      // The cover's alt text goes on the uploaded file, which takes alt_text
+      // on an update (https://developer.wordpress.org/rest-api/reference/media/#update-a-media-item).
+      // Best effort: a site that refuses it still gets the post.
+      const alt = postDetails[0].settings.main_image.alt;
+      if (alt) {
+        await this.fetch(
+          `${wordpressSite(body.domain)}/wp-json/wp/v2/media/${encodeURIComponent(
+            mediaId
+          )}`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Basic ${auth}`,
+              'Content-Type': 'application/json',
+              'User-Agent': WORDPRESS_USER_AGENT,
+            },
+            body: JSON.stringify({ alt_text: alt }),
+          }
+        )
+          .then((response) => response.text())
+          .catch(() => undefined);
+      }
     }
 
     const categories = (postDetails?.[0]?.settings?.categories || [])

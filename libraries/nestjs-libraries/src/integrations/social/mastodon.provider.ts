@@ -435,9 +435,12 @@ export class MastodonProvider extends SocialAbstract implements SocialProvider {
     pendingData: MastodonPendingData,
     integration: Integration
   ): Promise<PendingCheckResponse> {
+    // No visibility: the account's own default applies, as it does for a
+    // post written on Mastodon (PostStatusService takes the user's
+    // default_privacy when none is sent,
+    // https://github.com/mastodon/mastodon/blob/main/app/services/post_status_service.rb).
     const form = new FormData();
     form.append('status', pendingData.message);
-    form.append('visibility', 'public');
     for (const file of pendingData.mediaIds || []) {
       form.append('media_ids[]', file);
     }
@@ -592,9 +595,9 @@ export class MastodonProvider extends SocialAbstract implements SocialProvider {
       await timer(20000);
     }
 
+    // The account's default visibility, as for the post (see finalizePost)
     const form = new FormData();
     form.append('status', commentPost.message);
-    form.append('visibility', 'public');
     form.append('in_reply_to_id', replyToId);
     if (uploadFiles.length) {
       for (const file of uploadFiles) {

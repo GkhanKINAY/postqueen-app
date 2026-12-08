@@ -136,6 +136,38 @@ describe('WordPress reads its answer tolerantly', () => {
     assert.equal(JSON.parse(String(post.init.body)).featured_media, 901);
   });
 
+  it("sets the cover's alt text on the uploaded file, and posts even when the site refuses it", async () => {
+    // this.fetch throws for a refusal, as it does for a 403
+    class RefusingAlt extends ScriptedWordpress {
+      override async fetch(url: string, init: RequestInit = {}) {
+        if (url.endsWith('/media/901')) {
+          this.calls.push({ url, init });
+          throw new BadBody('wordpress', '{}', '{}', 'Sorry, you are not allowed to edit this post.');
+        }
+        return super.fetch(url, init);
+      }
+    }
+    for (const provider of [
+      new ScriptedWordpress([TYPES, '{"id":901}', json({ id: 901 }), '{"id":42}']),
+      new RefusingAlt([TYPES, '{"id":901}', '{"id":42}']),
+    ]) {
+      const [result] = await provider.post(
+        'id',
+        wordpressToken,
+        wordpressPost({
+          main_image: { id: 'm', path: 'https://cdn.test/cover.png', alt: 'A red door' },
+        }),
+        {} as any
+      );
+      const [, , alt, post] = provider.calls;
+      assert.equal(alt.url, 'https://blog.test/wp-json/wp/v2/media/901');
+      assert.equal(alt.init.method, 'POST');
+      assert.deepEqual(JSON.parse(String(alt.init.body)), { alt_text: 'A red door' });
+      assert.equal(JSON.parse(String(post.init.body)).featured_media, 901);
+      assert.equal(result.postId, '42');
+    }
+  });
+
   it('does not create the post when the cover upload answer cannot be read', async () => {
     const provider = new ScriptedWordpress([TYPES, '<html>Error</html>']);
     await assert.rejects(

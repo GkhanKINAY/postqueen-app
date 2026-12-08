@@ -7,6 +7,7 @@ import {
   LINKEDIN_API_VERSION,
   LINKEDIN_COMMENT_REFUSED,
   LinkedinProvider,
+  linkedinCommentMessage,
 } from './linkedin.provider.ts';
 import {
   LinkedinPageProvider,
@@ -349,6 +350,19 @@ describe('LinkedIn Page on the versioned API', () => {
     assert.equal((stats.find((row) => row.label === 'Impressions') as any).average, undefined);
   });
 
+  it("leaves out unique impressions a post's statistics do not carry, instead of a zero", async () => {
+    linkedin({
+      '/rest/organizationalEntityShareStatistics': () => [
+        200,
+        { elements: [{ totalShareStatistics: { impressionCount: 200, likeCount: 5 } }] },
+      ],
+      '/rest/socialActions/': () => [200, {}],
+    });
+    const stats = await new LinkedinPageProvider().postAnalytics('111', 'token', 'urn:li:share:1', 7);
+    assert.equal(stats.find((row) => row.label === 'Unique Impressions'), undefined);
+    assert.equal((stats.find((row) => row.label === 'Impressions') as any).data[0].total, 200);
+  });
+
   it('fails a statistics read LinkedIn refused, instead of keeping zeros', async () => {
     linkedin({
       '/rest/organizationalEntityShareStatistics': () => [403, { status: 403, message: 'Not enough permissions' }],
@@ -421,5 +435,213 @@ describe('LinkedIn unavailable while creating a post', () => {
         'retry'
       );
     }
+  });
+});
+
+// The Videos API multipart upload: initializeUpload answers one instruction
+// per part, each with its own address and inclusive byte range.
+// https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/videos-api#upload-the-video
+describe('LinkedIn video upload', () => {
+  const parts = [
+    { uploadUrl: 'https://www.linkedin.com/dms-uploads/v/part0', firstByte: 0, lastByte: 4194303 },
+    { uploadUrl: 'https://www.linkedin.com/dms-uploads/v/part1', firstByte: 4194304, lastByte: 8388607 },
+    { uploadUrl: 'https://www.linkedin.com/dms-uploads/v/part2', firstByte: 8388608, lastByte: 9000000 },
+  ];
+
+  const uploading = (Base: typeof LinkedinProvider) =>
+    class extends Base {
+      calls: { url: string; method: string; body?: unknown }[] = [];
+      read: [number, number][] = [];
+      protected override async mediaSize() {
+        return 9000001;
+      }
+      protected override async mediaChunk(path: string, start: number, end: number) {
+        this.read.push([start, end]);
+        return Buffer.alloc(end - start + 1);
+      }
+      override async fetch(url: string, options: RequestInit = {}) {
+        this.calls.push({ url, method: options.method || 'GET', body: options.body });
+        if (url.includes('action=initializeUpload')) {
+          return new Response(
+            JSON.stringify({
+              value: {
+                video: 'urn:li:video:C1',
+                uploadToken: 'upload-token-1',
+                uploadInstructions: parts,
+              },
+            })
+          );
+        }
+        if (options.method === 'PUT') {
+          const n = parts.findIndex((part) => part.uploadUrl === url);
+          return new Response(null, { headers: { etag: `/ambry-video/part-${n}.bin` } });
+        }
+        return new Response('{}');
+      }
+    };
+
+  for (const [name, Base] of [
+    ['LinkedIn', LinkedinProvider],
+    ['LinkedIn Page', LinkedinPageProvider],
+  ] as const) {
+    it(`${name} sends each part's bytes to that part's address and finalizes with the upload token`, async () => {
+      const provider = new (uploading(Base))();
+      const uploaded = await (provider as any).uploadPicture(
+        'https://cdn.test/video.mp4',
+        'token',
+        '111',
+        { path: 'https://cdn.test/video.mp4' },
+        name === 'LinkedIn' ? 'personal' : 'company'
+      );
+
+      assert.deepEqual(
+        provider.read,
+        parts.map((part) => [part.firstByte, part.lastByte])
+      );
+      const puts = provider.calls.filter((call) => call.method === 'PUT');
+      assert.deepEqual(
+        puts.map((call) => call.url),
+        parts.map((part) => part.uploadUrl)
+      );
+      assert.deepEqual(
+        puts.map((call) => (call.body as Buffer).length),
+        [4194304, 4194304, 611393]
+      );
+
+      const finalize = provider.calls.find((call) =>
+        call.url.includes('action=finalizeUpload')
+      );
+      assert.deepEqual(JSON.parse(String(finalize?.body)), {
+        finalizeUploadRequest: {
+          video: 'urn:li:video:C1',
+          uploadToken: 'upload-token-1',
+          uploadedPartIds: [
+            '/ambry-video/part-0.bin',
+            '/ambry-video/part-1.bin',
+            '/ambry-video/part-2.bin',
+          ],
+        },
+      });
+      assert.equal(uploaded.id, 'urn:li:video:C1');
+    });
+  }
+});
+
+describe('LinkedIn post text', () => {
+  const fixText = (text: string) => (new LinkedinProvider() as any).fixText(text);
+
+  it('sends a hashtag as the little text hashtag template', () => {
+    assert.equal(
+      fixText('Hello #world and #çağrı_2026'),
+      'Hello {hashtag|\\#|world} and {hashtag|\\#|çağrı\\_2026}'
+    );
+  });
+
+  it("escapes a '#' that does not start a word, or starts one with no letter", () => {
+    assert.equal(fixText('C# is #1, abc#def'), 'C\\# is \\#1, abc\\#def');
+  });
+
+  it("keeps a '#' inside a web address as part of it", () => {
+    assert.equal(
+      fixText('Read https://postqueen.ai/docs#setup now #launch'),
+      'Read https://postqueen.ai/docs\\#setup now {hashtag|\\#|launch}'
+    );
+  });
+
+  it('keeps a mention and escapes the reserved characters around it', () => {
+    assert.equal(
+      fixText('By @[PostQueen](urn:li:organization:145311766) (beta) *now*'),
+      'By @[PostQueen](urn:li:organization:145311766) \\(beta\\) \\*now\\*'
+    );
+  });
+});
+
+describe('LinkedIn comments', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  it('are plain text, with a mention as its name and an attribute', () => {
+    assert.deepEqual(
+      linkedinCommentMessage(
+        'Thanks @[PostQueen](urn:li:organization:145311766) and @[Ann](urn:li:person:abc) #launch (1/2)'
+      ),
+      {
+        text: 'Thanks PostQueen and Ann #launch (1/2)',
+        attributes: [
+          {
+            start: 7,
+            length: 9,
+            value: { organization: { organization: 'urn:li:organization:145311766' } },
+          },
+          { start: 21, length: 3, value: { person: { person: 'urn:li:person:abc' } } },
+        ],
+      }
+    );
+  });
+
+  it('send the first comment without the escapes a post needs', async () => {
+    const sent: string[] = [];
+    globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+      sent.push(String(init.body));
+      return new Response(JSON.stringify({ object: 'urn:li:comment:1' }), { status: 201 });
+    }) as typeof fetch;
+    for (const provider of [new LinkedinProvider(), new LinkedinPageProvider()]) {
+      await provider.comment(
+        '111',
+        'urn:li:share:1',
+        undefined,
+        'token',
+        [{ id: 'c1', message: 'More at #launch (soon) - 50% off_today', settings: {}, media: [] }] as any,
+        {} as any
+      );
+    }
+    for (const body of sent) {
+      assert.deepEqual(JSON.parse(body).message, {
+        text: 'More at #launch (soon) - 50% off_today',
+        attributes: [],
+      });
+    }
+  });
+});
+
+describe('LinkedIn alt text', () => {
+  const payload = (mediaIds: string[], altTexts?: string[], isPdf = false) =>
+    (new LinkedinProvider() as any).createLinkedInPostPayload(
+      '1',
+      'personal',
+      'text',
+      mediaIds,
+      isPdf,
+      isPdf ? 'slides' : undefined,
+      altTexts
+    ).content;
+
+  it('goes with a single image and each image of a multi-image post', () => {
+    assert.deepEqual(payload(['urn:li:image:A'], ['A cat']), {
+      media: { id: 'urn:li:image:A', altText: 'A cat' },
+    });
+    assert.deepEqual(
+      payload(['urn:li:image:A', 'urn:li:image:B', 'urn:li:image:C'], ['A cat', '', 'A dog']),
+      {
+        multiImage: {
+          images: [
+            { id: 'urn:li:image:A', altText: 'A cat' },
+            { id: 'urn:li:image:B' },
+            { id: 'urn:li:image:C', altText: 'A dog' },
+          ],
+        },
+      }
+    );
+  });
+
+  it('is cut at 4,086 characters, and left off a video, a document and an older pending post', () => {
+    assert.equal(payload(['urn:li:image:A'], ['x'.repeat(5000)]).media.altText.length, 4086);
+    assert.deepEqual(payload(['urn:li:video:V'], ['A clip']), { media: { id: 'urn:li:video:V' } });
+    assert.deepEqual(payload(['urn:li:document:D'], ['Slides'], true), {
+      media: { title: 'slides', id: 'urn:li:document:D' },
+    });
+    assert.deepEqual(payload(['urn:li:image:A']), { media: { id: 'urn:li:image:A' } });
   });
 });

@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsDefined,
   IsOptional,
   IsString,
@@ -43,4 +44,12 @@ export class PinterestSettingsDto {
       'The numeric id of the board (from the boards list of the channel), not the board name',
   })
   board: string;
+
+  @IsOptional()
+  @IsBoolean()
+  @JSONSchema({
+    description:
+      'Labels the Pin as AI modified (Pinterest shows its "AI modified" label). Works for image, carousel and video Pins.',
+  })
+  made_with_ai?: boolean;
 }

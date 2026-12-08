@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { SlackProvider, slackSectionBlocks } from './slack.provider.ts';
+import {
+  SlackProvider,
+  slackImageBlock,
+  slackSectionBlocks,
+} from './slack.provider.ts';
 
 const provider = new SlackProvider();
 const texts = (blocks: Array<{ text: { text: string } }>) =>
@@ -92,7 +96,10 @@ describe('Slack publishing', () => {
           id: 'post',
           message: 'a'.repeat(3500),
           settings: { channel: 'C1' },
-          media: [{ type: 'image', path: 'https://cdn.test/a.png' }],
+          media: [
+            { type: 'image', path: 'https://cdn.test/a.png', alt: 'A cat' },
+            { type: 'image', path: 'https://cdn.test/b.png' },
+          ],
         },
       ] as any,
       { name: 'Bot', picture: '' } as any
@@ -101,10 +108,23 @@ describe('Slack publishing', () => {
     const [{ blocks }] = bodies;
     assert.deepEqual(
       blocks.map((b: any) => b.type),
-      ['section', 'section', 'image']
+      ['section', 'section', 'image', 'image']
     );
     assert.equal(blocks[0].text.text.length, 3000);
     assert.equal(blocks[1].text.text.length, 500);
+    // alt_text is required, so a picture without one sends it empty
+    assert.deepEqual(
+      blocks.slice(2).map((b: any) => b.alt_text),
+      ['A cat', '']
+    );
+  });
+
+  it('cuts alt text at the 2,000 characters an image block holds', () => {
+    assert.equal(
+      slackImageBlock({ path: 'https://cdn.test/a.png', alt: 'x'.repeat(2500) })
+        .alt_text.length,
+      2000
+    );
   });
 
   it('threads every reply under the post, not under the previous reply', async () => {

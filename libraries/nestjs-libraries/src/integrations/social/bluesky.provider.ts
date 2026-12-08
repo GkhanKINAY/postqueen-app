@@ -39,7 +39,18 @@ import { plugPostText } from '@gitroom/helpers/utils/strip.html.validation';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 
-async function reduceImageBySize(url: string, maxSizeKB = 976) {
+// The lexicon of a post's pictures (app.bsky.embed.images) takes up to 4 of
+// them, each up to 2,000,000 bytes, and a video (app.bsky.embed.video) up to
+// 300,000,000 bytes:
+// https://github.com/bluesky-social/atproto/blob/main/packages/api/lexicons/app/bsky/embed/images.json
+// https://github.com/bluesky-social/atproto/blob/main/packages/api/lexicons/app/bsky/embed/video.json
+export const BLUESKY_IMAGE_MAX_BYTES = 2_000_000;
+const BLUESKY_VIDEO_MAX_BYTES = 300_000_000;
+
+export async function reduceImageBySize(
+  url: string,
+  maxBytes = BLUESKY_IMAGE_MAX_BYTES
+) {
   try {
     // Fetch the image from the URL
     const response = await getSsrfSafeAxios().get(url, {
@@ -53,7 +64,7 @@ async function reduceImageBySize(url: string, maxSizeKB = 976) {
     let height = metadata.height!;
 
     // Resize iteratively until the size is below the threshold
-    while (imageBuffer.length / 1024 > maxSizeKB) {
+    while (imageBuffer.length > maxBytes) {
       width = Math.floor(width * 0.9); // Reduce dimensions by 10%
       height = Math.floor(height * 0.9);
 
@@ -300,6 +311,23 @@ export class BlueskyProvider extends SocialAbstract implements SocialProvider {
 
     if (posts?.some((p) => (p?.length ?? 0) > 4)) {
       return 'There can be maximum 4 pictures in a post.';
+    }
+
+    // Read with a HEAD; when the size cannot be read, Bluesky decides.
+    const videos = (posts || [])
+      .flat()
+      .filter((m) => hasExtension(m?.path, 'mp4'));
+    for (const video of videos) {
+      // capped at 30 seconds so a slow host cannot hold up scheduling
+      const size = await Promise.race([
+        this.mediaSize(video.path).catch(() => 0),
+        new Promise<number>((resolve) =>
+          setTimeout(() => resolve(0), 30_000).unref()
+        ),
+      ]);
+      if (size > BLUESKY_VIDEO_MAX_BYTES) {
+        return 'Bluesky accepts videos up to 300 MB. Use a smaller file.';
+      }
     }
     return true;
   }

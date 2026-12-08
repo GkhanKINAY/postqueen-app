@@ -4,7 +4,14 @@ import { afterEach, describe, it, type TestContext } from 'node:test';
 import { createServer } from 'node:http';
 import { BskyAgent } from '@atproto/api';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
-import { BlueskyProvider, guardedFetch } from './bluesky.provider.ts';
+import sharp from 'sharp';
+import {
+  BLUESKY_IMAGE_MAX_BYTES,
+  BlueskyProvider,
+  guardedFetch,
+  reduceImageBySize,
+} from './bluesky.provider.ts';
+import { getSsrfSafeAxios } from '../../dtos/webhooks/ssrf.safe.dispatcher.ts';
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -323,6 +330,83 @@ describe('Bluesky auto plug text', () => {
     assert.equal(
       await reply(t, '<p>Tom &amp; <strong>Jerry</strong></p>'),
       'Tom & 𝗝𝗲𝗿𝗿𝘆'
+    );
+  });
+});
+
+// app.bsky.embed.images takes up to 4 pictures of up to 2,000,000 bytes each,
+// app.bsky.embed.video a video of up to 300,000,000 bytes.
+describe('Bluesky media limits', () => {
+  const noise = (side: number) =>
+    sharp({
+      create: {
+        width: side,
+        height: side,
+        channels: 3,
+        background: '#808080',
+        noise: { type: 'gaussian', mean: 128, sigma: 40 },
+      },
+    })
+      .png()
+      .toBuffer();
+
+  const served = async (image: Buffer, run: () => Promise<void>) => {
+    const http = getSsrfSafeAxios();
+    const adapter = http.defaults.adapter;
+    http.defaults.adapter = async (config) => ({
+      data: image,
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config,
+    });
+    try {
+      await run();
+    } finally {
+      http.defaults.adapter = adapter;
+    }
+  };
+
+  it('sends a picture of up to 2 MB as it is', async () => {
+    const image = await noise(700);
+    assert.ok(image.length > 1_000_000 && image.length < BLUESKY_IMAGE_MAX_BYTES);
+    await served(image, async () => {
+      const reduced = await reduceImageBySize('https://cdn.test/a.png');
+      assert.equal(reduced.buffer.length, image.length);
+    });
+  });
+
+  it('shrinks a larger one until it fits', async () => {
+    const image = await noise(1100);
+    assert.ok(image.length > BLUESKY_IMAGE_MAX_BYTES);
+    await served(image, async () => {
+      const reduced = await reduceImageBySize('https://cdn.test/a.png');
+      assert.ok(reduced.buffer.length <= BLUESKY_IMAGE_MAX_BYTES);
+      assert.ok(reduced.width < 1100);
+    });
+  });
+
+  it('refuses a video over 300 MB, and keeps 4 pictures a post', async () => {
+    const provider = new BlueskyProvider() as any;
+    const video = [{ path: 'https://cdn.test/a.mp4' }];
+    provider.mediaSize = async () => 300_000_001;
+    assert.equal(
+      await provider.checkValidity([video]),
+      'Bluesky accepts videos up to 300 MB. Use a smaller file.'
+    );
+    provider.mediaSize = async () => 300_000_000;
+    assert.equal(await provider.checkValidity([video]), true);
+    // a size that cannot be read leaves it to Bluesky
+    provider.mediaSize = async () => {
+      throw new Error('no HEAD');
+    };
+    assert.equal(await provider.checkValidity([video]), true);
+    const pictures = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ path: `https://cdn.test/${i}.jpg` }));
+    assert.equal(await provider.checkValidity([pictures(4)]), true);
+    assert.equal(
+      await provider.checkValidity([pictures(5)]),
+      'There can be maximum 4 pictures in a post.'
     );
   });
 });
