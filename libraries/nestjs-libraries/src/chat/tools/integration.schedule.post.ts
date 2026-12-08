@@ -7,12 +7,12 @@ import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { HttpException, Injectable } from '@nestjs/common';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
-import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { AllProvidersSettings } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/all.providers.settings';
 import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
+import { McpAllowance } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
 import {
   ValidUrlExtension,
   ValidUrlPath,
@@ -74,7 +74,7 @@ export class IntegrationSchedulePostTool implements AgentToolInterface {
   constructor(
     private _postsService: PostsService,
     private _integrationService: IntegrationService,
-    private _integrationManager: IntegrationManager
+    private _mcpAllowance: McpAllowance
   ) {}
   name = 'integrationSchedulePostTool';
 
@@ -218,28 +218,14 @@ If validation fails, the result contains output.errors describing what to fix; t
             };
           }
 
-          if (integration.disabled || integration.refreshNeeded) {
+          // Switched off, waiting for a reconnect, or connected without its
+          // page: the check the public API makes for a post going out, here
+          // for drafts as well
+          const refusal = this._integrationService.publishRefusal(integration);
+          if (refusal) {
             return {
               output: {
-                errors: `${integration.name}: This channel needs to be reconnected before you can schedule posts. Please reconnect it from Channels.`,
-              },
-            };
-          }
-
-          // Unfinished as the Channels page decides it: a renewal can turn
-          // the flag off on a channel that never picked its page. Worded as
-          // the worker words a post it stops for this.
-          if (
-            this._integrationService.needsPageSelection(
-              integration,
-              this._integrationManager.getSocialIntegration(
-                integration.providerIdentifier
-              )
-            )
-          ) {
-            return {
-              output: {
-                errors: `${integration.name}: The connection of this channel was not finished. Please finish connecting it from Channels and select the page or account to post to, then try again.`,
+                errors: `${integration.name}: ${refusal}`,
               },
             };
           }
@@ -386,6 +372,24 @@ If validation fails, the result contains output.errors describing what to fix; t
             };
           }
           throw err;
+        }
+
+        // Every post counts in the hourly allowance MCP has of its own
+        // (MCP_POST_LIMIT), apart from the REST API's. The app's Copilot is
+        // not MCP and is not counted.
+        if ((context?.requestContext as any)?.get('ui') !== 'true') {
+          const limited = await this._mcpAllowance.take(
+            organizationId,
+            'posts',
+            requests.length
+          );
+          if (limited) {
+            return {
+              output: {
+                errors: limited,
+              },
+            };
+          }
         }
 
         for (const request of requests) {

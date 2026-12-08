@@ -992,6 +992,8 @@
   "post_unconfirmed_check_first": "Hãy kiểm tra trên mạng xã hội trước. Nếu bài đăng không có ở đó, hãy lên lịch lại hoặc đăng ngay.",
   "oauth_consent_workspace": "Quyền truy cập sẽ được cấp cho không gian làm việc này",
   "oauth_consent_workspace_switch": "Để kết nối một không gian làm việc khác, hãy chuyển sang không gian đó trong PostQueen rồi mở lại trang này.",
+  "oauth_consent_redirect_to": "Sau khi bạn chọn, bạn sẽ được chuyển đến",
+  "oauth_consent_self_registered": "Ứng dụng này tự đăng ký, vì vậy PostQueen chưa kiểm tra tên của nó. Chỉ tiếp tục nếu bạn đã bắt đầu kết nối này và nhận ra địa chỉ này.",
   "user_id": "Mã định danh người dùng",
   "search_posts": "Tìm bài đăng",
   "search_posts_placeholder": "Tìm bài đăng theo từ khóa",

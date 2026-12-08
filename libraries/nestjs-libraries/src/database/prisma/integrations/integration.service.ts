@@ -465,6 +465,47 @@ export class IntegrationService implements OnModuleInit {
     );
   }
 
+  // Why a channel cannot take a post that is going out, or nothing: it is
+  // switched off, waiting for a reconnect, or its connection never picked
+  // the page to post to. The MCP schedule tool and the public API refuse
+  // such a post before saving it, in the words the worker would fail it with.
+  publishRefusal(
+    integration: Pick<
+      Integration,
+      | 'disabled'
+      | 'refreshNeeded'
+      | 'inBetweenSteps'
+      | 'internalId'
+      | 'rootInternalId'
+      | 'providerIdentifier'
+    >
+  ) {
+    // Switched off by someone, or by a plan with fewer channels: it is
+    // switched back on, not reconnected
+    if (integration.disabled) {
+      return 'This channel is disabled. Enable it from Channels before you schedule posts to it.';
+    }
+
+    if (integration.refreshNeeded) {
+      return 'This channel needs to be reconnected before you can schedule posts. Please reconnect it from Channels.';
+    }
+
+    // Unfinished as the Channels page decides it: a renewal can turn the
+    // flag off on a channel that never picked its page.
+    if (
+      this.needsPageSelection(
+        integration,
+        this._integrationManager.getSocialIntegration(
+          integration.providerIdentifier
+        )
+      )
+    ) {
+      return 'The connection of this channel was not finished. Please finish connecting it from Channels and select the page or account to post to, then try again.';
+    }
+
+    return undefined;
+  }
+
   getIntegrationForOrder(id: string, order: string, user: string, org: string) {
     return this._integrationRepository.getIntegrationForOrder(
       id,
@@ -1804,9 +1845,6 @@ export class IntegrationService implements OnModuleInit {
     forceRefresh = false,
     readManualOnly = false
   ): Promise<AnalyticsData[]> {
-    // Days to load, missing or invalid on some public API calls (same default
-    // as the app)
-    let days = Number(date) > 0 ? Number(date) : 7;
     const getIntegration = await this.getIntegrationById(org.id, integration);
 
     // A removed channel no longer holds working credentials, so treat it as
@@ -1822,6 +1860,8 @@ export class IntegrationService implements OnModuleInit {
     const integrationProvider = this._integrationManager.getSocialIntegration(
       getIntegration.providerIdentifier
     );
+
+    let days = this.analyticsDays(integrationProvider?.analyticsIntervals, date);
 
     // A provider that bills every read is asked only when someone presses
     // Refresh (`readManualOnly`), for its lookback window. A page view or the
@@ -1987,6 +2027,19 @@ export class IntegrationService implements OnModuleInit {
     }
 
     return [];
+  }
+
+  // The window to load: one of `windows` (a provider's analyticsIntervals,
+  // or the app's 7, 30 and 90 days), the shortest that covers the days asked
+  // for, or the longest. Each window is cached for an hour by its number of
+  // days, so a caller sending any number could otherwise make every request
+  // a live read on the platform. Missing or invalid days are 7, as in the app.
+  analyticsDays(windows: readonly number[] | undefined, date: string | number) {
+    const asked = Number(date) > 0 ? Number(date) : 7;
+    const offered = [...(windows?.length ? windows : [7, 30, 90])].sort(
+      (a, b) => a - b
+    );
+    return offered.find((window) => window >= asked) ?? offered[offered.length - 1];
   }
 
   // Each metric's value for the whole period (the sum of its points, their

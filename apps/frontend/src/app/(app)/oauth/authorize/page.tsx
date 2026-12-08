@@ -241,6 +241,29 @@ export default function OAuthAuthorizePage() {
             )}
           </div>
 
+          {/* A client that registered itself chose the name above and
+              nobody checked it; where the answer goes is the part it
+              cannot make up */}
+          {appInfo.app.dynamic && appInfo.app.redirectHost && (
+            <div className="rounded-[8px] bg-pqInner shadow-[inset_0_0_0_1px_var(--border)] px-[16px] py-[12px] flex flex-col gap-[4px]">
+              <div className="text-[13px] text-pqMuted">
+                {t(
+                  'oauth_consent_redirect_to',
+                  'After you choose, you will be sent to'
+                )}
+              </div>
+              <div className="text-[15px] font-semibold break-all">
+                <bdi>{appInfo.app.redirectHost}</bdi>
+              </div>
+              <div className="text-[13px] text-pqMuted">
+                {t(
+                  'oauth_consent_self_registered',
+                  'This app registered itself, so PostQueen has not checked its name. Continue only if you started this connection and recognize this address.'
+                )}
+              </div>
+            </div>
+          )}
+
           <div className="border-t border-newBorder pt-[16px]">
             <div className="text-[14px] text-pqMuted mb-[12px]">
               This application is requesting access to your PostQueen account. It

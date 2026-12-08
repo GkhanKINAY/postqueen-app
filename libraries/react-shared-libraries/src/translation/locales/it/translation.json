@@ -992,6 +992,8 @@
   "post_unconfirmed_check_first": "Controlla prima sulla piattaforma. Se il post non c'è, programmalo di nuovo o pubblicalo ora.",
   "oauth_consent_workspace": "L'accesso verrà concesso a questo spazio di lavoro",
   "oauth_consent_workspace_switch": "Per collegare un altro spazio di lavoro, passa a quello in PostQueen e riapri questa pagina.",
+  "oauth_consent_redirect_to": "Dopo la scelta, verrai inviato a",
+  "oauth_consent_self_registered": "Questa app si è registrata da sola, quindi PostQueen non ne ha verificato il nome. Continua solo se hai avviato tu questa connessione e riconosci questo indirizzo.",
   "user_id": "ID utente",
   "search_posts": "Cerca post",
   "search_posts_placeholder": "Cerca post per parole chiave",

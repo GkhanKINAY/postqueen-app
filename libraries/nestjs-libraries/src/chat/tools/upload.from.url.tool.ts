@@ -4,13 +4,17 @@ import { z } from 'zod';
 import { Injectable } from '@nestjs/common';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
+import { McpAllowance } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
 
 /** How long the tool waits for a .mov to become an mp4 before answering. */
 const MOV_WAIT_MS = 4 * 60 * 1000;
 
 @Injectable()
 export class UploadFromUrlTool implements AgentToolInterface {
-  constructor(private _mediaService: MediaService) {}
+  constructor(
+    private _mediaService: MediaService,
+    private _mcpAllowance: McpAllowance
+  ) {}
   name = 'uploadFromUrlTool';
 
   run() {
@@ -55,6 +59,19 @@ A video is converted for the platforms in the background: an mp4 comes back with
           const org = JSON.parse(
             (context?.requestContext as any)?.get('organization') as string
           );
+
+          // The server downloads the file, as for the public API's
+          // /upload-from-url, so it counts in that route's hourly allowance
+          // (UPLOAD_LIMIT); the app's Copilot is not MCP and is not counted
+          if ((context?.requestContext as any)?.get('ui') !== 'true') {
+            const limited = await this._mcpAllowance.take(
+              org.id,
+              'uploads'
+            );
+            if (limited) {
+              return { error: limited };
+            }
+          }
 
           // Same path as the public API's /upload-from-url: streamed to a
           // spooled file, sniffed, allow-listed and stored

@@ -465,6 +465,9 @@ export class PostsService {
     date: number,
     forceRefresh = false
   ): Promise<AnalyticsData[] | { missing: true }> {
+    // A post's statistics offer the app's 7, 30 and 90 days on every
+    // network, and are cached by that number
+    date = this._integrationService.analyticsDays(undefined, date);
     const post = await this._postRepository.getPostById(postId, orgId);
     // As in getMissingContent: nothing is read for a deleted post or a
     // removed channel.
@@ -1643,6 +1646,14 @@ export class PostsService {
     return '';
   }
 
+  // The repository saves every type but a draft or an update in QUEUE, and a
+  // publishing workflow starts for it. Such a save is going out, whatever
+  // its type is called, so it gets the checks a schedule gets: asking for
+  // `schedule` or `now` by name let a type the DTO never saw skip them.
+  private queuesPost(type: string | undefined) {
+    return type !== 'draft' && type !== 'update';
+  }
+
   // A schedule-type save targeting an already-PUBLISHED post republishes it to
   // the platform: require the explicit `republish` opt-in instead. The message
   // doubles as the confirmation dialog for API/MCP automation.
@@ -1710,7 +1721,7 @@ export class PostsService {
     // are refused, only before anything is saved.
     for (const post of body.posts) {
       if (
-        (body.type === 'schedule' || body.type === 'now') &&
+        this.queuesPost(body.type) &&
         !body.republish &&
         post.value?.[0]?.id
       ) {
@@ -2320,7 +2331,7 @@ export class PostsService {
             )
           : [];
 
-        let goesOut = type === 'schedule' || type === 'now';
+        let goesOut = this.queuesPost(type);
         if (type === 'update' && rootId) {
           const root = await this._postRepository.getPostById(rootId, orgId);
           goesOut = !!root && this.reservesPublish(root);
@@ -2697,6 +2708,19 @@ export class PostsService {
     if (getPostById.state === 'PUBLISHED' || getPostById.state === 'ERROR') {
       throw new BadRequestException(
         'Cannot change status of a published or errored post'
+      );
+    }
+
+    // Going out to a channel that cannot publish it (disabled, waiting for a
+    // reconnect, connected without its page) is refused as a new post to it
+    // is, rather than queued for the workflow to fail
+    const refusal =
+      status === 'schedule' &&
+      getPostById.integration &&
+      this._integrationService.publishRefusal(getPostById.integration);
+    if (refusal) {
+      throw new BadRequestException(
+        `${getPostById.integration!.name}: ${refusal}`
       );
     }
 

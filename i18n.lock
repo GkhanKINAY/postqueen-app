@@ -817,6 +817,8 @@ checksums:
     post_unconfirmed_check_first: be43341b84305aefaac42fcb0108dae0
     oauth_consent_workspace: f65c18daba09ce8ba8d81c47b87585d8
     oauth_consent_workspace_switch: fc5543973ffd2b297f74bcc9703c70f0
+    oauth_consent_redirect_to: b1cb4620c721c71c44a3740ad932eec8
+    oauth_consent_self_registered: d420c3855a80078108689bd555ec844e
     analytics_more_metrics: 0ed7f0dd93fc55f2e28b681b6c130cb6
     analytics_latest_value: c2b35daf3c5559ece7f31bcb53be975b
     analytics_period_total: 594a6512e615677594489243467de0cd

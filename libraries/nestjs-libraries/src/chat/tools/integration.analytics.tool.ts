@@ -44,7 +44,7 @@ If the channel is not found or has to be reconnected, the result contains output
           .max(90)
           .optional()
           .describe(
-            'How many days back to load, for example 7, 30 or 90. Defaults to 7'
+            'How many days back to load: 7, 30 or 90 (some platforms offer only 7 and 30). Another number loads the shortest of those that covers it. Defaults to 7'
           ),
       }),
       outputSchema: z.object({

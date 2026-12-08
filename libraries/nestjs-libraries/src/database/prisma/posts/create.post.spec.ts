@@ -6,20 +6,22 @@ import { afterEach, before, beforeEach, describe, it } from 'node:test';
 import { BadRequestException } from '@nestjs/common';
 import { stripHtmlValidation } from '../../../../../helpers/src/utils/strip.html.validation.ts';
 
-// tsconfig maps `file-type` to its type declarations for tsc, and tsx follows
-// that mapping at run time, so the upload code the service imports would load
-// a .d.ts. Point it at the package's own entry instead. registerHooks arrived
-// in Node 22.15; on an older 22 the spec is skipped rather than failed.
+// tsconfig maps `file-type` (and `mime`, which the providers behind the
+// channel service import) to their type declarations for tsc, and tsx follows
+// that mapping at run time, so the code the service imports would load a
+// .d.ts. Point them at the packages' own entries instead. registerHooks
+// arrived in Node 22.15; on an older 22 the spec is skipped rather than failed.
+const entries: Record<string, string> = {
+  'file-type': '../../../../../../node_modules/file-type/source/index.js',
+  mime: '../../../../../../node_modules/mime/dist/src/index.js',
+};
 const canLoadService = typeof nodeModule.registerHooks === 'function';
 if (canLoadService) {
   nodeModule.registerHooks({
     resolve: (specifier, context, next) =>
-      specifier === 'file-type'
+      entries[specifier]
         ? {
-            url: new URL(
-              '../../../../../../node_modules/file-type/source/index.js',
-              import.meta.url
-            ).href,
+            url: new URL(entries[specifier], import.meta.url).href,
             shortCircuit: true,
           }
         : next(specifier, context),
@@ -504,6 +506,138 @@ describe(
       ]);
       stripHtmlValidation('normal', post.value[0].content, true);
       assert.ok(Date.now() - started < 5_000, `took ${Date.now() - started} ms`);
+    });
+  }
+);
+
+// The repository saves any type but a draft or an update in QUEUE and a
+// workflow publishes it. A save of any other type, or of none, is held to
+// the checks a schedule is held to, not let past them.
+describe(
+  'a save without a known type',
+  {
+    skip: !canLoadService,
+  },
+  () => {
+    for (const type of [undefined, 'later']) {
+      it(`refuses to publish a published post again (type ${type})`, async () => {
+        published = ['already-out'];
+        const body = request({ type });
+        body.posts[0].value[0] = {
+          id: 'already-out',
+          content: '<p>first</p>',
+          image: [],
+        };
+
+        await assert.rejects(
+          service().createPost('org-1', body, 'API'),
+          (err: unknown) =>
+            err instanceof BadRequestException &&
+            /already published/.test(err.message)
+        );
+        await settle();
+
+        assert.deepEqual(writes, []);
+        assert.deepEqual(started, []);
+      });
+    }
+
+    it('still saves and schedules every channel of an ordinary post', async () => {
+      await service().createPost('org-1', request({ type: undefined }), 'API');
+      await settle();
+
+      assert.deepEqual(
+        writes.map((w) => w.integration),
+        ['first', 'second']
+      );
+      assert.deepEqual(
+        started.map((s) => s.workflowId),
+        ['post_first-0', 'post_second-0']
+      );
+    });
+  }
+);
+
+// Promoting a draft (PUT /posts/:id/status, also on the public API) is the
+// other way a post starts going out, and gets the same channel check
+describe(
+  'changing a post to scheduled on a channel that cannot publish',
+  {
+    skip: !canLoadService,
+  },
+  () => {
+    let IntegrationService: any;
+    before(async () => {
+      ({ IntegrationService } = await import(
+        '../integrations/integration.service.ts'
+      ));
+    });
+
+    const promote = async (channel: Record<string, unknown>) => {
+      const queued: string[] = [];
+      const svc = new PostsService(
+        {
+          getPostById: async (id: string) => ({
+            id,
+            state: 'DRAFT',
+            integration: {
+              id: 'int-1',
+              name: 'Channel',
+              providerIdentifier: 'bluesky',
+              disabled: false,
+              refreshNeeded: false,
+              inBetweenSteps: false,
+              internalId: 'login-1',
+              rootInternalId: 'login-1',
+              ...channel,
+            },
+          }),
+          changeState: async (id: string) => queued.push(id),
+        },
+        { getSocialIntegration: () => ({}) },
+        {
+          publishRefusal: IntegrationService.prototype.publishRefusal,
+          needsPageSelection: IntegrationService.prototype.needsPageSelection,
+          _integrationManager: { getSocialIntegration: () => ({}) },
+        },
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      );
+      // the draft's own checks pass, and no workflow is reachable here
+      svc.getPost = async () => ({ integration: 'int-1', posts: [], settings: {} });
+      svc.validatePosts = async () => [{ valid: true, errors: true }];
+      svc.startWorkflow = async () => undefined;
+      try {
+        return { result: await svc.changePostStatus('org-1', 'post-1', 'schedule'), queued };
+      } catch (err: any) {
+        return { error: err, queued };
+      }
+    };
+
+    it('refuses it, with the reason, and queues nothing', async () => {
+      for (const [channel, reason] of [
+        [{ disabled: true }, /^Channel: This channel is disabled\./],
+        [{ refreshNeeded: true }, /^Channel: This channel needs to be reconnected/],
+        [{ inBetweenSteps: true }, /^Channel: The connection of this channel was not finished/],
+      ] as [Record<string, unknown>, RegExp][]) {
+        const { error, queued } = await promote(channel);
+        assert.ok(error instanceof BadRequestException, JSON.stringify(channel));
+        assert.match(error.message, reason);
+        assert.deepEqual(queued, []);
+      }
+    });
+
+    it('still schedules a draft on a channel that can publish', async () => {
+      const { result, queued } = await promote({});
+      assert.deepEqual(result, { id: 'post-1', state: 'QUEUE' });
+      assert.deepEqual(queued, ['post-1']);
     });
   }
 );

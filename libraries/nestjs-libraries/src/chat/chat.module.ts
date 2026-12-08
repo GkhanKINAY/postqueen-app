@@ -3,6 +3,7 @@ import { LoadToolsService } from '@gitroom/nestjs-libraries/chat/load.tools.serv
 import { MastraService } from '@gitroom/nestjs-libraries/chat/mastra.service';
 import { CopilotCreditsService } from '@gitroom/nestjs-libraries/chat/copilot.credits.service';
 import { toolList } from '@gitroom/nestjs-libraries/chat/tools/tool.list';
+import { McpAllowance } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
 
 @Global()
 @Module({
@@ -10,6 +11,7 @@ import { toolList } from '@gitroom/nestjs-libraries/chat/tools/tool.list';
     MastraService,
     LoadToolsService,
     CopilotCreditsService,
+    McpAllowance,
     ...toolList,
   ],
   get exports() {
