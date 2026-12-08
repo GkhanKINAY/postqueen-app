@@ -3,6 +3,9 @@ services:
     image: ghcr.io/gkhankinay/postqueen-app:latest
     container_name: postqueen
     restart: always
+    # docker stop lets pm2 give each app up to 30 s to finish what it is doing
+    # (a publish, an upload); Docker's default of 10 s would cut that short.
+    stop_grace_period: 60s
     environment:
       # === Required Settings
       MAIN_URL: 'http://localhost:4007'

@@ -34,8 +34,12 @@ export class MediaActivity {
       } catch (err) {
         // A file ffmpeg cannot read, or not enough scratch space: the same
         // answer on every attempt. Everything else (storage, database) may
-        // pass on a retry.
-        if (err instanceof FfmpegError || err instanceof MediaProcessingError) {
+        // pass on a retry, and so may an encode stopped by a signal: that was
+        // the orchestrator stopping, not the file.
+        if (
+          (err instanceof FfmpegError && !err.interrupted) ||
+          err instanceof MediaProcessingError
+        ) {
           // The last lines of ffmpeg's stderr say what was wrong with the
           // file; the scratch paths in them are nobody's business.
           const tail =
