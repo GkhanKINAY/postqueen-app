@@ -191,7 +191,7 @@ describe('getting started wiring', () => {
   it('polls every 30 s rather than every 5, and reads again when opened', () => {
     assert.match(hook, /completeRef\.current \? 0 : 30000;/);
     assert.doesNotMatch(hook, /: 5000;/);
-    assert.match(widget, /useEffect\(\(\) => \{\s*if \(open\) refresh\(\);\s*\}, \[open, refresh\]\);/);
+    assert.match(widget, /setOpen\(\(was\) => \{\s*if \(!was\) gs\.refresh\(\);/);
   });
 
   it('retires Help Take a tour once the checklist is complete, not only after a publish', () => {

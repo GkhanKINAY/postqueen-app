@@ -3144,6 +3144,7 @@ const DayHourSection: FC<{ hour: number; day: dayjs.Dayjs }> = memo(
       sets,
       signature,
       loading,
+      currentHour,
     } = useCalendar();
     const modal = useModals();
     const fetch = useFetch();
@@ -3168,11 +3169,12 @@ const DayHourSection: FC<{ hour: number; day: dayjs.Dayjs }> = memo(
       );
     }, [posts, postDates, getDate]);
 
-    // One clock for both the past/future split and the now marker below.
+    // The past/future split reads the calendar's hour clock, as the week
+    // cells do; the minute tick moves the now marker below.
     const hourTick = useMinuteTick();
     const isBeforeNow = useMemo(
-      () => isPastSlot(getDate, newDayjs()),
-      [getDate, hourTick]
+      () => isPastSlot(getDate, currentHour),
+      [getDate, currentHour]
     );
 
     const isNowHour = useMemo(() => {

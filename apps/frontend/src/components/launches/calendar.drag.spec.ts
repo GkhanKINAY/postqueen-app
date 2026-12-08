@@ -172,9 +172,12 @@ describe('a slot whose hour is over takes no post', () => {
     assert.doesNotMatch(calendar, /setNum\(num \+ 1\)/);
     assert.match(context, /const currentHour = useNow\('hour'\);/);
     assert.match(context, /setTimeout\(tick, 60000 - \(Date\.now\(\) % 60000\)\)/);
-    assert.match(
-      calendar,
-      /const isBeforeNow = useMemo\(\s*\(\) => isPastSlot\(getDate, currentHour\),\s*\[getDate, currentHour\]\s*\);/
+    // Week/month cells and the day view's hours alike.
+    assert.equal(
+      calendar.match(
+        /const isBeforeNow = useMemo\(\s*\(\) => isPastSlot\(getDate, currentHour\),\s*\[getDate, currentHour\]\s*\);/g
+      )?.length,
+      2
     );
   });
 
@@ -185,10 +188,16 @@ describe('a slot whose hour is over takes no post', () => {
       ),
     ];
     assert.equal(refusals.length, 2, 'week/month cell and DayHourSection');
-    // Before the card moves or anything is sent.
+    // The touch sheet picks a minute: any minute already past is refused,
+    // before the card moves or anything is sent, and the sheet stays open.
     assert.match(
       moveSheet,
-      /if \(isPastSlot\(next, newDayjs\(\)\)\) \{\s*toaster\.show\(t\('date_passed', 'Date passed'\), 'warning'\);\s*return;\s*\}\s*changeDate\(item\.id, next\);/
+      /if \(next\.isBefore\(newDayjs\(\)\.startOf\('minute'\)\)\) \{\s*toaster\.show\(t\('date_passed', 'Date passed'\), 'warning'\);\s*return false;\s*\}\s*changeDate\(item\.id, next\);/
     );
+    assert.match(
+      moveSheet,
+      /if \(\(await onConfirm\(newDayjs\(value\)\)\) !== false\) \{\s*onClose\(\);/
+    );
+    assert.match(moveSheet, /min=\{newDayjs\(\)\.format\('YYYY-MM-DDTHH:mm'\)\}/);
   });
 });

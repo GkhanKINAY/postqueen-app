@@ -1312,10 +1312,12 @@ export class IntegrationRepository {
     });
   }
 
-  // Ordered as the app lists channels (sortIntegrationsByProviderImportance):
-  // enabled first, then by network and name, the id last so that two rows
-  // never trade places. Without an ORDER BY the rows came in whatever order
-  // PostgreSQL read them, which moves after an update.
+  // One order, so callers that do not sort (the public API, MCP) get the
+  // same list every time: enabled first, as the app lists them, then by
+  // network identifier (alphabetical; the app's own network order is
+  // applied in the browser by sortIntegrationsByProviderImportance) and
+  // name, the id last so that no two rows tie. Without an ORDER BY the rows
+  // came in whatever order PostgreSQL read them, which moves after an update.
   getIntegrationsList(org: string) {
     return this._integration.model.integration.findMany({
       where: {

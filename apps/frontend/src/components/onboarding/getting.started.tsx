@@ -173,13 +173,6 @@ export const GettingStarted: FC<{ collapsed: boolean }> = ({ collapsed }) => {
     setMounted(true);
   }, []);
 
-  // The checklist polls slowly (use.getting.started.ts); opening it reads
-  // the steps again, so what it says is current.
-  const { refresh } = gs;
-  useEffect(() => {
-    if (open) refresh();
-  }, [open, refresh]);
-
   useEffect(() => {
     if (!open || touch) return;
     const onDown = (e: MouseEvent) => {

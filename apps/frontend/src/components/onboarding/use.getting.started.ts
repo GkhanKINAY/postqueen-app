@@ -73,7 +73,8 @@ export const useGettingStarted = (
 
   // The checklist sits in the rail on every route until it is complete, so
   // this runs in every open tab: three requests every 5 s was most of what an
-  // idle tab sent. Focus revalidates, and the card refreshes when opened.
+  // idle tab sent. Focus revalidates, and opening the card reads the steps
+  // again (getting.started.tsx).
   const pollMs = () =>
     options?.poll === false || completeRef.current ? 0 : 30000;
 

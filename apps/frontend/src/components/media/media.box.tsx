@@ -284,6 +284,7 @@ export const MediaBox: FC<{
   // over from its first page.
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const applySearch = useDebouncedCallback((value: string) => {
     const next = value.trim();
     if (next === query) return;
@@ -362,6 +363,9 @@ export const MediaBox: FC<{
         ? 'video/mp4'
         : 'image/*,video/mp4',
     onUploadSuccess: async (arr) => {
+      // A new file the search would hide is still one to see (and, in the
+      // picker, the one just picked), so an upload ends the search.
+      clearSearch();
       await mutate();
       setUploads([]);
       const uploaded = Array.isArray(arr) ? arr.length : 0;
@@ -937,8 +941,8 @@ export const MediaBox: FC<{
       setLightbox(row);
       return;
     }
-    // Under Images or Video a page can hold none of that kind, so keep going;
-    // with nothing further, go back to the page the open file is on.
+    // A page with nothing to step to (an empty answer), keep going; with
+    // nothing further, go back to the page the open file is on.
     const next = page + lightboxTurn.dir;
     if (error || next < 0 || next > lastPage) {
       setLightboxTurn(null);
@@ -996,60 +1000,88 @@ export const MediaBox: FC<{
     </div>
   );
 
-  // Design pagesVals isMedia / libraryOpen: "Search by file name", the
-  // settings search's field (glyph inside, inset border, brand on focus).
-  const searchField = (
+  // "Search by file name". /media (design pagesVals isMedia): the settings
+  // search's field, the glyph inside, 210px in the toolbar. The picker
+  // (design libraryOpen): a full-width 44px field on `--bg` at the head of
+  // the sheet, beside Upload, without the glyph.
+  const searchField = (size: 'page' | 'picker') => (
     <label
       className={clsx(
-        'relative block shrink-0',
-        mobile ? 'w-full' : 'w-[210px]'
+        'relative block',
+        size === 'picker'
+          ? 'min-w-[180px] flex-1'
+          : mobile
+          ? 'w-full shrink-0'
+          : 'w-[210px] shrink-0'
       )}
     >
       <span className="sr-only">
         {t('search_media_by_name', 'Search by file name')}
       </span>
-      <svg
-        viewBox="0 0 24 24"
-        width="15"
-        height="15"
-        fill="none"
-        aria-hidden="true"
-        className="pointer-events-none absolute start-[10px] top-1/2 -translate-y-1/2 text-pqSoft"
-      >
-        <path
-          d="M17 17l4 4M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-        />
-      </svg>
+      {size === 'page' && (
+        <svg
+          viewBox="0 0 24 24"
+          width="15"
+          height="15"
+          fill="none"
+          aria-hidden="true"
+          className="pointer-events-none absolute start-[10px] top-1/2 -translate-y-1/2 text-pqSoft"
+        >
+          <path
+            d="M17 17l4 4M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        </svg>
+      )}
       <input
+        ref={searchInputRef}
         type="text"
         data-pq="media-search"
         value={search}
         maxLength={200}
+        // Searching moves the page and the selection a bulk delete is
+        // working through, so it waits, like the tabs.
+        disabled={bulkDeleting}
         onChange={(e) => changeSearch(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') applySearch.flush();
         }}
         placeholder={t('search_media_by_name', 'Search by file name')}
         className={clsx(
-          'w-full rounded-pqSm bg-pqInner ps-[31px] text-pqText shadow-[inset_0_0_0_1px_var(--border)] outline-none transition-shadow placeholder:text-pqSoft focus:shadow-[inset_0_0_0_1px_var(--brand)] focus-visible:!outline-none',
-          search ? (touch ? 'pe-[44px]' : 'pe-[34px]') : 'pe-[12px]',
-          touch ? 'h-[44px] text-[16px]' : 'h-[36px] text-[13px]'
+          'w-full text-pqText shadow-[inset_0_0_0_1px_var(--border)] outline-none transition-shadow placeholder:text-pqSoft focus:shadow-[inset_0_0_0_1px_var(--brand)] focus-visible:!outline-none disabled:opacity-50',
+          size === 'picker'
+            ? 'h-[44px] rounded-[10px] bg-pqBg ps-[14px]'
+            : 'rounded-pqSm bg-pqInner ps-[31px]',
+          search ? 'pe-[44px]' : size === 'picker' ? 'pe-[14px]' : 'pe-[12px]',
+          size === 'page' && (touch ? 'h-[44px]' : 'h-[36px]'),
+          touch ? 'text-[16px]' : size === 'picker' ? 'text-[14px]' : 'text-[13px]'
         )}
       />
       {!!search && (
         <button
           type="button"
-          onClick={clearSearch}
+          onClick={() => {
+            clearSearch();
+            searchInputRef.current?.focus();
+          }}
+          disabled={bulkDeleting}
           aria-label={t('clear_search', 'Clear search')}
           className={clsx(
-            'absolute end-[2px] top-1/2 grid -translate-y-1/2 place-items-center rounded-[6px] text-pqSoft transition-colors hover:bg-pqHover hover:text-pqText',
-            touch ? 'size-[40px]' : 'size-[32px]'
+            'absolute top-1/2 grid -translate-y-1/2 place-items-center rounded-[8px] text-pqSoft transition-colors hover:bg-pqHover hover:text-pqText',
+            touch || size === 'picker'
+              ? 'end-0 size-[44px]'
+              : 'end-[2px] size-[32px]'
           )}
         >
-          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" aria-hidden="true">
+          <svg
+            viewBox="0 0 24 24"
+            width="13"
+            height="13"
+            fill="none"
+            aria-hidden="true"
+          >
             <path
               d="M6 6l12 12M18 6 6 18"
               stroke="currentColor"
@@ -1182,9 +1214,9 @@ export const MediaBox: FC<{
             <div className="flex flex-wrap items-center gap-[10px]">
               {standaloneFilterTabs}
               {/* Phones: the search takes a row of its own under the tabs. */}
-              {mobile && searchField}
+              {mobile && searchField('page')}
               <div className="ms-auto flex flex-wrap items-center justify-end gap-[10px]">
-              {!mobile && searchField}
+              {!mobile && searchField('page')}
               <span
                 data-pq="media-selected-count"
                 aria-live="polite"
@@ -1635,9 +1667,7 @@ export const MediaBox: FC<{
         className="flex shrink-0 flex-wrap items-center gap-[10px]"
         onDrop={dragAndDrop}
       >
-        <div className="min-w-0 flex-1 text-[12.5px] leading-[1.4] text-pqText">
-          {t('select_or_upload_media', 'Select or upload media.')}
-        </div>
+        {searchField('picker')}
         {/* Same order as /media, so the pair does not trade places between
             the page and this sheet. */}
         <ThirdPartyMediaLibrary size="picker" onImported={() => mutate()} />
@@ -1651,9 +1681,6 @@ export const MediaBox: FC<{
       <div className="flex min-h-0 flex-1 flex-col gap-[8px]">
         <div className="flex shrink-0 flex-wrap items-center gap-[10px]">
           {filterTabs}
-          <div className={clsx(!mobile && 'ms-auto', mobile && 'w-full')}>
-            {searchField}
-          </div>
         </div>
 
         <div

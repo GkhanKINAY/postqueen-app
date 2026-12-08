@@ -154,6 +154,10 @@ describe('Media library search and kind', () => {
     assert.match(source, /\{isLoading && !data && \(/);
   });
 
+  it('ends the search when a file is uploaded, so the new file shows', () => {
+    assert.match(source, /onUploadSuccess: async \(arr\) => \{[\s\S]{0,200}clearSearch\(\);\n\s+await mutate\(\);/);
+  });
+
   it('starts over from the first page when the kind or the search changes', () => {
     assert.equal(source.match(/setTab\(value\);\n\s+setPage\(0\);/g)?.length, 2);
     assert.match(source, /useDebouncedCallback\(\(value: string\) => \{\n\s+const next = value\.trim\(\);\n\s+if \(next === query\) return;\n\s+setQuery\(next\);\n\s+setPage\(0\);/);
@@ -161,9 +165,13 @@ describe('Media library search and kind', () => {
 
   it('has a search field in both grids and says when nothing matches', () => {
     assert.match(source, /placeholder=\{t\('search_media_by_name', 'Search by file name'\)\}/);
-    assert.match(source, /\{mobile && searchField\}/);
-    assert.match(source, /\{!mobile && searchField\}/);
-    assert.match(source, /\{filterTabs\}\n\s+<div className=\{clsx\(!mobile && 'ms-auto', mobile && 'w-full'\)\}>\n\s+\{searchField\}/);
+    // /media: in the toolbar (its own row on phones). Picker: at the head of
+    // the sheet beside Upload, where the design's library sheet has it.
+    assert.match(source, /\{mobile && searchField\('page'\)\}/);
+    assert.match(source, /\{!mobile && searchField\('page'\)\}/);
+    assert.match(source, /onDrop=\{dragAndDrop\}\n\s+>\n\s+\{searchField\('picker'\)\}/);
+    // It waits for a bulk delete, like the tabs.
+    assert.match(source, /disabled=\{bulkDeleting\}\n\s+onChange=\{\(e\) => changeSearch\(e\.target\.value\)\}/);
     assert.match(source, /t\('no_media_match_search', 'No media matches your search'\)/);
     // An empty search answer is no "Nothing here yet", and waits for the
     // answer like the empty library does.

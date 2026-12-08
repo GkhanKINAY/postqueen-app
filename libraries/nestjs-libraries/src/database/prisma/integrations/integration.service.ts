@@ -1928,9 +1928,10 @@ export class IntegrationService implements OnModuleInit {
         );
 
         // A provider answers [] for a rate limit or an outage too (see the
-        // manual branch above), so an empty answer is not kept for the hour:
-        // the next view asks again instead of showing nothing until then.
-        if (loadAnalytics?.length) {
+        // manual branch above), so an answer without a single point is not
+        // kept for the hour (the same "nothing" as the comparison above): the
+        // next view asks again instead of showing nothing until then.
+        if (loadAnalytics?.some((metric) => metric?.data?.length)) {
           await ioRedis.set(
             `integration:${org.id}:${integration}:${days}`,
             JSON.stringify(analytics),
