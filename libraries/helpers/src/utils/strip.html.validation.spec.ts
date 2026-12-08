@@ -4,9 +4,17 @@ import { join, relative } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseFragment } from 'parse5';
-import { hasHtmlTag, stripHtmlValidation } from './strip.html.validation.ts';
+import { escape } from 'lodash';
+import {
+  hasHtmlTag,
+  previewText,
+  stripHtmlValidation,
+} from './strip.html.validation.ts';
 import { countLength } from './count.length.ts';
-import { sanitizePostContent } from './sanitize.post.content.ts';
+import {
+  sanitizePostContent,
+  sanitizePreviewHtml,
+} from './sanitize.post.content.ts';
 
 // Every element of a fragment with its attribute names, as a browser would
 // read the HTML a channel publishes.
@@ -516,6 +524,129 @@ describe("stripHtmlValidation 'none' preview text", () => {
   });
 });
 
+// parse5 writes `<` and `>` inside attribute values as they are, and the
+// patterns over the markup used to read them as tags.
+describe('stripHtmlValidation attribute values', () => {
+  it('keeps attribute text out of the text, and the text after it in', () => {
+    const titled =
+      '<p>a <a href="https://x.test" title="<li>SECRET</li>">l</a> b</p>';
+    assert.equal(stripHtmlValidation('markdown', titled), 'a [l](https://x.test) b\n');
+    assert.equal(stripHtmlValidation('normal', titled, true), 'a https://x.test b');
+    assert.equal(
+      stripHtmlValidation('markdown', '<h1 class="<x>">T</h1><p>b</p>'),
+      '# T\nb\n'
+    );
+    const pictured =
+      '<p>Look <img src="https://cdn.test/a.png" alt="secret <a x"> and <a href="https://example.com">link</a></p>';
+    assert.equal(stripHtmlValidation('normal', pictured, true), 'Look  and https://example.com');
+    assert.equal(
+      stripHtmlValidation('markdown', pictured),
+      'Look  and [link](https://example.com)\n'
+    );
+    assert.equal(
+      stripHtmlValidation(
+        'normal',
+        '<p>Hi <span class="mention" data-mention-id="1" data-mention-label="<li>x">@Ana</span> there</p><ul><li><p>one</p></li></ul>',
+        true
+      ),
+      'Hi @Ana there\n- one\n'
+    );
+  });
+
+  it('writes them encoded for an html channel, and its pictures keep their alt', () => {
+    assert.equal(
+      stripHtmlValidation('html', '<p>a <a href="https://x.test" title="<b>t</b>">l</a></p>'),
+      '<p>a <a href="https://x.test" title="&lt;b&gt;t&lt;/b&gt;">l</a></p>'
+    );
+    assert.match(
+      inlineHtml('<p>x</p><img src="https://cdn.example.com/a.png" alt="The <Button> component">'),
+      /<img src="https:\/\/cdn\.example\.com\/a\.png" alt="The &lt;Button&gt; component">/
+    );
+  });
+
+  it('reads past a comment with a quote in it', () => {
+    const html = '<p>a</p><!-- it"s --><p>b <strong>c</strong> &lt;3</p>';
+    assert.equal(stripHtmlValidation('normal', html, true), 'a\nb 𝗰 <3');
+    assert.equal(stripHtmlValidation('markdown', html), 'a\nb **c** <3\n');
+  });
+
+  it('reads a comment with markup in it as one with only words, as before', () => {
+    const comments = [
+      '<!-- <b>x</b> <strong>y</strong> <u>z</u> -->',
+      '<!--[if mso]><p>x</p><![endif]-->',
+      '<!-- <img src="https://cdn.test/a.png" alt="b"> -->',
+      '<!-- <a href="https://x.test">x</a> <li>q</li> <h1>u</h1> -->',
+      '<!-- <span data-mention-id="2" data-mention-label="y">@y</span> -->',
+      '<!-- 1 > 0 && 0 < 1 -->',
+      '<!---->',
+    ];
+    const html = (comment: string) =>
+      `<h1>t</h1>${comment}<p>a <strong>b</strong> <a href="https://y.test">y</a></p>` +
+      `<ul><li>r</li></ul><p><span data-mention-id="1" data-mention-label="x">@x</span></p>`;
+    for (const comment of comments) {
+      for (const [type, bold, none] of [
+        ['normal', true, false],
+        ['normal', false, false],
+        ['markdown', false, false],
+        ['html', false, false],
+        ['none', false, false],
+        ['none', false, true],
+      ] as const) {
+        assert.equal(
+          stripHtmlValidation(type, html(comment), bold, none, false, undefined, true),
+          stripHtmlValidation(type, html('<!-- note -->'), bold, none, false, undefined, true),
+          `${type} ${comment}`
+        );
+      }
+    }
+    // Text with no paragraph is returned as it is, comment and all, and
+    // the comment's < and > come back encoded like the text around it.
+    assert.equal(
+      stripHtmlValidation('normal', 'a <!-- note --> b &lt;3', true),
+      'a <!-- note --> b &lt;3'
+    );
+    assert.equal(
+      stripHtmlValidation('normal', 'a <!-- <b>x</b> --> b', true),
+      'a <!-- &lt;b&gt;x&lt;/b&gt; --> b'
+    );
+  });
+
+  it('stays fast on many tag openers inside a comment with a quote in it', () => {
+    const html = '<p>a</p><!--' + '"<a '.repeat(50_000);
+    for (const [type, text] of [
+      ['normal', 'a'],
+      ['markdown', 'a\n'],
+      ['html', '<p>a</p>'],
+      ['none', 'a'],
+    ] as const) {
+      const started = Date.now();
+      assert.equal(stripHtmlValidation(type, html, true), text);
+      assert.ok(
+        Date.now() - started < 1_000,
+        `${type} took ${Date.now() - started} ms`
+      );
+    }
+  });
+
+  it('stays fast on many tag openers inside one attribute value', () => {
+    for (const html of [
+      `<p>x <img src="https://cdn.test/a.png" alt="${'<a '.repeat(50_000)}"> y</p>`,
+      `<p>x <img src="https://cdn.test/a.png" alt="${'<li '.repeat(50_000)}"> y</p>`,
+      `<p>x <span class="${'<a href '.repeat(30_000)}">y</span></p>`,
+      `<p>x <img src="https://cdn.test/a.png" alt="${'<h1>'.repeat(50_000)}"> y</p>`,
+    ]) {
+      for (const type of ['normal', 'markdown', 'html', 'none'] as const) {
+        const started = Date.now();
+        assert.match(stripHtmlValidation(type, html, true), /x/);
+        assert.ok(
+          Date.now() - started < 1_000,
+          `${type} took ${Date.now() - started} ms`
+        );
+      }
+    }
+  });
+});
+
 describe('hasHtmlTag', () => {
   // The pattern it replaces, kept to compare against.
   const before = (text: string) => /<\/?[a-z][\s\S]*>/i.test(text);
@@ -553,5 +684,85 @@ describe('hasHtmlTag', () => {
     assert.equal(hasHtmlTag('<a'.repeat(500_000)), false);
     assert.equal(hasHtmlTag('</a'.repeat(300_000) + '>'), true);
     assert.ok(Date.now() - started < 1_000, `took ${Date.now() - started} ms`);
+  });
+});
+
+// What the composer previews render: the text decoded, escaped, and then
+// their own markup around a mention, as facebook.preview.tsx and the others
+// build it.
+const preview = (content: string) => {
+  const text = previewText(
+    content.replace(
+      /<span.*?data-mention-id="([.\s\S]*?)"[.\s\S]*?>([.\s\S]*?)<\/span>/gi,
+      (match, id, label) => `[[[${label}]]]`
+    )
+  );
+  const html = sanitizePreviewHtml(
+    escape(text).replace(
+      /\[\[\[([.\s\S]*?)]]]/,
+      (match, label) => `<span class="mention">${label}</span>`
+    )
+  );
+  const shown = (nodes: any[]): string =>
+    nodes
+      .map((node) =>
+        node.nodeName === '#text' ? node.value : shown(node.childNodes || [])
+      )
+      .join('');
+  return {
+    text: shown((parseFragment(html) as any).childNodes),
+    tags: elements(html).map((element) => element.tag),
+  };
+};
+
+describe('previewText', () => {
+  it('reads editor content the way stripHtmlValidation does', () => {
+    for (const html of [
+      '<p dir="auto">Hello <strong>you</strong></p><p dir="auto">a &amp; b</p>',
+      '<p>one<br>two</p>',
+      'a<br>b',
+      '<ul><li><p>x</p></li></ul>',
+    ]) {
+      assert.equal(previewText(html), stripHtmlValidation('normal', html, true));
+    }
+  });
+
+  it('decodes plain text sent through the API, which has no paragraph', () => {
+    const typed = 'Tom & Jerry <3 "quoted" it\'s\nsecond line';
+    const stored = sanitizePostContent(typed);
+    assert.notEqual(stored, typed);
+    assert.equal(previewText(stored), typed);
+    assert.deepEqual(preview(stored), { text: typed, tags: [] });
+  });
+
+  it('shows no tags of plain text with markup but no paragraph', () => {
+    const { text, tags } = preview('<strong>Big</strong> news &amp; more');
+    assert.deepEqual(tags, []);
+    assert.equal(text, '𝗕𝗶𝗴 news & more');
+  });
+
+  it('shows markup typed as text as text, never as elements', () => {
+    const typed =
+      '<style>body{display:none}</style><form action="https://example.com/x"><input name="p"></form><img src="https://example.com/a.png">';
+    const { text, tags } = preview(
+      `<p dir="auto">${escape(typed)}</p><p dir="auto">${escape(typed)}</p>`
+    );
+    assert.deepEqual(tags, []);
+    assert.equal(text, `${typed}\n${typed}`);
+  });
+
+  it('keeps the mention markup, and only that', () => {
+    assert.deepEqual(
+      preview(
+        '<p dir="auto">hi <span class="mention" data-mention-id="1" data-mention-label="Ana">@Ana</span></p>'
+      ),
+      { text: 'hi @Ana', tags: ['span'] }
+    );
+    assert.deepEqual(
+      preview(
+        '<p dir="auto">hi <span class="mention" data-mention-id="1" data-mention-label="x">&lt;img src="https://example.com/a.png"&gt;</span></p>'
+      ),
+      { text: 'hi <img src="https://example.com/a.png">', tags: ['span'] }
+    );
   });
 });

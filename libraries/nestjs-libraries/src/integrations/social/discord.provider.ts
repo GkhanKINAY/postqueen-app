@@ -5,7 +5,10 @@ import {
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
-import { SocialAbstract } from '@gitroom/nestjs-libraries/integrations/social.abstract';
+import {
+  BadBody,
+  SocialAbstract,
+} from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import { DiscordDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/discord.dto';
 import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
@@ -218,6 +221,21 @@ export class DiscordProvider extends SocialAbstract implements SocialProvider {
     }, this.identifier);
   }
 
+  // Every server shares one bot token, so the channel in the post's settings
+  // must be one of the channels of the server this channel is connected to
+  // (`id`). It is also put into the request path, so nothing else may pass.
+  private async assertChannelInGuild(guildId: string, channel: string) {
+    const allowed = await this.channels('', {}, guildId);
+    if (!allowed.some((p: { id: string }) => p.id === String(channel))) {
+      throw new BadBody(
+        this.identifier,
+        JSON.stringify({ channel }),
+        '{}',
+        'The selected channel is not a text or announcement channel of the connected Discord server. Pick a channel in the post settings, then try again.'
+      );
+    }
+  }
+
   async post(
     id: string,
     accessToken: string,
@@ -225,6 +243,7 @@ export class DiscordProvider extends SocialAbstract implements SocialProvider {
   ): Promise<PostResponse[]> {
     const [firstPost] = postDetails;
     const channel = firstPost.settings.channel;
+    await this.assertChannelInGuild(id, channel);
 
     const data = await this.sendMessageWithMedia(
       channel,
@@ -252,6 +271,7 @@ export class DiscordProvider extends SocialAbstract implements SocialProvider {
   ): Promise<PostResponse[]> {
     const [commentPost] = postDetails;
     const channel = commentPost.settings.channel;
+    await this.assertChannelInGuild(id, channel);
 
     // For Discord, we create a thread from the original message for comments
     // If we don't have a thread yet, create one. A thread started from a
@@ -339,7 +359,9 @@ export class DiscordProvider extends SocialAbstract implements SocialProvider {
 
     const list = await (
       await this.fetch(
-        `https://discord.com/api/guilds/${id}/members/search?query=${data.query}`,
+        `https://discord.com/api/guilds/${id}/members/search?query=${encodeURIComponent(
+          data.query
+        )}`,
         {
           headers: {
             Authorization: `Bot ${process.env.DISCORD_BOT_TOKEN_ID}`,
