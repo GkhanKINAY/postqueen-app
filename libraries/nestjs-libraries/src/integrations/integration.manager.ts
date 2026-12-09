@@ -42,6 +42,7 @@ import { SkoolProvider } from '@gitroom/nestjs-libraries/integrations/social/sko
 import { WhopProvider } from '@gitroom/nestjs-libraries/integrations/social/whop.provider';
 import { MeweProvider } from '@gitroom/nestjs-libraries/integrations/social/mewe.provider';
 import { TumblrProvider } from '@gitroom/nestjs-libraries/integrations/social/tumblr.provider';
+import { getDashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashboard.function.decorator';
 
 export const socialIntegrationList: Array<SocialAbstract & SocialProvider> = [
   new XProvider(),
@@ -205,6 +206,29 @@ export class IntegrationManager {
           [],
       }),
       {}
+    );
+  }
+
+  // POST /integrations/function runs a provider method by name with the
+  // channel's token as its first argument, so only the provider's @Tool
+  // methods (the public API and the agent run those too) and the ones marked
+  // @DashboardFunction may be run that way, as upstream's 9383f5be4 does.
+  isDashboardCallable(providerIdentifier: string, methodName: string) {
+    const provider = this.getSocialIntegration(providerIdentifier);
+    if (
+      !provider ||
+      typeof (provider as unknown as Record<string, unknown>)[methodName] !==
+        'function'
+    ) {
+      return false;
+    }
+
+    const tools: { methodName: string }[] =
+      Reflect.getMetadata('custom:tool', provider.constructor.prototype) || [];
+
+    return (
+      tools.some((tool) => tool.methodName === methodName) ||
+      !!getDashboardFunction(provider, methodName)
     );
   }
 

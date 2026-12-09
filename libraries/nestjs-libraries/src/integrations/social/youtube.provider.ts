@@ -42,6 +42,7 @@ import {
   upgradeProfileImageUrl,
   youtubeChannelPictureUrl,
 } from '@gitroom/nestjs-libraries/integrations/upgrade.profile.image.url';
+import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashboard.function.decorator';
 
 const clientAndYoutube = () => {
   const client = new google.auth.OAuth2({
@@ -459,6 +460,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
     }
   }
 
+  @DashboardFunction()
   async pages(accessToken: string) {
     const { client, youtube } = clientAndYoutube();
     client.setCredentials({ access_token: accessToken });

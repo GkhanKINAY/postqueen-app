@@ -78,6 +78,33 @@ export const pickUserWithPassword = <
   rows.find((row) => hasPasswordHash(row.password)) ||
   null;
 
+/**
+ * The ways into an account that proving its address does not vouch for:
+ * its password, and the sign-ins linked to it but the provider it was made
+ * with (a LOCAL row also keeps a linked Google or Apple id on itself). On an
+ * account nobody had proven the inbox of, any of them may have been set up
+ * by someone other than the inbox's owner (UsersService.proveEmail).
+ */
+export const signInsBesidesInbox = <
+  T extends { provider: string }
+>(
+  user: {
+    providerName: string;
+    password?: string | null;
+    providerId?: string | null;
+    appleProviderId?: string | null;
+  },
+  identities: T[]
+) => {
+  const password = hasPasswordHash(user.password);
+  const linked = identities.filter((row) => row.provider !== user.providerName);
+  const linkedIds =
+    (user.providerName === 'LOCAL' && !!user.providerId) ||
+    (user.providerName !== 'APPLE' && !!user.appleProviderId);
+  const others = linked.length > 0 || linkedIds;
+  return { password, identities: linked, others, any: password || others };
+};
+
 export const sessionsNotBeforeFrom = (nowMs = Date.now()) =>
   new Date(Math.floor(nowMs / 1000) * 1000);
 

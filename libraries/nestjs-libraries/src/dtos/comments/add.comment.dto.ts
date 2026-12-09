@@ -45,8 +45,10 @@ export class CreatePublicCommentDto extends AddCommentDto {
   @MaxLength(80)
   displayName?: string;
 
+  // A Turnstile token is at most 2048 characters (otp.request.dto.ts).
   @IsOptional()
   @IsString()
+  @MaxLength(2048)
   captchaToken?: string;
 }
 

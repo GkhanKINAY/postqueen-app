@@ -18,6 +18,7 @@ import FormDataUpload from 'form-data';
 import { lookup } from 'mime-types';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 import dayjs from 'dayjs';
+import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashboard.function.decorator';
 
 const TUMBLR_API_URL = 'https://api.tumblr.com/v2';
 const TUMBLR_USER_AGENT = 'PostQueen/1.0 (+https://github.com/GkhanKINAY/postqueen-app)';
@@ -318,6 +319,7 @@ export class TumblrProvider extends SocialAbstract implements SocialProvider {
     };
   }
 
+  @DashboardFunction()
   async pages(accessToken: string) {
     const userInfo = await this.getUserInfo(accessToken);
     const blogs = userInfo.response?.user?.blogs || [];

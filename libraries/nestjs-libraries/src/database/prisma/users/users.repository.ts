@@ -49,6 +49,7 @@ export class UsersRepository {
 
     const currentCredentials = {
       email: current.email,
+      emailVerifiedAt: current.emailVerifiedAt,
       password: current.password,
       providerName: current.providerName,
       providerId: current.providerId,
@@ -59,6 +60,7 @@ export class UsersRepository {
     };
     const targetCredentials = {
       email: target.email,
+      emailVerifiedAt: target.emailVerifiedAt,
       password: target.password,
       providerName: target.providerName,
       providerId: target.providerId,
@@ -251,6 +253,63 @@ export class UsersRepository {
     });
   }
 
+  /**
+   * The first time someone showed they read this account's inbox, which
+   * also opens an account that was waiting on its activation link. Nothing
+   * on an account proven before.
+   */
+  markEmailVerified(id: string) {
+    return this._user.model.user.updateMany({
+      where: { id, emailVerifiedAt: null, deletedAt: null },
+      data: { emailVerifiedAt: new Date(), activated: true },
+    });
+  }
+
+  /**
+   * An account nobody had proven the inbox of, proven now by a sign-in. In
+   * the same step that marks it proven, its password, the sign-ins linked
+   * to it (`identities`, and the Google and Apple ids a LOCAL row keeps on
+   * itself) and every session signed so far stop working. Only while it is
+   * still unproven, so of two sign-ins at the same moment one does this,
+   * and only the identities that were read, never one attached since. A
+   * reset link keeps the password it just set (`keepPassword`). True when
+   * it did.
+   */
+  claimUnprovenEmail(
+    id: string,
+    providerName: Provider,
+    identities: { provider: Provider; providerAccountId: string }[],
+    keepPassword = false
+  ) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const { count } = await tx.user.updateMany({
+        where: { id, emailVerifiedAt: null, deletedAt: null },
+        data: {
+          ...(keepPassword ? {} : { password: null }),
+          // As a password change does (updatePassword): every session
+          // signed before this second is refused from now on.
+          sessionsNotBefore: sessionsNotBeforeFrom(),
+          emailVerifiedAt: new Date(),
+          activated: true,
+          ...(providerName === Provider.LOCAL ? { providerId: null } : {}),
+          ...(providerName !== Provider.APPLE ? { appleProviderId: null } : {}),
+        },
+      });
+      if (count && identities.length) {
+        await tx.userIdentity.deleteMany({
+          where: {
+            userId: id,
+            OR: identities.map(({ provider, providerAccountId }) => ({
+              provider,
+              providerAccountId,
+            })),
+          },
+        });
+      }
+      return count > 0;
+    });
+  }
+
   markOnline(id: string, staleBefore: Date) {
     return this._user.model.user.updateMany({
       where: {
@@ -340,10 +399,12 @@ export class UsersRepository {
     });
   }
 
+  // Only ever the address a confirmation link was opened from, so the new
+  // address is proven as it is set.
   updateEmail(id: string, email: string) {
     return this._user.model.user.update({
       where: { id },
-      data: { email },
+      data: { email, emailVerifiedAt: new Date() },
     });
   }
 

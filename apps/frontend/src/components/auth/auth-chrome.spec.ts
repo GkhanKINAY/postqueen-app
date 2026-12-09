@@ -117,3 +117,33 @@ describe('terms agreement line', () => {
     assert.match(oidc, /<OauthProvider \/>[\s\S]*<AuthTermsNotice \/>/);
   });
 });
+
+describe('an email sign-up waiting on its activation link', () => {
+  const activate = readFileSync(
+    fileURLToPath(new URL('./activate.tsx', import.meta.url)),
+    'utf8'
+  );
+
+  it('sends the visit it came from, which the checkout may not find', () => {
+    // The checkout's own fields (first.billing.component.tsx), so the server
+    // can fill them in when the link is opened in another browser.
+    assert.match(register, /attribution: \{\s*\.\.\.readAttribution\(\),/);
+    assert.match(register, /\.\.\.\(dub \? \{ dub \} : \{\}\)/);
+    // The DataFast ids as a pair or not at all, as the checkout sends them.
+    assert.match(
+      register,
+      /getCookie\('datafast_visitor_id'\) &&\s*getCookie\('datafast_session_id'\)/
+    );
+  });
+
+  it('can send the email again, or go back for a mistyped address', () => {
+    assert.match(activate, /fetch\('\/auth\/resend-activation'/);
+    // Back to the sign-up form, as the auth footer links it, and only where
+    // it takes sign-ups.
+    assert.match(
+      activate,
+      /\{!disableRegistration && \([\s\S]*?t\('wrong_email_address', 'Used the wrong address\?'\)[\s\S]*?href="\/auth"[\s\S]*?t\('create_one', 'Create one'\)/
+    );
+    assert.doesNotMatch(activate, /'create_account'/);
+  });
+});

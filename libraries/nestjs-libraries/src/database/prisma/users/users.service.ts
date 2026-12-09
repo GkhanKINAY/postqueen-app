@@ -25,6 +25,11 @@ import { isWalletLoginEnabled } from '@gitroom/helpers/utils/wallet.login';
 import { NewsletterService } from '@gitroom/nestjs-libraries/newsletter/newsletter.service';
 import { STRIPE_PROVIDER } from '@gitroom/nestjs-libraries/services/payment/payment.providers';
 import { reviewAskUrl } from '@gitroom/helpers/utils/review.ask.enabled';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
+import {
+  SIGNUP_ATTRIBUTION_KEYS,
+  SignupAttributionDto,
+} from '@gitroom/nestjs-libraries/dtos/auth/create.org.user.dto';
 import dayjs from 'dayjs';
 import {
   canCompleteSetPasswordWithToken,
@@ -35,6 +40,7 @@ import {
   isLinkableProvider,
   nextProviderNameAfterUnlink,
   normalizeEmail,
+  signInsBesidesInbox,
 } from '@gitroom/helpers/auth/account-security';
 
 /**
@@ -66,6 +72,36 @@ const REVIEW_SITES: Record<string, string> = {
   producthunt: 'Product Hunt',
   saashub: 'SaaSHub',
   alternativeto: 'AlternativeTo',
+};
+
+/**
+ * What proved the inbox of an account found by its address: a sign-in, or
+ * a reset link, which reaches the account by address too.
+ */
+export type InboxProof = 'code' | 'GOOGLE' | 'APPLE' | 'reset';
+
+type ProvableUser = {
+  id: string;
+  email: string;
+  providerName: Provider;
+  password?: string | null;
+  providerId?: string | null;
+  appleProviderId?: string | null;
+  activated: boolean;
+  emailVerifiedAt?: Date | null;
+};
+
+// How long the visit an email sign-up came from waits for its checkout:
+// longer than the activation link lives (7 days), and its resends.
+const SIGNUP_ATTRIBUTION_SECONDS = 30 * 24 * 60 * 60;
+const signupAttributionKey = (userId: string) => `signupAttribution:${userId}`;
+
+const INBOX_PROOF_LEAD: Record<InboxProof, (email: string) => string> = {
+  code: (email) => `You just signed in as **${email}** with a code we emailed you.`,
+  GOOGLE: (email) => `You just signed in as **${email}** with Google.`,
+  APPLE: (email) => `You just signed in as **${email}** with Apple.`,
+  reset: (email) =>
+    `You just chose a new password for **${email}** from a reset link.`,
 };
 
 const reviewSite = (url: string) => {
@@ -333,6 +369,178 @@ export class UsersService {
 
   activateUser(id: string) {
     return this._usersRepository.activateUser(id);
+  }
+
+  /**
+   * Someone showed they read this account's inbox through a link or a
+   * provider: the activation link, a set-password link, or a sign-in that
+   * names the account's own address as verified.
+   */
+  markEmailVerified(id: string) {
+    return this._usersRepository.markEmailVerified(id);
+  }
+
+  /**
+   * Something that found this account by its address proved its inbox: an
+   * emailed code, Google or Apple naming the address as verified, or a reset
+   * link. An account nobody had proven before may hold a password or a
+   * linked sign-in that somebody else set up under that address, before
+   * sign-ups waited on their activation link or while one still waits.
+   * Those go, with every session signed so far, before this sign-in opens
+   * it, and the inbox is told why. A reset keeps the password it just set,
+   * which is the inbox owner's own. An account with nothing else to sign in
+   * with is only marked, and one proven before is left as it is. The account
+   * is activated either way, as proving the inbox always did.
+   */
+  async proveEmail<T extends ProvableUser>(user: T, proof: InboxProof) {
+    if (!user.emailVerifiedAt) {
+      const keepPassword = proof === 'reset';
+      const identities = await this._usersRepository.getIdentities(user.id);
+      const besides = signInsBesidesInbox(
+        keepPassword ? { ...user, password: null } : user,
+        identities
+      );
+      if (!besides.any) {
+        await this._usersRepository.markEmailVerified(user.id);
+      } else if (
+        await this._usersRepository.claimUnprovenEmail(
+          user.id,
+          user.providerName,
+          besides.identities,
+          keepPassword
+        )
+      ) {
+        if (!keepPassword) {
+          user.password = null;
+        }
+        if (user.providerName === Provider.LOCAL) {
+          user.providerId = null;
+        }
+        if (user.providerName !== Provider.APPLE) {
+          user.appleProviderId = null;
+        }
+        await this.sendInboxClaimedNotice(user.email, proof, besides).catch(
+          (err) =>
+            this._logger.error(
+              `Failed to tell ${user.id} their old sign-ins were removed`,
+              err
+            )
+        );
+      }
+      user.emailVerifiedAt = new Date();
+      user.activated = true;
+    }
+
+    if (!user.activated) {
+      await this._usersRepository.activateUser(user.id);
+      user.activated = true;
+    }
+
+    return user;
+  }
+
+  /**
+   * An email sign-up waits on its activation link, which may be opened in
+   * another browser (a phone's mail app), where the checkout finds none of
+   * the visit the sign-up came from. What the sign-up form sent about it is
+   * kept for that checkout (withSignupAttribution), and nothing else.
+   */
+  async keepSignupAttribution(
+    userId: string,
+    attribution?: SignupAttributionDto
+  ) {
+    // Only these keys: the pipe passes on whatever else a body carries.
+    const values = Object.fromEntries(
+      SIGNUP_ATTRIBUTION_KEYS.map((key) => [key, attribution?.[key]]).filter(
+        ([, value]) => typeof value === 'string' && value
+      )
+    );
+    if (!Object.keys(values).length) {
+      return;
+    }
+    await ioRedis.set(
+      signupAttributionKey(userId),
+      JSON.stringify(values),
+      'EX',
+      SIGNUP_ATTRIBUTION_SECONDS
+    );
+  }
+
+  /**
+   * The checkout's body, with the visit the sign-up came from filling in
+   * what this browser did not send. What the browser sends always wins.
+   */
+  async withSignupAttribution<T extends object>(userId: string, body: T) {
+    let kept: Record<string, unknown> = {};
+    try {
+      kept = JSON.parse(
+        (await ioRedis.get(signupAttributionKey(userId))) || '{}'
+      );
+    } catch (err) {
+      // Attribution never stops a checkout.
+      this._logger.warn(`No sign-up attribution for ${userId}: ${err}`);
+    }
+    const filled = { ...body } as Record<string, unknown>;
+    for (const key of SIGNUP_ATTRIBUTION_KEYS) {
+      const value = kept[key];
+      if (typeof value === 'string' && value && !filled[key]) {
+        filled[key] = value;
+      }
+    }
+    return filled as T;
+  }
+
+  private sendInboxClaimedNotice(
+    email: string,
+    proof: InboxProof,
+    removed: { password: boolean; others: boolean }
+  ) {
+    const what =
+      removed.password && removed.others
+        ? 'its password and the other sign-in methods linked to it'
+        : removed.password
+        ? 'its password'
+        : 'the other sign-in methods linked to it';
+    return this._notificationService.sendEmail(
+      email,
+      removed.password
+        ? 'Your old PostQueen password was removed'
+        : 'Your old PostQueen sign-in methods were removed',
+      emailContent({
+        stream: 'account',
+        category: 'Security',
+        preheader: 'Only someone who can read this inbox can sign in now.',
+        tone: 'warn',
+        icon: 'shield-alert',
+        title: removed.password
+          ? 'Your old password was removed'
+          : 'Your old sign-in methods were removed',
+        lead: `${INBOX_PROOF_LEAD[proof](
+          email
+        )} This address had not been confirmed on the account before, so we removed ${what} and signed out every other session.`,
+        blocks: [
+          {
+            type: 'text',
+            text:
+              proof === 'reset'
+                ? 'Only someone who can read this inbox, or knows the password you just chose, can sign in now. You can link another sign-in method again in Settings.'
+                : 'Only someone who can read this inbox can sign in now. Want a password? Set a new one in Settings.',
+          },
+          {
+            type: 'button',
+            link: { label: 'Open Settings', url: '/settings?tab=account' },
+          },
+          {
+            type: 'note',
+            text:
+              proof === 'reset'
+                ? 'Didn’t reset your password? Reply to this email and we’ll help.'
+                : 'Didn’t sign in just now? Reply to this email and we’ll help.',
+          },
+        ],
+        footer: 'security',
+      })
+    );
   }
 
   /**
@@ -762,6 +970,8 @@ export class UsersService {
         throw new HttpException('Invalid or expired token', 400);
       }
       await this._usersRepository.updatePassword(userId, body.password);
+      // The link went to the account's inbox.
+      await this._usersRepository.markEmailVerified(userId);
       return { changed: true };
     }
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { beforeEach, describe, it } from 'node:test';
 import {
   existingAccountForEmail,
   findExistingOauthUser,
@@ -10,8 +10,27 @@ import {
   shouldLinkGoogleToLocalEmail,
   shouldLinkOauthToLocalEmail,
   shouldAttachAppleId,
+  provesAccountEmail,
   type OauthUserStore,
 } from './oauth-local-link.ts';
+
+// The store's inbox proof, done by UsersService.proveEmail (specced in
+// inbox.proof.spec.ts): here it only marks the row and records the call.
+let proofs: string[];
+const withProof = <T extends { id: string }>(
+  users: Omit<OauthUserStore<any>, 'proveEmail' | 'markEmailVerified'> &
+    Partial<OauthUserStore<any>>,
+): OauthUserStore<any> => ({
+  proveEmail: async (user: any, provider: string) => {
+    proofs.push(`prove ${user.id} ${provider}`);
+    user.emailVerifiedAt = new Date();
+    return user;
+  },
+  markEmailVerified: async (id: string) => {
+    proofs.push(`mark ${id}`);
+  },
+  ...users,
+});
 
 const localUser = (overrides: Record<string, unknown> = {}) => ({
   id: 'local-1',
@@ -52,11 +71,45 @@ describe('oauthWorkspaceName', () => {
 });
 
 describe('shouldLinkOauthToLocalEmail', () => {
-  it('links Google and Apple when an email is present, not GitHub', () => {
-    assert.equal(shouldLinkOauthToLocalEmail('GOOGLE', 'a@b.com'), true);
-    assert.equal(shouldLinkOauthToLocalEmail('APPLE', 'a@b.com'), true);
-    assert.equal(shouldLinkOauthToLocalEmail('APPLE', ''), false);
-    assert.equal(shouldLinkOauthToLocalEmail('GITHUB', 'a@b.com'), false);
+  const verified = (email: string | null) => ({ email, emailVerified: true });
+
+  it('links Google and Apple when a verified email is present, not GitHub', () => {
+    assert.equal(shouldLinkOauthToLocalEmail('GOOGLE', verified('a@b.com')), true);
+    assert.equal(shouldLinkOauthToLocalEmail('APPLE', verified('a@b.com')), true);
+    assert.equal(shouldLinkOauthToLocalEmail('APPLE', verified('')), false);
+    assert.equal(shouldLinkOauthToLocalEmail('GITHUB', verified('a@b.com')), false);
+  });
+
+  it('does not link an address the provider did not verify', () => {
+    for (const emailVerified of [false, undefined]) {
+      for (const provider of ['GOOGLE', 'APPLE']) {
+        assert.equal(
+          shouldLinkOauthToLocalEmail(provider, {
+            email: 'a@b.com',
+            emailVerified,
+          }),
+          false,
+          `${provider} ${emailVerified}`,
+        );
+      }
+    }
+  });
+});
+
+describe('provesAccountEmail', () => {
+  it('only a verified address that is the account own', () => {
+    const identity = { email: 'Gokhan@Example.com', emailVerified: true };
+    assert.equal(provesAccountEmail(identity, 'gokhan@example.com'), true);
+    assert.equal(provesAccountEmail(identity, 'other@example.com'), false);
+    assert.equal(provesAccountEmail(identity, ''), false);
+    assert.equal(
+      provesAccountEmail({ ...identity, emailVerified: false }, 'gokhan@example.com'),
+      false,
+    );
+    assert.equal(
+      provesAccountEmail({ email: '', emailVerified: true }, ''),
+      false,
+    );
   });
 });
 
@@ -102,7 +155,14 @@ describe('existingAccountForEmail / shouldBlockLocalRegister', () => {
 });
 
 describe('findExistingOauthUser', () => {
-  const identity = { id: 'google-99', email: 'Gokhan@example.com' };
+  const identity = {
+    id: 'google-99',
+    email: 'Gokhan@example.com',
+    emailVerified: true,
+  };
+  beforeEach(() => {
+    proofs = [];
+  });
 
   it('email then Google: LOCAL wins, providerId set, providerName stays LOCAL', async () => {
     const local = localUser();
@@ -123,7 +183,7 @@ describe('findExistingOauthUser', () => {
       },
     };
 
-    const found = await findExistingOauthUser('GOOGLE', identity, users);
+    const found = await findExistingOauthUser('GOOGLE', identity, withProof(users));
     assert.equal(found, local);
     assert.equal(found?.providerId, 'google-99');
     assert.deepEqual(attached, ['local-1:google-99']);
@@ -148,7 +208,7 @@ describe('findExistingOauthUser', () => {
       },
     };
 
-    const found = await findExistingOauthUser('GOOGLE', identity, users);
+    const found = await findExistingOauthUser('GOOGLE', identity, withProof(users));
     assert.equal(found, googleUser);
   });
 
@@ -165,7 +225,7 @@ describe('findExistingOauthUser', () => {
       },
     };
 
-    const found = await findExistingOauthUser('GOOGLE', identity, users);
+    const found = await findExistingOauthUser('GOOGLE', identity, withProof(users));
     assert.equal(found, linkedLocal);
     assert.equal((found as { providerName: string }).providerName, 'LOCAL');
   });
@@ -188,7 +248,7 @@ describe('findExistingOauthUser', () => {
       activateUser: async () => undefined,
     };
 
-    const found = await findExistingOauthUser('GOOGLE', identity, users);
+    const found = await findExistingOauthUser('GOOGLE', identity, withProof(users));
     assert.equal(found, local);
     assert.notEqual(found, googleDup);
     assert.equal(found?.providerId, 'google-99');
@@ -208,7 +268,7 @@ describe('findExistingOauthUser', () => {
       },
     };
 
-    const found = await findExistingOauthUser('GOOGLE', identity, users);
+    const found = await findExistingOauthUser('GOOGLE', identity, withProof(users));
     assert.equal(activated, true);
     assert.equal(found?.activated, true);
   });
@@ -226,7 +286,7 @@ describe('findExistingOauthUser', () => {
       activateUser: async () => undefined,
     };
 
-    const found = await findExistingOauthUser('GOOGLE', identity, users);
+    const found = await findExistingOauthUser('GOOGLE', identity, withProof(users));
     assert.equal(found, local);
     assert.equal(found?.providerId, 'other-google');
   });
@@ -241,7 +301,7 @@ describe('findExistingOauthUser', () => {
       activateUser: async () => undefined,
     };
 
-    const found = await findExistingOauthUser('GITHUB', identity, users);
+    const found = await findExistingOauthUser('GITHUB', identity, withProof(users));
     assert.equal(found, null);
   });
 
@@ -255,7 +315,7 @@ describe('findExistingOauthUser', () => {
       activateUser: async () => undefined,
     };
 
-    const found = await findExistingOauthUser('GOOGLE', identity, users);
+    const found = await findExistingOauthUser('GOOGLE', identity, withProof(users));
     assert.equal(found, null);
   });
 
@@ -281,8 +341,12 @@ describe('findExistingOauthUser', () => {
       },
     };
 
-    const appleIdentity = { id: 'apple-55', email: identity.email };
-    const found = await findExistingOauthUser('APPLE', appleIdentity, users);
+    const appleIdentity = {
+      id: 'apple-55',
+      email: identity.email,
+      emailVerified: true,
+    };
+    const found = await findExistingOauthUser('APPLE', appleIdentity, withProof(users));
     assert.equal(found, local);
     assert.equal(found?.providerId, 'google-99');
     assert.equal(found?.appleProviderId, 'apple-55');
@@ -312,11 +376,134 @@ describe('findExistingOauthUser', () => {
     const found = await findExistingOauthUser(
       'APPLE',
       { id: 'apple-55', email: null },
-      users,
+      withProof(users),
     );
     assert.equal(found, linkedLocal);
     assert.equal(found?.providerId, 'google-99');
     assert.equal(found?.appleProviderId, 'apple-55');
+  });
+
+  it('an address Google did not verify reaches no account by address', async () => {
+    const users: OauthUserStore = {
+      getUserByProvider: async () => null,
+      getUserByEmail: async () => {
+        throw new Error('must not look the address up');
+      },
+      attachProviderId: async () => {
+        throw new Error('must not attach');
+      },
+      activateUser: async () => undefined,
+    };
+
+    for (const emailVerified of [false, undefined]) {
+      const found = await findExistingOauthUser(
+        'GOOGLE',
+        { ...identity, emailVerified },
+        withProof(users),
+      );
+      assert.equal(found, null);
+    }
+    assert.deepEqual(proofs, []);
+  });
+
+  it('an address Google did not verify still signs in where its id is linked', async () => {
+    const linkedLocal = localUser({ providerId: 'google-99' });
+    const users: OauthUserStore = {
+      getUserByProvider: async () => linkedLocal,
+      getUserByEmail: async () => {
+        throw new Error('must not look the address up');
+      },
+      attachProviderId: async () => undefined,
+      activateUser: async () => undefined,
+    };
+
+    const found = await findExistingOauthUser(
+      'GOOGLE',
+      { ...identity, emailVerified: false },
+      withProof(users),
+    );
+    assert.equal(found, linkedLocal);
+    // Nor does it prove the inbox.
+    assert.deepEqual(proofs, []);
+  });
+
+  it('proves the inbox before attaching, so only what was there before goes', async () => {
+    // Someone else's Google id on an account nobody had proven: the proof
+    // removes it (UsersService.proveEmail), then this sign-in is attached.
+    const local = localUser({ providerId: 'someone-elses-google' });
+    const calls: string[] = [];
+    const users = withProof({
+      getUserByProvider: async () => {
+        throw new Error('must not need provider lookup when LOCAL email hits');
+      },
+      getUserByEmail: async () => local,
+      attachProviderId: async (userId: string, providerId: string) => {
+        calls.push(`attach ${userId}:${providerId}`);
+      },
+      activateUser: async () => undefined,
+      proveEmail: async (user: any, provider: string) => {
+        calls.push(`prove ${user.id} ${provider}`);
+        user.providerId = null;
+        user.emailVerifiedAt = new Date();
+        return user;
+      },
+    });
+
+    const found = await findExistingOauthUser('GOOGLE', identity, users);
+    assert.deepEqual(calls, ['prove local-1 GOOGLE', 'attach local-1:google-99']);
+    assert.equal(found?.providerId, 'google-99');
+  });
+
+  it('proves the inbox of the account an Apple address finds', async () => {
+    const local = localUser();
+    const found = await findExistingOauthUser(
+      'APPLE',
+      { id: 'apple-55', email: identity.email, emailVerified: true },
+      withProof({
+        getUserByProvider: async () => null,
+        getUserByEmail: async () => local,
+        attachProviderId: async () => undefined,
+        attachAppleProviderId: async () => undefined,
+        activateUser: async () => undefined,
+      }),
+    );
+    assert.equal(found, local);
+    assert.deepEqual(proofs, ['prove local-1 APPLE']);
+  });
+
+  it('marks an account found by its id when the verified address is its own', async () => {
+    const githubUser = {
+      id: 'gh-user',
+      email: 'gokhan@example.com',
+      activated: true,
+      providerName: 'GITHUB',
+      emailVerifiedAt: null as Date | null,
+    };
+    const users = {
+      getUserByProvider: async () => githubUser,
+      getUserByEmail: async () => null,
+      attachProviderId: async () => undefined,
+      activateUser: async () => undefined,
+    };
+    const github = (email: string, emailVerified: boolean) =>
+      findExistingOauthUser(
+        'GITHUB',
+        { id: 'gh-1', email, emailVerified },
+        withProof(users),
+      );
+
+    // Another address, or one not verified: nothing is proven.
+    await github('other@example.com', true);
+    await github('gokhan@example.com', false);
+    assert.deepEqual(proofs, []);
+
+    assert.equal(await github('Gokhan@Example.com', true), githubUser);
+    assert.deepEqual(proofs, ['mark gh-user']);
+
+    // Proven once is enough.
+    githubUser.emailVerifiedAt = new Date();
+    await github('gokhan@example.com', true);
+    assert.deepEqual(proofs, ['mark gh-user']);
   });
 });
 
@@ -327,6 +514,7 @@ type UserRow = {
   providerId: string;
   appleProviderId: string;
   activated: boolean;
+  emailVerifiedAt?: Date | null;
   deletedAt: null;
 };
 
@@ -398,6 +586,17 @@ const makeUserTable = (seed: UserRow[] = []) => {
         row.activated = true;
       }
     },
+    proveEmail: async (user) => {
+      user.emailVerifiedAt ??= new Date();
+      user.activated = true;
+      return user;
+    },
+    markEmailVerified: async (id) => {
+      const row = rows.find((item) => item.id === id);
+      if (row) {
+        row.emailVerifiedAt ??= new Date();
+      }
+    },
   };
 
   const insert = (
@@ -440,7 +639,11 @@ const makeUserTable = (seed: UserRow[] = []) => {
     );
   };
 
-  const googleSignIn = async (identity: { id: string; email: string }) => {
+  const googleSignIn = async (identity: {
+    id: string;
+    email: string;
+    emailVerified?: boolean;
+  }) => {
     const existing = await findExistingOauthUser('GOOGLE', identity, store);
     if (existing) {
       return { user: existing, created: false };
@@ -472,6 +675,7 @@ const makeUserTable = (seed: UserRow[] = []) => {
   const appleSignIn = async (identity: {
     id: string;
     email?: string | null;
+    emailVerified?: boolean;
   }) => {
     const existing = await findExistingOauthUser('APPLE', identity, store);
     if (existing) {
@@ -499,7 +703,11 @@ const makeUserTable = (seed: UserRow[] = []) => {
 };
 
 describe('one verified inbox is one User (table + unique constraint)', () => {
-  const google = { id: 'google-99', email: 'Gokhan@example.com' };
+  const google = {
+    id: 'google-99',
+    email: 'Gokhan@example.com',
+    emailVerified: true,
+  };
 
   it('email then Google: same LOCAL row, Google id attached, no second org', async () => {
     const db = makeUserTable();
@@ -593,7 +801,11 @@ describe('one verified inbox is one User (table + unique constraint)', () => {
     const db = makeUserTable();
     const local = db.insert('LOCAL', 'gokhan@example.com', 'google-99');
 
-    const first = await db.appleSignIn({ id: 'apple-55', email: google.email });
+    const first = await db.appleSignIn({
+      id: 'apple-55',
+      email: google.email,
+      emailVerified: true,
+    });
     const second = await db.appleSignIn({ id: 'apple-55', email: null });
 
     assert.equal(first.created, false);

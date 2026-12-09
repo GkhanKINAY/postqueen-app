@@ -42,6 +42,7 @@ import {
 } from '@gitroom/nestjs-libraries/integrations/automation.decorator';
 import { automationWebhooksEnabled } from '@gitroom/helpers/utils/automations.enabled';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
+import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashboard.function.decorator';
 
 export const META_GRAPH_API_VERSION = 'v25.0';
 
@@ -537,6 +538,7 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
     );
   }
 
+  @DashboardFunction()
   async pages(accessToken: string) {
     const seenIds = new Set<string>();
     const allPages: any[] = [];

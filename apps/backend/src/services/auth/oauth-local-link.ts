@@ -1,10 +1,19 @@
-export type OauthIdentity = { id: string; email?: string | null };
+import { emailsMatch } from '@gitroom/helpers/auth/account-security';
+
+/** `emailVerified`: the provider says it verified `email` (getUser). */
+export type OauthIdentity = {
+  id: string;
+  email?: string | null;
+  emailVerified?: boolean;
+};
 
 export type LinkableUser = {
   id: string;
+  email: string;
   activated: boolean;
   providerId?: string | null;
   appleProviderId?: string | null;
+  emailVerifiedAt?: Date | null;
 };
 
 export type OauthUserStore<T extends LinkableUser = LinkableUser> = {
@@ -19,14 +28,37 @@ export type OauthUserStore<T extends LinkableUser = LinkableUser> = {
     appleProviderId: string,
   ) => Promise<unknown>;
   activateUser: (userId: string) => Promise<unknown>;
+  /**
+   * The sign-in found `user` by its address and proved its inbox: an
+   * account nobody had proven loses the sign-ins someone else could have set
+   * on it first (UsersService.proveEmail). Resolves to the account as it is
+   * after that.
+   */
+  proveEmail: (user: T, provider: 'GOOGLE' | 'APPLE') => Promise<T>;
+  /** The sign-in named the address of an account it already belonged to. */
+  markEmailVerified: (userId: string) => Promise<unknown>;
 };
 
-// Google userinfo and Apple's identity token (first grant) are a verified inbox.
-// Password login keeps providerName LOCAL.
+// Google userinfo and Apple's identity token are a verified inbox when they
+// say the address is verified (`emailVerified`), and only then does the
+// address find an account. Password login keeps providerName LOCAL.
 export const shouldLinkOauthToLocalEmail = (
   provider: string,
-  email?: string | null,
-) => (provider === 'GOOGLE' || provider === 'APPLE') && !!email;
+  identity: Pick<OauthIdentity, 'email' | 'emailVerified'>,
+) =>
+  (provider === 'GOOGLE' || provider === 'APPLE') &&
+  !!identity.email &&
+  identity.emailVerified === true;
+
+/** The provider vouches for the very address the account has. */
+export const provesAccountEmail = (
+  identity: Pick<OauthIdentity, 'email' | 'emailVerified'>,
+  accountEmail?: string | null,
+) =>
+  identity.emailVerified === true &&
+  !!identity.email &&
+  !!accountEmail &&
+  emailsMatch(identity.email, accountEmail);
 
 export const shouldLinkGoogleToLocalEmail = (
   provider: string,
@@ -107,9 +139,12 @@ export async function findExistingOauthUser<T extends LinkableUser>(
 ): Promise<T | null> {
   // Email-first: a leftover GOOGLE/APPLE row must not win over LOCAL with the
   // same inbox. That is the duplicate this product must not keep creating.
-  if (shouldLinkOauthToLocalEmail(provider, identity.email)) {
-    const local = await users.getUserByEmail(identity.email!);
-    if (local) {
+  if (shouldLinkOauthToLocalEmail(provider, identity)) {
+    const found = await users.getUserByEmail(identity.email!);
+    if (found) {
+      // Proven before this sign-in is attached, so only what someone else
+      // could have set on the account goes, never the sign-in in hand.
+      const local = await users.proveEmail(found, provider as 'GOOGLE' | 'APPLE');
       if (provider === 'APPLE') {
         return linkLocalAppleAccount(local, identity.id, users);
       }
@@ -117,5 +152,12 @@ export async function findExistingOauthUser<T extends LinkableUser>(
     }
   }
 
-  return users.getUserByProvider(identity.id, provider);
+  // Found by the provider's own id, the sign-in already belongs to the
+  // account: one that names the account's own address as verified proves
+  // that inbox (a GitHub account, a Google one linked in Settings).
+  const user = await users.getUserByProvider(identity.id, provider);
+  if (user && !user.emailVerifiedAt && provesAccountEmail(identity, user.email)) {
+    await users.markEmailVerified(user.id);
+  }
+  return user;
 }

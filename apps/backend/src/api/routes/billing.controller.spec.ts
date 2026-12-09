@@ -319,3 +319,60 @@ describe('who can call the billing routes', () => {
     });
   }
 });
+
+describe('the checkout of an email sign-up', () => {
+  // A sign-up that waited on its activation link may check out in another
+  // browser than its visit: the visit the sign-up form sent fills what this
+  // one does not (UsersService.withSignupAttribution, specced in
+  // email.activation.spec.ts).
+  const checkout = async (route: 'embedded' | 'subscribe') => {
+    const handed: unknown[][] = [];
+    const filled: unknown[][] = [];
+    const controller = new BillingController(
+      {},
+      {},
+      {
+        getUserWithActiveSubscriptionByEmail: async () => null,
+        withSignupAttribution: async (userId: string, body: object) => {
+          filled.push([userId, body]);
+          return { ...body, utm: 'kept-at-sign-up' };
+        },
+      },
+      {},
+      {
+        getProviderForOrganization: async () => ({
+          [route]: async (...args: unknown[]) => {
+            handed.push(args);
+            return { ok: true };
+          },
+        }),
+      },
+      {},
+      {}
+    );
+    const body = { billing: 'PRO', period: 'MONTHLY' };
+    await controller[route](
+      { id: 'org-1', allowTrial: true },
+      { id: 'user-1', email: 'member@example.com' },
+      body,
+      { cookies: { track: 'visitor-1' } }
+    );
+    return { handed, filled, body };
+  };
+
+  for (const route of ['embedded', 'subscribe'] as const) {
+    it(`fills /billing/${route} from the sign-up`, async () => {
+      const { handed, filled, body } = await checkout(route);
+      assert.deepEqual(filled, [['user-1', body]]);
+      assert.deepEqual(handed, [
+        [
+          'visitor-1',
+          'org-1',
+          'user-1',
+          { billing: 'PRO', period: 'MONTHLY', utm: 'kept-at-sign-up' },
+          true,
+        ],
+      ]);
+    });
+  }
+});

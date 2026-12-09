@@ -439,9 +439,12 @@ was reviewed by an agent that did not write it before it merged:
   `(post:id)` tags kept from reading files off the worker
   (`5f18f1ca6` + `12db9bd2f`: tag URLs no longer round-trip the post through
   JSON, every local media read is confined to `UPLOAD_DIRECTORY`). Both holes
-  were open here. Upstream's JWT bypass (`a5affe62c`) and `/integrations/function`
-  allow-list (`9383f5be4`, CVE-2026-115931) were already closed, more strictly;
-  only their defence-in-depth checks came in.
+  were open here. Upstream's JWT bypass (`a5affe62c`) was already closed;
+  only its defence-in-depth checks came in. Its `/integrations/function`
+  allow-list (`9383f5be4`, CVE-2026-115931) was matched only by name: ours
+  held a list of method names, good on any provider with a method by that
+  name. The per-provider allow-list (`isDashboardCallable`) came in later,
+  see the dashboard functions entry below.
 - #398 fixes (Instagram, VK on vk.ru, Telegram, admin stats, Sentry noise
   spans, the block-tag rewrite in the sanitizer, paste, the public preview's
   blank lines, a re-added page keeping its login).
@@ -1191,7 +1194,12 @@ Where ours now differs from upstream's, on purpose (keep these in later syncs):
   in December, taken here). Ours adds an optional `creditCost` to the
   decorator, charged by `ThirdPartyManager.callFunction`, so HeyGen's
   `generateVoice` costs what `autopostText` costs; its metadata is the options
-  object, not upstream's `true`. `/integrations/function` keeps our deny list.
+  object, not upstream's `true`. `/integrations/function` runs only a
+  channel provider's `@Tool` methods and the ones marked `@DashboardFunction`
+  (`IntegrationManager.isDashboardCallable`, upstream's `9383f5be4`), and
+  only names on `CALLABLE_PROVIDER_FUNCTIONS` reach it. Ours also marks X's
+  `subscriptionInfo` and WordPress's `publishStatuses`, lookups upstream does
+  not have; keep a new lookup marked when it is synced.
 - **Discord API v10 (#470).** Every call goes to
   `https://discord.com/api/v10` (`DISCORD_API`) with the
   `DiscordBot (url, version)` User-Agent that Discord asks bots to send.
@@ -1411,6 +1419,33 @@ Since then, in the PR that follows #486:
 - **Instagram `music()` removed.** It called `/music/search`, which Meta does
   not document; `audioSearch` (`/ig_audio`) is the audio search. If upstream
   touches `music()`, leave it out.
+- **Sign-in proves the inbox (account linking hardening).** Upstream finds a
+  Google or Apple sign-in by its provider id only and requires activation. Ours
+  links Google, Apple and an emailed code to the account that has the address,
+  so it records when an inbox was first proven (`User.emailVerifiedAt`,
+  migration `20261209170000_user_email_verified_at`, which marks every
+  account that existed then as proven since it was made, so nothing changed
+  for existing accounts). Google and Apple link by
+  address only when they say they verified it (`emailVerified` from
+  `getUser`; GitHub's verified primary counts too), and an unverified one
+  opens no new account. The first proof that reaches an account by its
+  address (`UsersService.proveEmail`: a code, Google, Apple or a reset link)
+  removes, on an account nobody had proven, its password (a reset keeps the
+  one it sets), the sign-ins linked to it other than the provider it was
+  made with, and every session, and emails the inbox. Activation is
+  upstream's rule again: on whenever an email provider can send the link,
+  `REQUIRE_EMAIL_ACTIVATION=false` opts out. A sign-up waiting on its link
+  keeps the visit it came from in Redis for 30 days
+  (`keepSignupAttribution`), and `/billing/embedded` and `/billing/subscribe`
+  fill what the browser did not send. Keep all of it on a sync that touches
+  `findExistingOauthUser`, `verifyOtp` or `forgotReturn`.
+- **The abuse guard counts the sender first.** `AbuseGuardService.challenge`
+  counts the IP, then checks Turnstile, and only then counts the address, so
+  requests without a solved captcha no longer lock an address out of its
+  sign-in code. The siteverify call stops after 10 seconds and refuses an
+  answer solved on another host than `FRONTEND_URL`'s, and a captcha token is
+  at most 2048 characters. `/auth/resend-activation` is capped like
+  `/auth/forgot`.
 
 ## Where the sync currently stands
 

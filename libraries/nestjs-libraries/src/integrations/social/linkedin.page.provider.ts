@@ -27,6 +27,7 @@ import { Plug } from '@gitroom/helpers/decorators/plug.decorator';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { plugPostText } from '@gitroom/helpers/utils/strip.html.validation';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
+import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashboard.function.decorator';
 
 // Lifetime statistics of one post of the Page. The API takes a post by its
 // kind: a share URN as `shares`, a ugcPost URN (video and document posts) as
@@ -170,6 +171,7 @@ export class LinkedinPageProvider
     };
   }
 
+  @DashboardFunction()
   async companies(accessToken: string) {
     // The versioned API has no decorations, so the Pages this member manages
     // come in three steps: the role on each (organizationAcls), then their

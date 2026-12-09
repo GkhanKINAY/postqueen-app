@@ -38,6 +38,8 @@ describe('GithubProvider.getUser', () => {
     assert.deepEqual(await new GithubProvider().getUser('token'), {
       email: 'ada@example.com',
       id: '42',
+      // Only a verified primary address gets this far.
+      emailVerified: true,
     });
   });
 

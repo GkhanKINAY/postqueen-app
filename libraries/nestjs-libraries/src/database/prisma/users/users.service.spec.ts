@@ -2,7 +2,10 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import dayjs from 'dayjs';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { UsersService } from './users.service.ts';
+import { UsersRepository } from './users.repository.ts';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
 
 // Only the repository is reached by markOnline; the other collaborators are
@@ -617,5 +620,208 @@ describe('the review ask', () => {
       done: false,
     });
     assert.deepEqual(askWrites, []);
+  });
+});
+
+describe('UsersService.proveEmail', () => {
+  // The repository's side, recorded; the whole sign-in is run in
+  // apps/backend/src/services/auth/inbox.proof.spec.ts.
+  const proving = (claimed: boolean) => {
+    const calls: string[] = [];
+    const sent: { to: string; subject: string; html: string }[] = [];
+    const service = new UsersService(
+      {
+        getIdentities: async () => [
+          { provider: 'GITHUB', providerAccountId: 'gh-1' },
+        ],
+        markEmailVerified: async (id: string) => {
+          calls.push(`mark ${id}`);
+        },
+        claimUnprovenEmail: async (id: string, name: string, rows: any[]) => {
+          calls.push(`claim ${id} ${name} ${rows.map((r) => r.provider)}`);
+          return claimed;
+        },
+        activateUser: async (id: string) => {
+          calls.push(`activate ${id}`);
+        },
+      } as any,
+      {} as any,
+      {} as any,
+      {
+        sendEmail: async (to: string, subject: string, html: string) => {
+          sent.push({ to, subject, html });
+        },
+      } as any,
+      {} as any
+    );
+    return { service, calls, sent };
+  };
+  const unproven = () => ({
+    id: 'u1',
+    email: 'person@example.com',
+    providerName: 'LOCAL' as const,
+    password: '',
+    providerId: '',
+    appleProviderId: null,
+    activated: true,
+    emailVerifiedAt: null,
+  });
+
+  it('tells the inbox when only linked sign-ins were removed', async () => {
+    const { service, calls, sent } = proving(true);
+    const user = await service.proveEmail(unproven(), 'GOOGLE');
+    assert.deepEqual(calls, ['claim u1 LOCAL GITHUB']);
+    assert.deepEqual(
+      sent.map(({ to, subject }) => [to, subject]),
+      [['person@example.com', 'Your old PostQueen sign-in methods were removed']]
+    );
+    assert.match(sent[0].html, /the other sign-in methods linked to it/);
+    assert.ok(user.emailVerifiedAt instanceof Date);
+  });
+
+  it('sends nothing when another sign-in claimed it a moment before', async () => {
+    const { service, sent } = proving(false);
+    const user = await service.proveEmail(unproven(), 'code');
+    assert.deepEqual(sent, []);
+    assert.ok(user.emailVerifiedAt instanceof Date);
+  });
+
+  it('opens a proven account still waiting on activation, and changes nothing else', async () => {
+    const { service, calls, sent } = proving(true);
+    const user = await service.proveEmail(
+      { ...unproven(), activated: false, emailVerifiedAt: new Date() },
+      'code'
+    );
+    assert.deepEqual(calls, ['activate u1']);
+    assert.deepEqual(sent, []);
+    assert.equal(user.activated, true);
+  });
+});
+
+describe('the emailVerifiedAt migration', () => {
+  // Run against Postgres when it was written (twice: the second run changes
+  // nothing); here its text is held to what that run showed.
+  const migration = readFileSync(
+    fileURLToPath(
+      new URL(
+        '../migrations/20261209170000_user_email_verified_at/migration.sql',
+        import.meta.url
+      )
+    ),
+    'utf8'
+  );
+
+  it('adds the column only where it is missing, with no default', () => {
+    assert.match(
+      migration,
+      /ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "emailVerifiedAt" TIMESTAMP\(3\);/
+    );
+    assert.doesNotMatch(migration, /DEFAULT|NOT NULL/);
+  });
+
+  it('marks every account that exists as proven since it was made, once', () => {
+    // So nothing changes for anyone who has an account when it runs: only an
+    // account made afterwards can be one nobody has proven.
+    const backfill = migration.slice(migration.indexOf('UPDATE'));
+    assert.match(
+      backfill,
+      /^UPDATE "User"\s+SET "emailVerifiedAt" = "createdAt"\s+WHERE "emailVerifiedAt" IS NULL;\s*$/
+    );
+  });
+});
+
+describe('where the address goes, its proof goes', () => {
+  const capturing = (rows: Record<string, any>) => {
+    const updates: any[] = [];
+    const model = {
+      user: {
+        findUnique: async ({ where }: any) => rows[where.id],
+        update: async (args: any) => {
+          updates.push(args);
+          return args;
+        },
+      },
+      $transaction: async (writes: unknown[]) => Promise.all(writes),
+    };
+    return {
+      updates,
+      repository: new UsersRepository(
+        { model } as any,
+        { model } as any,
+        { model } as any
+      ),
+    };
+  };
+
+  it('a confirmed email change proves the new address', async () => {
+    const { repository, updates } = capturing({});
+    await repository.updateEmail('u1', 'new@example.com');
+    assert.equal(updates[0].data.email, 'new@example.com');
+    assert.ok(updates[0].data.emailVerifiedAt instanceof Date);
+  });
+
+  it('switching credentials moves each proof with its address', async () => {
+    const proven = new Date('2026-01-01T00:00:00Z');
+    const { repository, updates } = capturing({
+      a: { id: 'a', email: 'a@example.com', emailVerifiedAt: proven },
+      b: { id: 'b', email: 'b@example.com', emailVerifiedAt: null },
+    });
+    await repository.switchUserCredentials('a', 'b');
+    const final = (id: string) =>
+      updates.filter((u) => u.where.id === id).at(-1).data;
+    assert.equal(final('a').email, 'b@example.com');
+    assert.equal(final('a').emailVerifiedAt, null);
+    assert.equal(final('b').email, 'a@example.com');
+    assert.equal(final('b').emailVerifiedAt, proven);
+  });
+});
+
+describe('setting a first password from the emailed link', () => {
+  const previous = process.env.JWT_SECRET;
+  beforeEach(() => {
+    process.env.JWT_SECRET = 'set-password-test-secret';
+  });
+  afterEach(() => {
+    if (previous === undefined) {
+      delete process.env.JWT_SECRET;
+    } else {
+      process.env.JWT_SECRET = previous;
+    }
+  });
+
+  it('proves the inbox the link went to', async () => {
+    const calls: string[] = [];
+    const service = new UsersService(
+      {
+        getUserById: async () => ({ id: 'u1', password: '' }),
+        updatePassword: async (id: string) => {
+          calls.push(`password ${id}`);
+        },
+        markEmailVerified: async (id: string) => {
+          calls.push(`proven ${id}`);
+        },
+      } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any
+    );
+    const token = AuthService.signJWT(
+      {
+        id: 'u1',
+        purpose: 'set_password',
+        expires: dayjs().add(20, 'minutes').format('YYYY-MM-DD HH:mm:ss'),
+      },
+      { expiresIn: '20m' }
+    );
+    assert.deepEqual(
+      await service.changePassword(
+        'u1',
+        { password: 'a new password', token } as any,
+        false
+      ),
+      { changed: true }
+    );
+    assert.deepEqual(calls, ['password u1', 'proven u1']);
   });
 });

@@ -55,9 +55,14 @@ export class GoogleProvider extends AuthProviderAbstract {
       .oauth2({ version: 'v2', auth: client })
       .userinfo.get();
 
+    // "True if the user's email address has been verified", and the address
+    // "shouldn't" be the identifier to link a user record on otherwise:
+    // https://developers.google.com/identity/openid-connect/openid-connect
+    // userinfo v2 names the same claim `verified_email`.
     return {
       id: data.id!,
       email: data.email!,
+      emailVerified: data.verified_email === true,
     };
   }
 }

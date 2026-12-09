@@ -34,6 +34,7 @@ import {
   existingAccountForEmail,
   findExistingOauthUser,
   oauthWorkspaceName,
+  provesAccountEmail,
   shouldBlockLocalRegister,
   shouldCompleteOauthWithoutOrgForm,
 } from '@gitroom/backend/services/auth/oauth-local-link';
@@ -241,16 +242,16 @@ export class AuthService {
       await this.sendWelcome(email);
     }
 
-    // The code proves ownership of the inbox, so the account is verified.
-    if (!user.activated) {
-      await this._userService.activateUser(user.id);
-      user.activated = true;
-      // An account made earlier that never followed its activation link is
-      // ready from here; a new one had its welcome above.
-      if (!isNew) {
-        await NewsletterService.registerAtSignup(email);
-        await this.sendWelcome(email);
-      }
+    // The code proves ownership of the inbox, so the account is verified
+    // and activated, and one nobody had proven before loses what someone
+    // else could have set on it (proveEmail).
+    const waitedOnActivation = !user.activated && !isNew;
+    user = await this._userService.proveEmail(user, 'code');
+    // An account made earlier that never followed its activation link is
+    // ready from here; a new one had its welcome above.
+    if (waitedOnActivation) {
+      await NewsletterService.registerAtSignup(email);
+      await this.sendWelcome(email);
     }
 
     const addedOrg = await this.joinInvitedOrg(user, addToOrg);
@@ -319,8 +320,17 @@ export class AuthService {
         // The account is already activated when this install does not gate on
         // it, so the link would point at a no-op. Sending it anyway told the
         // user to do something that does not exist and spent sender reputation
-        // on an address nothing else needs to reach yet.
-        if (isEmailActivationRequired()) {
+        // on an address nothing else needs to reach yet. The same condition
+        // the row (createOrgAndUser) and the response (/auth/register) use:
+        // with no email provider nothing waits on the link.
+        if (isEmailActivationRequired() && this._emailService.hasProvider()) {
+          // The link may be opened in another browser, where the checkout
+          // finds nothing of the visit this sign-up came from.
+          await this._userService
+            .keepSignupAttribution(create.users[0].user.id, body.attribution)
+            .catch((err) =>
+              this._logger.warn(`Sign-up attribution not kept: ${err}`),
+            );
           // Sent here rather than queued: the next screen asks for it.
           await this._emailService.sendEmailSync(
             body.email,
@@ -511,6 +521,10 @@ export class AuthService {
       attachAppleProviderId: (userId: string, appleProviderId: string) =>
         this._userService.attachAppleProviderId(userId, appleProviderId),
       activateUser: (id: string) => this._userService.activateUser(id),
+      proveEmail: (user: User, provider: 'GOOGLE' | 'APPLE') =>
+        this._userService.proveEmail(user, provider),
+      markEmailVerified: (id: string) =>
+        this._userService.markEmailVerified(id),
     };
   }
 
@@ -569,6 +583,11 @@ export class AuthService {
     // Spent once the account exists, not before: a request that fails on the
     // way there leaves the form to be sent again with the same handle.
     await this.spendProviderToken(provider, body.providerToken);
+
+    // GitHub's verified primary address: the inbox is proven from the start.
+    if (providerUser.emailVerified) {
+      await this._userService.markEmailVerified(create.users[0].user.id);
+    }
 
     this._track('register', providerUser.email, body.datafast_visitor_id).catch(
       (err) => {},
@@ -774,11 +793,22 @@ export class AuthService {
     if (typeof user.iat !== 'number') {
       return false;
     }
-    return this._userService.resetPassword(
+    const reset = await this._userService.resetPassword(
       user.id,
       body.password,
       new Date(user.iat * 1000),
     );
+    // The link went to the account's inbox, so the password set from it is
+    // that inbox's own, and the account waits on no activation link. One
+    // nobody had proven before also loses the sign-ins someone else could
+    // have linked to it (proveEmail).
+    if (reset) {
+      const row = await this._userService.getUserById(user.id);
+      if (row) {
+        await this._userService.proveEmail(row, 'reset');
+      }
+    }
+    return reset;
   }
 
   async activate(code: string, tracking: string) {
@@ -813,8 +843,16 @@ export class AuthService {
     }
 
     await this._userService.activateUser(user.id);
+    await this._userService.markEmailVerified(user.id);
     user.activated = true;
-    this._track('register', user.email, tracking).catch((err) => {});
+    // The link may be opened in another browser than the sign-up's.
+    const { datafast_visitor_id } =
+      await this._userService.withSignupAttribution(user.id, {
+        datafast_visitor_id: tracking,
+      });
+    this._track('register', user.email, datafast_visitor_id || '').catch(
+      (err) => {},
+    );
     await NewsletterService.registerAtSignup(user.email);
     await this.sendWelcome(user.email);
     // Signed from the row, not from the link, so none of the link's claims
@@ -980,6 +1018,11 @@ export class AuthService {
       if (!linkedUser) {
         throw new Error('Invalid user');
       }
+      // Linked from Settings by the person signed in: a provider that names
+      // this account's own address as verified proves its inbox.
+      if (provesAccountEmail(identity, linkedUser.email)) {
+        await this._userService.markEmailVerified(linkedUser.id);
+      }
       if (!linkedUser.activated) {
         await this._userService.activateUser(linkedUser.id);
         linkedUser.activated = true;
@@ -1020,6 +1063,15 @@ export class AuthService {
       shouldCompleteOauthWithoutOrgForm(provider.toUpperCase()) &&
       identity.email
     ) {
+      // An address the provider did not verify opens no account under it:
+      // anyone could have typed it. Such a sign-in still reaches an account
+      // it is already linked to, above.
+      if (!identity.emailVerified) {
+        throw new Error(
+          'Your account has no verified email, please verify it with the provider and try again',
+        );
+      }
+
       if (!(await this.canRegister(provider))) {
         throw new Error('Registration is disabled');
       }
@@ -1036,6 +1088,8 @@ export class AuthService {
         ip || '',
         userAgent || '',
       );
+
+      await this._userService.markEmailVerified(create.users[0].user.id);
 
       this._track('register', identity.email, '').catch(() => {});
       await NewsletterService.registerAtSignup(identity.email);

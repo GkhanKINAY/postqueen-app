@@ -8,10 +8,91 @@ import {
   MaxLength,
   MinLength,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
 // The enums module has no Prisma runtime behind it, so the browser can load it
 // too (the register form validates with this DTO).
 import { Provider } from '@gitroom/nestjs-libraries/database/prisma/generated/enums';
+
+// As `BillingSubscribeDto` cuts them. Not imported from there: the register
+// form loads this DTO in the browser, and that one only on the server.
+const clip = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.slice(0, 200) : value;
+
+// The attribution half of the checkout's own fields (`BillingSubscribeDto`,
+// and `BODY_METADATA_KEYS` in stripe.service.ts): keep them in step.
+export const SIGNUP_ATTRIBUTION_KEYS = [
+  'utm',
+  'utm_medium',
+  'utm_campaign',
+  'utm_content',
+  'utm_term',
+  'referrer',
+  'landing',
+  'dub',
+  'datafast_visitor_id',
+  'datafast_session_id',
+] as const;
+
+/**
+ * The visit a sign-up came from, as the checkout sends it
+ * (`BillingSubscribeDto`): UtmSaver's first visit, the Dub click and the
+ * DataFast ids. Sent with an email sign-up, which may finish in another
+ * browser once its activation link is opened there, where none of it is
+ * stored (UsersService.keepSignupAttribution).
+ */
+export class SignupAttributionDto {
+  @IsOptional()
+  @IsString()
+  @Transform(clip)
+  utm?: string;
+
+  @IsOptional()
+  @IsString()
+  @Transform(clip)
+  utm_medium?: string;
+
+  @IsOptional()
+  @IsString()
+  @Transform(clip)
+  utm_campaign?: string;
+
+  @IsOptional()
+  @IsString()
+  @Transform(clip)
+  utm_content?: string;
+
+  @IsOptional()
+  @IsString()
+  @Transform(clip)
+  utm_term?: string;
+
+  @IsOptional()
+  @IsString()
+  @Transform(clip)
+  referrer?: string;
+
+  @IsOptional()
+  @IsString()
+  @Transform(clip)
+  landing?: string;
+
+  @IsOptional()
+  @IsString()
+  @Transform(clip)
+  dub?: string;
+
+  @IsOptional()
+  @IsString()
+  @Transform(clip)
+  datafast_visitor_id?: string;
+
+  @IsOptional()
+  @IsString()
+  @Transform(clip)
+  datafast_session_id?: string;
+}
 
 export class CreateOrgUserDto {
   @IsString()
@@ -53,4 +134,9 @@ export class CreateOrgUserDto {
   @IsOptional()
   @IsBoolean()
   trackSignup?: boolean;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => SignupAttributionDto)
+  attribution?: SignupAttributionDto;
 }

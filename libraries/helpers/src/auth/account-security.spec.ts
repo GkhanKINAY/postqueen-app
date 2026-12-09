@@ -12,6 +12,7 @@ import {
   oauthLinkTicketMatchesState,
   pickUserWithPassword,
   sessionsNotBeforeFrom,
+  signInsBesidesInbox,
 } from './account-security.ts';
 
 describe('hasPasswordHash', () => {
@@ -178,5 +179,63 @@ describe('exactEmail', () => {
 
   it('leaves an ordinary address as it is', () => {
     assert.equal(exactEmail('John.Doe+tag@Example.com'), 'John.Doe+tag@Example.com');
+  });
+});
+
+describe('signInsBesidesInbox', () => {
+  const hash = '$2a$10$abcdefgh';
+
+  it('counts a password and every linked sign-in on a LOCAL account', () => {
+    const found = signInsBesidesInbox(
+      { providerName: 'LOCAL', password: hash, providerId: 'g-1' },
+      [
+        { provider: 'GOOGLE', providerAccountId: 'g-1' },
+        { provider: 'GITHUB', providerAccountId: 'gh-1' },
+      ]
+    );
+    assert.equal(found.password, true);
+    assert.equal(found.others, true);
+    assert.equal(found.any, true);
+    assert.deepEqual(
+      found.identities.map((row) => row.provider),
+      ['GOOGLE', 'GITHUB']
+    );
+  });
+
+  it('keeps the provider an account was made with', () => {
+    const found = signInsBesidesInbox(
+      { providerName: 'GITHUB', password: '', providerId: 'gh-1' },
+      [{ provider: 'GITHUB', providerAccountId: 'gh-1' }]
+    );
+    assert.deepEqual(found, {
+      password: false,
+      identities: [],
+      others: false,
+      any: false,
+    });
+  });
+
+  it('counts a Google or Apple id a LOCAL row keeps without an identity row', () => {
+    assert.equal(
+      signInsBesidesInbox({ providerName: 'LOCAL', providerId: 'g-1' }, []).others,
+      true
+    );
+    assert.equal(
+      signInsBesidesInbox(
+        { providerName: 'LOCAL', providerId: '', appleProviderId: 'a-1' },
+        []
+      ).others,
+      true
+    );
+  });
+
+  it('finds nothing on an account an emailed code made', () => {
+    assert.equal(
+      signInsBesidesInbox(
+        { providerName: 'LOCAL', password: '', providerId: '', appleProviderId: null },
+        []
+      ).any,
+      false
+    );
   });
 });

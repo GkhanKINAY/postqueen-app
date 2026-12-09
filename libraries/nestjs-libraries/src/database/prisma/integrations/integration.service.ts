@@ -93,31 +93,6 @@ const CHANNEL_SLOTS_POLL_MS = 200;
 // (functionConnection): longer than the day its answers last.
 const FUNCTION_CONNECTION_SECONDS = 2 * 24 * 60 * 60;
 
-// Provider methods that publish, read analytics, handle tokens or price
-// work. The workflows and the app's own routes run them, with their checks
-// and charges; `/integrations/function` never does. Plugs are added per
-// provider (`getPlugMethodNames`).
-const NOT_CALLABLE_FUNCTIONS = [
-  'post',
-  'postPending',
-  'comment',
-  'finalizePost',
-  'checkPostStatus',
-  'checkValidity',
-  'analytics',
-  'postAnalytics',
-  'postsAnalytics',
-  'refreshToken',
-  'reConnect',
-  'authenticate',
-  'generateAuthUrl',
-  'fetchPageInformation',
-  'creditCost',
-  'revokeAccess',
-  'exchangeableToken',
-  'exchangeToken',
-];
-
 // The exchange of stored tokens a platform retires (exchangeStoredTokens):
 // one process at a time, and a few passes half an hour apart while channels
 // are left for later; every boot starts again. A pass asks nothing new once
@@ -2732,10 +2707,16 @@ export class IntegrationService implements OnModuleInit {
     return;
   }
 
-  /** Whether the app may call a provider method by name. */
+  /**
+   * Whether the app may call a provider method by name: only that provider's
+   * @Tool and @DashboardFunction methods (`isDashboardCallable`). Everything
+   * else, publishing, analytics, tokens and automations, runs from the
+   * workflows and the app's own routes with their checks and charges. Plugs
+   * never: a plug is paid for per run by the workflow that runs it.
+   */
   isCallableFunction(providerIdentifier: string, name: string) {
     return (
-      !NOT_CALLABLE_FUNCTIONS.includes(name) &&
+      this._integrationManager.isDashboardCallable(providerIdentifier, name) &&
       !this._integrationManager
         .getPlugMethodNames(providerIdentifier)
         .includes(name)

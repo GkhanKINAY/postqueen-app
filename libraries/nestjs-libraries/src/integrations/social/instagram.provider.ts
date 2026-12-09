@@ -38,6 +38,7 @@ import {
 import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 import { storyVideoTooLong } from '@gitroom/helpers/utils/story.video.length';
+import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashboard.function.decorator';
 
 // The calls that put something a person sees: a post's first comment, and a
 // comment automation's public reply and private reply. Sent twice, each shows
@@ -854,6 +855,7 @@ export class InstagramProvider
     );
   }
 
+  @DashboardFunction()
   async pages(token: string) {
     const [accessToken, userToken] = token.split('___');
     const seenPageIds = new Set<string>();

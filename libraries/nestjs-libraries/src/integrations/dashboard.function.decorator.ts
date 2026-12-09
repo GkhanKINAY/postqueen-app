@@ -11,8 +11,11 @@ export interface DashboardFunctionOptions {
 }
 
 // Lets the dashboard run a provider method by name (POST
-// /third-party/function/:id/:name): only a method marked with this may be run
-// that way. Kept per method name so an override in a subclass stays callable.
+// /third-party/function/:id/:name, and POST /integrations/function for a
+// channel's lookups): only a method marked with this, or a channel's @Tool,
+// may be run that way. Kept per method name so an override in a subclass
+// stays callable. `creditCost` is read by the third-party route; a channel's
+// lookup is priced by its provider's own `creditCost`.
 export function DashboardFunction(options: DashboardFunctionOptions = {}) {
   return function (target: any, propertyKey: string | symbol) {
     Reflect.defineMetadata(

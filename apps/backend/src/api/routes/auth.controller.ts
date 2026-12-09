@@ -53,7 +53,7 @@ export class AuthController {
    * /forgot with no ceiling at all.
    */
   private async isAbusive(
-    action: 'login' | 'register' | 'forgot',
+    action: 'login' | 'register' | 'forgot' | 'resend_activation',
     email: string,
     ip: string,
   ) {
@@ -318,9 +318,17 @@ export class AuthController {
   }
 
   @Post('/resend-activation')
-  async resendActivation(@Body() body: ResendActivationDto) {
+  async resendActivation(
+    @Body() body: ResendActivationDto,
+    @ClientIp() ip: string,
+  ) {
     try {
-      await this._authService.resendActivationEmail(body.email);
+      // Capped like /auth/forgot, and answered the same either way: every
+      // sign-up waits on this email now, so it must not become a way to
+      // flood an inbox.
+      if (!(await this.isAbusive('resend_activation', body.email, ip))) {
+        await this._authService.resendActivationEmail(body.email);
+      }
     } catch (e) {
       // Swallowed on purpose. Reporting "user not found" versus "already
       // activated" versus success turned this route into a three-way oracle on
