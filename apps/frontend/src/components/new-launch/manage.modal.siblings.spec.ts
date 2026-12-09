@@ -51,13 +51,14 @@ describe('composer: a post saved with other channels', () => {
     assert.match(manage, /'unticked_channels_saved_note'/);
   });
 
-  it('starts the delete checklist with the channel in view only', () => {
+  it('starts the delete checklist with every channel ticked, as upstream does', () => {
     const dialog = manage.slice(
       manage.indexOf("id: 'delete-post-channels'"),
       manage.indexOf("'delete_from_channels'")
     );
     assert.match(dialog, /<ChannelsChecklist/);
-    assert.match(dialog, /checked: p === channel,/);
+    assert.match(dialog, /checked: true,/);
+    assert.doesNotMatch(dialog, /checked: p === channel/);
     assert.match(dialog, /needsChannel=\{true\}/);
     assert.match(dialog, /danger=\{true\}/);
   });
@@ -81,5 +82,66 @@ describe('composer: a post saved with other channels', () => {
   it('says a moved date posts now instead of "already published"', () => {
     assert.match(manage, /const waits = republishing\.every\(waiting\);/);
     assert.match(manage, /'post_date_passed_post_now_warning'/);
+  });
+});
+
+describe('composer: a published post', () => {
+  const footer = manage.slice(manage.indexOf('id="add-edit-modal"'));
+
+  it('opens editable, with the date, Update and Post now, as upstream does', () => {
+    assert.match(manage, /const published = existingData\?\.posts\?\.\[0\]\?\.state === 'PUBLISHED';/);
+    // the read-only view and its stand-ins are gone
+    for (const gone of [
+      'publishedView',
+      'ComposePublishedAt',
+      'PostAgainDialog',
+      'openDuplicate',
+      'composer-post-again',
+      "'go_to_post'",
+      "'duplicate_post'",
+    ]) {
+      assert.doesNotMatch(manage, new RegExp(gone), gone);
+    }
+    assert.match(footer, /<ComposeWhen/);
+    assert.match(footer, /onClick=\{schedule\('schedule'\)\}/);
+    assert.match(footer, /onClick=\{schedule\('now'\)\}/);
+  });
+
+  it('asks Just update or Republish, and only Republish sends republish: true', () => {
+    assert.match(manage, /'just_update_post_details'/);
+    assert.match(manage, /'republish_the_post'/);
+    assert.match(manage, /if \(whatToDo === 'republish'\) \{\s*republish = true;/);
+    assert.match(manage, /\.\.\.\(republish \? \{ republish \} : \{\}\)/);
+  });
+
+  it('never offers Save as draft for it', () => {
+    const draftButton = footer.slice(
+      footer.indexOf("onClick={schedule('draft')}") - 400,
+      footer.indexOf("onClick={schedule('draft')}")
+    );
+    assert.match(draftButton, /\{!addEditSets && !published && \(/);
+  });
+
+  it('keeps Stop repeating, which ends the run that already waits', () => {
+    assert.match(
+      manage,
+      /const repeating = published && !!existingData\?\.posts\?\.\[0\]\?\.intervalInDays;/
+    );
+    assert.match(manage, /fetch\(`\/posts\/\$\{existingData\.group\}\/repeat`/);
+  });
+});
+
+describe('composer: closing and the customer selector', () => {
+  it('asks before closing, an empty composer too', () => {
+    const askClose = manage.slice(
+      manage.indexOf('const askClose = useCallback('),
+      manage.indexOf('const deletePost = useCallback(')
+    );
+    assert.doesNotMatch(askClose, /nothingToLose/);
+    assert.match(askClose, /await deleteDialog\(/);
+  });
+
+  it('hides the customer selector on a saved post', () => {
+    assert.match(manage, /\{!dummy && !existingData\.integration && \(\s*<SelectCustomer/);
   });
 });

@@ -18,11 +18,7 @@ import { ShowAllProviders } from '@gitroom/frontend/components/new-launch/provid
 import { useExistingData } from '@gitroom/frontend/components/launches/helpers/use.existing.data';
 import { usePostErrorText } from '@gitroom/frontend/components/launches/helpers/use.post.error.text';
 import { useLaunchStore } from '@gitroom/frontend/components/new-launch/store';
-import {
-  ComposePublishedAt,
-  ComposeWhen,
-  PostAgainDialog,
-} from '@gitroom/frontend/components/new-launch/compose.when';
+import { ComposeWhen } from '@gitroom/frontend/components/new-launch/compose.when';
 import { ComposeNotify } from '@gitroom/frontend/components/new-launch/compose.notify';
 import {
   PQ_NOTIFY_SETTING,
@@ -72,7 +68,6 @@ import {
   ScheduleIcon,
   SendIcon,
   DraftIcon,
-  DuplicateIcon,
   RepeatIcon,
 } from '@gitroom/frontend/components/ui/icons';
 import { useHasScroll } from '@gitroom/frontend/components/ui/is.scroll.hook';
@@ -91,10 +86,7 @@ import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validation';
 import { isUnconfirmedPostError } from '@gitroom/helpers/utils/post.error.message';
 import { MediaSettingsSection } from '@gitroom/frontend/components/new-launch/media.settings.section';
-import {
-  fromUtc,
-  newDayjs,
-} from '@gitroom/frontend/components/layout/set.timezone';
+import { fromUtc } from '@gitroom/frontend/components/layout/set.timezone';
 
 /** Side-by-side editor + preview once the viewport can hold a 420px preview. */
 export const COMPOSER_SPLIT_MIN = PQ_COMPOSER_SPLIT_MIN;
@@ -205,18 +197,17 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
     }
   });
 
-  const { addEditSets, mutate, customClose, dummy, duplicatePost, onClose } =
-    props;
+  const { addEditSets, mutate, customClose, dummy, onClose } = props;
   // The composer's own way out. Opened from the post search it closes just
   // itself and leaves the search open; everywhere else it closes every modal.
   const closeComposer = useCallback(
     () => (onClose || modal.closeAll)(),
     [onClose, modal]
   );
-  // A published post is already out there: Update would only rewrite our copy,
-  // and the time is history. Offer Duplicate instead of scheduling controls.
-  const publishedView =
-    existingData?.posts?.[0]?.state === 'PUBLISHED' && !!duplicatePost;
+  // A published post opens editable, as upstream's does: Update asks whether
+  // to just update it or publish it again (republish: true). It is never
+  // offered as a draft, which would take it off the network's record here.
+  const published = existingData?.posts?.[0]?.state === 'PUBLISHED';
 
   const {
     selectedIntegrations,
@@ -392,15 +383,9 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
       return;
     }
 
-    // Nothing picked and nothing written: there is no data to lose, so the
-    // confirmation would only be in the way.
-    const nothingToLose =
-      selectedIntegrations.length === 0 &&
-      !postHasPreviewableContent(global, internal);
-
+    // Asked every time, an empty composer too, as upstream does.
     if (
-      nothingToLose ||
-      (await deleteDialog(
+      await deleteDialog(
         t(
           'are_you_sure_you_want_to_close_this_modal_all_data_will_be_lost',
           'Are you sure you want to close this modal? (all data will be lost)'
@@ -409,7 +394,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
         undefined,
         undefined,
         false
-      ))
+      )
     ) {
       if (customClose) {
         customClose();
@@ -417,20 +402,13 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
       }
       closeComposer();
     }
-  }, [
-    activateExitButton,
-    dummy,
-    selectedIntegrations,
-    global,
-    internal,
-    closeComposer,
-  ]);
+  }, [activateExitButton, dummy, customClose, closeComposer, t]);
 
   const deletePost = useCallback(async () => {
     setLoading(true);
 
-    // Saved with other channels: from the channels ticked in the list. Only
-    // the one in view starts ticked, as the old "Only from" came first.
+    // Saved with other channels: from the channels ticked in the list, which
+    // all start ticked, as upstream's do.
     if (hasSiblings) {
       const hasPublished = existingPosts.some(
         (p) => p.posts?.[0]?.state === 'PUBLISHED'
@@ -438,7 +416,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
       const groups = await new Promise<string[]>((resolve) => {
         modal.openModal({
           id: 'delete-post-channels',
-          title: publishedView
+          title: published
             ? t('delete_published_title', 'Delete from PostQueen?')
             : t('delete_post', 'Delete Post'),
           compact: 460,
@@ -463,7 +441,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
               }
               channels={existingPosts.map((p) => ({
                 ...channelRow(p),
-                checked: p === channel,
+                checked: true,
               }))}
               needsChannel={true}
               danger={true}
@@ -531,7 +509,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
     }
 
     if (
-      !(await (publishedView
+      !(await (published
         ? // No network lets PostQueen take a post down, so a published one
           // stays live; say so before anyone counts on it.
           deleteDialog(
@@ -583,18 +561,17 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
     toaster,
     t,
     dropPostGroupFromView,
-    publishedView,
-    channel,
+    published,
     integrations,
     fetch,
     date,
     channelDates,
   ]);
 
-  // Once a repeating post has published, the view offers Duplicate only, so
-  // without this the one way to stop the repeats was to delete the post.
-  const repeating =
-    publishedView && !!existingData?.posts?.[0]?.intervalInDays;
+  // A repeating post that has published has its next run waiting already:
+  // clearing Repeat and saving would still post it once more. This ends the
+  // runs that wait.
+  const repeating = published && !!existingData?.posts?.[0]?.intervalInDays;
 
   const stopRepeating = useCallback(async () => {
     if (
@@ -640,73 +617,6 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
     mutateKey('credits-balance');
     closeComposer();
   }, [existingData, fetch, mutate, mutateKey, closeComposer, toaster, t]);
-
-  // Same request as dragging a published post to a new time and choosing
-  // Reschedule: the post goes back in the queue and publishes again.
-  const postAgain = useCallback(() => {
-    modal.openModal({
-      title: t('post_it_again', 'Post it again'),
-      withCloseButton: true,
-      compact: 460,
-      children: (close) => (
-        <PostAgainDialog
-          date={newDayjs().add(1, 'hour').startOf('hour')}
-          onClose={close}
-          onConfirm={async (next) => {
-            const item = existingData.posts[0];
-            let ok = false;
-            try {
-              const response = await fetch(`/posts/${item.id}/date`, {
-                method: 'PUT',
-                body: JSON.stringify({
-                  date: next.utc().format('YYYY-MM-DDTHH:mm:ss'),
-                  action: 'schedule',
-                  republish: true,
-                }),
-              });
-              ok = response.ok;
-            } catch {
-              ok = false;
-            }
-            if (!ok) {
-              toaster.show(
-                t(
-                  'post_again_failed',
-                  'Could not schedule this post again, please try again'
-                ),
-                'warning'
-              );
-              return;
-            }
-            toaster.show(
-              t('post_again_done', 'It will post again at the time you picked'),
-              'success'
-            );
-            mutate();
-            close();
-            closeComposer();
-          }}
-        />
-      ),
-    });
-  }, [existingData, fetch, mutate, modal, toaster, t, closeComposer]);
-
-  // Carry what is in the editor, so edits made here are not dropped. If the
-  // values cannot be read, the duplicate falls back to the saved post.
-  // The composer modal holds the fixed id `add-edit-modal`, and openModal
-  // ignores an id that is already open, so this one has to close first.
-  const openDuplicate = useCallback(async () => {
-    const allValues = await ref.current?.getAllValues?.().catch((): null => null);
-    const first = allValues?.[0];
-    closeComposer();
-    duplicatePost?.(
-      first?.values?.map((value: any) => ({
-        content: value.content,
-        image: value.media || [],
-        settings: first.settings,
-      }))
-    );
-  }, [closeComposer, duplicatePost]);
 
   const schedule = useCallback(
     (type: 'draft' | 'now' | 'schedule' | 'update') => async () => {
@@ -1724,7 +1634,9 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
                       <PicksSocialsComponent toolTip={true} />
                     </div>
                     <div>
-                      {!dummy && (
+                      {/* A saved post keeps its channels, so there is no
+                          customer to switch to (upstream hides it too). */}
+                      {!dummy && !existingData.integration && (
                         <SelectCustomer
                           onChange={changeCustomer}
                           integrations={integrations}
@@ -1991,22 +1903,18 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
                 />
               </div>
               <div className="flex min-h-0 flex-1 flex-col gap-[12px] overflow-y-auto px-[16px] py-[12px]">
-                {publishedView ? (
-                  <ComposePublishedAt date={date} />
-                ) : (
-                  <ComposeWhen
-                    date={pickerDate}
-                    onChange={setPickerDate}
-                    label={pickerLabel}
-                  />
-                )}
-                {!dummy && !publishedView && selectedIntegrations.length > 0 && (
+                <ComposeWhen
+                  date={pickerDate}
+                  onChange={setPickerDate}
+                  label={pickerLabel}
+                />
+                {!dummy && selectedIntegrations.length > 0 && (
                   <ComposeNotify
                     notify={notifyOnPublish}
                     onChange={setNotifyOnPublish}
                   />
                 )}
-                {!dummy && !publishedView && hasChannels && (
+                {!dummy && hasChannels && (
                   <div className="w-full [&>*]:w-full">
                     <TagsComponent
                       name="tags"
@@ -2018,7 +1926,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
                     />
                   </div>
                 )}
-                {!dummy && !publishedView && hasChannels && (
+                {!dummy && hasChannels && (
                   <div className="w-full [&>*]:w-full">
                     <RepeatComponent repeat={repeater} onChange={setRepeater} />
                   </div>
@@ -2041,23 +1949,11 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
                   >
                     <TrashIcon />
                     <div>
-                      {publishedView
+                      {published
                         ? t('delete_from_postqueen', 'Delete from PostQueen')
                         : t('delete_post', 'Delete Post')}
                     </div>
                   </button>
-                )}
-                {/* The phone footer has room for two buttons; the link to the
-                    live post sits here with Delete. */}
-                {publishedView && !!existingData?.posts?.[0]?.releaseURL && (
-                  <a
-                    href={existingData.posts[0].releaseURL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex min-h-[44px] items-center text-[15px] font-[600] text-pqText"
-                  >
-                    {t('go_to_post', 'Go to post')}
-                  </a>
                 )}
               </div>
             </div>
@@ -2118,7 +2014,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
                 : 'flex flex-1 items-center ps-[20px]'
             )}
           >
-            {!dummy && !compactFooter && !publishedView && (
+            {!dummy && !compactFooter && (
               <div data-pq="composer-footer-tag" className="shrink-0">
                 <TagsComponent
                   name="tags"
@@ -2131,7 +2027,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
                 />
               </div>
             )}
-            {compactFooter && !dummy && !publishedView && hasChannels && (
+            {compactFooter && !dummy && hasChannels && (
               <div className={clsx('min-w-0', compactFooter && 'w-full [&>*]:w-full')}>
                 <TagsComponent
                   name="tags"
@@ -2144,12 +2040,12 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
               </div>
             )}
 
-            {compactFooter && !dummy && !publishedView && hasChannels && (
+            {compactFooter && !dummy && hasChannels && (
               <div className={clsx('min-w-0', compactFooter && 'w-full [&>*]:w-full')}>
                 <RepeatComponent repeat={repeater} onChange={setRepeater} />
               </div>
             )}
-            {!dummy && !publishedView && hasChannels && !compactFooter && (
+            {!dummy && hasChannels && !compactFooter && (
               <div data-pq="composer-footer-repeat" className="shrink-0">
                 <RepeatComponent
                   repeat={repeater}
@@ -2158,7 +2054,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
                 />
               </div>
             )}
-            {!dummy && !publishedView && hasChannels && !compactFooter && (
+            {!dummy && hasChannels && !compactFooter && (
               <div data-pq="composer-footer-notify" className="shrink-0">
                 <ComposeNotify
                   notify={notifyOnPublish}
@@ -2167,20 +2063,14 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
                 />
               </div>
             )}
-            {compactFooter && hasChannels && publishedView && (
-              <ComposePublishedAt date={date} />
-            )}
-            {compactFooter && hasChannels && !publishedView && (
+            {compactFooter && hasChannels && (
               <ComposeWhen
                 date={pickerDate}
                 onChange={setPickerDate}
                 label={pickerLabel}
               />
             )}
-            {compactFooter &&
-              !dummy &&
-              !publishedView &&
-              selectedIntegrations.length > 0 && (
+            {compactFooter && !dummy && selectedIntegrations.length > 0 && (
               <ComposeNotify
                 notify={notifyOnPublish}
                 onChange={setNotifyOnPublish}
@@ -2198,17 +2088,11 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
             )}
           >
             {!phoneFlow && (!compactFooter || !hasChannels) && (
-              <>
-                {publishedView ? (
-                  <ComposePublishedAt date={date} />
-                ) : (
-                  <ComposeWhen
-                    date={pickerDate}
-                    onChange={setPickerDate}
-                    label={pickerLabel}
-                  />
-                )}
-              </>
+              <ComposeWhen
+                date={pickerDate}
+                onChange={setPickerDate}
+                label={pickerLabel}
+              />
             )}
             {!phoneFlow && repeating && (
               <button
@@ -2240,7 +2124,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
                   <TrashIcon />
                 </div>
                 <div>
-                  {publishedView
+                  {published
                     ? t('delete_from_postqueen', 'Delete from PostQueen')
                     : t('delete_post', 'Delete Post')}
                 </div>
@@ -2253,7 +2137,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
                 phoneFlow && 'min-w-0 flex-1'
               )}
             >
-            {!addEditSets && !publishedView && (
+            {!addEditSets && !published && (
               <button
                 disabled={
                   selectedIntegrations.length === 0 || loading || locked
@@ -2299,57 +2183,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
                 Save Set
               </button>
             )}
-            {!phoneFlow &&
-              publishedView &&
-              !!existingData?.posts?.[0]?.releaseURL && (
-              <a
-                href={existingData.posts[0].releaseURL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={clsx(
-                  'flex h-[44px] items-center justify-center gap-[8px] rounded-[10px] text-[15px] font-[600] text-pqText transition-colors hover:bg-pqHover',
-                  touch ? 'min-w-0 flex-1 px-[12px]' : 'px-[14px]'
-                )}
-              >
-                <span className="min-w-0 truncate whitespace-nowrap">
-                  {t('go_to_post', 'Go to post')}
-                </span>
-              </a>
-            )}
-            {publishedView && (
-              <button
-                type="button"
-                onClick={openDuplicate}
-                className={clsx(
-                  'flex h-[44px] items-center justify-center gap-[8px] rounded-[10px] bg-btnSimple text-[15px] font-[600] outline-none',
-                  'max-[1179px]:flex-1 max-[1179px]:px-[12px] max-[1179px]:min-w-0',
-                  touch ? 'min-w-0 flex-1 px-[12px]' : 'px-[18px]'
-                )}
-              >
-                <DuplicateIcon size={16} className="shrink-0" />
-                <span className="min-w-0 truncate whitespace-nowrap">
-                  {t('duplicate_post', 'Duplicate Post')}
-                </span>
-              </button>
-            )}
-            {publishedView && !repeating && (
-              <button
-                type="button"
-                data-pq="composer-post-again"
-                onClick={postAgain}
-                className={clsx(
-                  'btnSub flex h-[44px] items-center justify-center gap-[8px] rounded-[10px] bg-pqBrand text-[15px] font-[600] text-white outline-none',
-                  'max-[1179px]:flex-1 max-[1179px]:px-[12px] max-[1179px]:min-w-0',
-                  touch ? 'min-w-0 flex-1 px-[12px]' : 'min-w-[168px] px-[18px]'
-                )}
-              >
-                <RepeatIcon />
-                <span className="min-w-0 truncate whitespace-nowrap">
-                  {t('post_again', 'Post again')}
-                </span>
-              </button>
-            )}
-            {!addEditSets && !publishedView && (
+            {!addEditSets && (
               <div className={clsx('relative', touch && 'flex min-w-0 flex-1')} ref={postNowClickRef}>
                 <div className={clsx('flex min-w-0', touch && 'w-full')} ref={postNowRef}>
                   <button
