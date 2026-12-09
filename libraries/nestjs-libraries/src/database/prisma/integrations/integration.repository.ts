@@ -1707,6 +1707,88 @@ export class IntegrationRepository {
   }
 
   /**
+   * A provider's channels with their tokens, for the exchange of a kind of
+   * token the platform retires: every channel a workspace has not removed,
+   * on or off, flagged or not, but none whose tokens were erased (they hold
+   * a hash, not a token). Those of one account when `internalId` is given.
+   */
+  getChannelsForTokenExchange(provider: string, internalId?: string) {
+    return this._integration.model.integration.findMany({
+      where: {
+        providerIdentifier: provider,
+        ...(internalId ? { internalId } : {}),
+        deletedAt: null,
+        dataErasedAt: null,
+      },
+      select: {
+        id: true,
+        organizationId: true,
+        internalId: true,
+        rootInternalId: true,
+        providerIdentifier: true,
+        name: true,
+        token: true,
+        refreshToken: true,
+        tokenExpiration: true,
+        refreshNeeded: true,
+        scopes: true,
+        updatedAt: true,
+      },
+    });
+  }
+
+  /** The channels of a login in every workspace, as copyToSameLogin reaches them. */
+  getLoginChannelIds(provider: string, rootInternalId: string) {
+    return this._integration.model.integration.findMany({
+      where: {
+        providerIdentifier: provider,
+        rootInternalId,
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+  }
+
+  /**
+   * The tokens of a login, exchanged or taken from another of its channels,
+   * written to one of its channels. Only lands if the channel is unchanged
+   * since it was read (`updatedAt`), as in syncStoredTokenEncryption: a
+   * reconnect in between keeps its own tokens, and a channel left out is
+   * given its login's tokens by the next pass. The root names the login, so
+   * later renewals reach every channel of it (oneTimeToken).
+   */
+  async storeExchangedTokens(
+    channel: { id: string; updatedAt: Date | null },
+    rootInternalId: string,
+    tokens: {
+      accessToken: string;
+      refreshToken: string;
+      expiresIn: number;
+      // The permissions the token carries, as a connect stores them
+      scopes?: string[];
+    }
+  ) {
+    const { count } = await this._integration.model.integration.updateMany({
+      where: {
+        id: channel.id,
+        updatedAt: channel.updatedAt,
+        deletedAt: null,
+      },
+      data: {
+        token: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+        tokenExpiration: new Date(Date.now() + tokens.expiresIn * 1000),
+        rootInternalId,
+        refreshNeeded: false,
+        disconnectedAt: null,
+        ...(tokens.scopes ? { scopes: JSON.stringify(tokens.scopes) } : {}),
+      },
+    });
+
+    return count;
+  }
+
+  /**
    * Rewrites the stored tokens that are not in the form asked for: the plain
    * ones while encryption is on (every row written before it existed), the
    * encrypted ones while ENCRYPT_INTEGRATION_TOKENS=false. The rewrite itself

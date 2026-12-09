@@ -150,12 +150,17 @@ export const MEDIA_SIZE_UNKNOWN =
   'Could not determine the media size for upload';
 export const REQUEST_NOT_COMPLETED =
   'PostQueen could not complete the request to the network, so the post was not published. Try again in a few minutes.';
+// A renewal of the channel's sign-in the network did not answer
+// (RefreshUnavailable): the channel still works, nothing asks for a reconnect.
+export const SIGN_IN_NOT_ANSWERED =
+  "The network's sign-in service did not answer, so the post was not published. Schedule it again in a few minutes.";
 export const OWN_FAILURE_MESSAGES = [
   MEDIA_READ_FAILED,
   MEDIA_READ_SLOW,
   MEDIA_NOT_FOUND,
   MEDIA_SIZE_UNKNOWN,
   REQUEST_NOT_COMPLETED,
+  SIGN_IN_NOT_ANSWERED,
 ];
 
 // A server error on a write that was not sent again (see
@@ -203,6 +208,12 @@ export class RefreshToken extends ApplicationFailure {
     );
   }
 }
+
+// Thrown by a provider's refreshToken when the platform did not answer the
+// renewal this time (busy, rate limited, unreachable): nothing says the token
+// is gone, so the channel is not flagged for a reconnect. The caller fails
+// this attempt, and the next one renews again.
+export class RefreshUnavailable extends Error {}
 
 // A `disconnect` error means the platform will keep rejecting this channel no
 // matter how many times the token is refreshed (e.g. TikTok's daily active

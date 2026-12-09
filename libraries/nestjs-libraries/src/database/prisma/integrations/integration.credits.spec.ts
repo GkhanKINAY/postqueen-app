@@ -113,6 +113,16 @@ const service = () =>
   new IntegrationService(
     {
       getPlug: async () => plug,
+      // A connect or a renewal of the channel the lookups are asked for, and
+      // the account's channel in another workspace that takes its tokens
+      createOrUpdateIntegration: async () => ({
+        id: 'ch-renewed',
+        rootInternalId: 'x-user-9',
+      }),
+      getLoginChannelIds: async () => [
+        { id: 'ch-renewed' },
+        { id: 'ch-other-workspace' },
+      ],
       getIntegrationById: async (_org: string, id: string) => ({
         id,
         name: id === 'ch-2' ? 'Team account' : 'Brand on X',
@@ -136,7 +146,8 @@ const service = () =>
         notices.push(subject);
       },
     },
-    {},
+    // The channel's token is not past its stored expiry.
+    { isExpired: () => false },
     {},
     credits
   );
@@ -306,6 +317,176 @@ describe(
       assert.equal(runs, 1);
       assert.equal(spends.length, 1);
       assert.equal(spends[0].amount, 25);
+    });
+
+    // An X token on OAuth 2.0 is replaced every two hours: the day's answer
+    // belongs to the channel and its account, not to the token it was
+    // asked with.
+    it('keeps the day\'s answer across a token renewal, and asks again for another account', async () => {
+      let runs = 0;
+      const call = (token: string, internalId = 'x-user-1') =>
+        service().withFunctionCredits(
+          'org-1',
+          { id: 'ch-renewed', providerIdentifier: 'x', internalId, token },
+          'mention',
+          { query: 'post' },
+          async () => {
+            runs++;
+            return [{ id: 'postqueen', label: 'PostQueen', image: '' }];
+          }
+        );
+      await call('access-1');
+      await call('access-2');
+      assert.equal(runs, 1);
+      assert.equal(spends.length, 1);
+
+      await call('access-2', 'x-user-2');
+      assert.equal(runs, 2);
+      assert.equal(spends.length, 2);
+    });
+
+    // A reconnect after the account moved to X Premium must not answer from
+    // the copy the old connection got.
+    it('asks again after a reconnect, and not after a renewal', async () => {
+      let runs = 0;
+      const call = (id = 'ch-renewed') =>
+        service().withFunctionCredits(
+          'org-1',
+          { id, providerIdentifier: 'x', internalId: 'x-user-9' },
+          'mention',
+          { query: 'post' },
+          async () => {
+            runs++;
+            return [{ id: 'postqueen', label: 'PostQueen', image: '' }];
+          }
+        );
+      const save = (expectedRootInternalId?: string) =>
+        service().createOrUpdateIntegration(
+          undefined,
+          true,
+          'org-1',
+          'Brand on X',
+          undefined,
+          'social',
+          'x-user-9',
+          'x',
+          'access-1',
+          'refresh-1',
+          7200,
+          undefined,
+          false,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          expectedRootInternalId
+        );
+
+      await call();
+      await save('x-user-9');
+      await call();
+      assert.equal(runs, 1);
+
+      await save();
+      await call();
+      assert.equal(runs, 2);
+      assert.equal(spends.length, 2);
+    });
+
+    // A oneTimeToken reconnect gives its tokens to the account's channel in
+    // every workspace, so their answers start afresh too.
+    it("asks again for the account's channel in another workspace after a reconnect", async () => {
+      let runs = 0;
+      const call = () =>
+        service().withFunctionCredits(
+          'org-2',
+          { id: 'ch-other-workspace', providerIdentifier: 'x', internalId: 'x-user-9' },
+          'mention',
+          { query: 'post' },
+          async () => {
+            runs++;
+            return [{ id: 'postqueen', label: 'PostQueen', image: '' }];
+          }
+        );
+      await call();
+      await service().createOrUpdateIntegration(
+        undefined,
+        true,
+        'org-1',
+        'Brand on X',
+        undefined,
+        'social',
+        'x-user-9',
+        'x',
+        'access-1',
+        'refresh-1',
+        7200
+      );
+      await call();
+      assert.equal(runs, 2);
+    });
+
+    // The connect is saved by then: a failed read of the login's other
+    // channels is logged, and the channel itself still starts afresh.
+    it('finishes a connect whose login could not be read, and still asks again for its channel', async () => {
+      let runs = 0;
+      const call = () =>
+        service().withFunctionCredits(
+          'org-1',
+          { id: 'ch-renewed', providerIdentifier: 'x', internalId: 'x-user-7' },
+          'mention',
+          { query: 'post' },
+          async () => {
+            runs++;
+            return [{ id: 'postqueen', label: 'PostQueen', image: '' }];
+          }
+        );
+      await call();
+      const s = service();
+      s._integrationRepository.getLoginChannelIds = async () => {
+        throw new Error('database went away');
+      };
+      assert.deepEqual(
+        await s.createOrUpdateIntegration(
+          undefined,
+          true,
+          'org-1',
+          'Brand on X',
+          undefined,
+          'social',
+          'x-user-7',
+          'x',
+          'access-1',
+          'refresh-1',
+          7200
+        ),
+        { id: 'ch-renewed', rootInternalId: 'x-user-9' }
+      );
+      await call();
+      assert.equal(runs, 2);
+    });
+
+    // Lost from Redis, the connection is a new one: never the answer from
+    // before a reconnect.
+    it('asks again rather than answer from a connection it no longer knows', async () => {
+      let runs = 0;
+      const call = () =>
+        service().withFunctionCredits(
+          'org-1',
+          { id: 'ch-evicted', providerIdentifier: 'x', internalId: 'x-user-8' },
+          'mention',
+          { query: 'post' },
+          async () => {
+            runs++;
+            return [{ id: 'postqueen', label: 'PostQueen', image: '' }];
+          }
+        );
+      await call();
+      const { ioRedis } = (await import('../../../redis/redis.service.ts')) as any;
+      await ioRedis.del('function:ch-evicted:connection');
+      await call();
+      assert.equal(runs, 2);
     });
 
     it('answers nothing, without calling the network, when the balance cannot pay', async () => {

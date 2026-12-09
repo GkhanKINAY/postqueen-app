@@ -24,6 +24,8 @@ import {
   FailedRequest,
   platformMessage,
   RefreshToken,
+  RefreshUnavailable,
+  retryWait,
   SocialAbstract,
   stripQuery,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
@@ -90,6 +92,31 @@ export const X_ANALYTICS_MAX_PAGES = 10;
 const CASHTAG_LIMIT =
   'X allows only one cashtag (like $TSLA) per post sent through its API. Remove the others.';
 
+// The OAuth 2.0 client of the same X app (a Web App, which is a confidential
+// client). With it, channels connect with OAuth 2.0 and the ones still on
+// OAuth 1.0a are exchanged; without it, everything stays on OAuth 1.0a as
+// before. X stops taking OAuth 1.0a on 2027-03-31, and apps created now
+// cannot use it at all
+// (https://docs.x.com/fundamentals/authentication/oauth-2-0/oauth-1-0a-token-exchange).
+const xOAuth2Client = () =>
+  process.env.X_CLIENT_ID && process.env.X_CLIENT_SECRET
+    ? {
+        clientId: process.env.X_CLIENT_ID,
+        clientSecret: process.env.X_CLIENT_SECRET,
+      }
+    : undefined;
+
+const X_OAUTH2_TOKEN_URL = 'https://api.x.com/2/oauth2/token';
+const X_OAUTH2_TIMEOUT_MS = 30 * 1000;
+const X_OAUTH2_RETRY_MAX_MS = 5 * 1000;
+
+type XOAuth2Token = {
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: number;
+  scopes: string[];
+};
+
 @Rules(
   `X can have maximum 4 pictures, or maximum one video, it can also be without attachments, it can also be published as a long-form article (draft or published) when post_type is set to article, in an article pictures go inside the content as <img src="..."> where they should appear (the src must be a picture from the media library, upload it with uploadFromUrlTool first). When made_with_ai is left out, PostQueen sets it to true for media its own generators made (aiGenerated in mediaListTool); send false only when the user wants that post unlabeled. X forbids the same text on more than one account, so when a post goes to several X channels each one needs its own wording, or it is refused. ${
     process.env.STRIP_LINKS_FROM_X_POSTS
@@ -103,7 +130,30 @@ export class XProvider extends SocialAbstract implements SocialProvider {
   name = 'X';
   trialLocked = true;
   isBetweenSteps = false;
-  scopes = [] as string[];
+  // What an OAuth 2.0 connect asks for, each for what this provider calls
+  // (https://docs.x.com/fundamentals/authentication/guides/v2-authentication-mapping):
+  // tweet.read + users.read for every read (users/me, users/by/username, a
+  // post's or the timeline's metrics, the plugs' like count), tweet.write for
+  // posts, replies, reposts and articles
+  // (https://docs.x.com/x-api/articles/introduction), media.write for the
+  // upload, its status and the alt text (POST /2/media/metadata), and
+  // offline.access for the refresh token. OAuth 1.0a channels have no
+  // scopes, the app's permission applies.
+  scopes = [
+    'tweet.read',
+    'tweet.write',
+    'users.read',
+    'media.write',
+    'offline.access',
+  ];
+  // Every channel of one X account shares its OAuth 2.0 tokens: X keeps one
+  // live grant per user per app, and a renewal replaces the refresh token,
+  // so a connect or a renewal in one workspace is copied to the others.
+  oneTimeToken = true;
+  // A token refused on the create (finalizePost) means nothing was
+  // published: it is renewed and the create runs again. An OAuth 2.0 token
+  // lasts two hours, so this is how most posts meet it.
+  refreshRepeat = true;
   // X bills every post read (once per post per UTC day), so analytics
   // covers the last week and is read only when someone presses Refresh.
   analyticsIntervals = [7] as const;
@@ -341,10 +391,21 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     request?: FailedRequest,
   ):
     | {
-        type: 'refresh-token' | 'bad-body' | 'retry';
+        type: 'refresh-token' | 'bad-body' | 'retry' | 'disconnect';
         value: string;
       }
     | undefined {
+    // 403 on an OAuth 2.0 token without a scope the call needs, listed in
+    // missing_scopes (https://docs.x.com/x-api/fundamentals/response-codes-and-errors).
+    // A renewal keeps the same scopes, so only a reconnect helps, as for
+    // Twitch and Google Business Profile.
+    if (body.includes('missing-scopes') || body.includes('missing_scopes')) {
+      return {
+        type: 'disconnect',
+        value:
+          'PostQueen is missing an X permission. Reconnect the X channel and allow every permission.',
+      };
+    }
     if (body.includes('You are not permitted to perform this action')) {
       return {
         type: 'bad-body',
@@ -545,15 +606,7 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     id: string,
     fields: { likesAmount: string },
   ) {
-    // @ts-ignore
-    // eslint-disable-next-line prefer-rest-params
-    const [accessTokenSplit, accessSecretSplit] = integration.token.split(':');
-    const client = new TwitterApi({
-      appKey: process.env.X_API_KEY!,
-      appSecret: process.env.X_API_SECRET!,
-      accessToken: accessTokenSplit,
-      accessSecret: accessSecretSplit,
-    });
+    const client = this.getClient(integration.token);
 
     if ((await this.likeCount(client, id)) >= +fields.likesAmount) {
       await timer(2000);
@@ -600,15 +653,7 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     id: string,
     fields: { likesAmount: string; post: string },
   ) {
-    // @ts-ignore
-    // eslint-disable-next-line prefer-rest-params
-    const [accessTokenSplit, accessSecretSplit] = integration.token.split(':');
-    const client = new TwitterApi({
-      appKey: process.env.X_API_KEY!,
-      appSecret: process.env.X_API_SECRET!,
-      accessToken: accessTokenSplit,
-      accessSecret: accessSecretSplit,
-    });
+    const client = this.getClient(integration.token);
 
     if ((await this.likeCount(client, id)) >= +fields.likesAmount) {
       await timer(2000);
@@ -624,8 +669,16 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     return false;
   }
 
-  async refreshToken(): Promise<AuthTokenDetails> {
-    return {
+  // A channel on OAuth 1.0a holds a token that never expires and no refresh
+  // token: a refused one can only be reconnected, which an empty answer
+  // asks for. An OAuth 2.0 access token lasts two hours, and its refresh
+  // token is single-use: each renewal answers a new one and the one sent
+  // stops working
+  // (https://docs.x.com/fundamentals/authentication/oauth-2-0/oauth-1-0a-token-exchange).
+  // Nothing is read after the renewal: a failed read would lose the only
+  // refresh token that still works.
+  async refreshToken(refreshToken: string): Promise<AuthTokenDetails> {
+    const empty = {
       id: '',
       name: '',
       accessToken: '',
@@ -634,23 +687,61 @@ export class XProvider extends SocialAbstract implements SocialProvider {
       picture: '',
       username: '',
     };
+    if (!refreshToken || !xOAuth2Client()) {
+      return empty;
+    }
+
+    const { token, refusal, unavailable } = await this.oauth2Token({
+      grant_type: 'refresh_token',
+      refresh_token: refreshToken,
+    });
+    if (unavailable) {
+      throw new RefreshUnavailable(`X did not renew the token: ${refusal}`);
+    }
+    if (!token) {
+      throw new BadBody(
+        this.identifier,
+        '{}',
+        Buffer.from('{}'),
+        `X did not renew the token: ${refusal}`
+      );
+    }
+
+    return {
+      ...empty,
+      accessToken: token.accessToken,
+      refreshToken: token.refreshToken,
+      expiresIn: token.expiresIn,
+    };
+  }
+
+  private callbackUrl() {
+    return (
+      (process.env.X_URL || process.env.FRONTEND_URL) + `/integrations/social/x`
+    );
   }
 
   async generateAuthUrl() {
+    // Authorization Code with PKCE (S256), for the scopes above
+    // (https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code).
+    const oauth2 = xOAuth2Client();
+    if (oauth2) {
+      const { url, codeVerifier, state } = new TwitterApi(
+        oauth2
+      ).generateOAuth2AuthLink(this.callbackUrl(), { scope: this.scopes });
+      return { url, codeVerifier, state };
+    }
+
     const client = new TwitterApi({
       appKey: process.env.X_API_KEY!,
       appSecret: process.env.X_API_SECRET!,
     });
     const { url, oauth_token, oauth_token_secret } =
-      await client.generateAuthLink(
-        (process.env.X_URL || process.env.FRONTEND_URL) +
-          `/integrations/social/x`,
-        {
-          authAccessType: 'write',
-          linkMode: 'authenticate',
-          forceLogin: false,
-        },
-      );
+      await client.generateAuthLink(this.callbackUrl(), {
+        authAccessType: 'write',
+        linkMode: 'authenticate',
+        forceLogin: false,
+      });
     return {
       url,
       codeVerifier: oauth_token + ':' + oauth_token_secret,
@@ -660,6 +751,36 @@ export class XProvider extends SocialAbstract implements SocialProvider {
 
   async authenticate(params: { code: string; codeVerifier: string }) {
     const { code, codeVerifier } = params;
+
+    // Each connect finishes the way it began: one started on OAuth 1.0a kept
+    // "oauth_token:oauth_token_secret" as its verifier, a PKCE verifier is
+    // base64url and has no colon.
+    if (!this.isOAuth1Token(codeVerifier)) {
+      const { token, refusal } = await this.oauth2Token({
+        grant_type: 'authorization_code',
+        code,
+        code_verifier: codeVerifier,
+        redirect_uri: this.callbackUrl(),
+      });
+      if (!token) {
+        throw new BadBody(
+          this.identifier,
+          '{}',
+          Buffer.from('{}'),
+          `X did not accept the authorization: ${refusal}`
+        );
+      }
+      this.checkScopes(this.scopes, token.scopes);
+
+      return {
+        ...(await this.account(this.getClient(token.accessToken))),
+        accessToken: token.accessToken,
+        refreshToken: token.refreshToken,
+        expiresIn: token.expiresIn,
+        scopes: token.scopes,
+      };
+    }
+
     const [oauth_token, oauth_token_secret] = codeVerifier.split(':');
 
     const startingClient = new TwitterApi({
@@ -672,6 +793,16 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     const { accessToken, client, accessSecret } =
       await startingClient.login(code);
 
+    return {
+      ...(await this.account(client)),
+      accessToken: accessToken + ':' + accessSecret,
+      refreshToken: '',
+      expiresIn: 999999999,
+    };
+  }
+
+  // Who just connected, and the subscription X says the account has.
+  private async account(client: TwitterApi) {
     const {
       data: {
         username,
@@ -694,10 +825,7 @@ export class XProvider extends SocialAbstract implements SocialProvider {
 
     return {
       id: String(id),
-      accessToken: accessToken + ':' + accessSecret,
       name,
-      refreshToken: '',
-      expiresIn: 999999999,
       picture: upgradeProfileImageUrl(profile_image_url),
       username,
       additionalSettings: [
@@ -737,15 +865,26 @@ export class XProvider extends SocialAbstract implements SocialProvider {
    * only that it is.
    */
   async subscriptionInfo(accessToken: string) {
-    const client = await this.getClient(accessToken);
-    const { data } = await client.v2.me({
-      'user.fields': [
-        'username',
-        'verified',
-        'verified_type',
-        'subscription_type',
-      ],
-    });
+    const client = this.getClient(accessToken);
+    let data: any;
+    try {
+      ({ data } = await client.v2.me({
+        'user.fields': [
+          'username',
+          'verified',
+          'verified_type',
+          'subscription_type',
+        ],
+      }));
+    } catch (err) {
+      // An OAuth 2.0 token past its two hours is renewed and asked again by
+      // the caller. An OAuth 1.0a one never expires, and answers nothing as
+      // before.
+      if (!this.isOAuth1Token(accessToken)) {
+        this.throwIfTokenRefused(err);
+      }
+      throw err;
+    }
 
     return {
       // No fallback: "X did not say" and "X said None" have to stay
@@ -756,7 +895,20 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     };
   }
 
-  private async getClient(accessToken: string) {
+  // What a channel connected with OAuth 1.0a stores: "token:secret". An
+  // OAuth 2.0 token is base64url, which has no colon.
+  private isOAuth1Token(token: string) {
+    return token.includes(':');
+  }
+
+  // The one client for the token a channel holds, whichever kind it is: an
+  // OAuth 1.0a pair signed with the app's consumer keys until the channel is
+  // exchanged or reconnected, an OAuth 2.0 bearer after.
+  private getClient(accessToken: string) {
+    if (!this.isOAuth1Token(accessToken)) {
+      return new TwitterApi(accessToken);
+    }
+
     const [accessTokenSplit, accessSecretSplit] = accessToken.split(':');
     return new TwitterApi({
       appKey: process.env.X_API_KEY!,
@@ -764,6 +916,214 @@ export class XProvider extends SocialAbstract implements SocialProvider {
       accessToken: accessTokenSplit,
       accessSecret: accessSecretSplit,
     });
+  }
+
+  // The same for a call made with this.fetch.
+  private authorization(method: string, url: string, accessToken: string) {
+    if (!this.isOAuth1Token(accessToken)) {
+      return `Bearer ${accessToken}`;
+    }
+
+    const [accessTokenSplit, accessSecretSplit] = accessToken.split(':');
+    return this.signOAuth1(method, url, accessTokenSplit, accessSecretSplit);
+  }
+
+  // twitter-api-v2 throws ApiResponseError, which never passes through
+  // this.fetch/handleErrors: a refused token is renewed by the caller, and a
+  // grant without a scope a call needs is reconnected.
+  private throwIfTokenRefused(err: any) {
+    const body = JSON.stringify(err?.data || {});
+    const handled = this.handleErrors(body, err?.code);
+    if (handled?.type === 'disconnect') {
+      throw new Disconnect(
+        this.identifier,
+        body,
+        Buffer.from('{}'),
+        handled.value
+      );
+    }
+    if (err?.code === 401 || handled?.type === 'refresh-token') {
+      throw new RefreshToken(this.identifier, body, Buffer.from('{}'));
+    }
+    return handled;
+  }
+
+  // X's OAuth 2.0 token endpoint, for the code of a connect, a renewal and
+  // the exchange of an OAuth 1.0a token. A confidential client signs in with
+  // Basic client_id:client_secret
+  // (https://docs.x.com/fundamentals/authentication/oauth-2-0/user-access-token).
+  // No answer, a 429 or a 5xx is asked again twice after a short wait (what
+  // Retry-After says, when that is short), then answers `unavailable`: the
+  // token is not known to be refused. A call is given up after 30 seconds.
+  private async oauth2Token(
+    params: Record<string, string>,
+    attempt = 0
+  ): Promise<{
+    token?: XOAuth2Token;
+    error?: string;
+    refusal?: string;
+    unavailable?: boolean;
+  }> {
+    const { clientId, clientSecret } = xOAuth2Client()!;
+    const again = async (wait: number) => {
+      if (attempt >= 2 || wait > X_OAUTH2_RETRY_MAX_MS) {
+        return undefined;
+      }
+      await timer(wait);
+      return this.oauth2Token(params, attempt + 1);
+    };
+
+    let response: Response;
+    try {
+      response = await fetch(X_OAUTH2_TOKEN_URL, {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${Buffer.from(
+            `${encodeURIComponent(clientId)}:${encodeURIComponent(clientSecret)}`
+          ).toString('base64')}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams(params).toString(),
+        signal: AbortSignal.timeout(X_OAUTH2_TIMEOUT_MS),
+      });
+    } catch (err) {
+      return (
+        (await again(1000 * (attempt + 1))) || {
+          unavailable: true,
+          error: 'unreachable',
+          refusal: 'X did not answer',
+        }
+      );
+    }
+
+    const body = (await response.json().catch(() => ({}))) as Record<
+      string,
+      any
+    >;
+
+    // An OAuth failure names itself in error / error_description; the answer
+    // carries no token then.
+    if (!response.ok || !body?.access_token) {
+      const refusal =
+        [body?.error, body?.error_description]
+          .filter((part) => typeof part === 'string' && part)
+          .join(': ') || `${response.status}`;
+      if (response.status === 429 || response.status >= 500) {
+        return (
+          (await again(retryWait(response.headers.get('retry-after')))) || {
+            unavailable: true,
+            error:
+              typeof body?.error === 'string'
+                ? body.error
+                : `${response.status}`,
+            refusal,
+          }
+        );
+      }
+      return {
+        error:
+          typeof body?.error === 'string' ? body.error : `${response.status}`,
+        refusal,
+      };
+    }
+
+    return {
+      token: {
+        accessToken: body.access_token,
+        refreshToken: body.refresh_token || '',
+        expiresIn: Number(body.expires_in) || 7200,
+        scopes: String(body.scope || '')
+          .split(' ')
+          .filter((scope) => scope),
+      },
+    };
+  }
+
+  // Whether a stored token is on OAuth 1.0a, which X retires, and this
+  // instance has the OAuth 2.0 keys to exchange it.
+  exchangeableToken(token: string) {
+    return !!xOAuth2Client() && this.isOAuth1Token(token);
+  }
+
+  /**
+   * An OAuth 1.0a token exchanged for an OAuth 2.0 pair, without the person
+   * signing in again
+   * (https://docs.x.com/fundamentals/authentication/oauth-2-0/oauth-1-0a-token-exchange).
+   * The pair gets only this provider's scopes, which a "Read and write"
+   * authorization covers. Exchanging the same token again ends the pair it
+   * gave before, and so does any new OAuth 2.0 grant of that account: the
+   * caller asks once per account, and never for an account that already has
+   * a pair.
+   *
+   * invalid_grant is X's answer both for a token revoked and for one another
+   * app issued, so the token is tried once more as OAuth 1.0a (one user read):
+   * a token that still works there means these OAuth 2.0 keys belong to
+   * another app, and nothing more is asked ('stop'). invalid_scope is an
+   * authorization without write access, which could not post either. A pair
+   * X gave without every scope this provider asks a connect for is not this
+   * person's doing ('stop' too: nothing changes and the log says so, rather
+   * than every channel being asked to reconnect). No answer from X is
+   * 'later'.
+   */
+  async exchangeToken(
+    token: string
+  ): Promise<AuthTokenDetails | 'refused' | 'later' | 'stop'> {
+    const [accessToken, accessSecret] = token.split(':');
+    let answer: { token?: XOAuth2Token; error?: string; unavailable?: boolean };
+    try {
+      answer = await this.oauth2Token({
+        grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
+        subject_token: accessToken,
+        subject_token_type: 'urn:x:params:oauth:token-type:oauth1_token',
+        oauth_token_secret: accessSecret,
+        scope: this.scopes.join(' '),
+      });
+    } catch (err) {
+      return 'later';
+    }
+
+    if (answer.unavailable) {
+      return 'later';
+    }
+
+    if (answer.token) {
+      if (!this.scopes.every((scope) => answer.token!.scopes.includes(scope))) {
+        return 'stop';
+      }
+      return {
+        id: '',
+        name: '',
+        picture: '',
+        username: '',
+        accessToken: answer.token.accessToken,
+        refreshToken: answer.token.refreshToken,
+        expiresIn: answer.token.expiresIn,
+        scopes: answer.token.scopes,
+      };
+    }
+
+    if (
+      answer.error === 'invalid_client' ||
+      answer.error === 'unauthorized_client'
+    ) {
+      return 'stop';
+    }
+
+    if (answer.error === 'invalid_scope') {
+      return 'refused';
+    }
+
+    if (answer.error === 'invalid_grant') {
+      try {
+        await this.getClient(token).v2.me();
+        return 'stop';
+      } catch (err: any) {
+        return err?.code === 401 ? 'refused' : 'later';
+      }
+    }
+
+    // rate_limited, temporarily_unavailable, a 5xx, or anything unknown
+    return 'later';
   }
 
   private signOAuth1(
@@ -1163,7 +1523,7 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     }>[],
     integration: Integration,
   ): Promise<PostResponse[]> {
-    const client = await this.getClient(accessToken);
+    const client = this.getClient(accessToken);
     const [firstPost] = postDetails;
     const isArticle = firstPost?.settings?.post_type === 'article';
 
@@ -1260,7 +1620,7 @@ export class XProvider extends SocialAbstract implements SocialProvider {
       );
     }
 
-    const client = await this.getClient(accessToken);
+    const client = this.getClient(accessToken);
 
     // Check every media still transcoding; keep the ones not succeeded yet.
     const stillProcessing: string[] = [];
@@ -1275,16 +1635,11 @@ export class XProvider extends SocialAbstract implements SocialProvider {
       try {
         processing = await this.mediaProcessingStatus(client, mediaId);
       } catch (err: any) {
-        // twitter-api-v2 throws ApiResponseError, which never passes through
-        // this.fetch/handleErrors: classify it here so revoked tokens and
-        // suspended accounts fail properly instead of burning the whole check
-        // budget as "transient".
+        // Classified here so revoked tokens, missing scopes and suspended
+        // accounts fail properly instead of burning the whole check budget
+        // as "transient".
         const body = JSON.stringify(err?.data || {});
-        const handleError = this.handleErrors(body);
-
-        if (err?.code === 401 || handleError?.type === 'refresh-token') {
-          throw new RefreshToken(this.identifier, body, Buffer.from('{}'));
-        }
+        const handleError = this.throwIfTokenRefused(err);
 
         if (handleError?.type === 'bad-body') {
           throw new BadBody(
@@ -1525,7 +1880,6 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     pendingData: XPendingData,
     integration: Integration,
   ): Promise<PendingCheckResponse> {
-    const [accessTokenSplit, accessSecretSplit] = accessToken.split(':');
     const settings = pendingData.settings || {};
     const coverMediaId = pendingData.coverMediaId;
     // All the post media is embedded in the article body; the cover comes
@@ -1536,12 +1890,7 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     const draftResponse = await this.fetch(draftUrl, {
       method: 'POST',
       headers: {
-        Authorization: this.signOAuth1(
-          'POST',
-          draftUrl,
-          accessTokenSplit,
-          accessSecretSplit,
-        ),
+        Authorization: this.authorization('POST', draftUrl, accessToken),
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
@@ -1594,18 +1943,28 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     }
 
     const publishUrl = `https://api.x.com/2/articles/${draftJson.data.id}/publish`;
-    const publishResponse = await this.fetch(publishUrl, {
-      method: 'POST',
-      headers: {
-        Authorization: this.signOAuth1(
-          'POST',
-          publishUrl,
-          accessTokenSplit,
-          accessSecretSplit,
-        ),
-        'Content-Type': 'application/json',
-      },
-    });
+    let publishResponse: Response;
+    try {
+      publishResponse = await this.fetch(publishUrl, {
+        method: 'POST',
+        headers: {
+          Authorization: this.authorization('POST', publishUrl, accessToken),
+          'Content-Type': 'application/json',
+        },
+      });
+    } catch (err) {
+      // The draft is made by now: a renewed token and finalizePost run
+      // again (refreshRepeat) would make a second one.
+      if (err instanceof RefreshToken) {
+        throw new BadBody(
+          this.identifier,
+          '{}',
+          Buffer.from('{}'),
+          'X created the article draft but could not publish it, check your drafts on X'
+        );
+      }
+      throw err;
+    }
     const publishJson = (await publishResponse.json()) as {
       data?: { post_id: string };
       errors?: any[];
@@ -1655,7 +2014,6 @@ export class XProvider extends SocialAbstract implements SocialProvider {
       return this.finalizeArticle(accessToken, pendingData, integration);
     }
 
-    const [accessTokenSplit, accessSecretSplit] = accessToken.split(':');
     const settings = pendingData.settings || {};
     const mediaIds = (pendingData.mediaIds || []).filter((f) => f);
 
@@ -1684,12 +2042,7 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     const tweetResponse = await this.fetch(tweetUrl, {
       method: 'POST',
       headers: {
-        Authorization: this.signOAuth1(
-          'POST',
-          tweetUrl,
-          accessTokenSplit,
-          accessSecretSplit,
-        ),
+        Authorization: this.authorization('POST', tweetUrl, accessToken),
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(tweetBody),
@@ -1798,8 +2151,7 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     }>[],
     integration: Integration,
   ): Promise<PostResponse[]> {
-    const [accessTokenSplit, accessSecretSplit] = accessToken.split(':');
-    const client = await this.getClient(accessToken);
+    const client = this.getClient(accessToken);
     const [commentPost] = postDetails;
 
     // upload media for the comment
@@ -1826,12 +2178,7 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     const tweetResponse = await this.fetch(tweetUrl, {
       method: 'POST',
       headers: {
-        Authorization: this.signOAuth1(
-          'POST',
-          tweetUrl,
-          accessTokenSplit,
-          accessSecretSplit,
-        ),
+        Authorization: this.authorization('POST', tweetUrl, accessToken),
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(tweetBody),
@@ -1906,13 +2253,7 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     const until = dayjs().endOf('day');
     const since = dayjs().subtract(date > 100 ? 100 : date, 'day');
 
-    const [accessTokenSplit, accessSecretSplit] = accessToken.split(':');
-    const client = new TwitterApi({
-      appKey: process.env.X_API_KEY!,
-      appSecret: process.env.X_API_SECRET!,
-      accessToken: accessTokenSplit,
-      accessSecret: accessSecretSplit,
-    });
+    const client = this.getClient(accessToken);
 
     try {
       const tweets = uniqBy(
@@ -1987,13 +2328,7 @@ export class XProvider extends SocialAbstract implements SocialProvider {
 
     const today = dayjs().format('YYYY-MM-DD');
 
-    const [accessTokenSplit, accessSecretSplit] = accessToken.split(':');
-    const client = new TwitterApi({
-      appKey: process.env.X_API_KEY!,
-      appSecret: process.env.X_API_SECRET!,
-      accessToken: accessTokenSplit,
-      accessSecret: accessSecretSplit,
-    });
+    const client = this.getClient(accessToken);
 
     try {
       // Fetch the specific tweet with public metrics
@@ -2082,13 +2417,7 @@ export class XProvider extends SocialAbstract implements SocialProvider {
       return [];
     }
 
-    const [accessTokenSplit, accessSecretSplit] = accessToken.split(':');
-    const client = new TwitterApi({
-      appKey: process.env.X_API_KEY!,
-      appSecret: process.env.X_API_SECRET!,
-      accessToken: accessTokenSplit,
-      accessSecret: accessSecretSplit,
-    });
+    const client = this.getClient(accessToken);
 
     const ids = uniqBy(platformPostIds, (id) => id);
     const rows: NormalizedPostMetrics[] = [];
@@ -2118,13 +2447,7 @@ export class XProvider extends SocialAbstract implements SocialProvider {
   }
 
   override async mention(token: string, d: { query: string }) {
-    const [accessTokenSplit, accessSecretSplit] = token.split(':');
-    const client = new TwitterApi({
-      appKey: process.env.X_API_KEY!,
-      appSecret: process.env.X_API_SECRET!,
-      accessToken: accessTokenSplit,
-      accessSecret: accessSecretSplit,
-    });
+    const client = this.getClient(token);
 
     try {
       const data = await client.v2.userByUsername(d.query, {
@@ -2143,6 +2466,12 @@ export class XProvider extends SocialAbstract implements SocialProvider {
         },
       ];
     } catch (err) {
+      // An OAuth 2.0 token past its two hours is renewed and asked again by
+      // the caller, not read as "nobody by that name". An OAuth 1.0a one
+      // never expires, and answers nobody as before.
+      if (!this.isOAuth1Token(token)) {
+        this.throwIfTokenRefused(err);
+      }
       console.log(err);
     }
     return [];

@@ -18,6 +18,7 @@ import { NoticeActivity } from '@gitroom/orchestrator/activities/notice.activity
 import { AutomationActivity } from '@gitroom/orchestrator/activities/automation.activity';
 import { VideoModule } from '@gitroom/nestjs-libraries/videos/video.module';
 import { HealthController } from '@gitroom/orchestrator/health.controller';
+import { StoredTokenExchange } from '@gitroom/orchestrator/stored.token.exchange';
 
 // Activity classes handed to the Temporal worker. AutopostActivity is the one
 // the autopost workflows call (`autoPost`); AutopostService, which was listed
@@ -48,7 +49,8 @@ const activities = [
   ],
   controllers: [HealthController],
   // AutopostService is not an activity, but AutopostActivity injects it.
-  providers: [...activities, AutopostService],
+  // StoredTokenExchange is a boot job, not an activity either.
+  providers: [...activities, AutopostService, StoredTokenExchange],
   get exports() {
     return [...this.providers, ...this.imports];
   },

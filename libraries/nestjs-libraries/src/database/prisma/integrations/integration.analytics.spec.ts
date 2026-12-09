@@ -507,3 +507,53 @@ describe(
     });
   }
 );
+
+// A token past its expiry whose renewal failed: a refused one flagged the
+// channel, which the pane shows as Refresh Channel; one the network did not
+// answer flagged nothing, and a reconnect would not help.
+describe(
+  'channel analytics when the renewal before them failed',
+  { skip: !canLoadService && 'needs Node 22.15+ for registerHooks' },
+  () => {
+    const failedRenewal = (flagged: boolean) =>
+      new IntegrationService(
+        {
+          getIntegrationById: async (_org: string, id: string) => ({
+            id,
+            type: 'social',
+            providerIdentifier: 'linkedin',
+            internalId: 'internal',
+            token: 'token',
+            refreshNeeded: flagged,
+            inBetweenSteps: false,
+            deletedAt: null,
+          }),
+        },
+        {},
+        { getSocialIntegration: (identifier: string) => providers[identifier] },
+        {},
+        { isExpired: () => true, refresh: async () => false },
+        {},
+        {}
+      ).checkAnalytics({ id: 'org-c' }, 'li-renewal', '7');
+
+    it('asks for a refresh of a channel the renewal flagged', async () => {
+      await assert.rejects(
+        failedRenewal(true),
+        (err: any) =>
+          err.getStatus() === 400 && /needs to be refreshed/.test(err.message)
+      );
+    });
+
+    it('asks to try again shortly when the network did not answer', async () => {
+      await assert.rejects(
+        failedRenewal(false),
+        (err: any) =>
+          err.getStatus() === 503 &&
+          !/needs to be refreshed/.test(err.message) &&
+          /Try again shortly/.test(err.message)
+      );
+      assert.deepEqual(reads, []);
+    });
+  }
+);

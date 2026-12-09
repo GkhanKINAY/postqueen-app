@@ -1,11 +1,16 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { describe, it, type TestContext } from 'node:test';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import sharp from 'sharp';
 import { TwitterApi } from 'twitter-api-v2';
 import { X_ANALYTICS_MAX_PAGES, XProvider } from './x.provider.ts';
-import { BadBody } from '../social.abstract.ts';
+import {
+  BadBody,
+  Disconnect,
+  RefreshToken,
+  RefreshUnavailable,
+} from '../social.abstract.ts';
 
 // TwitterApi refuses to build a client without consumer keys.
 process.env.X_API_KEY = process.env.X_API_KEY || 'x-spec-key';
@@ -881,5 +886,677 @@ describe('X alt text', () => {
       });
     });
     assert.deepEqual(media, { 'post-1': ['media-1'] });
+  });
+});
+
+// X ends OAuth 1.0a on 2027-03-31. Channels connected before keep a
+// "token:secret" pair until they are exchanged or reconnected; OAuth 2.0
+// tokens are bearers. Every call has to work with either.
+const OAUTH1 = 'oauth1-token:oauth1-secret';
+const OAUTH2 = 'oauth2-bearer-token';
+
+// Sets the OAuth 2.0 keys for one test, or takes them away.
+const withOAuth2 = (t: TestContext, on = true) => {
+  const before = {
+    id: process.env.X_CLIENT_ID,
+    secret: process.env.X_CLIENT_SECRET,
+  };
+  if (on) {
+    process.env.X_CLIENT_ID = 'client-id';
+    process.env.X_CLIENT_SECRET = 'client-secret';
+  } else {
+    delete process.env.X_CLIENT_ID;
+    delete process.env.X_CLIENT_SECRET;
+  }
+  t.after(() => {
+    for (const [key, value] of [
+      ['X_CLIENT_ID', before.id],
+      ['X_CLIENT_SECRET', before.secret],
+    ] as const) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+  });
+};
+
+// What the token endpoint was sent: its Authorization header and form body.
+const tokenEndpoint = (
+  t: TestContext,
+  answer: (body: URLSearchParams) => {
+    status: number;
+    json: any;
+    headers?: Record<string, string>;
+  }
+) => {
+  const sent: { auth: string; body: URLSearchParams }[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: any) => {
+    assert.equal(url, 'https://api.x.com/2/oauth2/token');
+    // a hung call is given up, well inside the exchange's turn
+    assert.ok(init.signal instanceof AbortSignal);
+    const body = new URLSearchParams(init.body);
+    sent.push({ auth: init.headers.Authorization, body });
+    const { status, json, headers } = answer(body);
+    return new Response(JSON.stringify(json), { status, headers });
+  });
+  return sent;
+};
+
+// The waits between asks pass at once.
+const noWaits = (t: TestContext) => {
+  t.mock.method(globalThis, 'setTimeout', (fn: () => void) => {
+    fn();
+    return 0 as any;
+  });
+};
+
+const BASIC = `Basic ${Buffer.from('client-id:client-secret').toString('base64')}`;
+const SCOPES = 'tweet.read tweet.write users.read media.write offline.access';
+
+describe('X signs each call the way the channel token was stored', () => {
+  // The client each SDK call was made with, as OAuth 1.0a or OAuth 2.0.
+  const clients = (t: TestContext) => {
+    const seen: string[] = [];
+    t.mock.getter(TwitterApi.prototype, 'v2', function (this: TwitterApi) {
+      const tokens: any = this.getActiveTokens();
+      seen.push(
+        tokens.type === 'oauth-1.0a'
+          ? `1.0a ${tokens.accessToken}/${tokens.accessSecret}`
+          : `2.0 ${tokens.bearerToken}`
+      );
+      return {
+        singleTweet: async (id: string) => ({
+          data: { id, public_metrics: { like_count: 0 } },
+        }),
+        me: async () => ({ data: { id: '1', subscription_type: 'Premium' } }),
+        userByUsername: async () => ({
+          data: { username: 'someone', name: 'Someone' },
+        }),
+        userTimeline: async () => ({ data: { data: [] }, meta: {} }),
+        tweets: async () => ({ data: [] }),
+        get: async () => ({ data: { processing_info: { state: 'succeeded' } } }),
+      } as any;
+    });
+    return seen;
+  };
+
+  const sdkPaths: [string, (token: string) => Promise<unknown>][] = [
+    ['autoRepostPost', (token) =>
+      provider.autoRepostPost({ token, internalId: '42' } as any, '7', { likesAmount: '5' })],
+    ['autoPlugPost', (token) =>
+      provider.autoPlugPost({ token, internalId: '42' } as any, '7', {
+        likesAmount: '5',
+        post: 'Thanks',
+      })],
+    ['subscriptionInfo', (token) => provider.subscriptionInfo(token)],
+    ['mention', (token) => provider.mention(token, { query: 'someone' })],
+    ['analytics', (token) => provider.analytics('42', token, 7)],
+    ['postAnalytics', (token) => provider.postAnalytics('ch', token, '7', 7)],
+    ['postsAnalytics', (token) => provider.postsAnalytics('ch', token, ['7'])],
+    ['checkPostStatus', (token) =>
+      provider.checkPostStatus(
+        token,
+        { message: '', settings: {}, mediaIds: ['m1'], processingIds: ['m1'] },
+        {} as any
+      )],
+  ];
+
+  for (const [name, call] of sdkPaths) {
+    it(`${name} uses an OAuth 1.0a pair as one and an OAuth 2.0 token as a bearer`, async (t) => {
+      const seen = clients(t);
+      await call(OAUTH1);
+      await call(OAUTH2);
+      assert.ok(seen.length >= 2, name);
+      const half = seen.length / 2;
+      assert.ok(
+        seen.slice(0, half).every((c) => c === '1.0a oauth1-token/oauth1-secret'),
+        `${name}: ${seen}`
+      );
+      assert.ok(
+        seen.slice(half).every((c) => c === `2.0 ${OAUTH2}`),
+        `${name}: ${seen}`
+      );
+    });
+  }
+
+  // The calls made with this.fetch: the post, a thread reply, an article.
+  const headers = (t: TestContext) => {
+    const sent: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (url: string, init: any) => {
+      sent.push(`${url} ${init.headers.Authorization}`);
+      return new Response(
+        JSON.stringify({
+          data: url.endsWith('/publish') ? { post_id: '9' } : { id: '9' },
+        }),
+        { status: 201 }
+      );
+    });
+    return sent;
+  };
+  const armed = {
+    message: 'Launch day',
+    settings: {},
+    mediaIds: [],
+    processingIds: [],
+    attempting: true,
+    confirmed: true,
+  };
+  const fetchPaths: [string, (token: string) => Promise<unknown>][] = [
+    ['finalizePost', (token) =>
+      provider.finalizePost(token, armed, { profile: 'brand' } as any)],
+    ['an article', (token) =>
+      provider.finalizePost(
+        token,
+        {
+          ...armed,
+          message: '<p>Long read</p>',
+          settings: {
+            post_type: 'article',
+            article_title: 'Title',
+            article_status: 'published',
+          },
+        },
+        { profile: 'brand' } as any
+      )],
+    ['comment', (token) =>
+      provider.comment('42', '7', undefined, token, [
+        { id: 'c1', message: 'More', settings: {}, media: [] },
+      ], { profile: 'brand' } as any)],
+  ];
+
+  for (const [name, call] of fetchPaths) {
+    it(`${name} signs with OAuth 1.0a or sends the bearer`, async (t) => {
+      const sent = headers(t);
+      await call(OAUTH1);
+      const signed = sent.splice(0);
+      await call(OAUTH2);
+      assert.ok(signed.length && sent.length === signed.length, name);
+      for (const line of signed) {
+        assert.match(line, /OAuth .*oauth_token="oauth1-token"/, line);
+        assert.doesNotMatch(line, /oauth1-secret/, line);
+      }
+      for (const line of sent) {
+        assert.match(line, new RegExp(` Bearer ${OAUTH2}$`), line);
+      }
+    });
+  }
+});
+
+describe('X connects with OAuth 2.0 once its keys are set', () => {
+  it('sends the person to X with PKCE (S256) and only the scopes it uses', async (t) => {
+    withOAuth2(t);
+    const before = process.env.FRONTEND_URL;
+    process.env.FRONTEND_URL = 'https://app.example.com';
+    t.after(() => {
+      process.env.FRONTEND_URL = before;
+    });
+
+    const { url, codeVerifier, state } = await provider.generateAuthUrl();
+    const link = new URL(url);
+    assert.equal(link.origin + link.pathname, 'https://x.com/i/oauth2/authorize');
+    assert.equal(link.searchParams.get('response_type'), 'code');
+    assert.equal(link.searchParams.get('client_id'), 'client-id');
+    assert.equal(
+      link.searchParams.get('redirect_uri'),
+      'https://app.example.com/integrations/social/x'
+    );
+    assert.equal(link.searchParams.get('scope'), SCOPES);
+    assert.equal(link.searchParams.get('state'), state);
+    assert.equal(link.searchParams.get('code_challenge_method'), 's256');
+    assert.equal(
+      link.searchParams.get('code_challenge'),
+      createHash('sha256').update(codeVerifier).digest('base64url')
+    );
+    // How authenticate tells the two flows apart.
+    assert.doesNotMatch(codeVerifier, /:/);
+  });
+
+  it('keeps OAuth 1.0a without them', async (t) => {
+    withOAuth2(t, false);
+    t.mock.method(TwitterApi.prototype, 'generateAuthLink', async () => ({
+      url: 'https://api.x.com/oauth/authenticate?oauth_token=tok',
+      oauth_token: 'tok',
+      oauth_token_secret: 'sec',
+    }));
+    assert.deepEqual(await provider.generateAuthUrl(), {
+      url: 'https://api.x.com/oauth/authenticate?oauth_token=tok',
+      codeVerifier: 'tok:sec',
+      state: 'tok',
+    });
+  });
+
+  it('trades the code for tokens as a confidential client, and reads the account with them', async (t) => {
+    withOAuth2(t);
+    const sent = tokenEndpoint(t, () => ({
+      status: 200,
+      json: {
+        token_type: 'bearer',
+        expires_in: 7200,
+        access_token: 'access-1',
+        refresh_token: 'refresh-1',
+        scope: SCOPES,
+      },
+    }));
+    const readWith: string[] = [];
+    t.mock.getter(TwitterApi.prototype, 'v2', function (this: TwitterApi) {
+      readWith.push((this.getActiveTokens() as any).bearerToken);
+      return {
+        me: async () => ({
+          data: {
+            id: '1',
+            name: 'Brand',
+            username: 'brand',
+            verified: true,
+            subscription_type: 'Premium',
+          },
+        }),
+      } as any;
+    });
+
+    const auth = await provider.authenticate({
+      code: 'the-code',
+      codeVerifier: 'pkce-verifier',
+    });
+
+    assert.equal(sent[0].auth, BASIC);
+    assert.equal(sent[0].body.get('grant_type'), 'authorization_code');
+    assert.equal(sent[0].body.get('code'), 'the-code');
+    assert.equal(sent[0].body.get('code_verifier'), 'pkce-verifier');
+    assert.ok(sent[0].body.get('redirect_uri')?.endsWith('/integrations/social/x'));
+    assert.equal(sent[0].body.get('client_secret'), null);
+    assert.deepEqual(readWith, ['access-1']);
+    assert.equal(auth.id, '1');
+    assert.equal(auth.accessToken, 'access-1');
+    assert.equal(auth.refreshToken, 'refresh-1');
+    assert.equal(auth.expiresIn, 7200);
+    assert.equal(auth.additionalSettings[0].subscriptionType, 'Premium');
+  });
+
+  it('refuses a grant without a scope it needs', async (t) => {
+    withOAuth2(t);
+    tokenEndpoint(t, () => ({
+      status: 200,
+      json: {
+        expires_in: 7200,
+        access_token: 'access-1',
+        refresh_token: 'refresh-1',
+        scope: 'tweet.read users.read offline.access',
+      },
+    }));
+    await assert.rejects(
+      provider.authenticate({ code: 'c', codeVerifier: 'pkce-verifier' }),
+      (err: Error) => err.constructor.name === 'NotEnoughScopes'
+    );
+  });
+
+  it('finishes a connect started on OAuth 1.0a the way it began', async (t) => {
+    withOAuth2(t);
+    let fetched = false;
+    t.mock.method(globalThis, 'fetch', async () => {
+      fetched = true;
+      return new Response('{}');
+    });
+    t.mock.method(TwitterApi.prototype, 'login', async () => ({
+      accessToken: 'token',
+      accessSecret: 'secret',
+      client: {
+        v2: { me: async () => ({ data: { id: '1', name: 'N', username: 'n' } }) },
+      },
+    }));
+    const auth = await provider.authenticate({
+      code: 'verifier',
+      codeVerifier: 'oauth:secret',
+    });
+    assert.equal(auth.accessToken, 'token:secret');
+    assert.equal(fetched, false);
+  });
+
+  it('shares one account\'s tokens across workspaces, and repeats a refused create after renewing', () => {
+    assert.equal(provider.oneTimeToken, true);
+    assert.equal(provider.refreshRepeat, true);
+  });
+});
+
+describe('X renews an OAuth 2.0 token', () => {
+  it('trades the single-use refresh token for a new pair, and reads nothing else', async (t) => {
+    withOAuth2(t);
+    const sent = tokenEndpoint(t, () => ({
+      status: 200,
+      json: {
+        expires_in: 7200,
+        access_token: 'access-2',
+        refresh_token: 'refresh-2',
+        scope: SCOPES,
+      },
+    }));
+    const renewed = await provider.refreshToken('refresh-1');
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].auth, BASIC);
+    assert.equal(sent[0].body.get('grant_type'), 'refresh_token');
+    assert.equal(sent[0].body.get('refresh_token'), 'refresh-1');
+    assert.equal(renewed.accessToken, 'access-2');
+    assert.equal(renewed.refreshToken, 'refresh-2');
+    assert.equal(renewed.expiresIn, 7200);
+  });
+
+  it('fails when X refuses it, so the caller looks for what another flow stored', async (t) => {
+    withOAuth2(t);
+    const sent = tokenEndpoint(t, () => ({
+      status: 400,
+      json: { error: 'invalid_grant', error_description: 'Value passed for the token was invalid.' },
+    }));
+    await assert.rejects(
+      provider.refreshToken('refresh-1'),
+      (err: Error) =>
+        err instanceof BadBody &&
+        /invalid_grant: Value passed for the token was invalid/.test(err.message)
+    );
+    assert.equal(sent.length, 1);
+  });
+
+  // With a token lasting two hours a channel renews about twelve times a
+  // day: a moment of X being busy must not ask its person to reconnect.
+  it('asks again when X is busy or away, then says it did not answer, which flags nothing', async (t) => {
+    withOAuth2(t);
+    noWaits(t);
+    let answers = [
+      { status: 503, json: { error: 'temporarily_unavailable' } },
+      { status: 429, json: { error: 'rate_limited' }, headers: { 'retry-after': '1' } },
+      {
+        status: 200,
+        json: { expires_in: 7200, access_token: 'access-2', refresh_token: 'refresh-2', scope: SCOPES },
+      },
+    ];
+    const sent = tokenEndpoint(t, () => answers.shift()!);
+    assert.equal((await provider.refreshToken('refresh-1')).accessToken, 'access-2');
+    assert.equal(sent.length, 3);
+
+    answers = Array(3).fill({ status: 502, json: {} });
+    await assert.rejects(
+      provider.refreshToken('refresh-1'),
+      (err: unknown) => err instanceof RefreshUnavailable
+    );
+  });
+
+  it('asks again when X cannot be reached', async (t) => {
+    withOAuth2(t);
+    noWaits(t);
+    let calls = 0;
+    t.mock.method(globalThis, 'fetch', async () => {
+      calls++;
+      throw new TypeError('fetch failed');
+    });
+    await assert.rejects(
+      provider.refreshToken('refresh-1'),
+      (err: unknown) => err instanceof RefreshUnavailable
+    );
+    assert.equal(calls, 3);
+  });
+
+  it('does not wait out a long Retry-After', async (t) => {
+    withOAuth2(t);
+    const sent = tokenEndpoint(t, () => ({
+      status: 429,
+      json: { error: 'rate_limited' },
+      headers: { 'retry-after': '600' },
+    }));
+    await assert.rejects(
+      provider.refreshToken('refresh-1'),
+      (err: unknown) => err instanceof RefreshUnavailable
+    );
+    assert.equal(sent.length, 1);
+  });
+
+  it('has nothing to renew an OAuth 1.0a channel with, or without the keys', async (t) => {
+    withOAuth2(t);
+    let fetched = 0;
+    t.mock.method(globalThis, 'fetch', async () => {
+      fetched++;
+      return new Response('{}');
+    });
+    assert.equal((await provider.refreshToken('')).accessToken, '');
+    withOAuth2(t, false);
+    assert.equal((await provider.refreshToken('refresh-1')).accessToken, '');
+    assert.equal(fetched, 0);
+  });
+});
+
+describe('X exchanges an OAuth 1.0a token for OAuth 2.0', () => {
+  it('only once the keys are set, and only for an OAuth 1.0a pair', (t) => {
+    withOAuth2(t, false);
+    assert.equal(provider.exchangeableToken(OAUTH1), false);
+    withOAuth2(t);
+    assert.equal(provider.exchangeableToken(OAUTH1), true);
+    assert.equal(provider.exchangeableToken(OAUTH2), false);
+  });
+
+  it('sends the pair with the token-exchange grant and keeps the answer', async (t) => {
+    withOAuth2(t);
+    const sent = tokenEndpoint(t, () => ({
+      status: 200,
+      json: {
+        token_type: 'bearer',
+        expires_in: 7200,
+        access_token: 'access-1',
+        refresh_token: 'refresh-1',
+        scope: SCOPES,
+      },
+    }));
+    const answer: any = await provider.exchangeToken(OAUTH1);
+    assert.equal(sent[0].auth, BASIC);
+    assert.deepEqual(Object.fromEntries(sent[0].body), {
+      grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
+      subject_token: 'oauth1-token',
+      subject_token_type: 'urn:x:params:oauth:token-type:oauth1_token',
+      oauth_token_secret: 'oauth1-secret',
+      scope: SCOPES,
+    });
+    assert.equal(answer.accessToken, 'access-1');
+    assert.equal(answer.refreshToken, 'refresh-1');
+    assert.equal(answer.expiresIn, 7200);
+  });
+
+  // Not this person's doing: asking every channel to reconnect for it would
+  // be a mass email over a change on X's side.
+  it('stops, flagging nothing, on a pair without a scope it posts with', async (t) => {
+    withOAuth2(t);
+    tokenEndpoint(t, () => ({
+      status: 200,
+      json: {
+        expires_in: 7200,
+        access_token: 'access-1',
+        refresh_token: 'refresh-1',
+        scope: 'tweet.read users.read offline.access',
+      },
+    }));
+    assert.equal(await provider.exchangeToken(OAUTH1), 'stop');
+  });
+
+  // invalid_grant is the same answer for a revoked token and for one another
+  // app issued: the token is tried as OAuth 1.0a to tell them apart.
+  const refusedThen = async (t: TestContext, me: () => Promise<unknown>) => {
+    withOAuth2(t);
+    tokenEndpoint(t, () => ({ status: 400, json: { error: 'invalid_grant' } }));
+    t.mock.getter(TwitterApi.prototype, 'v2', () => ({ me }) as any);
+    return provider.exchangeToken(OAUTH1);
+  };
+
+  it('needs a reconnect for a token X no longer takes', async (t) => {
+    assert.equal(
+      await refusedThen(t, async () => {
+        throw Object.assign(new Error('401'), { code: 401 });
+      }),
+      'refused'
+    );
+  });
+
+  it('stops for a token that still works: the keys belong to another app', async (t) => {
+    assert.equal(
+      await refusedThen(t, async () => ({ data: { id: '1' } })),
+      'stop'
+    );
+  });
+
+  it('asks again later when the check itself fails', async (t) => {
+    assert.equal(
+      await refusedThen(t, async () => {
+        throw Object.assign(new Error('503'), { code: 503 });
+      }),
+      'later'
+    );
+  });
+
+  it('stops on keys X does not accept, and asks again later when X is busy or away', async (t) => {
+    withOAuth2(t);
+    noWaits(t);
+    let answer = { status: 401, json: { error: 'invalid_client' } as any };
+    tokenEndpoint(t, () => answer);
+    assert.equal(await provider.exchangeToken(OAUTH1), 'stop');
+    answer = { status: 400, json: { error: 'unauthorized_client' } };
+    assert.equal(await provider.exchangeToken(OAUTH1), 'stop');
+    answer = { status: 429, json: { error: 'rate_limited' } };
+    assert.equal(await provider.exchangeToken(OAUTH1), 'later');
+    answer = { status: 503, json: { error: 'temporarily_unavailable' } };
+    assert.equal(await provider.exchangeToken(OAUTH1), 'later');
+    // an authorization without write access could not post either
+    answer = { status: 400, json: { error: 'invalid_scope' } };
+    assert.equal(await provider.exchangeToken(OAUTH1), 'refused');
+  });
+
+  it('asks again later when X cannot be reached', async (t) => {
+    withOAuth2(t);
+    noWaits(t);
+    t.mock.method(globalThis, 'fetch', async () => {
+      throw new TypeError('fetch failed');
+    });
+    assert.equal(await provider.exchangeToken(OAUTH1), 'later');
+  });
+});
+
+describe('X with an OAuth 2.0 token that falls short', () => {
+  const missingScopes = {
+    title: 'Forbidden',
+    detail: 'Missing OAuth2 scopes',
+    type: 'https://api.x.com/2/problems/missing-scopes',
+    missing_scopes: ['media.write'],
+    status: 403,
+  };
+
+  it('asks for a reconnect when a scope is missing, which a renewal cannot add', async (t) => {
+    assert.equal(
+      provider.handleErrors(JSON.stringify(missingScopes), 403)?.type,
+      'disconnect'
+    );
+    t.mock.method(globalThis, 'fetch', async () =>
+      new Response(JSON.stringify(missingScopes), { status: 403 })
+    );
+    await assert.rejects(
+      provider.fetch('https://api.x.com/2/tweets', { method: 'POST', body: '{}' }),
+      (err: unknown) => err instanceof Disconnect
+    );
+  });
+
+  it('asks for a reconnect when a media check meets a missing scope', async (t) => {
+    t.mock.getter(TwitterApi.prototype, 'v2', () => ({
+      get: async () => {
+        throw Object.assign(new Error('403'), { code: 403, data: missingScopes });
+      },
+    }) as any);
+    await assert.rejects(
+      provider.checkPostStatus(
+        OAUTH2,
+        { message: '', settings: {}, mediaIds: ['m1'], processingIds: ['m1'] },
+        {} as any
+      ),
+      (err: unknown) => err instanceof Disconnect
+    );
+  });
+
+  it('renews a token past its two hours on a lookup, instead of finding nobody', async (t) => {
+    t.mock.getter(TwitterApi.prototype, 'v2', () => ({
+      userByUsername: async () => {
+        throw Object.assign(new Error('401'), {
+          code: 401,
+          data: { title: 'Unauthorized', status: 401 },
+        });
+      },
+      me: async () => {
+        throw Object.assign(new Error('401'), {
+          code: 401,
+          data: { title: 'Unauthorized', status: 401 },
+        });
+      },
+    }) as any);
+    await assert.rejects(
+      provider.mention(OAUTH2, { query: 'someone' }),
+      (err: unknown) => err instanceof RefreshToken
+    );
+    await assert.rejects(
+      provider.subscriptionInfo(OAUTH2),
+      (err: unknown) => err instanceof RefreshToken
+    );
+  });
+
+  it('keeps an OAuth 1.0a lookup quiet as before: its token never expires', async (t) => {
+    const unauthorized = Object.assign(new Error('401'), {
+      code: 401,
+      data: { title: 'Unauthorized', status: 401 },
+    });
+    t.mock.getter(TwitterApi.prototype, 'v2', () => ({
+      userByUsername: async () => {
+        throw unauthorized;
+      },
+      me: async () => {
+        throw unauthorized;
+      },
+    }) as any);
+    assert.deepEqual(await provider.mention(OAUTH1, { query: 'someone' }), []);
+    await assert.rejects(
+      provider.subscriptionInfo(OAUTH1),
+      (err: unknown) => err === unauthorized
+    );
+  });
+
+  it('still answers nobody for any other failed lookup', async (t) => {
+    t.mock.getter(TwitterApi.prototype, 'v2', () => ({
+      userByUsername: async () => {
+        throw Object.assign(new Error('503'), { code: 503, data: {} });
+      },
+    }) as any);
+    assert.deepEqual(await provider.mention(OAUTH2, { query: 'someone' }), []);
+  });
+
+  // The draft is made before the publish: renewing the token and repeating
+  // finalizePost (refreshRepeat) would make a second one.
+  it('fails an article whose publish meets a refused token, rather than renewing and drafting again', async (t) => {
+    t.mock.method(globalThis, 'fetch', async (url: string) =>
+      url.endsWith('/publish')
+        ? new Response(JSON.stringify({ title: 'Unauthorized', status: 401 }), {
+            status: 401,
+          })
+        : new Response(JSON.stringify({ data: { id: 'draft-1' } }), { status: 201 })
+    );
+    await assert.rejects(
+      provider.finalizePost(
+        OAUTH2,
+        {
+          message: '<p>Long read</p>',
+          settings: {
+            post_type: 'article',
+            article_title: 'Title',
+            article_status: 'published',
+          },
+          mediaIds: [],
+          processingIds: [],
+          attempting: true,
+          confirmed: true,
+        },
+        { profile: 'brand' } as any
+      ),
+      (err: unknown) =>
+        err instanceof BadBody && /check your drafts on X/.test(err.message)
+    );
   });
 });
