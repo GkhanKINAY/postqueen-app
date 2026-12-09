@@ -117,7 +117,8 @@ const INTERNAL_FAILURE =
 // ENDS_WITHOUT_ITS_OWN_NOTICE), is INTERNAL_FAILURE_RETRYING: the post shows
 // as failed on the calendar meanwhile, and "try again" would have its owner
 // post it a second time while the next attempt may already be putting it
-// live. PostsService reads it too, to keep such a post where it is.
+// live. PostsService reads it too, to keep such a post where it is while
+// Temporal cannot say whether the run is still going.
 const RAW_ERRORS = [
   'TypeError',
   'SyntaxError',

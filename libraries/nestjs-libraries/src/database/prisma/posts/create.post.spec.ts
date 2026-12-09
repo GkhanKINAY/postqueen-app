@@ -169,6 +169,23 @@ const request = (extra: Record<string, unknown> = {}) => ({
 // startWorkflow is not awaited by createPost: let it run before looking.
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
+// What Temporal lists for "the running runs of this post": each run as its
+// workflow id and the postId it carries (a full-text query also finds runs
+// of posts whose id only shares a part), or 'down' when it cannot be asked.
+const RETRYING =
+  'Something went wrong while sending this post, and we are trying again. Please do not post it again yourself.';
+const listRuns =
+  (runs: [workflowId: string, postId: string][] | 'down') =>
+  async function* ({ query }: { query: string }) {
+    assert.equal(query, 'postId="post-1" AND ExecutionStatus="Running"');
+    if (runs === 'down') {
+      throw new Error('Temporal is unavailable');
+    }
+    for (const [workflowId, postId] of runs) {
+      yield { workflowId, searchAttributes: { postId: [postId] } };
+    }
+  };
+
 // The service builds its storage when constructed: keep it the local one.
 const KEYS = ['STORAGE_PROVIDER', 'UPLOAD_DIRECTORY'];
 const previous = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
@@ -740,7 +757,7 @@ describe(
       post: Record<string, unknown> = {},
       channel: Record<string, unknown> = {},
       check: Record<string, unknown> = { valid: true, errors: true },
-      running = false
+      runs: Parameters<typeof listRuns>[0] = []
     ) => {
       // changeState keeps the post's link and error, setPostDraft clears them
       const queued: string[] = [];
@@ -778,17 +795,10 @@ describe(
         {},
         {},
         {},
-        // the post's run, as Temporal describes it
+        // the post's runs, as Temporal lists them
         {
           client: {
-            getWorkflowHandle: async (id: string) => {
-              assert.equal(id, 'post_post-1');
-              return {
-                describe: async () => ({
-                  status: { name: running ? 'RUNNING' : 'COMPLETED' },
-                }),
-              };
-            },
+            getRawClient: () => ({ workflow: { list: listRuns(runs) } }),
           },
         },
         {},
@@ -884,28 +894,34 @@ describe(
     });
 
     // Workflows v1.0.8 and up write ERROR and publish again: ending that run
-    // mid-send and queueing the post could post it twice
+    // mid-send and queueing the post could post it twice. A repeat publishes
+    // in a run of its own, post_<id>_<rand>.
     it('neither drafts nor queues a failed post while it is still being sent', async () => {
       for (const status of ['draft', 'schedule'] as const) {
-        const retrying = await change(status, {
-          state: 'ERROR',
-          error:
-            'Something went wrong while sending this post, and we are trying again. Please do not post it again yourself.',
-        });
-        assert.match(retrying.error.message, /^This post is still being sent/);
+        for (const run of ['post_post-1', 'post_post-1_k3J9xQ2mZa']) {
+          const running = await change(
+            status,
+            { state: 'ERROR', error: 'The platform answered 503' },
+            {},
+            { valid: true, errors: true },
+            [[run, 'post-1']]
+          );
+          assert.match(running.error.message, /^This post is still being sent/);
+          assert.deepEqual(
+            [...running.queued, ...running.drafted, ...running.kept],
+            []
+          );
+        }
 
-        const running = await change(
+        // Temporal out of reach: the run's own words are all there is
+        const retrying = await change(
           status,
-          { state: 'ERROR', error: 'The platform answered 503' },
+          { state: 'ERROR', error: RETRYING },
           {},
           { valid: true, errors: true },
-          true
+          'down'
         );
-        assert.match(running.error.message, /^This post is still being sent/);
-        assert.deepEqual(
-          [...running.queued, ...running.drafted, ...running.kept],
-          []
-        );
+        assert.match(retrying.error.message, /^This post is still being sent/);
       }
       // a scheduled post's own waiting run is no reason to refuse
       const queuedPost = await change(
@@ -913,9 +929,45 @@ describe(
         { state: 'QUEUE' },
         {},
         { valid: true, errors: true },
-        true
+        [['post_post-1', 'post-1']]
       );
       assert.deepEqual(queuedPost.drafted, ['post-1']);
+    });
+
+    // The text outlives a run that was ended from outside, or whose last
+    // write failed: with no run left, the post is not stuck behind it
+    it('moves a failed post on once Temporal says no run of it is left, whatever its text', async () => {
+      for (const runs of [
+        [],
+        // another post's run, found by the full-text query
+        [['post_post-1-b', 'post-1-b']],
+      ] as Parameters<typeof listRuns>[0][]) {
+        const drafted = await change(
+          'draft',
+          { state: 'ERROR', error: RETRYING },
+          {},
+          { valid: true, errors: true },
+          runs
+        );
+        assert.deepEqual(drafted.result, { id: 'post-1', state: 'DRAFT' });
+        const queued = await change(
+          'schedule',
+          { state: 'ERROR', error: RETRYING },
+          {},
+          { valid: true, errors: true },
+          runs
+        );
+        assert.deepEqual(queued.result, { id: 'post-1', state: 'QUEUE' });
+      }
+      // and with Temporal down, a failed post with any other text moves too
+      const down = await change(
+        'draft',
+        { state: 'ERROR', error: 'The platform answered 503' },
+        {},
+        { valid: true, errors: true },
+        'down'
+      );
+      assert.deepEqual(down.result, { id: 'post-1', state: 'DRAFT' });
     });
 
     it('still refuses any change to a published post', async () => {
@@ -1026,22 +1078,24 @@ describe(
     // it, and so would its Save as draft: saving a draft terminates the run
     it('is not saved into the queue or as a draft while its run is still sending it, whatever it asks', async () => {
       for (const body of [schedule(), schedule(true), saveAsDraft()]) {
-        const instance = withPost({ state: 'ERROR', error: 'The platform answered 503' });
-        instance._temporalService.client.getWorkflowHandle = async () => ({
-          describe: async () => ({ status: { name: 'RUNNING' } }),
+        for (const run of ['post_post-1', 'post_post-1_k3J9xQ2mZa']) {
+          const instance = withPost({ state: 'ERROR', error: 'The platform answered 503' });
+          instance._temporalService.client.getRawClient = () => ({
+            workflow: { list: listRuns([[run, 'post-1']]) },
+          });
+          await assert.rejects(
+            instance.createPost('org-1', body, 'WEB'),
+            /This post is still being sent/
+          );
+        }
+      }
+      for (const body of [schedule(true), saveAsDraft()]) {
+        const instance = withPost({ state: 'ERROR', error: RETRYING });
+        instance._temporalService.client.getRawClient = () => ({
+          workflow: { list: listRuns('down') },
         });
         await assert.rejects(
           instance.createPost('org-1', body, 'WEB'),
-          /This post is still being sent/
-        );
-      }
-      for (const body of [schedule(true), saveAsDraft()]) {
-        await assert.rejects(
-          withPost({
-            state: 'ERROR',
-            error:
-              'Something went wrong while sending this post, and we are trying again. Please do not post it again yourself.',
-          }).createPost('org-1', body, 'WEB'),
           /This post is still being sent/
         );
       }
@@ -1055,12 +1109,14 @@ describe(
       for (const post of [
         { state: 'ERROR', error: 'Could not confirm the post status' },
         { state: 'ERROR', error: 'The platform answered 503' },
+        // the run's text, left behind by a run that is gone
+        { state: 'ERROR', error: RETRYING },
         { state: 'DRAFT' },
       ]) {
         await withPost(post).createPost('org-1', saveAsDraft(), 'WEB');
       }
       await settle();
-      assert.equal(writes.length, 3);
+      assert.equal(writes.length, 4);
     });
 
     it('still schedules a plain draft, and leaves a failed post to the composer', async () => {
