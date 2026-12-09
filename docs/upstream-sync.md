@@ -1700,18 +1700,23 @@ activity parameter changed.
   "no live upstreams". Upstream proxies to `localhost`.
 - **A draft save never ends a run still sending a failed post** (`createPost`
   runs `guardStillSending` for `draft` too), as #502 already did for the
-  queueing saves and `PUT /posts/:id/status`.
+  queueing saves and `PUT /posts/:id/status`. The guard asks Temporal for
+  the post's running runs with the `postId=` query `terminatePostWorkflows`
+  uses, so a repeat's own run counts, and trusts the "we are trying again"
+  text only when Temporal cannot be asked.
 - **A post marked published loses its stored error** (`updatePost`), so one
   the run published on its own retry no longer shows "we are trying again".
   Upstream keeps the column as it was.
 - **No "accepted, still processing" notice before the network has the
   post.** The notice is ours (`publishingNotice('processing')`). A provider
-  with `pendingBeforeCreate` gets none: its `postPending` uploads only the
-  media or opens an upload session, `finalizePost` creates the post, and the
-  network may still refuse it. Set on X, LinkedIn (and LinkedIn Page),
-  Bluesky, Mastodon (and custom instances), Pinterest and YouTube. TikTok,
-  Instagram, Threads and Facebook stories keep the notice: their wait comes
-  after the network took the post.
+  with `pendingBeforeCreate` gets none: its `postPending` hands over only the
+  media or opens an upload session, and `finalizePost` sends the post itself
+  (text, settings, the whole video), which the network may still refuse. Set
+  on X, LinkedIn (and LinkedIn Page), Bluesky, Mastodon (and custom
+  instances), Pinterest and YouTube. TikTok, Instagram, Threads and Facebook
+  stories keep the notice: their `postPending` hands over the whole post (a
+  container with its text, the upload) for the network to process, so the
+  notice is true for them even where `finalizePost` then publishes it.
 
 ## Where the sync currently stands
 

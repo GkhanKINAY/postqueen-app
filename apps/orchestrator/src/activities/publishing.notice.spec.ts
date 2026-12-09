@@ -174,8 +174,10 @@ describe('publishingNotice', () => {
   });
 
   // Their postPending uploads only the media, or opens an upload session,
-  // and finalizePost creates the post. TikTok, Instagram, Threads and
-  // Facebook stories are waited on after the network took the post.
+  // and finalizePost sends the post itself. TikTok, Instagram, Threads and
+  // Facebook stories hand over the whole post (a container with its text,
+  // the upload) and wait while the network processes it, which is what the
+  // notice says, even where finalizePost then publishes it.
   it('is skipped for every provider that creates the post in finalizePost, and only for them', () => {
     const provider = (name: string) =>
       readFileSync(

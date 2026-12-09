@@ -419,10 +419,15 @@ export interface SocialProvider
   // Never set it when finalizePost can throw RefreshToken after a mutation
   // that cannot be repeated.
   refreshRepeat?: boolean;
-  // postPending answers `pending` for every post before the network has the
-  // post itself, which finalizePost creates (the media, or an upload
-  // session, comes first). Nothing has been accepted yet, so the publish
-  // activity sends no "accepted, still processing" notice while it waits.
+  // postPending hands the network only the media, or opens an upload
+  // session: the post itself (its text, its settings, the whole video) goes
+  // in finalizePost, which creates it and can still be refused. The publish
+  // activity then sends no "<network> accepted your post and is still
+  // processing it" notice, which would not be true yet. Leave it unset where
+  // postPending hands over the whole post for the network to process (an
+  // Instagram or Threads container with its text, a TikTok upload, a
+  // Facebook story's media), even when finalizePost then publishes it: the
+  // network has accepted it and is processing it, as the notice says.
   pendingBeforeCreate?: boolean;
   convertToJPEG?: boolean;
   stripLinks?: () => boolean;
