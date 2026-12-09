@@ -9,6 +9,23 @@ import { emailQueues } from '@gitroom/nestjs-libraries/temporal/email.queues';
 // the 30 s pm2 gives it (kill_timeout).
 export const WORKER_SHUTDOWN_GRACE_MS = 20000;
 
+// How many pollers each worker runs, set to what SDK 1.22 used, so the move to
+// 1.27 polls every queue as hard as before. 1.22 always ran
+// min(10, maxConcurrent*Executions) pollers. Since 1.26 a worker that sets no
+// poller options gets a fixed 5 instead, or autoscaling if the server enrols
+// it, and 1.27 is the first release that honours these two options (1.22
+// accepted and ignored them).
+// https://github.com/temporalio/sdk-typescript/blob/v1.27.0/CHANGELOG.md
+const workerPollers = (maxConcurrentActivityTaskExecutions: number) => ({
+  // min(10, maxConcurrentWorkflowTaskExecutions), which none of these sets
+  // (the SDK's default is 40).
+  maxConcurrentWorkflowTaskPolls: 10,
+  maxConcurrentActivityTaskPolls: Math.min(
+    10,
+    maxConcurrentActivityTaskExecutions
+  ),
+});
+
 export const getTemporalModule = (
   isWorkers: boolean,
   path?: string,
@@ -83,6 +100,7 @@ export const getTemporalModule = (
                       Math.floor(integration.maxConcurrentJob / divider)
                     )
                   : undefined;
+                const executions = concurrency || 1000000;
 
                 // Workflows only ever run on the `main` queue; the other Workers
                 // are activity-only, so skip the workflow bundle (webpack build,
@@ -93,7 +111,8 @@ export const getTemporalModule = (
                   activityClasses: activityClasses!,
                   autoStart: true,
                   workerOptions: {
-                    maxConcurrentActivityTaskExecutions: concurrency || 1000000,
+                    maxConcurrentActivityTaskExecutions: executions,
+                    ...workerPollers(executions),
                     // By default the SDK throttles heartbeat sends to 60s, so
                     // against the workflow's heartbeatTimeout one dropped send
                     // or a minute of event-loop lag eats most of the margin.
@@ -114,6 +133,7 @@ export const getTemporalModule = (
                 autoStart: true,
                 workerOptions: {
                   maxConcurrentActivityTaskExecutions: 10,
+                  ...workerPollers(10),
                   maxTaskQueueActivitiesPerSecond: perSecond,
                   shutdownGraceTime: WORKER_SHUTDOWN_GRACE_MS,
                 },
