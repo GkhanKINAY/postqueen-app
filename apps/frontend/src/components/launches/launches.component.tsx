@@ -17,6 +17,7 @@ import { DNDProvider } from '@gitroom/frontend/components/launches/helpers/dnd.p
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useIntegrationList } from '@gitroom/frontend/components/launches/helpers/use.integration.list';
 import { HubspotInstalled } from '@gitroom/frontend/components/launches/hubspot.installed';
+import { ChannelsAfterPayment } from '@gitroom/frontend/components/layout/check.payment';
 import { ReviewAskBanner } from '@gitroom/frontend/components/launches/review.ask.banner';
 
 /**
@@ -188,6 +189,7 @@ export const LaunchesComponent = () => {
   return (
     <DNDProvider>
       <HubspotInstalled />
+      <ChannelsAfterPayment integrations={integrations} isLoading={isLoading} />
       {/* The skeleton renders *inside* the provider, not instead of it.
           `CalendarWeekProvider`'s mount is what starts `/posts`,
           `/posts/list` and `/signatures/default`, so returning early held that

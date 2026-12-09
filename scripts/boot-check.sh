@@ -41,8 +41,9 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # The start scripts run `node --experimental-require-module`. Several
-# dependencies are ESM-only and are reached from CommonJS output, so without
-# the flag this check fails on things production handles fine.
+# dependencies are ESM-only and are reached from CommonJS output. Node has
+# loaded those without the flag since 22.12 (and still accepts it on 26), so
+# it is kept only to run the exact command line production runs.
 NODE_FLAGS="--experimental-require-module"
 
 # Generous, because a cold context resolves the whole provider graph. It only

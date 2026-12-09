@@ -11,7 +11,7 @@
 # the backend fails to start.
 services:
   workspace:
-    image: mcr.microsoft.com/devcontainers/typescript-node:22-bookworm
+    image: mcr.microsoft.com/devcontainers/typescript-node:26-bookworm
     command: sleep infinity
     volumes:
       - ..:/workspaces/postqueen-app:cached

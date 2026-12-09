@@ -198,7 +198,6 @@ describe('after ownership is transferred', { skip: !canLoad }, () => {
           owner: { id: 'owner', email: 'next.owner@example.com' },
         }),
       },
-      {},
       // through the payment providers, as /user/switch and /user/email/confirm
       new PaymentService(
         { getProviders: () => [{ provider: stripeService() }] },
