@@ -136,7 +136,8 @@ const service = () =>
         notices.push(subject);
       },
     },
-    {},
+    // The channel's token is not past its stored expiry.
+    { isExpired: () => false },
     {},
     credits
   );
@@ -306,6 +307,32 @@ describe(
       assert.equal(runs, 1);
       assert.equal(spends.length, 1);
       assert.equal(spends[0].amount, 25);
+    });
+
+    // An X token on OAuth 2.0 is replaced every two hours: the day's answer
+    // belongs to the channel and its account, not to the token it was
+    // asked with.
+    it('keeps the day\'s answer across a token renewal, and asks again for another account', async () => {
+      let runs = 0;
+      const call = (token: string, internalId = 'x-user-1') =>
+        service().withFunctionCredits(
+          'org-1',
+          { id: 'ch-renewed', providerIdentifier: 'x', internalId, token },
+          'mention',
+          { query: 'post' },
+          async () => {
+            runs++;
+            return [{ id: 'postqueen', label: 'PostQueen', image: '' }];
+          }
+        );
+      await call('access-1');
+      await call('access-2');
+      assert.equal(runs, 1);
+      assert.equal(spends.length, 1);
+
+      await call('access-2', 'x-user-2');
+      assert.equal(runs, 2);
+      assert.equal(spends.length, 2);
     });
 
     it('answers nothing, without calling the network, when the balance cannot pay', async () => {

@@ -279,6 +279,26 @@ export class RefreshIntegrationService {
   async renewedMeanwhile(
     integration: Integration
   ): Promise<AuthTokenDetails | false> {
+    const stored = await this.storedMeanwhile(integration);
+    return stored && 'renewed' in stored ? stored.renewed : false;
+  }
+
+  /**
+   * renewedMeanwhile, and one case it leaves out: the row holds another
+   * refresh token, but its access token has run out as well. That is a copy
+   * held for longer than the tokens last (a thread's reply sent hours after
+   * its post, an OAuth 2.0 X token lasting two hours) after another flow
+   * replaced the refresh token: the row's refresh token is the one to renew
+   * with.
+   */
+  private async storedMeanwhile(
+    integration: Integration
+  ): Promise<
+    | { renewed: AuthTokenDetails }
+    | { replaced: Pick<Integration, 'token' | 'refreshToken'> }
+    | false
+  > {
+    let replaced: Pick<Integration, 'token' | 'refreshToken'> | undefined;
     for (let attempt = 0; attempt < 3; attempt++) {
       const stored = await this._integrationService.getIntegrationById(
         integration.organizationId,
@@ -292,33 +312,42 @@ export class RefreshIntegrationService {
       ) {
         return false;
       }
-      if (
+      const other =
         stored.internalId === integration.internalId &&
         stored.providerIdentifier === integration.providerIdentifier &&
-        stored.refreshToken &&
+        !!stored.refreshToken &&
         stored.refreshToken !== integration.refreshToken &&
-        stored.token !== integration.token &&
+        stored.token !== integration.token;
+      if (
+        other &&
         stored.tokenExpiration &&
         stored.tokenExpiration.getTime() > Date.now()
       ) {
         return {
-          id: stored.internalId,
-          name: stored.name,
-          username: stored.profile || '',
-          picture: stored.picture || '',
-          accessToken: stored.token,
-          refreshToken: stored.refreshToken,
-          expiresIn: Math.floor(
-            (stored.tokenExpiration.getTime() - Date.now()) / 1000
-          ),
+          renewed: {
+            id: stored.internalId,
+            name: stored.name,
+            username: stored.profile || '',
+            picture: stored.picture || '',
+            accessToken: stored.token,
+            refreshToken: stored.refreshToken!,
+            expiresIn: Math.floor(
+              (stored.tokenExpiration.getTime() - Date.now()) / 1000
+            ),
+          },
         };
       }
+      // Still waited for: a flow renewing from it right now stores fresh
+      // tokens, which the next read finds.
+      replaced = other
+        ? { token: stored.token, refreshToken: stored.refreshToken }
+        : undefined;
       if (attempt < 2) {
         await timer(1000 * (attempt + 1));
       }
     }
 
-    return false;
+    return replaced ? { replaced } : false;
   }
 
   private async refreshProcess(
@@ -327,21 +356,40 @@ export class RefreshIntegrationService {
     cause = ''
   ): Promise<AuthTokenDetails | false> {
     let refreshError: any = undefined;
-    const refresh: false | AuthTokenDetails = await socialProvider
-      .refreshToken(integration.refreshToken)
-      .catch((err) => {
+    const renew = (refreshToken: string) =>
+      socialProvider.refreshToken(refreshToken).catch((err) => {
         refreshError = err;
         return false as const;
       });
+    let refresh: false | AuthTokenDetails = await renew(
+      integration.refreshToken
+    );
 
     if (!refresh || !refresh.accessToken) {
       // Two flows can refresh the same channel at once (two posts, a post and
       // analytics): use what the other one stored instead of flagging.
-      const renewed = await this.renewedMeanwhile(integration);
-      if (renewed) {
-        return renewed;
+      const stored = await this.storedMeanwhile(integration);
+      if (stored && 'renewed' in stored) {
+        return stored.renewed;
       }
+      // Or renew from the refresh token the other one stored, when what it
+      // got has run out since. Another flow holding the same old copy may
+      // renew from it at the same moment and win: its tokens are used then.
+      if (stored && 'replaced' in stored) {
+        refresh = await renew(stored.replaced.refreshToken!);
+        if (!refresh || !refresh.accessToken) {
+          const after = await this.storedMeanwhile({
+            ...integration,
+            ...stored.replaced,
+          });
+          if (after && 'renewed' in after) {
+            return after.renewed;
+          }
+        }
+      }
+    }
 
+    if (!refresh || !refresh.accessToken) {
       console.error(
         `Could not refresh ${integration.providerIdentifier} integration ${integration.id}`,
         refreshError

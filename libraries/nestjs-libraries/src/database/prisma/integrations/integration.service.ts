@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Inject,
   Injectable,
+  OnApplicationBootstrap,
   OnModuleInit,
 } from '@nestjs/common';
 import { withChannelDisplayName } from '@gitroom/nestjs-libraries/database/prisma/integrations/channel.display.name';
@@ -17,6 +18,7 @@ import {
 } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import {
   AnalyticsData,
+  AuthTokenDetails,
   FetchPageInformationResult,
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
@@ -39,7 +41,7 @@ import {
   MAX_PLUG_FIELD_LENGTH,
   PlugDto,
 } from '@gitroom/nestjs-libraries/dtos/plugs/plug.dto';
-import { difference, uniq } from 'lodash';
+import { difference, groupBy, maxBy, uniq } from 'lodash';
 import utc from 'dayjs/plugin/utc';
 import { AutopostRepository } from '@gitroom/nestjs-libraries/database/prisma/autopost/autopost.repository';
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
@@ -108,10 +110,25 @@ const NOT_CALLABLE_FUNCTIONS = [
   'fetchPageInformation',
   'creditCost',
   'revokeAccess',
+  'exchangeableToken',
+  'exchangeToken',
 ];
 
+// The exchange of stored tokens a platform retires (exchangeStoredTokens):
+// one process at a time, and a few passes half an hour apart while channels
+// are left for later; every boot starts again. A pass asks nothing new once
+// its budget is spent and leaves the rest for the next one, so the turn it
+// holds (which must outlast the pass, or a second process could exchange
+// the same account again) does.
+const TOKEN_EXCHANGE_BUDGET_MS = 15 * 60 * 1000;
+const TOKEN_EXCHANGE_HOLD_SECONDS = 30 * 60;
+const TOKEN_EXCHANGE_PASSES = 4;
+const TOKEN_EXCHANGE_RETRY_MS = 30 * 60 * 1000;
+
 @Injectable()
-export class IntegrationService implements OnModuleInit {
+export class IntegrationService
+  implements OnModuleInit, OnApplicationBootstrap
+{
   private storage = UploadFactory.createStorage();
   constructor(
     private _integrationRepository: IntegrationRepository,
@@ -149,6 +166,268 @@ export class IntegrationService implements OnModuleInit {
           'IntegrationService'
         )
       );
+  }
+
+  /**
+   * Starts the exchange of stored tokens a platform retires. It waits for
+   * the application to bootstrap, as removeRetiredChannels does: a channel
+   * that needs a reconnect is told so by a notice. Not awaited, so boot
+   * never waits on it.
+   */
+  onApplicationBootstrap() {
+    this.exchangeStoredTokens().catch((err) =>
+      Logger.error(
+        `Could not exchange stored channel tokens: ${err?.message}`,
+        'IntegrationService'
+      )
+    );
+  }
+
+  /**
+   * Exchanges the stored tokens of a kind a platform retires (X ends OAuth
+   * 1.0a on 2027-03-31) for their replacement, for every provider that can
+   * (`exchangeableToken`, which stays off until the instance has the keys
+   * for it). A pass that left channels for later runs again half an hour
+   * later, a few times, and every boot starts again. A channel that holds
+   * the new kind is never asked about again, so it is safe to run on every
+   * boot.
+   */
+  async exchangeStoredTokens() {
+    for (let pass = 0; pass < TOKEN_EXCHANGE_PASSES; pass++) {
+      if (pass) {
+        await timer(TOKEN_EXCHANGE_RETRY_MS);
+      }
+      if (!(await this.exchangeStoredTokensOnce())) {
+        return;
+      }
+    }
+  }
+
+  /**
+   * One pass, in one process at a time: the backend and the orchestrator
+   * both boot with this service, and an account exchanged twice at once
+   * would end the pair the first exchange stored. Answers whether channels
+   * were left for later; a turn another process holds counts as that, so a
+   * pass it was killed in is run again.
+   */
+  async exchangeStoredTokensOnce() {
+    const key = 'tokenExchange';
+    const holder = randomBytes(16).toString('hex');
+    if (
+      !(await ioRedis.set(key, holder, 'EX', TOKEN_EXCHANGE_HOLD_SECONDS, 'NX'))
+    ) {
+      return true;
+    }
+
+    const stopAt = Date.now() + TOKEN_EXCHANGE_BUDGET_MS;
+    try {
+      let later = false;
+      for (const identifier of this._integrationManager.getAllowedSocialsIntegrations()) {
+        const provider = this._integrationManager.getSocialIntegration(identifier);
+        if (!provider?.exchangeToken || !provider.exchangeableToken) {
+          continue;
+        }
+
+        const counts = await this.exchangeProviderTokens(provider, stopAt);
+        if (counts === 'stop') {
+          Logger.error(
+            `${provider.name}: stopped exchanging stored tokens, the platform refused tokens that still work. Check that the keys belong to the app the channels connected with. Nothing more was asked.`,
+            'IntegrationService'
+          );
+          continue;
+        }
+
+        // Counts only, never a token
+        if (Object.values(counts).some((count) => count)) {
+          Logger.log(
+            `${provider.name} token exchange: ${counts.exchanged} channel(s) exchanged, ${counts.copied} took their account's new token, ${counts.refused} need a reconnect, ${counts.later} left for later`,
+            'IntegrationService'
+          );
+        }
+        later = later || counts.later > 0;
+      }
+      return later;
+    } finally {
+      // Its own turn only. A failure here must not fail a pass that is
+      // done; the turn expires.
+      try {
+        if ((await ioRedis.get(key)) === holder) {
+          await ioRedis.del(key);
+        }
+      } catch (err) {
+        Logger.warn(
+          `Could not give back the turn to exchange stored tokens: ${
+            (err as Error)?.message || String(err)
+          }`,
+          'IntegrationService'
+        );
+      }
+    }
+  }
+
+  /**
+   * One provider's channels, login by login (the channels of one account in
+   * every workspace share its tokens, oneTimeToken): each login is asked
+   * once, and its answer goes to all of its channels. Never two at once.
+   */
+  private async exchangeProviderTokens(
+    provider: SocialProvider,
+    stopAt: number
+  ) {
+    const counts = { exchanged: 0, copied: 0, refused: 0, later: 0 };
+    const channels =
+      await this._integrationRepository.getChannelsForTokenExchange(
+        provider.identifier
+      );
+    const exchangeable = (channel: { token: string }) =>
+      !!channel.token && provider.exchangeableToken!(channel.token);
+
+    const logins = groupBy(
+      channels,
+      (channel) => channel.rootInternalId || channel.internalId
+    );
+    for (const [login, rows] of Object.entries(logins)) {
+      const old = rows.filter(exchangeable);
+      // A login whose channels all wait for a reconnect has been asked for
+      // one already, which brings the new kind of token.
+      const working = old.filter((channel) => !channel.refreshNeeded);
+      if (!working.length) {
+        continue;
+      }
+
+      if (Date.now() >= stopAt) {
+        counts.later += old.length;
+        continue;
+      }
+
+      // One login that fails must not stop the ones after it: it is left
+      // for the next pass.
+      try {
+        const done = await this.exchangeLoginTokens(
+          provider,
+          login,
+          rows,
+          counts
+        );
+        if (done === 'stop') {
+          return 'stop' as const;
+        }
+      } catch (err) {
+        counts.later += old.length;
+        Logger.warn(
+          `Could not exchange the tokens of channel(s) ${old
+            .map((channel) => channel.id)
+            .join(', ')}: ${(err as Error)?.message || String(err)}`,
+          'IntegrationService'
+        );
+      }
+    }
+
+    return counts;
+  }
+
+  // One login of exchangeProviderTokens: its channels take the token one of
+  // them has already, or the answer to its one exchange.
+  private async exchangeLoginTokens(
+    provider: SocialProvider,
+    login: string,
+    rows: Awaited<
+      ReturnType<IntegrationRepository['getChannelsForTokenExchange']>
+    >,
+    counts: { exchanged: number; copied: number; refused: number; later: number }
+  ) {
+    const exchangeable = (channel: { token: string }) =>
+      !!channel.token && provider.exchangeableToken!(channel.token);
+    const old = rows.filter(exchangeable);
+    const working = old.filter((channel) => !channel.refreshNeeded);
+
+    const store = async (tokens: {
+      accessToken: string;
+      refreshToken: string;
+      expiresIn: number;
+    }) => {
+      let stored = 0;
+      for (const channel of old) {
+        stored += await this._integrationRepository.storeExchangedTokens(
+          channel,
+          login,
+          tokens
+        );
+      }
+      // A channel changed in between keeps what it had (its old token still
+      // works) and takes the new one on the next pass.
+      counts.later += old.length - stored;
+      return stored;
+    };
+
+    // A login with the new kind of token on one of its channels already (a
+    // reconnect, an earlier pass) is never exchanged again, which would end
+    // that token: its other channels take it.
+    const current = maxBy(
+      rows.filter(
+        (channel) =>
+          !exchangeable(channel) &&
+          !channel.refreshNeeded &&
+          !!channel.refreshToken
+      ),
+      (channel) => channel.tokenExpiration?.getTime() || 0
+    );
+    if (current) {
+      counts.copied += await store({
+        accessToken: current.token,
+        refreshToken: current.refreshToken!,
+        expiresIn: Math.floor(
+          ((current.tokenExpiration?.getTime() || Date.now()) - Date.now()) /
+            1000
+        ),
+      });
+      return;
+    }
+
+    // Each distinct token once, until one is taken
+    let answer: AuthTokenDetails | 'refused' | 'later' | 'stop' = 'refused';
+    for (const token of uniq(working.map((channel) => channel.token))) {
+      answer = await provider.exchangeToken!(token).catch(
+        () => 'later' as const
+      );
+      if (answer !== 'refused') {
+        break;
+      }
+    }
+
+    if (answer === 'stop') {
+      return 'stop' as const;
+    }
+
+    if (answer === 'later') {
+      counts.later += old.length;
+      return;
+    }
+
+    if (answer === 'refused') {
+      // As a failed refresh does: flagged, and told once
+      for (const channel of working) {
+        counts.refused++;
+        if (
+          await this._integrationRepository.refreshNeeded(
+            channel.organizationId,
+            channel.id
+          )
+        ) {
+          await this.informAboutRefreshError(
+            channel.organizationId,
+            channel as Integration
+          );
+        }
+      }
+      return;
+    }
+
+    counts.exchanged += await store({
+      accessToken: answer.accessToken,
+      refreshToken: answer.refreshToken || '',
+      expiresIn: answer.expiresIn || 0,
+    });
   }
 
   /**
@@ -2385,11 +2664,13 @@ export class IntegrationService implements OnModuleInit {
       return run();
     }
 
-    // Per connection as well as per question: a reconnect (after the
-    // account changed its subscription, say) asks again.
+    // Per channel and the account it is connected to, as well as per
+    // question; never per token, which a renewal replaces (an X token on
+    // OAuth 2.0 every two hours), and the same question would be charged
+    // again.
     const day = dayjs.utc().format('YYYY-MM-DD');
     const key = `function:${integration.id}:${name}:${createHash('sha256')
-      .update(JSON.stringify([integration.token, data ?? null]))
+      .update(JSON.stringify([integration.internalId, data ?? null]))
       .digest('hex')
       .slice(0, 24)}:${day}`;
     const cached = await ioRedis.get(key);
@@ -2447,6 +2728,31 @@ export class IntegrationService implements OnModuleInit {
     const integration = this._integrationManager.getSocialIntegration(
       getPlugById.integration.providerIdentifier
     );
+
+    // A plug acts with the channel's token, so one past its stored expiry is
+    // renewed first, as checkAnalytics does: an X token on OAuth 2.0 lasts
+    // two hours, and a plug runs every six. One that cannot be renewed ends
+    // the plug before it is charged; the refresh asked for a reconnect. Not
+    // for a provider that has nothing to renew a token with.
+    let channel = getPlugById.integration;
+    if (
+      !integration.cannotRefreshToken &&
+      this._refreshIntegrationService.isExpired(channel)
+    ) {
+      const renewed = await this._refreshIntegrationService.refresh(channel);
+      if (!renewed || !renewed.accessToken) {
+        return true;
+      }
+      channel = {
+        ...channel,
+        token: renewed.accessToken,
+        refreshToken: renewed.refreshToken || channel.refreshToken,
+      };
+      if (integration.refreshWait) {
+        await timer(10000);
+      }
+    }
+
     // Cut to what a field may be saved with: a plug saved before that cap
     // runs with its text cut, not refused. The text is plain (the plug form
     // is a textarea), and each network converts it the way it posts it.
@@ -2501,7 +2807,7 @@ export class IntegrationService implements OnModuleInit {
 
     // @ts-ignore
     const process = await integration[getPlugById.plugFunction](
-      getPlugById.integration,
+      channel,
       data.postId,
       fields
     );

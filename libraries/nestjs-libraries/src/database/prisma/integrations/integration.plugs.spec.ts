@@ -40,6 +40,8 @@ before(async () => {
 
 let priced: Record<string, string> | undefined;
 let received: Record<string, string> | undefined;
+let receivedToken: string | undefined;
+let spent: number;
 
 // Stands in for X: the price and the plug read the post the way X, Bluesky
 // and Threads do, and nothing is posted.
@@ -52,17 +54,24 @@ const network = {
     return 0;
   },
   autoPlugPost: async (
-    _integration: unknown,
+    integration: { token?: string },
     _id: string,
     fields: Record<string, string>
   ) => {
+    receivedToken = integration.token;
     received = fields;
     plugPostText(fields.post);
     return true;
   },
 };
 
-const runPlug = (fields: { name: string; value: string }[]) =>
+// The channel's token as stored is not past its expiry, unless a test says.
+const notExpired = { isExpired: () => false };
+
+const runPlug = (
+  fields: { name: string; value: string }[],
+  refreshService: any = notExpired
+) =>
   new IntegrationService(
     {
       getPlug: async () => ({
@@ -74,17 +83,22 @@ const runPlug = (fields: { name: string; value: string }[]) =>
           id: 'ch-1',
           name: 'Brand on X',
           providerIdentifier: 'x',
+          token: 'stored-token',
+          refreshToken: 'stored-refresh',
         },
       }),
     },
     {},
     { getSocialIntegration: () => network },
     {},
-    {},
+    refreshService,
     {},
     {
       creditPricing: async () => 'v2',
-      spend: async () => ({ charged: false }),
+      spend: async () => {
+        spent++;
+        return { charged: false };
+      },
     }
   ).processPlugs({
     plugId: 'plug-1',
@@ -103,6 +117,8 @@ beforeEach(() => {
   process.env.UPLOAD_DIRECTORY = tmpdir();
   priced = undefined;
   received = undefined;
+  receivedToken = undefined;
+  spent = 0;
 });
 
 afterEach(() => {
@@ -154,6 +170,48 @@ describe('The post an auto plug publishes', { skip: !canLoadService }, () => {
     );
     const took = performance.now() - started;
     assert.ok(took < 1500, `took ${Math.round(took)} ms`);
+  });
+});
+
+// An X token on OAuth 2.0 lasts two hours and a plug runs every six, so the
+// plug renews it first, the way a channel's analytics does.
+describe('A plug on a channel whose token ran out', { skip: !canLoadService }, () => {
+  const fields = [
+    { name: 'likesAmount', value: '10' },
+    { name: 'post', value: 'Thanks all' },
+  ];
+
+  it('acts with the renewed token', async () => {
+    const renewed: string[] = [];
+    assert.equal(
+      await runPlug(fields, {
+        isExpired: () => true,
+        refresh: async (channel: { id: string }) => {
+          renewed.push(channel.id);
+          return { accessToken: 'renewed-token', refreshToken: 'renewed-refresh' };
+        },
+      }),
+      true
+    );
+    assert.deepEqual(renewed, ['ch-1']);
+    assert.equal(receivedToken, 'renewed-token');
+  });
+
+  it('ends, unpaid and without acting, when the token cannot be renewed', async () => {
+    assert.equal(
+      await runPlug(fields, {
+        isExpired: () => true,
+        refresh: async () => false,
+      }),
+      true
+    );
+    assert.equal(received, undefined);
+    assert.equal(spent, 0);
+  });
+
+  it('acts with the stored token while it lasts', async () => {
+    await runPlug(fields);
+    assert.equal(receivedToken, 'stored-token');
   });
 });
 

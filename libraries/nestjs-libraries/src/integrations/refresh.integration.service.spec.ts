@@ -715,6 +715,113 @@ describe('A refresh that lost a race to another', { skip: !canLoad }, () => {
     assert.deepEqual(log, ['store']);
   });
 
+  // A copy held for longer than the tokens last (a thread's reply sent hours
+  // after its post; an X token on OAuth 2.0 lasts two hours): another flow
+  // replaced the refresh token meanwhile, and what it got has run out too.
+  const staleRow = () => ({
+    ...held,
+    token: 'access-2',
+    refreshToken: 'refresh-2',
+    tokenExpiration: new Date(Date.now() - 60 * 1000),
+    refreshNeeded: false,
+    inBetweenSteps: false,
+    deletedAt: null,
+  });
+  const heldTooLong = async (
+    second: () => Promise<any>,
+    reads: Array<() => any> = [staleRow]
+  ) => {
+    const { RefreshIntegrationService } =
+      await import('./refresh.integration.service.ts');
+    const asked: string[] = [];
+    const log: string[] = [];
+    const realSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = ((fn: () => void) => {
+      fn();
+      return 0;
+    }) as any;
+    try {
+      const result = await new RefreshIntegrationService(
+        {
+          getSocialIntegration: () => ({
+            refreshToken: async (refreshToken: string) => {
+              asked.push(refreshToken);
+              if (refreshToken === 'refresh-1') {
+                throw new Error('invalid_grant');
+              }
+              return second();
+            },
+          }),
+        } as any,
+        {
+          getIntegrationById: async () => {
+            log.push('read');
+            // the last row stays, as a database would keep answering it
+            return (reads.length > 1 ? reads.shift()! : reads[0])();
+          },
+          refreshNeeded: async () => {
+            log.push('flag');
+            return true;
+          },
+          informAboutRefreshError: async () => {
+            log.push('notify');
+          },
+          createOrUpdateIntegration: async (...args: any[]) => {
+            log.push(`store ${args[8]} ${args[9]}`);
+          },
+        } as any,
+        {} as any,
+      ).refresh(held);
+      return { result, asked, log };
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+    }
+  };
+
+  it('renews from the refresh token the row holds when what the other flow stored ran out too', async () => {
+    const { result, asked, log } = await heldTooLong(async () => ({
+      accessToken: 'access-3',
+      refreshToken: 'refresh-3',
+      expiresIn: 7200,
+    }));
+    assert.deepEqual(asked, ['refresh-1', 'refresh-2']);
+    assert.equal((result as any).accessToken, 'access-3');
+    assert.deepEqual(log, ['read', 'read', 'read', 'store access-3 refresh-3']);
+  });
+
+  it('flags the channel when that renewal is refused as well', async () => {
+    const { result, asked, log } = await heldTooLong(async () => {
+      throw new Error('invalid_grant');
+    });
+    assert.deepEqual(asked, ['refresh-1', 'refresh-2']);
+    assert.equal(result, false);
+    assert.deepEqual(log, [
+      ...Array(6).fill('read'),
+      'flag',
+      'notify',
+    ]);
+  });
+
+  // Two flows held the same old copy, and the other one renewed from the
+  // stored refresh token first.
+  it('uses what a flow renewing from the same copy stored, when it won', async () => {
+    const won = () => ({
+      ...staleRow(),
+      token: 'access-3',
+      refreshToken: 'refresh-3',
+      tokenExpiration: new Date(Date.now() + 2 * 60 * 60 * 1000),
+    });
+    const { result, asked, log } = await heldTooLong(
+      async () => {
+        throw new Error('invalid_grant');
+      },
+      [staleRow, staleRow, staleRow, won]
+    );
+    assert.deepEqual(asked, ['refresh-1', 'refresh-2']);
+    assert.equal((result as any).accessToken, 'access-3');
+    assert.deepEqual(log, ['read', 'read', 'read', 'read', 'store access-3 refresh-3']);
+  });
+
   it('does not wait on a channel already flagged or removed', async () => {
     for (const stored of [
       { ...held, refreshNeeded: true },

@@ -451,6 +451,24 @@ export interface SocialProvider
    */
   cannotRefreshToken?: boolean;
   /**
+   * For a platform retiring the kind of token older channels hold: whether
+   * a stored token is of that kind and this instance has what it takes to
+   * exchange it now. A boot job exchanges every such channel
+   * (`IntegrationService.exchangeStoredTokens`). Unset: nothing to exchange.
+   */
+  exchangeableToken?(token: string): boolean;
+  /**
+   * The platform's replacement for such a token, without the person signing
+   * in again. Asked once per login: every channel of that login takes the
+   * answer. 'refused': the platform will never take this token, the channel
+   * needs a reconnect. 'later': not this time, it is asked again. 'stop':
+   * this instance cannot exchange any token (its keys are wrong), nothing
+   * more is asked.
+   */
+  exchangeToken?(
+    token: string
+  ): Promise<AuthTokenDetails | 'refused' | 'later' | 'stop'>;
+  /**
    * Whether postAnalytics reads without the channel's token (with the app's
    * own key), so a token past its stored expiry is not refreshed before a
    * post's statistics are read: the refresh would only rotate the token, and
