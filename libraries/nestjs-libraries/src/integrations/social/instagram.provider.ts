@@ -39,9 +39,10 @@ import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 import { storyVideoTooLong } from '@gitroom/helpers/utils/story.video.length';
 
-// The comment automation calls a person sees: a public reply under a comment
-// and a private reply. Sent twice, both show twice.
-const INSTAGRAM_AUTOMATION_SENDS = /\/(replies|messages)\?/;
+// The calls that put something a person sees: a post's first comment, and a
+// comment automation's public reply and private reply. Sent twice, each shows
+// twice.
+const INSTAGRAM_SENDS = /\/(comments|replies|messages)\?/;
 
 // A story refuses the post metrics as a whole ("does not support the saved,
 // likes, comments metric for this media product type") and has a set of its own.
@@ -714,16 +715,14 @@ export class InstagramProvider
     // Broadest check last, so a known subcode sent with this generic message
     // keeps its own answer.
     if (body.indexOf('An unknown error occurred') > -1) {
-      // A reply or a private message may have gone out before the error, so
-      // it is not sent again; elsewhere it is asked again.
-      if (
-        request?.method === 'POST' &&
-        INSTAGRAM_AUTOMATION_SENDS.test(request.url)
-      ) {
+      // A comment, a reply or a private message may have gone out before the
+      // error, so it is not sent again; elsewhere it is asked again.
+      if (request?.method === 'POST' && INSTAGRAM_SENDS.test(request.url)) {
         return {
           type: 'bad-body' as const,
-          value:
-            'Instagram had a problem on its side while sending, and the reply or message may have gone out anyway. PostQueen did not send it again, so it does not appear twice. Check the comment before answering again.',
+          value: /\/comments\?/.test(request.url)
+            ? 'Instagram had a problem on its side while sending, and the comment may have gone out anyway. PostQueen did not send it again, so it does not appear twice. Check the post before commenting again.'
+            : 'Instagram had a problem on its side while sending, and the reply or message may have gone out anyway. PostQueen did not send it again, so it does not appear twice. Check the comment before answering again.',
         };
       }
       return {

@@ -580,16 +580,23 @@ export class IntegrationsController {
   }
 
   @Post('/enable')
-  enableChannel(
+  async enableChannel(
     @GetOrgFromRequest() org: Organization,
     @Body('id') id: string
   ) {
-    return this._integrationService.enableChannel(
+    const enabled = await this._integrationService.enableChannel(
       org.id,
       // @ts-ignore
       org?.subscription?.totalChannels || pricing.FREE.channel,
       id
     );
+
+    // A channel switched back on gets its automations' comments now, not at
+    // the daily subscription. Nothing happens unless comment automations are
+    // on.
+    this._automationService.subscribeIntegration(org.id, id).catch(() => {});
+
+    return enabled;
   }
 
   @Delete('/')

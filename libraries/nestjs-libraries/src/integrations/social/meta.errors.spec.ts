@@ -284,6 +284,28 @@ describe('Instagram error mapping', () => {
     );
   });
 
+  // The first comment is a write that may have landed: resent, it shows twice
+  it("fails a post's first comment for good on an unknown error, on both tiles", () => {
+    const unknown = graph({ message: 'An unknown error occurred', code: 1 });
+    for (const [name, provider] of igTiles) {
+      const handled = provider.handleErrors(unknown, 500, {
+        url: 'https://graph.facebook.com/v25.0/181/comments?message=First&access_token=t',
+        method: 'POST',
+      });
+      assert.equal(handled?.type, 'bad-body', name);
+      assert.match(handled!.value, /the comment may have gone out anyway/, name);
+      // reading the comments is asked again
+      assert.equal(
+        provider.handleErrors(unknown, 500, {
+          url: 'https://graph.facebook.com/v25.0/181/comments?fields=id&access_token=t',
+          method: 'GET',
+        })?.type,
+        'retry',
+        name
+      );
+    }
+  });
+
   it('names the rate limit, and only for the rate limit codes', () => {
     for (const code of [4, 17, 341, 613, 80002]) {
       assert.deepEqual(

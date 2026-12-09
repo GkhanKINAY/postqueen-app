@@ -345,6 +345,63 @@ describe('a page save of a signed-in workspace', { skip: !canLoad }, () => {
     );
   });
 
+  // Without it Meta sends the comments of a channel switched back on only
+  // after the daily subscription; the call is a no-op while comment
+  // automations are off
+  it('subscribes a channel switched back on to its comment automations, and never fails the switch over it', async () => {
+    const subscribed: string[] = [];
+    const controller = (
+      enableChannel: () => Promise<unknown>,
+      subscribeIntegration: (...args: any[]) => any
+    ) =>
+      new IntegrationsController(
+        {},
+        { enableChannel },
+        {},
+        {},
+        {},
+        { subscribeIntegration }
+      );
+    const enabled = { id: 'channel-1' };
+
+    assert.equal(
+      await controller(
+        async () => enabled,
+        async (org: string, id: string) => {
+          subscribed.push(`${org}/${id}`);
+          return true;
+        }
+      ).enableChannel({ id: 'org-1' }, 'channel-1'),
+      enabled
+    );
+    assert.deepEqual(subscribed, ['org-1/channel-1']);
+
+    assert.equal(
+      await controller(
+        async () => enabled,
+        async () => {
+          throw new Error('Meta is down');
+        }
+      ).enableChannel({ id: 'org-1' }, 'channel-1'),
+      enabled
+    );
+
+    // a switch the plan refuses subscribes nothing
+    await assert.rejects(
+      controller(
+        async () => {
+          throw new Error('over the limit');
+        },
+        async (org: string, id: string) => {
+          subscribed.push(`${org}/${id}`);
+          return true;
+        }
+      ).enableChannel({ id: 'org-1' }, 'channel-2'),
+      /over the limit/
+    );
+    assert.deepEqual(subscribed, ['org-1/channel-1']);
+  });
+
   it("tells the Configure Channel dialog the room the save gives, from the plan's count", async () => {
     const calls: any[][] = [];
     const counted: string[] = [];
