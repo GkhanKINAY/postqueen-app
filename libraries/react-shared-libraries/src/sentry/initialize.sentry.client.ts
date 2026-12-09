@@ -48,7 +48,13 @@ export const initializeSentryClient = (environment: string, dsn: string) => {
       }),
     ],
 
-    profilesSampleRate: environment === 'development' ? 1.0 : 0.60,
+    // UI profiling: whether a page load is profiled is decided once, when the
+    // SDK starts, and a profiled one records while a sampled trace runs. It
+    // replaces the transaction-based `profilesSampleRate`, deprecated in SDK
+    // 10. Needs the Document-Policy: js-profiling header (next.config.js).
+    // https://docs.sentry.io/platforms/javascript/guides/nextjs/profiling/browser/
+    profileSessionSampleRate: environment === 'development' ? 1.0 : 0.6,
+    profileLifecycle: 'trace',
   });
 
   const after = Sentry.getClient();

@@ -12,7 +12,7 @@ import { chunk } from 'lodash';
 import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { google } from 'googleapis';
-import { OAuth2Client } from 'google-auth-library/build/src/auth/oauth2client';
+import { OAuth2Client } from 'google-auth-library';
 import {
   YoutubeSettingsDto,
   YOUTUBE_CHANNEL_MADE_FOR_KIDS,
