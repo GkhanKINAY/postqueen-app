@@ -1751,6 +1751,32 @@ export const MediaBox: FC<{
       <div className="flex min-h-0 flex-1 flex-col gap-[8px]">
         <div className="flex shrink-0 flex-wrap items-center gap-[10px]">
           {filterTabs}
+          {/* Where /media keeps its Delete selected: beside the filters. */}
+          {mobile && selected.length > 0 && (
+            <button
+              type="button"
+              data-pq="media-picker-delete-selected"
+              onClick={deleteSelected}
+              disabled={bulkDeleting}
+              className="relative ms-auto flex h-[44px] shrink-0 items-center justify-center rounded-[10px] px-[8px] text-[13.5px] font-[600] text-pqDanger transition-colors hover:bg-pqHover disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {bulkDeleting && (
+                <span className="absolute inset-0 grid place-items-center">
+                  <Spinner width={14} height={14} />
+                </span>
+              )}
+              <span
+                className={clsx(
+                  'flex items-center gap-[6px]',
+                  bulkDeleting && 'invisible'
+                )}
+              >
+                <TrashIcon size={16} />
+                {t('delete_selected', 'Delete selected')}
+                <span className="tabular-nums">({selected.length})</span>
+              </span>
+            </button>
+          )}
         </div>
 
         <div
@@ -1936,31 +1962,6 @@ export const MediaBox: FC<{
           </div>
         )}
       </div>
-      {mobile && selected.length > 0 && (
-        <button
-          type="button"
-          data-pq="media-picker-delete-selected"
-          onClick={deleteSelected}
-          disabled={bulkDeleting}
-          className="relative flex h-[44px] shrink-0 items-center justify-center gap-[8px] rounded-[10px] text-[14px] font-[600] text-pqDanger transition-colors hover:bg-pqHover disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {bulkDeleting && (
-            <span className="absolute inset-0 grid place-items-center">
-              <Spinner width={14} height={14} />
-            </span>
-          )}
-          <span
-            className={clsx(
-              'flex items-center gap-[8px]',
-              bulkDeleting && 'invisible'
-            )}
-          >
-            <TrashIcon size={16} />
-            {t('delete_selected', 'Delete selected')}
-            <span className="tabular-nums">({selected.length})</span>
-          </span>
-        </button>
-      )}
       <div className="flex shrink-0 items-center justify-end gap-[8px] pt-[4px]">
         <button
           type="button"
