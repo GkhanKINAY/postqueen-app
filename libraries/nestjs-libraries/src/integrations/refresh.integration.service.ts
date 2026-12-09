@@ -169,13 +169,17 @@ export class RefreshIntegrationService {
     return dayjs(integration.tokenExpiration).isBefore(dayjs());
   }
 
+  // Only the call that puts the channel between steps tells the team: a
+  // refresh that keeps failing on every post in flight sent the alert again
+  // each time.
   public async setBetweenSteps(integration: Integration, cause = '') {
-    await this._integrationService.setBetweenRefreshSteps(integration.id);
-    await this._integrationService.informAboutRefreshError(
-      integration.organizationId,
-      integration,
-      cause
-    );
+    if (await this._integrationService.setBetweenRefreshSteps(integration.id)) {
+      await this._integrationService.informAboutRefreshError(
+        integration.organizationId,
+        integration,
+        cause
+      );
+    }
   }
 
   // A provider with profileRetentionDays may keep a connected channel's name

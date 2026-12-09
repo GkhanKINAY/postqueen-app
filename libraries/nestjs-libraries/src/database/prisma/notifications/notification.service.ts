@@ -39,6 +39,15 @@ export const liveNotifications = new LiveChannel<LiveNotification>(
   { maxPerOwner: 20 }
 );
 
+/**
+ * Whether a notification is also emailed, and to whom: `true` to every
+ * member, `'admins'` only to the admins and super admins. Anything about the
+ * plan (a trial, a refused card, a dispute, channels a plan change switched
+ * off) goes to the people who can change the plan; the whole team still sees
+ * it in the app. `'admins'` applies to emails sent at once, not to the digest.
+ */
+export type NotificationEmail = boolean | 'admins';
+
 @Injectable()
 export class NotificationService {
   constructor(
@@ -108,7 +117,7 @@ export class NotificationService {
     orgId: string,
     subject: string,
     message: string,
-    sendEmail = false,
+    sendEmail: NotificationEmail = false,
     digest = false,
     type: NotificationType = 'success',
     link?: string | null,
@@ -173,6 +182,7 @@ export class NotificationService {
       subject,
       emailContent(email || noticeEmail(item)),
       type,
+      sendEmail === 'admins'
     );
   }
 
@@ -180,10 +190,20 @@ export class NotificationService {
     orgId: string,
     subject: string,
     message: string,
-    type?: NotificationType
+    type?: NotificationType,
+    adminsOnly = false
   ) {
     const userOrg = await this._organizationRepository.getAllUsersOrgs(orgId);
     for (const user of userOrg?.users || []) {
+      // The member list holds people whose seat was switched off, whom the
+      // digest and the streak email already skip (`getTeam`), and deleted
+      // accounts, whose anonymized address the provider drops anyway.
+      if (user.disabled || user.user.deletedAt) {
+        continue;
+      }
+      if (adminsOnly && user.role !== 'ADMIN' && user.role !== 'SUPERADMIN') {
+        continue;
+      }
       // 'info' type is always sent regardless of preferences
       if (type !== 'info') {
         // Filter users based on their email preferences

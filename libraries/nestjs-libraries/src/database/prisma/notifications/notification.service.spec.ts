@@ -104,3 +104,52 @@ describe('the push of a new notification', () => {
     assert.doesNotMatch(source, /await liveNotifications\.publish/);
   });
 });
+
+describe('who an email sent at once goes to', () => {
+  const members = [
+    { role: 'SUPERADMIN', disabled: false, user: { email: 'owner@example.com', deletedAt: null, sendSuccessEmails: true, sendFailureEmails: true } },
+    { role: 'ADMIN', disabled: false, user: { email: 'admin@example.com', deletedAt: null, sendSuccessEmails: true, sendFailureEmails: true } },
+    { role: 'USER', disabled: false, user: { email: 'member@example.com', deletedAt: null, sendSuccessEmails: true, sendFailureEmails: false } },
+    // A seat switched off after a downgrade, and a deleted account (its
+    // address is anonymized): neither is written to.
+    { role: 'ADMIN', disabled: true, user: { email: 'off@example.com', deletedAt: null, sendSuccessEmails: true, sendFailureEmails: true } },
+    { role: 'USER', disabled: false, user: { email: 'deleted_0f3c_ab12c', deletedAt: new Date(), sendSuccessEmails: true, sendFailureEmails: true } },
+  ];
+  const sentTo = async (sendEmail: boolean | 'admins', type: 'info' | 'fail' = 'info') => {
+    const to: string[] = [];
+    const notifying = new NotificationService(
+      { createNotification: async () => undefined } as any,
+      { sendEmail: async (address: string) => { to.push(address); } } as any,
+      { getAllUsersOrgs: async () => ({ users: members }) } as any,
+      {} as any,
+    );
+    await notifying.inAppNotification('org1', 'Subject', 'Message', sendEmail, false, type, '/billing');
+    return to;
+  };
+
+  it('writes to every active member, never to a switched-off seat or a deleted account', async () => {
+    assert.deepEqual(await sentTo(true), [
+      'owner@example.com',
+      'admin@example.com',
+      'member@example.com',
+    ]);
+  });
+
+  it('keeps each member’s own email settings', async () => {
+    assert.deepEqual(await sentTo(true, 'fail'), [
+      'owner@example.com',
+      'admin@example.com',
+    ]);
+  });
+
+  it('writes about the plan to the admins and super admins only', async () => {
+    assert.deepEqual(await sentTo('admins'), [
+      'owner@example.com',
+      'admin@example.com',
+    ]);
+  });
+
+  it('writes to nobody when the email is not asked for', async () => {
+    assert.deepEqual(await sentTo(false), []);
+  });
+});

@@ -524,7 +524,7 @@ export class IntegrationService implements OnModuleInit {
           `Your plan includes Auto Post again, so ${
             data.length > 1 ? `your ${data.length} rules are` : 'your rule is'
           } running again.`,
-          true,
+          'admins',
           false,
           'info',
           '/settings?tab=autopost',
@@ -1218,9 +1218,14 @@ export class IntegrationService implements OnModuleInit {
     }
   }
 
+  // Only the call that flags the channel tells the team, as a failed renewal
+  // does (`refreshNeeded`). A Disconnect on every post in flight on the same
+  // broken channel sent everyone the alert again each time, and Postiz has
+  // the same gap.
   async disconnectChannel(orgId: string, integration: Integration, err = '') {
-    await this._integrationRepository.disconnectChannel(orgId, integration.id);
-    await this.informAboutRefreshError(orgId, integration, err);
+    if (await this._integrationRepository.refreshNeeded(orgId, integration.id)) {
+      await this.informAboutRefreshError(orgId, integration, err);
+    }
   }
 
   // A reconnect that came back from a different provider (MIGRATE_PROVIDERS):
@@ -1669,7 +1674,7 @@ export class IntegrationService implements OnModuleInit {
           } switched off and will not publish. Upgrade, or remove another channel, to turn ${
             disabled.length > 1 ? 'them' : 'it'
           } back on.`,
-          true,
+          'admins',
           false,
           'info',
           '/billing',
@@ -1739,7 +1744,7 @@ export class IntegrationService implements OnModuleInit {
           `Your plan allows more channels again, so ${names} ${
             enabled.length > 1 ? 'were' : 'was'
           } switched back on and can publish.`,
-          true,
+          'admins',
           false,
           'info',
           '/channels',

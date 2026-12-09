@@ -1777,3 +1777,51 @@ describe('the posting times of a channel', { skip: !canLoad }, () => {
     assert.deepEqual(times(byId(row.id)), [600]);
   });
 });
+
+// "Reconnect your channel" went out again on every Disconnect of a post in
+// flight, to the whole team each time. Only the call that flags the channel
+// tells them now, as a failed renewal does.
+describe('the reconnect alert on a Disconnect', { skip: !canLoad }, () => {
+  const disconnecting = (flips: boolean[]) => {
+    const sent: unknown[][] = [];
+    const service = new IntegrationService(
+      { refreshNeeded: async () => flips.shift() ?? false },
+      {},
+      { getSocialIntegrationName: () => 'TikTok' },
+      {
+        inAppNotification: async (...args: unknown[]) => {
+          sent.push(args);
+        },
+      },
+      {},
+      {},
+      {},
+      {}
+    );
+    const channel = {
+      id: 'ch1',
+      organizationId: 'org-a',
+      providerIdentifier: 'tiktok',
+      name: 'Shop',
+    };
+    return { service, channel, sent };
+  };
+
+  it('is sent by the Disconnect that flags the channel, and not by the ones after it', async () => {
+    const { service, channel, sent } = disconnecting([true, false, false]);
+    for (let i = 0; i < 3; i++) {
+      await service.disconnectChannel('org-a', channel, 'revoked');
+    }
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0][1], 'Reconnect your TikTok channel');
+    assert.equal(sent[0][3], true);
+  });
+
+  it('is sent again when the channel breaks again after a reconnect', async () => {
+    // Reconnecting clears the flag, so the next Disconnect flips it again.
+    const { service, channel, sent } = disconnecting([true, true]);
+    await service.disconnectChannel('org-a', channel);
+    await service.disconnectChannel('org-a', channel);
+    assert.equal(sent.length, 2);
+  });
+});

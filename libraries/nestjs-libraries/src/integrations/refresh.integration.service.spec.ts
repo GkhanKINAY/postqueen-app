@@ -915,3 +915,34 @@ describe('A refresh that lost a race to another', { skip: !canLoad }, () => {
     assert.equal(AuthService.decryptToken(first), AuthService.decryptToken(second));
   });
 });
+
+// A refresh that kept failing put the channel between steps again on every
+// post in flight and told the whole team each time. Only the call that puts
+// it there tells them now.
+describe('RefreshIntegrationService.setBetweenSteps', { skip: !canLoad }, () => {
+  it('tells the team once, when the channel is put between steps', async () => {
+    const { RefreshIntegrationService } =
+      await import('./refresh.integration.service.ts');
+    const puts = [true, false, false];
+    const told: string[] = [];
+    const steps = new RefreshIntegrationService(
+      {} as any,
+      {
+        setBetweenRefreshSteps: async () => puts.shift() ?? false,
+        informAboutRefreshError: async (
+          org: string,
+          channel: { id: string },
+          cause: string,
+        ) => {
+          told.push(`${org}:${channel.id}:${cause}`);
+        },
+      } as any,
+      {} as any,
+    );
+    const channel = { id: 'ch1', organizationId: 'org-a' } as any;
+    for (let i = 0; i < 3; i++) {
+      await steps.setBetweenSteps(channel, 'refresh failed');
+    }
+    assert.deepEqual(told, ['org-a:ch1:refresh failed']);
+  });
+});

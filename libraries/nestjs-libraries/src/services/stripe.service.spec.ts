@@ -4871,13 +4871,13 @@ describe('the reminder before a trial ends', () => {
           _org: string,
           subject: string,
           message: string,
-          _email: boolean,
+          sendEmail: boolean | 'admins',
           _digest: boolean,
           _type: string,
           _link: string,
           email: unknown,
         ) => {
-          said.push({ subject, message, email });
+          said.push({ subject, message, email, sendEmail });
         },
       } as any,
       { announce: async () => false } as any,
@@ -4942,6 +4942,8 @@ describe('the reminder before a trial ends', () => {
     assert.match(said[0].message, /January 16, 2030 \(UTC\)/);
     assert.match(said[0].message, /Pro plan starts and we charge \$58\.80/);
     assert.match(said[0].message, /cancel from Billing before then/);
+    // It names the charge: for the people who manage the plan, not the team.
+    assert.equal(said[0].sendEmail, 'admins');
     assert.deepEqual(said[0].email.blocks[0].rows, [
       ['Plan', 'Pro, billed monthly'],
       ['Trial ends', 'January 16, 2030 (UTC)'],
