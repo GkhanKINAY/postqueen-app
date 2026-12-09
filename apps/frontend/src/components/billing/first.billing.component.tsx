@@ -1312,9 +1312,8 @@ export const FirstBillingComponent = () => {
               stripe={stripe}
               secret={data.client_secret}
               // A promotion code applies to a monthly plan only
-              // (`allow_promotion_codes` in createEmbeddedCheckout); the
-              // founding checkout keeps its own.
-              showCoupon={activeMode === 'lifetime' || period === 'MONTHLY'}
+              // (`allow_promotion_codes` in createEmbeddedCheckout).
+              showCoupon={period === 'MONTHLY'}
               autoApplyCoupon={data.auto_apply_coupon}
               suppressCheckoutChrome={activeMode === 'lifetime'}
               fallbackTier={tier}

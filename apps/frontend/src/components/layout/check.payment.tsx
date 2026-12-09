@@ -7,6 +7,7 @@ import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useDecisionModal } from '@gitroom/frontend/components/layout/new-modal';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useTourRunning } from '@gitroom/frontend/components/onboarding/tour';
+import { useUser } from '@gitroom/frontend/components/layout/user.context';
 
 /** ~60 seconds at the 1s poll interval, matching FinishTrial's cap. */
 const MAX_POLL_ATTEMPTS = 60;
@@ -140,11 +141,15 @@ export const CheckPaymentInner: FC<{
   return props.children;
 };
 
-/** Set once a checkout is settled, until the notice below has been shown. */
+/**
+ * Set once a checkout is settled, until the notice below has been shown. It
+ * holds the workspace the checkout was for, so switching workspace in the
+ * meantime does not show one workspace's channels as another's.
+ */
 const CHANNELS_NOTICE_KEY = 'pq-channels-after-checkout';
-const channelsNoticePending = () => {
+const channelsNoticePending = (orgId?: string) => {
   try {
-    return !!sessionStorage.getItem(CHANNELS_NOTICE_KEY);
+    return !!orgId && sessionStorage.getItem(CHANNELS_NOTICE_KEY) === orgId;
   } catch (err) {
     return false;
   }
@@ -179,12 +184,20 @@ export const ChannelsAfterPayment: FC<{
   const modal = useDecisionModal();
   const t = useT();
   const tourRunning = useTourRunning();
+  const orgId = useUser()?.orgId;
   const asked = useRef(false);
   const shown = useRef(false);
-  const [pending, setPending] = useState(channelsNoticePending);
+  const [settled, setSettled] = useState(false);
+  const pending = settled || channelsNoticePending(orgId);
 
   useEffect(() => {
-    if (!check || asked.current || isLoading || !integrations?.length) {
+    if (
+      !check ||
+      !orgId ||
+      asked.current ||
+      isLoading ||
+      !integrations?.length
+    ) {
       return;
     }
     asked.current = true;
@@ -193,16 +206,18 @@ export const ChannelsAfterPayment: FC<{
         const { status } = await (
           await fetch('/billing/check/' + check)
         ).json();
-        if (status !== 2) {
+        // Already shown from a flag a moment ago: setting it again would
+        // bring the notice back on the next calendar visit.
+        if (status !== 2 || shown.current) {
           return;
         }
         try {
-          sessionStorage.setItem(CHANNELS_NOTICE_KEY, check);
+          sessionStorage.setItem(CHANNELS_NOTICE_KEY, orgId);
         } catch (err) {}
-        setPending(true);
+        setSettled(true);
       } catch (err) {}
     })();
-  }, [check, integrations, isLoading]);
+  }, [check, orgId, integrations, isLoading]);
 
   useEffect(() => {
     if (!pending || tourRunning || isLoading || shown.current) {
