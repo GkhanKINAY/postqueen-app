@@ -4067,6 +4067,106 @@ describe('a subscription made for a renewal paid late', () => {
       'PostQueen is paused until your first payment goes through',
     ]);
   });
+
+  it('writes at the first failure, not at every retry, nor for a declined upgrade', async () => {
+    const said: string[] = [];
+    const notifying = new StripeService(
+      subscriptionService as any,
+      organizationService as any,
+      { getUserById: async () => ({ email: 'a@b.co' }) } as any,
+      {} as any,
+      {
+        inAppNotification: async (_org: string, subject: string) => {
+          said.push(subject);
+        },
+      } as any,
+      { announce: async () => false } as any,
+    );
+    const failed = (
+      attempt: number,
+      nextTry: number | null,
+      billingReason = 'subscription_cycle',
+      metadata: Record<string, string> = { late_payment_invoice: 'in_late' },
+    ) =>
+      notifying.paymentFailed({
+        data: {
+          object: {
+            customer: 'cus_1',
+            attempt_count: attempt,
+            next_payment_attempt: nextTry,
+            billing_reason: billingReason,
+            parent: {
+              subscription_details: { subscription: 'sub_late', metadata },
+            },
+          },
+        },
+      } as unknown as Stripe.InvoicePaymentFailedEvent);
+
+    // A renewal declined eight times, the last with no try left: one notice.
+    for (let attempt = 1; attempt <= 7; attempt++) {
+      await failed(attempt, 1_900_000_000);
+    }
+    await failed(8, null);
+    assert.deepEqual(said, ['We couldn’t charge your card']);
+
+    // The first charge after a trial, and one billed by "Finish trial".
+    said.length = 0;
+    await failed(1, 1_900_000_000, 'subscription_cycle', {});
+    await failed(2, 1_900_000_000, 'subscription_cycle', {});
+    await failed(1, null, 'subscription_update', {});
+    assert.deepEqual(said, [
+      'PostQueen is paused until your first payment goes through',
+      'PostQueen is paused until your first payment goes through',
+    ]);
+
+    // A declined upgrade of a plan that has paid changes nothing.
+    said.length = 0;
+    await failed(1, null, 'subscription_update');
+    assert.deepEqual(said, []);
+  });
+
+  it('says the subscription is cancelled when Stripe ends it for a payment, and only then', async () => {
+    const said: string[] = [];
+    const notifying = new StripeService(
+      subscriptionService as any,
+      organizationService as any,
+      { getUserById: async () => ({ email: 'a@b.co' }) } as any,
+      {} as any,
+      {
+        inAppNotification: async (_org: string, subject: string, message: string) => {
+          said.push(`${subject}: ${message}`);
+        },
+      } as any,
+      { announce: async () => false } as any,
+    );
+    const ended = (reason: string) =>
+      notifying.deleteSubscription({
+        id: `evt_end_${reason}`,
+        type: 'customer.subscription.deleted',
+        data: {
+          object: {
+            id: 'sub_late',
+            customer: 'cus_1',
+            metadata: {},
+            cancellation_details: { reason },
+          },
+        },
+      } as unknown as Stripe.CustomerSubscriptionDeletedEvent);
+
+    // A trial whose first charge never went through.
+    subscriptionInvoices = [{ id: 'in_trial', total: 0, status: 'paid' }];
+    await ended('payment_failed');
+    await ended('cancellation_requested');
+    assert.equal(said.length, 1);
+    assert.match(said[0], /^Your PostQueen subscription has been cancelled: We could not take the first payment/);
+    assert.equal(called('deleteSubscription').length, 2);
+
+    // A plan that had paid before.
+    said.length = 0;
+    subscriptionInvoices = [{ id: 'in_paid', total: 4_900, status: 'paid' }];
+    await ended('payment_failed');
+    assert.match(said[0], /: We could not take the payment for your PostQueen subscription/);
+  });
 });
 
 describe('a founding fee paid on the invoice page', () => {
