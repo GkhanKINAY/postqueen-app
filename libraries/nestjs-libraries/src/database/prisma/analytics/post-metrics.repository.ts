@@ -54,9 +54,8 @@ export class PostMetricsRepository {
         settings: true,
         publishDate: true,
       },
-      ...(maxPosts
-        ? { orderBy: { publishDate: 'desc' as const }, take: maxPosts }
-        : {}),
+      orderBy: { publishDate: 'desc' },
+      take: maxPosts,
     });
   }
 

@@ -100,7 +100,7 @@ const INSTAGRAM_ACTION_SPLITS: Record<
     "Instagram should have at least one attachment, if it's a story, each attachment is published as its own separate story.",
     'If the content of the post (text, pictures or video) was made with AI, ask the user if they want to mark it as AI, and set made_with_ai to true only when they say yes. When made_with_ai is left out, PostQueen sets it to true for media its own generators made (aiGenerated in mediaListTool); send false only when the user wants that post unlabeled.',
     'made_with_ai applies to posts, reels, carousels and stories (each story of the post carries the label).',
-    "post_type is 'post' or 'story': a 'post' with one video is published as a Reel, which is what audio and is_trial_reel are for. 'reel' is still accepted and publishes the same way as 'post'.",
+    "post_type is 'post' or 'story': a 'post' with one video is published as a Reel, which is what audio and is_trial_reel are for. 'reel' is still accepted for one video and publishes the same way as 'post'.",
   ].join(' ')
 )
 export class InstagramProvider
@@ -1145,7 +1145,7 @@ export class InstagramProvider
     // Meta documents is_ai_generated on a media container for both logins
     // (Content Publishing, "AI Content"), except carousel children. Each
     // story of a post carries it too, as upstream sends it (owner,
-    // 2026-12-09: checked with a test story after the release).
+    // 2026-12-09).
     const madeWithAi = this.assetBoolean(firstPost.settings.made_with_ai);
     const medias = await Promise.all(
       firstPost?.media?.map(async (m) => {

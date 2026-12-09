@@ -51,7 +51,8 @@ export interface ContinueProviderProps {
   // How many pages that are not channels yet one save takes, as the server
   // counts the plan; no cap when undefined (billing off).
   maxNew?: number;
-  // One page only: a connect link made without allowMultiple.
+  // One page only: a connect link made without allowMultiple. A provider
+  // without `multiple` picks one page anyway.
   single?: boolean;
 }
 

@@ -41,7 +41,7 @@ const clientAndGmb = () => {
 };
 
 @Rules(
-  'Google Business Profile posts can have text content and optionally one image. Posts can be updates, events, or offers. An event needs eventTitle; eventStartDate and eventEndDate are optional, and a date left out is the day the post is published. An offer needs eventTitle, eventStartDate and eventEndDate for its title and dates, and takes no call to action.'
+  'Google Business Profile posts can have text content and optionally one image. Posts can be updates, events, or offers. An event needs eventTitle; eventStartDate and eventEndDate are optional: without a start date it starts on the day the post is published, and without an end date it ends on its start date. An offer needs eventTitle, eventStartDate and eventEndDate for its title and dates, and takes no call to action.'
 )
 export class GmbProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 3;
@@ -92,7 +92,7 @@ export class GmbProvider extends SocialAbstract implements SocialProvider {
 
     // Google reads the dates of an offer from `event`, which an offer was
     // once sent without. An event without dates is dated on the day it is
-    // published (formatDate), as upstream sends it.
+    // published (eventSchedule), as upstream sends it.
     if (settings?.topicType === 'OFFER') {
       if (!settings?.eventTitle) {
         return 'Offer posts require an offer title';
@@ -683,10 +683,15 @@ export class GmbProvider extends SocialAbstract implements SocialProvider {
     ];
   }
 
+  // A date left out is the publish day (formatDate), as upstream sends it;
+  // an end left out is the start, so a later start never ends before it
+  // begins.
   private eventSchedule(settings: GmbSettingsDto) {
     return {
       startDate: this.formatDate(settings.eventStartDate),
-      endDate: this.formatDate(settings.eventEndDate),
+      endDate: this.formatDate(
+        settings.eventEndDate || settings.eventStartDate
+      ),
       ...(settings.eventStartTime && {
         startTime: this.formatTime(settings.eventStartTime),
       }),

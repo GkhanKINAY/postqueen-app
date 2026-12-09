@@ -4,7 +4,7 @@ import {
   PostComment,
   withProvider,
 } from '@gitroom/frontend/components/new-launch/providers/high.order.provider';
-import { FC, useEffect, useLayoutEffect } from 'react';
+import { FC, useEffect } from 'react';
 import { FormChoice } from '@gitroom/react/form/form.choice';
 import { Checkbox } from '@gitroom/react/form/checkbox';
 import { useSettings } from '@gitroom/frontend/components/launches/helpers/use.values';
@@ -45,17 +45,25 @@ const InstagramCollaborators: FC<{
     },
     { value: 'story', label: 'Story', icon: 'story' as const },
   ];
-  useLayoutEffect(() => {
-    if (getValues('post_type') === 'reel') {
+  // Read from the watched value: the form takes the saved settings after
+  // the first render, so a check at mount would be undone.
+  useEffect(() => {
+    if (postCurrentType === 'reel') {
       setValue('post_type', 'post', { shouldDirty: false });
     }
-  }, [getValues, setValue]);
+  }, [postCurrentType, setValue]);
 
-  // A Trial Reel left ticked would refuse the story it can no longer be
-  // seen on, so it goes with the switch.
+  // A Trial Reel or a track left on would refuse the story they can no
+  // longer be seen on, so they go with the switch.
   useEffect(() => {
-    if (postCurrentType === 'story' && getValues('is_trial_reel')) {
+    if (postCurrentType !== 'story') {
+      return;
+    }
+    if (getValues('is_trial_reel')) {
       setValue('is_trial_reel', false);
+    }
+    if (getValues('audio')) {
+      setValue('audio', undefined);
     }
   }, [postCurrentType, getValues, setValue]);
 

@@ -1180,7 +1180,7 @@ describe('Instagram Trial Reels', () => {
 
   // A single video sent as a post goes out as a Reel, so a Trial Reel is a
   // post with one video, as the composer offers it now.
-  it(`takes a Trial Reel sent as a post with one video`, async () => {
+  it('takes a Trial Reel sent as a post with one video', async () => {
     for (const [, provider] of tiles) {
       assert.equal(
         await provider.checkValidity([video], { post_type: 'post', is_trial_reel: true }, []),
@@ -1205,7 +1205,7 @@ describe('Instagram Trial Reels', () => {
     assert.doesNotMatch(component, /setValue\('post_type', 'reel'/);
     assert.match(
       component,
-      /if \(getValues\('post_type'\) === 'reel'\) \{\s*setValue\('post_type', 'post', \{ shouldDirty: false \}\);/
+      /if \(postCurrentType === 'reel'\) \{\s*setValue\('post_type', 'post', \{ shouldDirty: false \}\);/
     );
   });
 });

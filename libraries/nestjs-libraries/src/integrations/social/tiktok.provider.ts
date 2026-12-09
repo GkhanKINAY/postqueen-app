@@ -174,7 +174,7 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
     // A fail_reason of the status check: the creator revoked the app while
     // the media was uploading. TikTok says not to retry, and the token is
     // gone, so the channel is flagged for a reconnect (Disconnect fails the
-    // post as a bad body, never resent), as upstream's TikTok Business does.
+    // post as a bad body, never resent). Upstream does not map it here.
     if (body.indexOf('auth_removed') > -1) {
       return {
         type: 'disconnect' as const,

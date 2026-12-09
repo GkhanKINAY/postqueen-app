@@ -37,6 +37,11 @@ describe('composer channel settings controls', () => {
     assert.doesNotMatch(instagram, /value: 'reel'/);
     assert.doesNotMatch(instagram, /reelDefaultSettled|singleVideo/);
     assert.doesNotMatch(instagram, /isReel/);
+    // a Trial Reel or a track hidden on a story would refuse it
+    assert.match(
+      instagram,
+      /if \(getValues\('is_trial_reel'\)\) \{\s*setValue\('is_trial_reel', false\);\s*\}\s*if \(getValues\('audio'\)\) \{\s*setValue\('audio', undefined\);/
+    );
     assert.match(
       instagram,
       /\{postCurrentType !== 'story' && \(\s*<InstagramAudioSelector/
@@ -201,7 +206,11 @@ describe('composer channel settings controls', () => {
     const instagram = read('./instagram/instagram.collaborators.tsx');
     const facebook = read('./facebook/facebook.provider.tsx');
     // Instagram stories carry the label too (owner, 2026-12-09)
-    assert.match(instagram, /\)\}\s*<Checkbox\s+icon="ai"/);
+    assert.match(instagram, /<Checkbox\s+icon="ai"/);
+    assert.doesNotMatch(
+      instagram,
+      /postCurrentType !== 'story' && \(\s*<Checkbox\s+icon="ai"/
+    );
     assert.match(
       facebook,
       /postCurrentType === 'story' \? storyHasVideo : !isVideo/

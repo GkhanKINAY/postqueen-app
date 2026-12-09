@@ -1895,7 +1895,7 @@ export class IntegrationService implements OnModuleInit {
     // as upstream allows it; everywhere else one page per save.
     if (selections.length > 1 && !provider.multiAdd) {
       throw new HttpException(
-        'Pick one page or account to connect. This channel connects one at a time.',
+        `Select one page or account to connect. ${provider.name} adds one per sign-in.`,
         HttpStatus.BAD_REQUEST
       );
     }

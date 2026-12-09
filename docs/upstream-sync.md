@@ -1500,15 +1500,18 @@ what stays ours is named.
 - **Instagram composer:** Post / Reel and Story, with audio and Trial Reel
   under Post, and no switch to Reel on its own. A post saved as `reel`
   opens as `post`; the DTO and the provider still take `reel`, which
-  publishes as `post` does. Ours keeps clearing a Trial Reel tick when the
-  type moves to Story, which the server would refuse.
+  publishes as `post` does. Ours clears a Trial Reel tick and an attached
+  track when the type moves to Story, since the server would refuse the
+  story over options it no longer shows.
 - **Instagram stories** carry `is_ai_generated` on each story container,
   with either login, and the composer shows Made with AI on a story.
 - **Facebook** sends the embedded `link` with photo posts too (the background
   preset stays text-only).
 - **Google Business Profile:** an event without dates is dated on the day it
-  is published (`formatDate`); only its title is required. An offer still
-  needs its title and both dates.
+  is published (`formatDate`); only its title is required. Ours ends an
+  event that has only a start date on that date, where upstream ends it on
+  the publish day, before a later start. An offer still needs its title and
+  both dates.
 - **Mastodon:** posts and replies are `public`.
 - **TikTok and TikTok Business `auth_removed`:** a `disconnect`, so the
   channel is flagged for a reconnect (upstream's TikTok Business reads it as

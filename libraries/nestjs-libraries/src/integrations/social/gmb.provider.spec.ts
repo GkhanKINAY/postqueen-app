@@ -52,6 +52,18 @@ describe('Google Business event and offer dates', () => {
     );
   });
 
+  it('ends an event sent with only a start date on that date', async () => {
+    const body = await publish({
+      topicType: 'EVENT',
+      eventTitle: 'Launch',
+      eventStartDate: '2026-12-20',
+    });
+    assert.deepEqual(body.event.schedule, {
+      startDate: { year: 2026, month: 12, day: 20 },
+      endDate: { year: 2026, month: 12, day: 20 },
+    });
+  });
+
   it('dates an event sent without dates on the day it is published', async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 9, 12) });
     const body = await publish({ topicType: 'EVENT', eventTitle: 'Launch' });

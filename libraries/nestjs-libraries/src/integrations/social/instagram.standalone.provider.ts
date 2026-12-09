@@ -40,7 +40,7 @@ const withoutTokens = (answer: unknown) =>
     "Instagram should have at least one attachment, if it's a story, each attachment is published as its own separate story.",
     'If the content of the post (text, pictures or video) was made with AI, ask the user if they want to mark it as AI, and set made_with_ai to true only when they say yes. When made_with_ai is left out, PostQueen sets it to true for media its own generators made (aiGenerated in mediaListTool); send false only when the user wants that post unlabeled.',
     'made_with_ai applies to posts, reels, carousels and stories (each story of the post carries the label).',
-    "post_type is 'post' or 'story': a 'post' with one video is published as a Reel, which is what is_trial_reel is for. 'reel' is still accepted and publishes the same way as 'post'.",
+    "post_type is 'post' or 'story': a 'post' with one video is published as a Reel, which is what is_trial_reel is for. 'reel' is still accepted for one video and publishes the same way as 'post'.",
   ].join(' ')
 )
 export class InstagramStandaloneProvider

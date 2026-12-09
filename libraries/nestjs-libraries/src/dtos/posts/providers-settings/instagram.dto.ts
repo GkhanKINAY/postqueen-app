@@ -58,7 +58,7 @@ export class InstagramDto {
   @IsDefined()
   @JSONSchema({
     description:
-      "'post' or 'story'. A post with one video is published as a Reel. 'reel' is still accepted and publishes the same way as 'post'.",
+      "'post' or 'story'. A post with one video is published as a Reel. 'reel' is still accepted for one video and publishes the same way as 'post'.",
   })
   post_type: 'post' | 'reel' | 'story';
 
