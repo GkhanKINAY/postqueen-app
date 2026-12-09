@@ -10,7 +10,7 @@
 - Social login integrations (Instagram, Facebook) and Make.com/N8N integrations.
 
 ## Developer Workflows
-- Use the Node version in `.nvmrc` (22.20.0) and pnpm 10.6.1 (`packageManager` in package.json). `engines` requires >=22.13.0 because `@mastra/*` does.
+- Use the Node version in `.nvmrc` (26.14.0, the Active LTS; CI reads the same file and `Dockerfile.dev` pins the same version) and pnpm 10.6.1 (`packageManager` in package.json). `engines` allows any 26.x.
 - Install dependencies: `pnpm install`
 - Build all apps: `pnpm run build`
 - Run all apps in dev mode: `pnpm run dev`

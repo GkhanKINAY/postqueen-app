@@ -14,7 +14,10 @@
     "importHelpers": true,
     "target": "es2015",
     "module": "esnext",
-    "lib": ["es2020", "dom"],
+    // es2022 for Array/String `.at()`, which the code uses and every runtime
+    // here has. @types/node 22 declared it as a shim; the 24 and 26 types do
+    // not. Types only: `target` decides the emitted JavaScript.
+    "lib": ["es2022", "dom"],
     "skipLibCheck": true,
     "skipDefaultLibCheck": true,
     "baseUrl": ".",
