@@ -18,6 +18,12 @@ export const storableText = (value: any, max: number) =>
     .slice(0, max)
     .join('');
 
+// A run that reached for the platform and has no answer recorded (a crash, a
+// timeout, a dropped connection): the platform may have the reply or the
+// message, so it is closed rather than sent again
+export const UNCONFIRMED_RUN_REASON =
+  'The reply or the private message may have gone out, but no answer was recorded, so it was not sent again. Check the comment before answering it.';
+
 @Injectable()
 export class AutomationRepository {
   constructor(
@@ -111,6 +117,20 @@ export class AutomationRepository {
         deletedAt: new Date(),
       },
     });
+
+    // the posts it was attached to fall back to their channel's automation
+    if (count) {
+      await this._posts.model.post.updateMany({
+        where: {
+          organizationId: orgId,
+          automationId: id,
+        },
+        data: {
+          automationId: null,
+        },
+      });
+    }
+
     return count;
   }
 
@@ -184,13 +204,14 @@ export class AutomationRepository {
   }
 
   // the channel's queue lives in the database, the workflow takes the
-  // oldest waiting run one at a time
+  // oldest waiting run one at a time. A claimed run is out of the queue.
   async nextRun(integrationId: string) {
     return (
       await this._automationRun.model.automationRun.findFirst({
         where: {
           integrationId,
           status: 'QUEUED',
+          claimedAt: null,
         },
         select: {
           id: true,
@@ -321,18 +342,20 @@ export class AutomationRepository {
     });
   }
 
-  getActiveAutomation(orgId: string, id: string, platform: string) {
+  // the automation a post carries, also when it is switched off: a post whose
+  // automation is off stays without one, a deleted one no longer counts
+  getPostAutomation(orgId: string, id: string, platform: string) {
     return this._automation.model.automation.findFirst({
       where: {
         id,
         organizationId: orgId,
         platform,
-        activated: true,
         deletedAt: null,
       },
       select: {
         id: true,
         organizationId: true,
+        activated: true,
         data: true,
       },
     });
@@ -435,6 +458,25 @@ export class AutomationRepository {
     });
   }
 
+  // Taken right before a run's first call to the platform, as a post's
+  // publishClaim: one conditional write, so only one attempt ever sends a
+  // run, and a retry finds it taken
+  async claimRun(id: string) {
+    const { count } = await this._automationRun.model.automationRun.updateMany(
+      {
+        where: {
+          id,
+          status: 'QUEUED',
+          claimedAt: null,
+        },
+        data: {
+          claimedAt: new Date(),
+        },
+      }
+    );
+    return count > 0;
+  }
+
   updateRun(
     id: string,
     data: {
@@ -533,11 +575,26 @@ export class AutomationRepository {
     return count;
   }
 
-  // runs a workflow that failed or was terminated left behind
-  failStuckRuns() {
+  // runs a workflow that failed or was terminated left behind. A claimed one
+  // may have reached the platform; its attempts are over within the hour.
+  async failStuckRuns() {
+    await this._automationRun.model.automationRun.updateMany({
+      where: {
+        status: 'QUEUED',
+        claimedAt: {
+          lt: new Date(Date.now() - 60 * 60 * 1000),
+        },
+      },
+      data: {
+        status: 'FAILED',
+        reason: UNCONFIRMED_RUN_REASON,
+      },
+    });
+
     return this._automationRun.model.automationRun.updateMany({
       where: {
         status: 'QUEUED',
+        claimedAt: null,
         createdAt: {
           lt: new Date(Date.now() - 24 * 60 * 60 * 1000),
         },

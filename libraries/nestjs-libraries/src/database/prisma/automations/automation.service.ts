@@ -10,6 +10,7 @@ import { uniq } from 'lodash';
 import {
   AutomationRepository,
   storableText,
+  UNCONFIRMED_RUN_REASON,
 } from '@gitroom/nestjs-libraries/database/prisma/automations/automation.repository';
 import {
   AutomationDto,
@@ -479,9 +480,10 @@ export class AutomationService {
   }
 
   // Runs for the channels of an automation when it is created or turned on,
-  // for a post's channel when the post is saved with an automation, and
-  // daily for every channel with an automation (a reconnected channel, or
-  // one the platform unsubscribed, gets it again)
+  // for a post's channel when the post is saved with an automation, for a
+  // channel when it is connected, reconnected or its page is picked, and
+  // daily for every channel with an automation (one the platform
+  // unsubscribed gets it again)
   async subscribeIntegration(orgId: string, integrationId: string) {
     if (!automationsEnabled()) {
       return false;
@@ -648,16 +650,20 @@ export class AutomationService {
         (await once(
           `automation:${post.organizationId}:${post.automationId}:${integration.providerIdentifier}`,
           () =>
-            this._automationRepository.getActiveAutomation(
+            this._automationRepository.getPostAutomation(
               post.organizationId,
               post.automationId!,
               integration.providerIdentifier
             )
         ));
-      return automation &&
-        this.matches(this.parseData(automation.data).trigger, text)
-        ? { post, integration, automation }
-        : undefined;
+      // switched off, the post stays without one; deleted, the channel's
+      // automation below takes the post
+      if (integration && automation) {
+        return automation.activated &&
+          this.matches(this.parseData(automation.data).trigger, text)
+          ? { post, integration, automation }
+          : undefined;
+      }
     }
 
     const candidates = post
@@ -876,7 +882,10 @@ export class AutomationService {
         platform: match.integration.providerIdentifier,
         accountId: event.accountId,
         postId: match.post?.id,
-        releaseId: match.post?.releaseId || event.postIds[0],
+        // the media the comment is on, as the webhook named it: the comment
+        // is confirmed against it before it is answered (an ad's own media
+        // for a comment on a boosted post, not the post published here)
+        releaseId: event.postIds[0],
         eventId: event.commentId,
         senderId: event.senderId,
         senderName: event.senderName,
@@ -976,10 +985,23 @@ export class AutomationService {
   }
 
   // the platform's own explanation of a failure, when it gave one. Anything
-  // else (a timeout, the database) stays out of what the user sees.
+  // else (a timeout, a dropped connection, an answer that could not be read)
+  // stays out of what the user sees, and may have reached the platform.
   private failureReason(err: any) {
     if (!(err instanceof ApplicationFailure) && !err?.type) {
-      return 'The platform could not be reached, the next comment is tried again';
+      return UNCONFIRMED_RUN_REASON;
+    }
+
+    // A refusal the provider explained reads as it wrote it, as on a failed
+    // post: a reply or a message that may have gone out says so. A token
+    // refusal keeps the platform's words, a commenter's action can look like
+    // one.
+    if (
+      err?.type === 'bad_body' &&
+      err?.message &&
+      !err?.details?.[0]?.unmapped
+    ) {
+      return String(err.message).slice(0, 400);
     }
 
     let reason = err?.message || '';
@@ -1019,15 +1041,24 @@ export class AutomationService {
     );
   }
 
-  // Runs one queued run, called by the channel's workflow. The actions that
-  // already went through are never sent twice. It never refreshes or flags
-  // the channel: what a commenter does (deleting the comment) can make the
+  // Runs one queued run, called by the channel's workflow. A run is claimed
+  // before its first call to the platform and never sent twice: an attempt
+  // that finds it claimed (the one before crashed, timed out or could not
+  // write the outcome) closes it instead. It never refreshes or flags the
+  // channel: what a commenter does (deleting the comment) can make the
   // platform answer with an error that looks like a token error, and an
   // automation must never be a way to disconnect someone's channel.
   async runAutomation(runId: string) {
     const run = await this._automationRepository.getRun(runId);
     if (!run || run.status !== 'QUEUED') {
       return;
+    }
+
+    if (run.claimedAt) {
+      return this._automationRepository.updateRun(runId, {
+        status: 'FAILED',
+        reason: UNCONFIRMED_RUN_REASON,
+      });
     }
 
     const skip = (reason: string) =>
@@ -1113,17 +1144,9 @@ export class AutomationService {
       );
     }
 
-    // nothing left to send: a retry after everything went through, a person
-    // that only had a private message coming and answered STOP, or a channel
-    // without the permissions
-    if ((!reply || run.replyId) && (!dm || run.messageId)) {
-      if (run.replyId || run.messageId) {
-        return this._automationRepository.updateRun(runId, {
-          status: 'SENT',
-          reason: null,
-        });
-      }
-
+    // nothing to send: a person that only had a private message coming and
+    // answered STOP, or a channel without the permissions
+    if (!reply && !dm) {
       if (optedOut) {
         return skip('The person asked to stop automated messages');
       }
@@ -1140,12 +1163,7 @@ export class AutomationService {
       senderId: run.senderId,
     };
 
-    // only the first action of a run uses the quota
-    if (
-      !run.replyId &&
-      !run.messageId &&
-      (await this.runsQuota(run.organizationId)) <= 0
-    ) {
+    if ((await this.runsQuota(run.organizationId)) <= 0) {
       await this.notifyFailure(
         run.organizationId,
         `quota_${run.organizationId}`,
@@ -1158,29 +1176,35 @@ export class AutomationService {
     // a forged or replayed webhook, or a comment deleted since, is never
     // answered: the platform confirms it with the channel's own token
     if (
-      !run.replyId &&
-      !run.messageId &&
       provider.automationCommentExists &&
       !(await provider.automationCommentExists(integration, comment))
     ) {
       return skip('The comment was deleted or could not be confirmed');
     }
 
+    // another attempt holds the run
+    if (!(await this._automationRepository.claimRun(runId))) {
+      return;
+    }
+
     try {
-      if (reply && !run.replyId) {
+      if (reply) {
         const { id } = await provider[reply.methodName](
           integration,
           comment,
           this.pick(data.reply)
         );
         // the reply went out: a failure to store it must not make the
-        // activity retry and send it again
+        // activity retry and send it again. The last action closes the run
+        // in the same write, so a claimed run that is not SENT always has
+        // an action whose outcome is unknown.
         await this.storeSent(runId, {
           replyId: String(id || 'sent'),
+          ...(!dm ? { status: 'SENT' as const, reason: null } : {}),
         });
       }
 
-      if (dm && !run.messageId) {
+      if (dm) {
         const { id, recipientId } = await provider[dm.methodName](
           integration,
           comment,
@@ -1189,13 +1213,10 @@ export class AutomationService {
         await this.storeSent(runId, {
           messageId: String(id || 'sent'),
           ...(recipientId ? { recipientId: String(recipientId) } : {}),
+          status: 'SENT',
+          reason: null,
         });
       }
-
-      await this.storeSent(runId, {
-        status: 'SENT',
-        reason: null,
-      });
     } catch (err) {
       const reason =
         (err as ApplicationFailure)?.type === 'refresh_token'
@@ -1240,7 +1261,8 @@ export class AutomationService {
     }
   }
 
-  // a run that could not run at all
+  // a run that could not run at all, or may have reached the platform when
+  // it was claimed
   async failRun(runId: string, reason: string) {
     const run = await this._automationRepository.getRun(runId);
     if (!run || run.status !== 'QUEUED') {
@@ -1249,7 +1271,7 @@ export class AutomationService {
 
     await this._automationRepository.updateRun(runId, {
       status: 'FAILED',
-      reason,
+      reason: run.claimedAt ? UNCONFIRMED_RUN_REASON : reason,
     });
   }
 

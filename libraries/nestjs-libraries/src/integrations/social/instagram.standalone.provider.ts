@@ -12,6 +12,7 @@ import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { parseMetaSignedRequest } from '@gitroom/nestjs-libraries/integrations/social/meta.signed.request';
 import dayjs from 'dayjs';
 import {
+  FailedRequest,
   SocialAbstract,
   ValidityMedia,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
@@ -128,7 +129,8 @@ export class InstagramStandaloneProvider
 
   public override handleErrors(
     body: string,
-    status: number
+    status: number,
+    request?: FailedRequest
   ):
     | {
         type: 'refresh-token' | 'bad-body' | 'retry' | 'disconnect';
@@ -138,7 +140,7 @@ export class InstagramStandaloneProvider
     // Posting runs on instagramProvider, whose fetch reads its own
     // handleErrors, so an answer for this tile alone would never be shown.
     // The shared answers are worded for both tiles instead.
-    return instagramProvider.handleErrors(body, status);
+    return instagramProvider.handleErrors(body, status, request);
   }
 
   async refreshToken(refresh_token: string): Promise<AuthTokenDetails> {

@@ -287,7 +287,7 @@ describe('a page save of a signed-in workspace', { skip: !canLoad }, () => {
       {
         saveProviderPage: async (...args: any[]) => {
           calls.push(args);
-          return { success: true };
+          return { success: true, id: 'page-2', ids: ['row-1', 'page-2'] };
         },
       },
       {},
@@ -297,7 +297,8 @@ describe('a page save of a signed-in workspace', { skip: !canLoad }, () => {
           counted.push(org);
           return 0;
         },
-      }
+      },
+      { subscribeIntegration: async () => false }
     );
 
     const body = { pages: [{ page: 'p1' }, { page: 'p2' }] };
@@ -313,6 +314,92 @@ describe('a page save of a signed-in workspace', { skip: !canLoad }, () => {
     assert.deepEqual(counted, ['org-1']);
     // a workspace with no subscription has the free plan's
     assert.deepEqual([calls[0][4], calls[1][4]], [7, 0]);
+  });
+
+  // Without it Meta sends a page's comments only after the daily
+  // subscription; the call is a no-op while comment automations are off
+  it('subscribes every saved page to its comment automations, and never fails the save over it', async () => {
+    const subscribed: string[] = [];
+    const saved = { success: true, id: 'page-2', ids: ['row-1', 'page-2'] };
+    const controller = (subscribeIntegration: (...args: any[]) => any) =>
+      new IntegrationsController(
+        {},
+        { saveProviderPage: async () => saved },
+        {},
+        {},
+        { channelsLeft: async () => 2 },
+        { subscribeIntegration }
+      );
+
+    await controller(async (org: string, id: string) => {
+      subscribed.push(`${org}/${id}`);
+      return true;
+    }).saveProviderPage({ id: 'org-1' }, 'row-1', { pages: [] });
+    assert.deepEqual(subscribed, ['org-1/row-1', 'org-1/page-2']);
+
+    assert.equal(
+      await controller(async () => {
+        throw new Error('Meta is down');
+      }).saveProviderPage({ id: 'org-1' }, 'row-1', { pages: [] }),
+      saved
+    );
+  });
+
+  // Without it Meta sends the comments of a channel switched back on only
+  // after the daily subscription; the call is a no-op while comment
+  // automations are off
+  it('subscribes a channel switched back on to its comment automations, and never fails the switch over it', async () => {
+    const subscribed: string[] = [];
+    const controller = (
+      enableChannel: () => Promise<unknown>,
+      subscribeIntegration: (...args: any[]) => any
+    ) =>
+      new IntegrationsController(
+        {},
+        { enableChannel },
+        {},
+        {},
+        {},
+        { subscribeIntegration }
+      );
+    const enabled = { id: 'channel-1' };
+
+    assert.equal(
+      await controller(
+        async () => enabled,
+        async (org: string, id: string) => {
+          subscribed.push(`${org}/${id}`);
+          return true;
+        }
+      ).enableChannel({ id: 'org-1' }, 'channel-1'),
+      enabled
+    );
+    assert.deepEqual(subscribed, ['org-1/channel-1']);
+
+    assert.equal(
+      await controller(
+        async () => enabled,
+        async () => {
+          throw new Error('Meta is down');
+        }
+      ).enableChannel({ id: 'org-1' }, 'channel-1'),
+      enabled
+    );
+
+    // a switch the plan refuses subscribes nothing
+    await assert.rejects(
+      controller(
+        async () => {
+          throw new Error('over the limit');
+        },
+        async (org: string, id: string) => {
+          subscribed.push(`${org}/${id}`);
+          return true;
+        }
+      ).enableChannel({ id: 'org-1' }, 'channel-2'),
+      /over the limit/
+    );
+    assert.deepEqual(subscribed, ['org-1/channel-1']);
   });
 
   it("tells the Configure Channel dialog the room the save gives, from the plan's count", async () => {

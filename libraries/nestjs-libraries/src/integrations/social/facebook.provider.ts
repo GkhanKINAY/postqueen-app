@@ -82,10 +82,10 @@ const clickNames = {
 const META_AI_DISCLOSURE_API_VERSION = 'v27.0';
 const AI_DISCLOSURE_TIMEOUT = 30_000;
 
-// The Graph calls that publish: a post, a video, a comment, a story, and a
-// photo uploaded published.
+// The Graph calls that publish: a post, a video, a comment, a story, a photo
+// uploaded published, and a comment automation's private reply.
 const FACEBOOK_PUBLISHES =
-  /\/(feed|videos|comments|photo_stories|photos)\?|\/video_stories\?upload_phase=finish&/;
+  /\/(feed|videos|comments|photo_stories|photos|messages)\?|\/video_stories\?upload_phase=finish&/;
 
 // A photo uploaded with published: false, to be attached to a post or a
 // story later.
@@ -399,8 +399,9 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
       ) {
         return {
           type: 'bad-body' as const,
-          value:
-            'Facebook had a problem on its side while publishing, and the post may be live anyway. PostQueen did not send it again, so it does not appear twice. Check the Page before posting again.',
+          value: /\/messages\?/.test(request.url)
+            ? 'Facebook had a problem on its side while sending, and the message may have gone out anyway. PostQueen did not send it again, so it does not appear twice. Check the conversation before answering again.'
+            : 'Facebook had a problem on its side while publishing, and the post may be live anyway. PostQueen did not send it again, so it does not appear twice. Check the Page before posting again.',
         };
       }
       return {
