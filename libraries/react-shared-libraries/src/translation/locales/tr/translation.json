@@ -1154,5 +1154,6 @@
   "this_cannot_be_changed_once_photo_posted": "Fotoğrafınız paylaşıldıktan sonra bu değiştirilemez.",
   "tiktok_processing_notice": "Yayınlandıktan sonra gönderinizin işlenip profilinizde görünmesi birkaç dakika sürebilir.",
   "open_preview": "Önizlemeyi aç",
-  "wrong_email_address": "Yanlış adres mi yazdınız?"
+  "wrong_email_address": "Yanlış adres mi yazdınız?",
+  "provider_email_not_verified": "Google veya Apple bu hesabın e-posta adresini doğrulamamış, bu yüzden burada giriş yapamazsınız. Adresi orada doğrulayıp tekrar deneyin ya da e-postanızla giriş yapın."
 }

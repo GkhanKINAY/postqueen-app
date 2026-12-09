@@ -259,7 +259,10 @@ const makeWorld = (seed: { users: Row[]; identities?: Row[] }) => {
         providerId: body.providerId || '',
         appleProviderId: null,
         activated: true,
-        emailVerifiedAt: null,
+        // As the column's default and createOrgAndUser write it: only an
+        // email+password sign-up starts unproven.
+        emailVerifiedAt:
+          body.provider === 'LOCAL' && body.password ? null : new Date(),
         sessionsNotBefore: null,
         deletedAt: null,
       };
@@ -475,11 +478,23 @@ describe('the owner of an address signs in to an account nobody proved', () => {
     assert.ok(jwt);
     assert.equal(world.users[0].activated, true);
     assert.equal(world.users[0].password, null);
-    // The claim notice, and the welcome an activation sends.
+    // Nobody could ever sign in with it, so no warning: only the welcome an
+    // activation sends.
     assert.deepEqual(
-      world.sent.map(({ subject }) => subject).sort(),
-      ['Welcome to PostQueen', 'Your old PostQueen password was removed'],
+      world.sent.map(({ subject }) => subject),
+      ['Welcome to PostQueen'],
     );
+  });
+
+  it('a sign-up that signs in with Google before its link gets no warning either', async () => {
+    const world = makeWorld(someoneElsesAccount({ activated: false }));
+
+    const { jwt } = await world.google('google-owner');
+
+    assert.ok(jwt);
+    assert.equal(world.users[0].password, null);
+    assert.equal(world.users[0].activated, true);
+    assert.deepEqual(world.sent, []);
   });
 });
 

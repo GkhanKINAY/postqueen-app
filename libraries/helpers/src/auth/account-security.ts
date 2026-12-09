@@ -105,6 +105,16 @@ export const signInsBesidesInbox = <
   return { password, identities: linked, others, any: password || others };
 };
 
+/**
+ * What `/auth/oauth/:provider/exists` answers when Google or Apple did not
+ * verify the address and no account is linked to that sign-in. The sign-up
+ * page matches it to send the person to sign-in with
+ * `?error=unverified_email`, never with the text itself, so a link cannot
+ * put words on that page.
+ */
+export const UNVERIFIED_PROVIDER_EMAIL =
+  'Your account has no verified email, please verify it with the provider and try again';
+
 export const sessionsNotBeforeFrom = (nowMs = Date.now()) =>
   new Date(Math.floor(nowMs / 1000) * 1000);
 

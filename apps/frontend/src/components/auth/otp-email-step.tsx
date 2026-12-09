@@ -34,6 +34,9 @@ export function OtpEmailStep({ submitLabel }: { submitLabel: string }) {
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [captchaToken, setCaptchaToken] = useState('');
+  // Bumped to render the captcha again: a token is spent once the server
+  // has checked it, whatever the answer.
+  const [captchaRound, setCaptchaRound] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -47,11 +50,13 @@ export function OtpEmailStep({ submitLabel }: { submitLabel: string }) {
       body: JSON.stringify({ email, captchaToken }),
     });
     setLoading(false);
+    // Turnstile tokens are single-use; drop it so a resend, or another try
+    // after a refusal, solves a fresh one.
+    setCaptchaToken('');
     if (res.status === 200) {
       setPhase('code');
-      // Turnstile tokens are single-use; drop it so a resend re-solves.
-      setCaptchaToken('');
     } else {
+      setCaptchaRound((round) => round + 1);
       setError(
         (await res.text()) || t('something_went_wrong', 'Something went wrong')
       );
@@ -95,6 +100,7 @@ export function OtpEmailStep({ submitLabel }: { submitLabel: string }) {
         </div>
         {turnstileSiteKey && (
           <TurnstileWidget
+            key={captchaRound}
             siteKey={turnstileSiteKey}
             onToken={setCaptchaToken}
           />

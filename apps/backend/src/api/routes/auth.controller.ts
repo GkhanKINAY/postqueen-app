@@ -312,6 +312,9 @@ export class AuthController {
       response.header('auth', activate);
     }
 
+    // A sign-up that waited on this link is counted here: /auth/register
+    // answers it before it is usable.
+    Sentry.metrics.count('new_user', 1);
     response.header('onboarding', 'true');
 
     return response.status(200).json({ can: true });

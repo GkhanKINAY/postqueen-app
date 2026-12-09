@@ -586,6 +586,14 @@ export class OrganizationRepository {
                 // Apple, GitHub, Farcaster, wallet, OIDC). Stamped only when
                 // the sign-up screens showed the Terms line.
                 ...(termsShown ? { termsAcceptedAt: new Date() } : {}),
+                // An email+password sign-up has not shown it reads the
+                // inbox it typed: its activation link, or a sign-in that
+                // proves the inbox, sets this (UsersService.proveEmail).
+                // Every other row is proven when it is made (the column's
+                // default): a code or a provider's verified address made it.
+                ...(body.provider === Provider.LOCAL && body.password
+                  ? { emailVerifiedAt: null }
+                  : {}),
                 ...(body.provider !== Provider.LOCAL && body.providerId
                   ? {
                       identities: {

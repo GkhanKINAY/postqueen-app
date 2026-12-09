@@ -1136,5 +1136,6 @@
   "this_cannot_be_changed_once_photo_posted": "Isso não poderá ser alterado depois que sua foto for publicada.",
   "tiktok_processing_notice": "Depois de publicada, sua publicação pode levar alguns minutos para ser processada e aparecer no seu perfil.",
   "open_preview": "Abrir pré-visualização",
-  "wrong_email_address": "Usou o endereço errado?"
+  "wrong_email_address": "Usou o endereço errado?",
+  "provider_email_not_verified": "O Google ou a Apple não verificou o e-mail dessa conta, então não é possível entrar por aqui. Verifique-o com eles e tente novamente, ou use seu e-mail."
 }

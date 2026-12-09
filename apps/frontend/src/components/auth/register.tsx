@@ -21,6 +21,7 @@ import { WalletUiProvider } from '@gitroom/frontend/components/auth/providers/pl
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { getCookie } from 'react-use-cookie';
 import { readAttribution } from '@gitroom/helpers/utils/utm.saver';
+import { UNVERIFIED_PROVIDER_EMAIL } from '@gitroom/helpers/auth/account-security';
 import { useDubClickId } from '@gitroom/frontend/components/layout/dubAnalytics';
 import { AuthShell } from '@gitroom/frontend/components/auth/auth-shell';
 import { AuthModeFooter, authSubtitleClass, authTitleClass } from '@gitroom/frontend/components/auth/auth-chrome';
@@ -59,7 +60,14 @@ export function Register() {
       },
     );
     if (!res.ok) {
-      router.replace('/auth/login');
+      // Google or Apple did not verify the address: the sign-in page says
+      // so. Any other refusal goes back there as before.
+      const message = await res.text().catch(() => '');
+      router.replace(
+        message === UNVERIFIED_PROVIDER_EMAIL
+          ? '/auth/login?error=unverified_email'
+          : '/auth/login',
+      );
       return;
     }
     const body = await res.json();

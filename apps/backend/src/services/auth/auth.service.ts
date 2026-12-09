@@ -42,6 +42,7 @@ import {
   emailsMatch,
   hasPasswordHash,
   oauthLinkTicketMatchesState,
+  UNVERIFIED_PROVIDER_EMAIL,
 } from '@gitroom/helpers/auth/account-security';
 
 // A session lasts as long as the cookie that carries it (one year, set in
@@ -118,6 +119,8 @@ export class AuthService {
       throw new Error(
         decision.reason === 'rate_limited'
           ? 'Too many requests, please try again later'
+          : decision.reason === 'captcha_failed'
+          ? "We couldn't check the verification, please try again"
           : 'Please complete the verification and try again',
       );
     }
@@ -583,11 +586,6 @@ export class AuthService {
     // Spent once the account exists, not before: a request that fails on the
     // way there leaves the form to be sent again with the same handle.
     await this.spendProviderToken(provider, body.providerToken);
-
-    // GitHub's verified primary address: the inbox is proven from the start.
-    if (providerUser.emailVerified) {
-      await this._userService.markEmailVerified(create.users[0].user.id);
-    }
 
     this._track('register', providerUser.email, body.datafast_visitor_id).catch(
       (err) => {},
@@ -1067,9 +1065,7 @@ export class AuthService {
       // anyone could have typed it. Such a sign-in still reaches an account
       // it is already linked to, above.
       if (!identity.emailVerified) {
-        throw new Error(
-          'Your account has no verified email, please verify it with the provider and try again',
-        );
+        throw new Error(UNVERIFIED_PROVIDER_EMAIL);
       }
 
       if (!(await this.canRegister(provider))) {
@@ -1088,8 +1084,6 @@ export class AuthService {
         ip || '',
         userAgent || '',
       );
-
-      await this._userService.markEmailVerified(create.users[0].user.id);
 
       this._track('register', identity.email, '').catch(() => {});
       await NewsletterService.registerAtSignup(identity.email);

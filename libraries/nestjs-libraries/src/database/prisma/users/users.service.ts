@@ -387,12 +387,16 @@ export class UsersService {
    * linked sign-in that somebody else set up under that address, before
    * sign-ups waited on their activation link or while one still waits.
    * Those go, with every session signed so far, before this sign-in opens
-   * it, and the inbox is told why. A reset keeps the password it just set,
-   * which is the inbox owner's own. An account with nothing else to sign in
-   * with is only marked, and one proven before is left as it is. The account
-   * is activated either way, as proving the inbox always did.
+   * it, and the inbox is told why, unless the account was still waiting on
+   * its activation link: nobody could sign in with it, and the person
+   * signing in now is most likely the one who chose its password, so there
+   * is nothing to warn about. A reset keeps the password it just set, which
+   * is the inbox owner's own. An account with nothing else to sign in with
+   * is only marked, and one proven before is left as it is. The account is
+   * activated either way, as proving the inbox always did.
    */
   async proveEmail<T extends ProvableUser>(user: T, proof: InboxProof) {
+    const wasUsable = user.activated;
     if (!user.emailVerifiedAt) {
       const keepPassword = proof === 'reset';
       const identities = await this._usersRepository.getIdentities(user.id);
@@ -419,13 +423,15 @@ export class UsersService {
         if (user.providerName !== Provider.APPLE) {
           user.appleProviderId = null;
         }
-        await this.sendInboxClaimedNotice(user.email, proof, besides).catch(
-          (err) =>
-            this._logger.error(
-              `Failed to tell ${user.id} their old sign-ins were removed`,
-              err
-            )
-        );
+        if (wasUsable) {
+          await this.sendInboxClaimedNotice(user.email, proof, besides).catch(
+            (err) =>
+              this._logger.error(
+                `Failed to tell ${user.id} their old sign-ins were removed`,
+                err
+              )
+          );
+        }
       }
       user.emailVerifiedAt = new Date();
       user.activated = true;

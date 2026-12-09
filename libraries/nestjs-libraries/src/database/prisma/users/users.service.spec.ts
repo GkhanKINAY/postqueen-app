@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { UsersService } from './users.service.ts';
 import { UsersRepository } from './users.repository.ts';
+import { OrganizationRepository } from '../organizations/organization.repository.ts';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
 
 // Only the repository is reached by markOnline; the other collaborators are
@@ -698,9 +699,13 @@ describe('UsersService.proveEmail', () => {
   });
 });
 
-describe('the emailVerifiedAt migration', () => {
-  // Run against Postgres when it was written (twice: the second run changes
-  // nothing); here its text is held to what that run showed.
+describe('the emailVerifiedAt column', () => {
+  // Run against Postgres when it was written: a row that exists, or is made
+  // later without the field, is proven; one written null is not. Here the
+  // text is held to what that run showed.
+  const read = (rel: string) =>
+    readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
+  const schema = read('../schema.prisma');
   const migration = readFileSync(
     fileURLToPath(
       new URL(
@@ -711,22 +716,68 @@ describe('the emailVerifiedAt migration', () => {
     'utf8'
   );
 
-  it('adds the column only where it is missing, with no default', () => {
+  it('is proven unless written otherwise, by migration and by db push alike', () => {
+    // Every row that exists when the column is added gets the default, so
+    // nothing changes for anyone who has an account, whichever way the
+    // install applies the schema.
+    assert.match(schema, /emailVerifiedAt\s+DateTime\?\s+@default\(now\(\)\)/);
     assert.match(
       migration,
-      /ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "emailVerifiedAt" TIMESTAMP\(3\);/
+      /ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "emailVerifiedAt" TIMESTAMP\(3\) DEFAULT CURRENT_TIMESTAMP;/
     );
-    assert.doesNotMatch(migration, /DEFAULT|NOT NULL/);
+    assert.doesNotMatch(migration, /NOT NULL/);
   });
 
-  it('marks every account that exists as proven since it was made, once', () => {
-    // So nothing changes for anyone who has an account when it runs: only an
-    // account made afterwards can be one nobody has proven.
+  it('marks a row an earlier column left empty as proven since it was made', () => {
     const backfill = migration.slice(migration.indexOf('UPDATE'));
     assert.match(
       backfill,
       /^UPDATE "User"\s+SET "emailVerifiedAt" = "createdAt"\s+WHERE "emailVerifiedAt" IS NULL;\s*$/
     );
+  });
+
+  it('starts null only on an email+password sign-up', async () => {
+    const written = async (body: Record<string, unknown>) => {
+      const writes: any[] = [];
+      await new OrganizationRepository(
+        {
+          model: {
+            organization: {
+              create: async (args: any) => {
+                writes.push(args);
+                return { id: 'org-1', users: [] };
+              },
+            },
+          },
+        } as any,
+        {} as any,
+        {} as any,
+        {} as any
+      ).createOrgAndUser(
+        { company: 'Acme', datafast_visitor_id: '', ...body } as any,
+        true,
+        false,
+        '203.0.113.7',
+        'spec'
+      );
+      return writes[0].data.users.create.user.create;
+    };
+
+    const passwordSignUp = await written({
+      email: 'new@example.com',
+      password: 'correct horse battery',
+      provider: 'LOCAL',
+    });
+    assert.ok('emailVerifiedAt' in passwordSignUp);
+    assert.equal(passwordSignUp.emailVerifiedAt, null);
+
+    // A code made it, or a provider's verified address: the default.
+    for (const body of [
+      { email: 'new@example.com', password: '', provider: 'LOCAL' },
+      { email: 'new@example.com', password: '', provider: 'GOOGLE', providerId: 'g-1' },
+    ]) {
+      assert.equal('emailVerifiedAt' in (await written(body)), false);
+    }
   });
 });
 

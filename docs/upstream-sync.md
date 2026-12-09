@@ -1420,22 +1420,24 @@ Since then, in the PR that follows #486:
   not document; `audioSearch` (`/ig_audio`) is the audio search. If upstream
   touches `music()`, leave it out.
 - **Sign-in proves the inbox (account linking hardening).** Upstream finds a
-  Google or Apple sign-in by its provider id only and requires activation. Ours
-  links Google, Apple and an emailed code to the account that has the address,
-  so it records when an inbox was first proven (`User.emailVerifiedAt`,
-  migration `20261209170000_user_email_verified_at`, which marks every
-  account that existed then as proven since it was made, so nothing changed
-  for existing accounts). Google and Apple link by
-  address only when they say they verified it (`emailVerified` from
+  Google or Apple sign-in by its provider id only and requires activation.
+  Ours links Google, Apple and an emailed code to the account that has the
+  address, so it records when an inbox was first proven
+  (`User.emailVerifiedAt`, migration `20261209170000_user_email_verified_at`).
+  The column defaults to now, so every account that existed when it was added
+  counts as proven, whether the install migrates or runs `db push`, and only
+  an email+password sign-up starts null (`createOrgAndUser`). Google and Apple
+  link by address only when they say they verified it (`emailVerified` from
   `getUser`; GitHub's verified primary counts too), and an unverified one
-  opens no new account. The first proof that reaches an account by its
-  address (`UsersService.proveEmail`: a code, Google, Apple or a reset link)
-  removes, on an account nobody had proven, its password (a reset keeps the
-  one it sets), the sign-ins linked to it other than the provider it was
-  made with, and every session, and emails the inbox. Activation is
-  upstream's rule again: on whenever an email provider can send the link,
-  `REQUIRE_EMAIL_ACTIVATION=false` opts out. A sign-up waiting on its link
-  keeps the visit it came from in Redis for 30 days
+  opens no new account. The first proof that reaches an account by its address
+  (`UsersService.proveEmail`: a code, Google, Apple or a reset link) removes,
+  on an account nobody had proven, its password (a reset keeps the one it
+  sets), the sign-ins linked to it other than the provider it was made with,
+  and every signed-in session, and emails the inbox (not when the account was
+  still waiting on its activation link: nobody could sign in with it).
+  Activation is upstream's rule again: on whenever an email provider can send
+  the link, `REQUIRE_EMAIL_ACTIVATION=false` opts out. A sign-up waiting on
+  its link keeps the visit it came from in Redis for 30 days
   (`keepSignupAttribution`), and `/billing/embedded` and `/billing/subscribe`
   fill what the browser did not send. Keep all of it on a sync that touches
   `findExistingOauthUser`, `verifyOtp` or `forgotReturn`.

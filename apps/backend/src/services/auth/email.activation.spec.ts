@@ -2,12 +2,14 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import express from 'express';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 // An email+password sign-up is not usable until its inbox is proven, as
 // upstream does it, whenever the install can send the link. A sign-in that
 // proves the inbox itself (an emailed code, Google or Apple with a verified
-// address) never waits on it. These run the sign-up, the activation link and
-// the resend on fakes of what they reach.
+// address) never waits on it. These run the sign-up, the activation link,
+// the resend and the sign-in code's refusals on fakes of what they reach.
 
 const ENV = ['JWT_SECRET', 'NOT_SECURED', 'FRONTEND_URL', 'DATABASE_URL'];
 const CLEARED = [
@@ -435,5 +437,68 @@ describe('POST /auth/resend-activation', () => {
     const { result, resent } = await resend(false);
     assert.deepEqual(result, { success: true });
     assert.deepEqual(resent, []);
+  });
+});
+
+describe('POST /auth/activate', () => {
+  it('signs the account in, and counts the new user the sign-up did not', async () => {
+    const controller = new AuthController(
+      { activate: async () => 'session-token' },
+      {},
+      {},
+      {},
+    );
+    const res = fakeResponse();
+    await controller.activate('link', '', res);
+    assert.deepEqual(res.body, { can: true });
+    assert.equal(res.cookies.auth, 'session-token');
+    assert.equal(res.headers.onboarding, 'true');
+
+    // Sentry's metrics are a module namespace here and cannot be stubbed:
+    // the route's own text is held to counting on a link that worked.
+    const source = readFileSync(
+      fileURLToPath(new URL('../../api/routes/auth.controller.ts', import.meta.url)),
+      'utf8',
+    );
+    const route = source.slice(
+      source.indexOf("@Post('/activate')"),
+      source.indexOf("@Post('/resend-activation')"),
+    );
+    assert.match(
+      route,
+      /if \(!activate\) \{[\s\S]*?Sentry\.metrics\.count\('new_user', 1\);\s*response\.header\('onboarding', 'true'\);/,
+    );
+  });
+});
+
+describe('asking for a sign-in code', () => {
+  const refusedWith = async (reason: string) => {
+    const service = new AuthService(
+      {},
+      {},
+      {},
+      { hasProvider: () => true },
+      {},
+      {},
+      { challenge: async () => ({ allow: false, reason }) },
+    );
+    return service
+      .requestOtp('person@example.com', '203.0.113.7', 'token')
+      .catch((err: Error) => err.message);
+  };
+
+  it('says which check stopped it', async () => {
+    assert.equal(
+      await refusedWith('captcha_failed'),
+      "We couldn't check the verification, please try again",
+    );
+    assert.equal(
+      await refusedWith('captcha_required'),
+      'Please complete the verification and try again',
+    );
+    assert.equal(
+      await refusedWith('rate_limited'),
+      'Too many requests, please try again later',
+    );
   });
 });
