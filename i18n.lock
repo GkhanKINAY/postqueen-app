@@ -814,6 +814,10 @@ checksums:
     label_made_with_ai: 2802faf2fece45bea413db4008f61bb1
     facebook_made_with_ai: ec14128e3b4ab3994911459d13af5488
     youtube_made_with_ai: c855dc83c510abfb1f773a0ee7c4d15e
+    youtube_paid_promotion: b8449e68c2177b2f818fcbdea4d39673
+    youtube_made_for_kids_default: 23b00f76cc6e9c42b497da423f4a8e47
+    youtube_made_for_kids_default_hint: b60306b99cde2cbb310ec0996c07c774
+    youtube_made_for_kids_default_description: 3e1f0235b244c544e6a3735765737bce
     post_unconfirmed_check_first: be43341b84305aefaac42fcb0108dae0
     oauth_consent_workspace: f65c18daba09ce8ba8d81c47b87585d8
     oauth_consent_workspace_switch: fc5543973ffd2b297f74bcc9703c70f0

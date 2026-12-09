@@ -4,7 +4,10 @@ import { FC, useContext, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import { FormProvider, useForm } from 'react-hook-form';
-import { PropertiesContext } from '@gitroom/frontend/components/agents/agent';
+import {
+  AgentDraftMedia,
+  PropertiesContext,
+} from '@gitroom/frontend/components/agents/agent';
 import { Integrations } from '@gitroom/frontend/components/launches/calendar.context';
 import { channelNameWithHandle } from '@gitroom/frontend/components/channels/channel-handle';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
@@ -35,16 +38,16 @@ export type AgentDraftItem = {
   existing?: string;
   posts: {
     content: string;
-    attachments?: { id: string; path: string; thumbnail?: string }[];
+    attachments?: AgentDraftMedia[];
     /** Minutes after the previous item; the first item never waits. */
     delay?: number;
   }[];
 };
 
+
 export type AgentDraftPost = {
   content: string;
-  /** `thumbnail` is a video's poster; the calendar draws it. */
-  attachments: { id: string; path: string; thumbnail?: string }[];
+  attachments: AgentDraftMedia[];
   delay: number;
 };
 

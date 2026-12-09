@@ -8,6 +8,7 @@ import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { Button } from '@gitroom/react/form/button';
 import { Slider } from '@gitroom/react/form/slider';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { YOUTUBE_CHANNEL_MADE_FOR_KIDS } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/youtube.settings.dto';
 
 type Translate = (key: string, fallback: string) => string;
 
@@ -42,6 +43,23 @@ export function publishingOptionCopy(
       status: on
         ? t('x_long_posts_enabled', '25,000')
         : t('x_long_posts_disabled', '280'),
+    };
+  }
+
+  if (option.title === YOUTUBE_CHANNEL_MADE_FOR_KIDS) {
+    // YouTube's answer for the channel, read when it was picked: only where
+    // the composer's Made for kids choice starts, never what every video gets.
+    return {
+      title: t('youtube_made_for_kids_default', 'Made for kids'),
+      hint: t(
+        'youtube_made_for_kids_default_hint',
+        'Where Create Post starts each new video.'
+      ),
+      description: t(
+        'youtube_made_for_kids_default_description',
+        "YouTube's setting for this channel when it was connected. Create Post starts each new video on this answer, and you can still change it for any video."
+      ),
+      status: option.value === true ? t('yes', 'Yes') : t('no', 'No'),
     };
   }
 

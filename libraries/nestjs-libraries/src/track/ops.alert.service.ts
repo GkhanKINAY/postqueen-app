@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 
 /**
  * Posts an operations warning to PostQueen's alerts channel in Slack, the one
@@ -40,5 +41,25 @@ export class OpsAlertService {
       );
       return false;
     }
+  }
+
+  /**
+   * The same warning at most once in `seconds`, across every instance: the
+   * first caller to claim `key` sends it. A Redis that cannot answer sends it
+   * anyway, since a repeated warning beats a lost one. Without a webhook
+   * nothing is claimed.
+   */
+  async alertOnce(key: string, seconds: number, text: string) {
+    if (!process.env.SLACK_ALERT_WEBHOOK_URL) {
+      return false;
+    }
+
+    const claimed = await ioRedis
+      .set(`ops-alert:${key}`, '1', 'EX', seconds, 'NX')
+      .catch(() => 'OK');
+    if (!claimed) {
+      return false;
+    }
+    return this.alert(text);
   }
 }

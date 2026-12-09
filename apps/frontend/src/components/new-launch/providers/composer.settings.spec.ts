@@ -256,5 +256,58 @@ describe('composer channel settings controls', () => {
     assert.match(image, /image\.aiGenerated \? \{ aiGenerated: true \} : \{\}/);
     assert.match(video, /done\.aiGenerated \? \{ aiGenerated: true \} : \{\}/);
     assert.match(library, /media\.aiGenerated \? \{ aiGenerated: true \} : \{\}/);
+
+    // A Copilot card opened in Create Post, and a saved set, bring it along.
+    const actions = read('../../agents/agent.draft.actions.tsx');
+    const chat = read('../../agents/agent.chat.tsx');
+    assert.match(actions, /a\.aiGenerated \? \{ aiGenerated: true \} : \{\}/);
+    assert.match(chat, /name: 'aiGenerated',\s*type: 'boolean'/);
+    assert.match(chat, /path: String\(\(parsed as any\)\.path\),\s*aiGenerated: true,/);
+    const modal = read('../manage.modal.tsx');
+    const seed = read('../add.edit.modal.tsx');
+    assert.match(
+      modal,
+      /addEditSets && aiGenerated \? \{ aiGenerated: true \} : \{\}/
+    );
+    assert.match(seed, /media: p\.media \|\| p\.image \|\| \[\],/);
+  });
+});
+
+describe('YouTube settings in Create Post', () => {
+  // The channel's own answer, kept when its page was picked, is where Made
+  // for kids starts; without one nothing is picked, and the server refuses
+  // the empty answer until the person picks one.
+  it("starts Made for kids from the channel's own answer, or from none", () => {
+    const youtube = read('./youtube/youtube.provider.tsx');
+    assert.match(youtube, /setting\?\.title === YOUTUBE_CHANNEL_MADE_FOR_KIDS/);
+    assert.match(
+      youtube,
+      /typeof kept\?\.value === 'boolean' \? \(kept\.value \? 'yes' : 'no'\) : ''/
+    );
+    assert.match(youtube, /defaultValue=\{madeForKidsDefault\}/);
+  });
+
+  it('declares paid promotion with a box that starts unticked', () => {
+    const youtube = read('./youtube/youtube.provider.tsx');
+    assert.match(
+      youtube,
+      /t\('youtube_paid_promotion', 'Includes paid promotion'\)\s*\}\s*defaultValue=\{false\}\s*\{\.\.\.register\('paid_product_placement'\)\}/
+    );
+  });
+});
+
+describe("YouTube's made for kids answer in a channel's publishing options", () => {
+  // It is where the composer starts, not a rule every video follows, so it
+  // does not get the generic "Applies to every post on this channel." line.
+  it('has words of its own', () => {
+    const modal = read('../../launches/settings.modal.tsx');
+    assert.match(
+      modal,
+      /if \(option\.title === YOUTUBE_CHANNEL_MADE_FOR_KIDS\) \{/
+    );
+    assert.match(
+      modal,
+      /t\(\s*'youtube_made_for_kids_default_hint',\s*'Where Create Post starts each new video\.'\s*\)/
+    );
   });
 });

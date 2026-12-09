@@ -354,6 +354,29 @@ If validation fails, the result contains output.errors describing what to fix; t
           };
         });
 
+        // Each channel is created by a request of its own below, so the
+        // same text going out on two accounts of a network that forbids it
+        // is looked for across all of them first, as createPost does within
+        // one request.
+        const [repeat] = this._postsService.repeatedTextChannels(
+          requests
+            .filter((request) => request.type !== 'draft')
+            .map(({ posts: [post] }) => ({
+              id: post.integration.id,
+              identifier: post.settings.__type,
+              settings: post.settings,
+              value: post.value,
+            }))
+        );
+        if (repeat) {
+          const [integrationId, refusal] = repeat;
+          return {
+            output: {
+              errors: `${integrations[integrationId].name}: ${refusal} Nothing was created. Write a different text for each of these channels and try integrationSchedulePostTool again.`,
+            },
+          };
+        }
+
         // A network that bills per post (X) has its cost set aside when the
         // post is scheduled. Every channel is asked about at once, before
         // any is created, and a short balance is put into words with where

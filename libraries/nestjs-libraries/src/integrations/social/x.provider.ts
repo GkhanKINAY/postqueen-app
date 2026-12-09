@@ -21,6 +21,8 @@ import { setHeartbeatDetails } from '@gitroom/nestjs-libraries/temporal/temporal
 import {
   BadBody,
   Disconnect,
+  FailedRequest,
+  platformMessage,
   RefreshToken,
   SocialAbstract,
   stripQuery,
@@ -28,7 +30,6 @@ import {
 import { Plug } from '@gitroom/helpers/decorators/plug.decorator';
 import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import { timer } from '@gitroom/helpers/utils/timer';
-import { PostPlug } from '@gitroom/helpers/decorators/post.plug';
 import dayjs from 'dayjs';
 import { chunk, uniqBy } from 'lodash';
 // @ts-ignore
@@ -38,10 +39,7 @@ import {
   plugPostText,
   stripHtmlValidation,
 } from '@gitroom/helpers/utils/strip.html.validation';
-import {
-  hasLinks,
-  stripLinks as removeLinks,
-} from '@gitroom/helpers/utils/strip.links';
+import { stripLinks as removeLinks } from '@gitroom/helpers/utils/strip.links';
 import {
   CreditPricing,
   X_CREDIT_COSTS,
@@ -93,7 +91,7 @@ const CASHTAG_LIMIT =
   'X allows only one cashtag (like $TSLA) per post sent through its API. Remove the others.';
 
 @Rules(
-  `X can have maximum 4 pictures, or maximum one video, it can also be without attachments, it can also be published as a long-form article (draft or published) when post_type is set to article, in an article pictures go inside the content as <img src="..."> where they should appear (the src must be a picture from the media library, upload it with uploadFromUrlTool first). When made_with_ai is left out, PostQueen sets it to true for media its own generators made (aiGenerated in mediaListTool); send false only when the user wants that post unlabeled ${
+  `X can have maximum 4 pictures, or maximum one video, it can also be without attachments, it can also be published as a long-form article (draft or published) when post_type is set to article, in an article pictures go inside the content as <img src="..."> where they should appear (the src must be a picture from the media library, upload it with uploadFromUrlTool first). When made_with_ai is left out, PostQueen sets it to true for media its own generators made (aiGenerated in mediaListTool); send false only when the user wants that post unlabeled. X forbids the same text on more than one account, so when a post goes to several X channels each one needs its own wording, or it is refused. ${
     process.env.STRIP_LINKS_FROM_X_POSTS
       ? 'do not add links, they will be stripped from the post'
       : ''
@@ -123,9 +121,7 @@ export class XProvider extends SocialAbstract implements SocialProvider {
       case 'publish': {
         const article = op.index === 0 && op.settings?.post_type === 'article';
         const text = article ? op.message : this.toTweetText(op.message);
-        return hasLinks(this.stripLinks() ? removeLinks(text) : text)
-          ? costs.postWithLink
-          : costs.post;
+        return this.hasXLink(text) ? costs.postWithLink : costs.post;
       }
       case 'function':
         // Both read one user. The other methods the app calls cost nothing.
@@ -135,12 +131,11 @@ export class XProvider extends SocialAbstract implements SocialProvider {
       case 'plug-check':
         return costs.postRead;
       case 'plug-trigger': {
-        // Auto plug replies with a post; the others repost.
+        // Auto plug replies with a post; the auto repost reposts.
         if (op.plug !== 'autoPlugPost') {
           return costs.interaction;
         }
-        const text = plugPostText(op.fields.post || '');
-        return hasLinks(this.stripLinks() ? removeLinks(text) : text)
+        return this.hasXLink(plugPostText(op.fields.post || ''))
           ? costs.postWithLink
           : costs.post;
       }
@@ -150,6 +145,41 @@ export class XProvider extends SocialAbstract implements SocialProvider {
         return costs.metricsAccount;
     }
   }
+
+  // Whether X bills the text as a post with a URL ($0.20 against $0.015,
+  // https://docs.x.com/x-api/getting-started/pricing). X finds links the way
+  // its own twitter-text does, a bare domain on any of its top-level domains
+  // included, so that decides it rather than a list of our own. A link this
+  // instance strips never reaches X.
+  private hasXLink(text: string) {
+    return (
+      twitter.extractUrls(this.stripLinks() ? removeLinks(text) : text).length >
+      0
+    );
+  }
+
+  // X's developer policy: "Never post identical or substantially similar
+  // content across multiple accounts" (https://docs.x.com/developer-terms/policy,
+  // Spam, bots, and automation). The text a post carries on X, compared
+  // across the channels of one request (see SocialProvider).
+  uniqueTextPerAccount(message: string, settings?: any) {
+    const text =
+      settings?.post_type === 'article' ? message : this.toTweetText(message);
+    return this.stripLinks() ? removeLinks(text) : text;
+  }
+
+  // PostQueen's own X API balance or monthly cap ran out: every X post fails
+  // until the owner tops it up, so the alerts channel hears of it.
+  ownerAlert(body: string) {
+    if (body.includes('credits-depleted')) {
+      return "X refused a post because PostQueen's X API credit balance is empty. Every X post fails until it is topped up or auto-recharge is on at https://console.x.com.";
+    }
+    if (body.includes('usage-capped')) {
+      return "X refused a post because PostQueen's X API usage cap for this billing cycle is reached. Every X post fails until the cap is raised at https://console.x.com.";
+    }
+    return undefined;
+  }
+
   // X rate limits are per user (300 posts / 3 hours), not per app, so the cap
   // only needs to keep bursts polite. With the pending flow the slot is held
   // for actual API work only (processing waits live in workflow timers), so a
@@ -305,7 +335,11 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     return true;
   }
 
-  override handleErrors(body: string):
+  override handleErrors(
+    body: string,
+    status?: number,
+    request?: FailedRequest,
+  ):
     | {
         type: 'refresh-token' | 'bad-body' | 'retry';
         value: string;
@@ -319,6 +353,33 @@ export class XProvider extends SocialAbstract implements SocialProvider {
       };
     }
     if (body.includes('Service Unavailable')) {
+      // Creating a post (POST /2/tweets, a thread reply too), an article
+      // draft or its publish may have worked before the error, and X has no
+      // idempotency key, so it is not sent again; an upload step or a read
+      // is asked again.
+      if (request?.method === 'POST') {
+        if (/\/2\/tweets(\?|$)/.test(request.url)) {
+          return {
+            type: 'bad-body',
+            value:
+              'X was unavailable while creating the post, and it may be live anyway. PostQueen did not send it again, so it does not appear twice. Check the profile before posting again.',
+          };
+        }
+        if (/\/2\/articles\/[^/?]+\/publish(\?|$)/.test(request.url)) {
+          return {
+            type: 'bad-body',
+            value:
+              'X was unavailable while publishing the article, and it may be live anyway. PostQueen did not send it again, so it does not appear twice. Check the profile and your article drafts on X before posting again.',
+          };
+        }
+        if (/\/2\/articles\/draft(\?|$)/.test(request.url)) {
+          return {
+            type: 'bad-body',
+            value:
+              'X was unavailable while saving the article draft, and it may be saved anyway. PostQueen did not send it again, so it does not appear twice. Check your article drafts on X before trying again.',
+          };
+        }
+      }
       return {
         type: 'retry',
         value: 'X is currently unavailable, please try again later',
@@ -365,6 +426,18 @@ export class XProvider extends SocialAbstract implements SocialProvider {
         type: 'bad-body',
         value:
           "PostQueen's X API allowance ran out, so nothing was published. Please contact support.",
+      };
+    }
+
+    // 402 Payment Required: the app's pay-per-use balance is empty
+    // (https://docs.x.com/x-api/fundamentals/response-codes-and-errors,
+    // .../credits-depleted). Nothing was created, and a resend fails the
+    // same way until the balance is topped up; ownerAlert tells the owner.
+    if (body.includes('credits-depleted')) {
+      return {
+        type: 'bad-body',
+        value:
+          "PostQueen's X API balance ran out, so nothing was published. Please contact support.",
       };
     }
 
@@ -491,38 +564,11 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     return false;
   }
 
-  @PostPlug({
-    identifier: 'x-repost-post-users',
-    title: 'Add Re-posters',
-    description: 'Add accounts to repost your post',
-    pickIntegration: ['x'],
-    fields: [],
-  })
-  async repostPostUsers(
-    integration: Integration,
-    originalIntegration: Integration,
-    postId: string,
-    information: any,
-  ) {
-    const [accessTokenSplit, accessSecretSplit] = integration.token.split(':');
-    const client = new TwitterApi({
-      appKey: process.env.X_API_KEY!,
-      appSecret: process.env.X_API_SECRET!,
-      accessToken: accessTokenSplit,
-      accessSecret: accessSecretSplit,
-    });
-
-    // The channel's own X id, kept since it was connected: asking X for it
-    // again was a user read on every repost. A repost X refuses does not
-    // stop the post's other plugs; it answers false, so its charge is handed
-    // back.
-    try {
-      await client.v2.retweet(integration.internalId, postId);
-      return true;
-    } catch (err) {
-      return false;
-    }
-  }
+  // There is no "Add Re-posters" plug (other X accounts reposting the post):
+  // X's developer policy forbids posting identical content across multiple
+  // accounts (https://docs.x.com/developer-terms/policy). A post saved with
+  // it still lists it in its settings; processInternalPlug finds no such
+  // plug and skips it, without a charge.
 
   @Plug({
     identifier: 'x-autoPlugPost',
@@ -912,6 +958,102 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     }
   }
 
+  // X takes JPG, PNG, WEBP and GIF pictures of up to 5 MB on a post, and an
+  // animated GIF of up to 15 MB in a chunked upload, which uploadMedia is
+  // (https://docs.x.com/x-api/media/introduction#images-gifs-and-subtitles).
+  // Read as decimal megabytes, the smaller reading.
+  private static readonly X_IMAGE_MAX_BYTES = 5 * 1000 * 1000;
+  private static readonly X_IMAGE_MAX_WIDTH = 2048;
+
+  /**
+   * A picture as it goes on a post, and its type. What the file is decides,
+   * not its name. Only a GIF goes as a GIF, an animated one still animated.
+   * A JPG, PNG or WEBP keeps its format and goes as it is, unless it is wider
+   * than 2048 pixels or over 5 MB: then it is made 2048 wide (never wider
+   * than it was) and, while still over 5 MB, compressed harder. Any other
+   * format becomes a JPG, or a PNG when it has transparency. A picture that
+   * is encoded again loses its EXIF orientation, so that is applied first.
+   */
+  private async tweetImage(
+    input: Buffer,
+  ): Promise<{ buffer: Buffer; mediaType: string }> {
+    const meta = await sharp(input).metadata();
+
+    if (meta.format === 'gif') {
+      return {
+        buffer: await sharp(input, { animated: true })
+          .resize({ width: 1000, withoutEnlargement: true })
+          .gif()
+          .toBuffer(),
+        mediaType: 'image/gif',
+      };
+    }
+
+    const kept = ['jpeg', 'png', 'webp'].includes(meta.format || '')
+      ? (meta.format as 'jpeg' | 'png' | 'webp')
+      : undefined;
+    if (
+      kept &&
+      (meta.width || 0) <= XProvider.X_IMAGE_MAX_WIDTH &&
+      input.length <= XProvider.X_IMAGE_MAX_BYTES
+    ) {
+      return { buffer: input, mediaType: `image/${kept}` };
+    }
+
+    const encode = (format: 'jpeg' | 'png' | 'webp', quality = 90) => {
+      const image = sharp(input)
+        .rotate()
+        .resize({
+          width: XProvider.X_IMAGE_MAX_WIDTH,
+          withoutEnlargement: true,
+        });
+      return (
+        format === 'png'
+          ? image.png({ compressionLevel: 9 })
+          : format === 'webp'
+            ? image.webp({ quality })
+            : image.jpeg({ quality, mozjpeg: true })
+      ).toBuffer();
+    };
+
+    const format = kept || (meta.hasAlpha ? 'png' : 'jpeg');
+    let buffer = await encode(format);
+    if (buffer.length <= XProvider.X_IMAGE_MAX_BYTES) {
+      return { buffer, mediaType: `image/${format}` };
+    }
+
+    // Still over 5 MB: lossy, as WEBP where transparency has to stay.
+    const lossy = meta.hasAlpha || format === 'webp' ? 'webp' : 'jpeg';
+    for (const quality of [80, 65, 50]) {
+      buffer = await encode(lossy, quality);
+      if (buffer.length <= XProvider.X_IMAGE_MAX_BYTES) {
+        break;
+      }
+    }
+    return { buffer, mediaType: `image/${lossy}` };
+  }
+
+  // The person's alt text on a picture or GIF, set before the post that
+  // carries it is created (POST /2/media/metadata, up to 1,000 characters
+  // as MediaDto holds it, https://docs.x.com/x-api/media/create-media-metadata).
+  // Best-effort: X refusing it is logged and the post goes out without it.
+  private async setAltText(client: TwitterApi, mediaId: string, alt?: string) {
+    const text = (alt || '').trim();
+    if (!text) {
+      return;
+    }
+
+    setHeartbeatDetails(`x: alt text media=${mediaId}`);
+    try {
+      await client.v2.createMediaMetadata(mediaId, { alt_text: { text } });
+    } catch (err: any) {
+      console.warn('X did not add the alt text to the media', {
+        mediaId,
+        x: platformMessage(err?.data) || err?.code,
+      });
+    }
+  }
+
   private async uploadMediaEntries(
     client: TwitterApi,
     postDetails: PostDetails<any>[],
@@ -931,38 +1073,31 @@ export class XProvider extends SocialAbstract implements SocialProvider {
                   this.uploadVideoInChunks(client, m.path),
                 )
               : {
-                  // Articles reject GIF media, so the tweet pipeline (which
-                  // converts every image to GIF) can't be reused for them -
-                  // article images are uploaded as JPEG with the tweet_image
-                  // category the article references them by.
-                  mediaId: await this.uploadWithRateLimitRetry(async () =>
-                    asArticleImage
-                      ? client.v2.uploadMedia(
-                          await sharp(await this.readOrFetch(m.path))
-                            .resize({
-                              width: 1000,
-                            })
-                            .jpeg()
-                            .toBuffer(),
-                          {
-                            media_type: 'image/jpeg' as any,
-                            media_category: 'tweet_image' as any,
-                          },
-                        )
-                      : client.v2.uploadMedia(
-                          await sharp(await this.readOrFetch(m.path), {
-                            animated: lookup(m.path) === 'image/gif',
+                  // Articles reject GIF media, so article images are
+                  // uploaded as JPEG with the tweet_image category the
+                  // article references them by.
+                  mediaId: await this.uploadWithRateLimitRetry(async () => {
+                    if (asArticleImage) {
+                      return client.v2.uploadMedia(
+                        await sharp(await this.readOrFetch(m.path))
+                          .resize({
+                            width: 1000,
                           })
-                            .resize({
-                              width: 1000,
-                            })
-                            .gif()
-                            .toBuffer(),
-                          {
-                            media_type: (lookup(m.path) || '') as any,
-                          },
-                        ),
-                  ),
+                          .jpeg()
+                          .toBuffer(),
+                        {
+                          media_type: 'image/jpeg' as any,
+                          media_category: 'tweet_image' as any,
+                        },
+                      );
+                    }
+                    const image = await this.tweetImage(
+                      await this.readOrFetch(m.path),
+                    );
+                    return client.v2.uploadMedia(image.buffer, {
+                      media_type: image.mediaType as any,
+                    });
+                  }),
                   processing: false,
                 },
           true,
@@ -970,6 +1105,10 @@ export class XProvider extends SocialAbstract implements SocialProvider {
 
         if (!uploaded?.mediaId) {
           continue;
+        }
+
+        if (!hasExtension(m.path, 'mp4')) {
+          await this.setAltText(client, uploaded.mediaId, m.alt);
         }
 
         media[p.id] = media[p.id] || [];

@@ -1484,7 +1484,7 @@ export class PostsService {
     }>
   ) {
     const creditPricing = await this._creditsService.creditPricing(orgId);
-    return Promise.all(
+    const results = await Promise.all(
       (posts || []).map(async (post) => {
         // The same lookup as mapTypeToPost: a removed channel is refused here
         // too, instead of validating a post that could never be saved.
@@ -1613,6 +1613,85 @@ export class PostsService {
         };
       })
     );
+
+    // Across the channels of the request: the same text on two accounts of
+    // a network that forbids it is that channel's error, after its own, with
+    // the way to fix it in Create Post, which shows it before saving.
+    const repeated = this.repeatedTextChannels(
+      results.map((result, index) => ({
+        id: result.id,
+        identifier: result.identifier,
+        settings: posts[index]?.settings,
+        value: posts[index]?.value,
+      }))
+    );
+    return results.map((result) =>
+      result.errors === true && repeated.has(result.id)
+        ? {
+            ...result,
+            errors: `${repeated.get(result.id)} In Create Post, select this channel and choose "Write a separate version".`,
+          }
+        : result
+    );
+  }
+
+  /**
+   * The channels of one request that would publish the same text as another
+   * channel of the same network, on a network whose rules forbid the same
+   * text on more than one account (the provider's uniqueTextPerAccount), by
+   * channel id, with the refusal to show. Every part of a thread counts, each
+   * as the provider publishes it, so spacing alone does not make two texts
+   * different; the first channel with a text keeps it. An empty part is not
+   * compared: two posts with only the same picture are not the same text.
+   * The thread finisher is added after this, so it is not compared either.
+   */
+  repeatedTextChannels(
+    posts: Array<{
+      id: string;
+      identifier: string;
+      settings?: any;
+      value?: Array<{ content?: string }>;
+    }>
+  ) {
+    const refused = new Map<string, string>();
+    const firstWith = new Map<string, string>();
+    for (const post of posts) {
+      const provider = this._integrationManager.getSocialIntegration(
+        post.identifier
+      );
+      if (!provider?.uniqueTextPerAccount) {
+        continue;
+      }
+      const settings = post.settings || {};
+      for (const part of post.value || []) {
+        const text = provider
+          .uniqueTextPerAccount(
+            publishedText(
+              provider.editor,
+              part?.content || '',
+              provider.mentionFormat,
+              !!provider.inlineImages?.(settings)
+            ),
+            settings
+          )
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (!text) {
+          continue;
+        }
+        const key = `${post.identifier}\n${text}`;
+        const first = firstWith.get(key);
+        if (!first) {
+          firstWith.set(key, post.id);
+        } else if (first !== post.id && !refused.has(post.id)) {
+          refused.set(
+            post.id,
+            `${provider.name} does not allow the same text on more than one account. Give each ${provider.name} account its own text.`
+          );
+        }
+      }
+    }
+    return refused;
   }
 
   /** Returns the first class-validator message (incl. nested children), or ''. */
@@ -1743,6 +1822,23 @@ export class PostsService {
   ): Promise<any[]> {
     if (body.type === 'update') {
       await this.guardUpdateTargets(orgId, body.posts);
+    }
+
+    // Every caller lands here (the composer, the public API, MCP, Copilot
+    // cards, Auto Post), so the same text going out on two accounts of a
+    // network that forbids it is refused here too, before anything is saved.
+    if (this.queuesPost(body.type)) {
+      const [refusal] = this.repeatedTextChannels(
+        body.posts.map((post) => ({
+          id: post.integration.id,
+          identifier: (post.settings as any)?.__type,
+          settings: post.settings,
+          value: post.value,
+        }))
+      ).values();
+      if (refusal) {
+        throw new BadRequestException(refusal);
+      }
     }
 
     // Every check that can refuse the request runs for every channel before
@@ -1892,9 +1988,11 @@ export class PostsService {
         const finished = this.withThreadFinisher(post);
         post.value = finished.value;
         post.settings = finished.settings;
-        if (provider?.aiLabelAutoApply) {
-          await this.labelAiMedia(orgId, provider.aiLabelSetting, post);
-        }
+      }
+      // An update too: one can replace the media (updatePostAttachments),
+      // and a label set either way is kept.
+      if (provider?.aiLabelAutoApply) {
+        await this.labelAiMedia(orgId, provider.aiLabelSetting, post);
       }
 
       const messages = (post.value || []).map((p) => p.content);

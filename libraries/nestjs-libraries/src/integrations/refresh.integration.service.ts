@@ -88,7 +88,58 @@ export class RefreshIntegrationService {
       integration.rootInternalId
     );
 
+    await this.addMissingSettings(
+      integration,
+      socialProvider,
+      refresh.accessToken
+    );
+
     return refresh;
+  }
+
+  // What the provider keeps about a channel when its page is picked, for a
+  // channel that has not got it (connected before the provider kept it, as
+  // YouTube's made-for-kids answer was), read with a fresh token, after a
+  // refresh or a reconnect, and added. An entry the channel has is never
+  // replaced. Only from a whole row, whose settings say what is missing; a
+  // failed read is logged and what asked for it goes on.
+  public async addMissingSettings(
+    integration: Integration,
+    socialProvider: SocialProvider,
+    accessToken: string
+  ) {
+    if (
+      !socialProvider.missingAdditionalSettings ||
+      typeof integration.additionalSettings !== 'string'
+    ) {
+      return;
+    }
+
+    try {
+      let current: { title?: string }[] = [];
+      try {
+        const parsed = JSON.parse(integration.additionalSettings || '[]');
+        current = Array.isArray(parsed) ? parsed : [];
+      } catch (err) {}
+
+      const missing = await socialProvider.missingAdditionalSettings(
+        accessToken,
+        integration.internalId,
+        current
+      );
+      if (missing?.length) {
+        await this._integrationService.addMissingProviderSettings(
+          integration.organizationId,
+          integration.id,
+          missing
+        );
+      }
+    } catch (err: any) {
+      console.error(
+        `Could not read the missing settings of ${integration.providerIdentifier} integration ${integration.id}`,
+        err?.message || String(err)
+      );
+    }
   }
 
   // Whether a channel's token is past the expiry stored with it and has to be

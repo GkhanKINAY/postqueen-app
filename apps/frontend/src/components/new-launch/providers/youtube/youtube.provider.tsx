@@ -6,7 +6,10 @@ import {
   PostComment,
   withProvider,
 } from '@gitroom/frontend/components/new-launch/providers/high.order.provider';
-import { YoutubeSettingsDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/youtube.settings.dto';
+import {
+  YoutubeSettingsDto,
+  YOUTUBE_CHANNEL_MADE_FOR_KIDS,
+} from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/youtube.settings.dto';
 import { useSettings } from '@gitroom/frontend/components/launches/helpers/use.values';
 import { Input } from '@gitroom/react/form/input';
 import { YoutubeTags } from '@gitroom/frontend/components/new-launch/providers/youtube/youtube.tags';
@@ -47,7 +50,21 @@ const madeForKids = [
 const YoutubeSettings: FC = () => {
   const t = useT();
   const { register, control, setValue } = useSettings();
-  const { value } = useIntegration();
+  const { value, integration } = useIntegration();
+  // The channel's own "made for kids" answer, as YouTube gave it when the
+  // channel was picked. A channel YouTube said nothing about starts with no
+  // answer, which the server refuses until the person picks one: left out,
+  // a video would take the channel's setting unseen.
+  const madeForKidsDefault = useMemo(() => {
+    try {
+      const kept = JSON.parse(integration?.additionalSettings || '[]').find(
+        (setting: any) => setting?.title === YOUTUBE_CHANNEL_MADE_FOR_KIDS
+      );
+      return typeof kept?.value === 'boolean' ? (kept.value ? 'yes' : 'no') : '';
+    } catch {
+      return '';
+    }
+  }, [integration?.additionalSettings]);
   // The thumbnail is set from the media settings now. An older post may still
   // carry one here, and it wins over the media thumbnail
   const thumbnail = useWatch({ control, name: 'thumbnail' });
@@ -99,7 +116,7 @@ const YoutubeSettings: FC = () => {
         icon="kids"
         label="Made for kids"
         layout="segment"
-        defaultValue="no"
+        defaultValue={madeForKidsDefault}
         options={madeForKids}
       />
       <YoutubeTags label="Tags" {...register('tags')} />
@@ -113,6 +130,14 @@ const YoutubeSettings: FC = () => {
         )}
         defaultValue={false}
         {...register('made_with_ai')}
+      />
+      {/* YouTube's paid promotion disclosure
+          (paidProductPlacementDetails.hasPaidProductPlacement). */}
+      <Checkbox
+        icon="partnership"
+        label={t('youtube_paid_promotion', 'Includes paid promotion')}
+        defaultValue={false}
+        {...register('paid_product_placement')}
       />
       {!!thumbnail?.path && (
         <div className="flex items-center gap-[10px] text-[12.5px] leading-[1.5] text-pqMuted">

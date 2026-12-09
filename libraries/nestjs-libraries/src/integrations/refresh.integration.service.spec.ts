@@ -397,6 +397,96 @@ describe('RefreshIntegrationService.refresh stores the renewal', { skip: !canLoa
 });
 
 
+// YouTube channels connected before PostQueen kept their made-for-kids answer
+// get it on a refresh, from the provider, only while it is missing; an entry
+// the channel has, perhaps edited in Publishing options, is never replaced.
+describe('RefreshIntegrationService.refresh fills the settings a channel is missing', { skip: !canLoad }, () => {
+  const kids = {
+    title: 'Made for kids',
+    description: '',
+    type: 'checkbox',
+    value: true,
+  };
+  const renew = async (
+    channel: Record<string, unknown>,
+    answer: () => Promise<unknown[]>
+  ) => {
+    const { RefreshIntegrationService } =
+      await import('./refresh.integration.service.ts');
+    const asked: unknown[][] = [];
+    const added: unknown[][] = [];
+    const service = new RefreshIntegrationService(
+      {
+        getSocialIntegration: () => ({
+          refreshToken: async () => ({
+            accessToken: 'fresh',
+            refreshToken: 'fresh-refresh',
+            expiresIn: 3600,
+          }),
+          missingAdditionalSettings: async (...args: unknown[]) => {
+            asked.push(args);
+            return answer();
+          },
+        }),
+      } as any,
+      {
+        createOrUpdateIntegration: async () => undefined,
+        addMissingProviderSettings: async (...args: unknown[]) => {
+          added.push(args);
+        },
+      } as any,
+      {} as any,
+    );
+
+    const result = await service.refresh({
+      id: 'ch-1',
+      organizationId: 'org-1',
+      providerIdentifier: 'youtube',
+      internalId: 'UC-1',
+      rootInternalId: 'UC-1',
+      name: 'Kids TV',
+      refreshToken: 'old-refresh',
+      deletedAt: null,
+      ...channel,
+    } as any);
+    return { result, asked, added };
+  };
+
+  it('adds what the provider reads for a channel without it, with the fresh token', async () => {
+    const { result, asked, added } = await renew(
+      { additionalSettings: '[]' },
+      async () => [kids]
+    );
+    assert.equal((result as any).accessToken, 'fresh');
+    assert.deepEqual(asked, [['fresh', 'UC-1', []]]);
+    assert.deepEqual(added, [['org-1', 'ch-1', [kids]]]);
+  });
+
+  it('writes nothing when the provider finds nothing missing', async () => {
+    const stored = [{ ...kids, value: false }];
+    const { asked, added } = await renew(
+      { additionalSettings: JSON.stringify(stored) },
+      async () => []
+    );
+    assert.deepEqual(asked, [['fresh', 'UC-1', stored]]);
+    assert.deepEqual(added, []);
+  });
+
+  it('keeps the refresh when the read fails, and changes nothing', async () => {
+    const { result, added } = await renew({ additionalSettings: '[]' }, async () => {
+      throw new Error('quotaExceeded');
+    });
+    assert.equal((result as any).accessToken, 'fresh');
+    assert.deepEqual(added, []);
+  });
+
+  it('asks nothing for a row passed without its settings', async () => {
+    const { asked, added } = await renew({}, async () => [kids]);
+    assert.deepEqual(asked, []);
+    assert.deepEqual(added, []);
+  });
+});
+
 // A channel whose token cannot be refreshed fails again on every later
 // attempt (an analytics poll, a post), and each one used to email its person.
 // The flag is claimed: only the attempt that turns it on notifies.

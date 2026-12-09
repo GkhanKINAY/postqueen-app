@@ -445,6 +445,16 @@ export class NoAuthIntegrationsController {
       await ioRedis.del(`provider:${body.state}`);
     }
 
+    // A reconnect of a channel connected before its provider kept facts
+    // about it (YouTube's made-for-kids answer) fills the missing ones.
+    if (refresh) {
+      await this._refreshIntegrationService.addMissingSettings(
+        createUpdate,
+        integrationProvider,
+        accessToken
+      );
+    }
+
     this._refreshIntegrationService
       .startRefreshWorkflow(org.id, createUpdate.id, integrationProvider)
       .catch((err) => {

@@ -95,6 +95,7 @@ const attempt = async (
   const writes: any[][] = [];
   const spent: string[] = [];
   const limitsAsked: any[][] = [];
+  const filled: any[][] = [];
   const controller = new NoAuthIntegrationsController(
     {
       getAllowedSocialsIntegrations: () => ['network'],
@@ -121,7 +122,12 @@ const attempt = async (
           : { connectedIds: [] };
       },
     },
-    { startRefreshWorkflow: async () => false },
+    {
+      startRefreshWorkflow: async () => false,
+      addMissingSettings: async (...args: any[]) => {
+        filled.push(args);
+      },
+    },
     { getOrgById: async () => ({ id: 'org-1', isTrailing: false }) },
     {},
     planWithRoom
@@ -135,7 +141,7 @@ const attempt = async (
     })
     .catch((err: unknown) => ({ failed: err }));
 
-  return { writes, result, spent, limitsAsked };
+  return { writes, result, spent, limitsAsked, filled };
 };
 
 const connect = async (
@@ -212,6 +218,31 @@ describe('the root a connect states', { skip: !canLoad }, () => {
         `oneTimeToken: ${oneTimeToken}`
       );
     }
+  });
+
+  // A channel connected before its provider kept facts about it (YouTube's
+  // made-for-kids answer) gets the missing ones on a reconnect, with the
+  // page's token; a first connect picks its page, which keeps them.
+  it('fills what a reconnected channel is missing, and nothing on a first connect', async () => {
+    const provider = {
+      isBetweenSteps: true,
+      authenticate: login('google-1'),
+      reConnect: async () => ({
+        id: 'UC-1',
+        name: 'Channel',
+        accessToken: 'page-token',
+        picture: '',
+        username: 'channel',
+      }),
+      pages: async () => [],
+    };
+    const reconnect = await attempt(provider, 'UC-1');
+    assert.deepEqual(
+      reconnect.filled.map(([row, given, token]) => [row, given === provider, token]),
+      [[{ id: 'channel-1' }, true, 'page-token']]
+    );
+    const first = await attempt(provider, null);
+    assert.deepEqual(first.filled, []);
   });
 
   it('is left to the channel for any other provider', async () => {
@@ -380,7 +411,10 @@ describe('a connect link', { skip: !canLoad }, () => {
           return { url: 'https://network.example/oauth' };
         },
       },
-      { startRefreshWorkflow: async () => false },
+      {
+      startRefreshWorkflow: async () => false,
+      addMissingSettings: async () => undefined,
+    },
       {
         getOrgById: async () =>
           extra.org === undefined
@@ -514,7 +548,10 @@ const connectAs = async (
       },
       spendConnectLink: async () => undefined,
     },
-    { startRefreshWorkflow: async () => false },
+    {
+      startRefreshWorkflow: async () => false,
+      addMissingSettings: async () => undefined,
+    },
     { getOrgById: async () => ({ id: 'org-1', isTrailing: false }) },
     {},
     planWithRoom
@@ -689,7 +726,10 @@ const limited = (
       },
       spendConnectLink: async () => undefined,
     },
-    { startRefreshWorkflow: async () => false },
+    {
+      startRefreshWorkflow: async () => false,
+      addMissingSettings: async () => undefined,
+    },
     {
       getOrgById: async () => ({
         id: 'org-1',

@@ -436,9 +436,12 @@ export const useDraftActions = () => {
                         settings: group.settingsById[id] || {},
                         value: group.posts.map((post) => ({
                           content: post.content,
+                          // The flag ticks the "Made with AI" label there, as
+                          // media attached in Create Post does.
                           media: post.attachments.map((a) => ({
                             id: a.id,
                             path: a.path,
+                            ...(a.aiGenerated ? { aiGenerated: true } : {}),
                           })),
                         })),
                       })),

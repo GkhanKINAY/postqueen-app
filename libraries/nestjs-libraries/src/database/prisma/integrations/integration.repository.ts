@@ -12,6 +12,7 @@ import { chunk } from 'lodash';
 import { IntegrationTimeDto } from '@gitroom/nestjs-libraries/dtos/integrations/integration.time.dto';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 import { PlugDto } from '@gitroom/nestjs-libraries/dtos/plugs/plug.dto';
+import { FetchPageInformationResult } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { INTEGRATION_TOKEN_PREFIX } from '@gitroom/helpers/auth/auth.service';
 
 // What a channel signs in with. Rows these methods return go straight back
@@ -108,6 +109,40 @@ export class IntegrationRepository {
     }
 
     return findIt.length > 0;
+  }
+
+  // Entries of a title the channel has none of, added to its
+  // additionalSettings; an entry it has, edited or not, stays as it is.
+  async addMissingProviderSettings(
+    org: string,
+    id: string,
+    entries: { title: string }[]
+  ) {
+    const row = await this._integration.model.integration.findFirst({
+      where: { id, organizationId: org, deletedAt: null },
+      select: { additionalSettings: true },
+    });
+    if (!row) {
+      return;
+    }
+
+    let current: { title?: string }[] = [];
+    try {
+      const parsed = JSON.parse(row.additionalSettings || '[]');
+      current = Array.isArray(parsed) ? parsed : [];
+    } catch (err) {}
+    const missing = entries.filter(
+      (entry) => !current.some((setting) => setting?.title === entry.title)
+    );
+    if (!missing.length) {
+      return;
+    }
+
+    await this.updateProviderSettings(
+      org,
+      id,
+      JSON.stringify([...current, ...missing])
+    );
   }
 
   updateProviderSettings(org: string, id: string, settings: string) {
@@ -350,6 +385,8 @@ export class IntegrationRepository {
       internalId: string;
       token: string;
       username?: string;
+      // What the platform says about the page (FetchPageInformationResult)
+      additionalSettings?: FetchPageInformationResult['additionalSettings'];
     },
     // A row a downgrade switched off may be switched back on (switchedOn)
     mayEnable = false
@@ -397,6 +434,9 @@ export class IntegrationRepository {
         : {}),
       // the permissions of the login that picked the page
       ...(template.scopes ? { scopes: template.scopes } : {}),
+      ...(page.additionalSettings
+        ? { additionalSettings: JSON.stringify(page.additionalSettings) }
+        : {}),
       inBetweenSteps: false,
       refreshNeeded: false,
       disconnectedAt: null,
@@ -431,7 +471,9 @@ export class IntegrationRepository {
         providerIdentifier: template.providerIdentifier,
         internalId: page.internalId,
         rootInternalId,
-        additionalSettings: template.additionalSettings ?? '[]',
+        additionalSettings: page.additionalSettings
+          ? JSON.stringify(page.additionalSettings)
+          : template.additionalSettings ?? '[]',
         customInstanceDetails: template.customInstanceDetails,
         postingTimes: template.postingTimes,
       },

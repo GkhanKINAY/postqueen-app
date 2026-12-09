@@ -494,7 +494,9 @@ export class PostActivity {
   // matter how many token refreshes (e.g. TikTok's daily active user cap):
   // mark the channel as needing a re-connect and notify the user, then rethrow
   // as BadBody so every workflow version - frozen once on main - treats it as
-  // a terminal error without needing a new workflow.
+  // a terminal error without needing a new workflow. A refusal the provider
+  // says only PostQueen can fix (ownerAlert) is also told to the alerts
+  // channel.
   private async handleDisconnect<T>(
     integration: Integration,
     func: () => Promise<T>
@@ -540,6 +542,15 @@ export class PostActivity {
           JSON.stringify({}),
           Buffer.from('{}'),
           err.message
+        );
+      }
+
+      // A refusal only PostQueen can fix (its own balance with the network
+      // ran out) tells the alerts channel, at most once an hour.
+      if (err instanceof BadBody) {
+        await this._integrationService.alertOwner(
+          integration.providerIdentifier,
+          String((err as any)?.details?.[0]?.json ?? '')
         );
       }
 
@@ -643,6 +654,11 @@ export class PostActivity {
     }
 
     await this.payForPublish(integration, posts);
+
+    // Against the network's daily cap on PostQueen's app, if it has one
+    await this._integrationService.countDailyPublish(
+      integration.providerIdentifier
+    );
 
     setHeartbeatDetails('update tags');
     const newPosts = await this._postService.updateTags(

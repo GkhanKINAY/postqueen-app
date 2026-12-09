@@ -149,3 +149,142 @@ describe(
     });
   }
 );
+
+// 'uploads' stands for a platform that caps how many posts PostQueen's app
+// publishes in its day (YouTube: 100 uploads), 'open' for one without.
+describe(
+  "The count of publishes against a platform's daily cap on PostQueen's app",
+  { skip: !canLoadService },
+  () => {
+    const counts = new Map<string, number>();
+    let ioRedis: any;
+    before(async () => {
+      ({ ioRedis } = await import('../../../redis/redis.service.ts'));
+    });
+    const redis = (incr?: (key: string) => Promise<number>) => {
+      ioRedis.incr =
+        incr ||
+        (async (key: string) => {
+          counts.set(key, (counts.get(key) || 0) + 1);
+          return counts.get(key);
+        });
+      ioRedis.expire = async () => 1;
+    };
+    after(() => {
+      delete ioRedis.incr;
+      delete ioRedis.expire;
+    });
+
+    const LIMITED: Record<string, any> = {
+      uploads: {
+        name: 'Uploads',
+        dailyPublishCap: 10,
+        dailyPublishCapTimezone: 'America/Los_Angeles',
+      },
+      open: { name: 'Open' },
+    };
+    const service = (alerts: string[]) =>
+      new IntegrationService(
+        {},
+        {},
+        {
+          getSocialIntegration: (identifier: string) => LIMITED[identifier],
+          getSocialIntegrationName: (identifier: string) =>
+            LIMITED[identifier].name,
+        },
+        {},
+        {},
+        {},
+        {},
+        {
+          alert: async (text: string) => {
+            alerts.push(text);
+            return true;
+          },
+        }
+      );
+
+    it("warns once at half the cap and once at 80%, counted in the platform's day", async () => {
+      counts.clear();
+      redis();
+      const alerts: string[] = [];
+      for (let i = 0; i < 10; i++) {
+        await service(alerts).countDailyPublish('uploads');
+      }
+      assert.equal(alerts.length, 2);
+      assert.match(alerts[0], /^Uploads: PostQueen published 5 posts on Uploads today, 50% of the 10 a day/);
+      assert.match(alerts[1], /published 8 posts .* 80% of the 10 a day/);
+      assert.match(alerts[1], /midnight America\/Los_Angeles time/);
+      const day = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Los_Angeles',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+      assert.deepEqual([...counts.keys()], [`publish-cap:uploads:${day}`]);
+    });
+
+    it('counts nothing for a platform without a cap, and never fails the publish', async () => {
+      counts.clear();
+      redis();
+      const alerts: string[] = [];
+      await service(alerts).countDailyPublish('open');
+      assert.equal(counts.size, 0);
+
+      redis(async () => {
+        throw new Error('Redis is down');
+      });
+      await service(alerts).countDailyPublish('uploads');
+      assert.deepEqual(alerts, []);
+    });
+  }
+);
+
+describe(
+  'A publish refused for a reason only PostQueen can fix',
+  { skip: !canLoadService },
+  () => {
+    const run = async (identifier: string, body: string) => {
+      const sent: unknown[] = [];
+      await new IntegrationService(
+        {},
+        {},
+        {
+          getSocialIntegration: (name: string) =>
+            name === 'billed'
+              ? {
+                  ownerAlert: (answer: string) =>
+                    answer.includes('credits-depleted')
+                      ? 'Billed: the balance is empty.'
+                      : undefined,
+                }
+              : {},
+        },
+        {},
+        {},
+        {},
+        {},
+        {
+          alertOnce: async (key: string, seconds: number, text: string) => {
+            sent.push({ key, seconds, text });
+            return true;
+          },
+        }
+      ).alertOwner(identifier, body);
+      return sent as { key: string; seconds: number; text: string }[];
+    };
+
+    it("tells the alerts channel the provider's words, at most once an hour", async () => {
+      const [sent, ...rest] = await run('billed', '{"type":".../credits-depleted"}');
+      assert.deepEqual(rest, []);
+      assert.equal(sent.text, 'Billed: the balance is empty.');
+      assert.equal(sent.seconds, 3600);
+      assert.match(sent.key, /^owner:billed:[0-9a-f]{16}$/);
+    });
+
+    it('says nothing about any other refusal, or for a provider without words for it', async () => {
+      assert.deepEqual(await run('billed', '{"title":"Too Many Requests"}'), []);
+      assert.deepEqual(await run('other', '{"type":".../credits-depleted"}'), []);
+    });
+  }
+);

@@ -339,8 +339,9 @@ export const AddEditModalInnerInner: FC<AddEditModalProps> = (props) => {
                     .split('\n')
                     .map((line: string) => `<p>${line}</p>`)
                     .join(''),
-            // @ts-ignore
-            media: p.media,
+            // A set saved in Create Post keeps its media as `image`, the
+            // way posts are sent; one opened from a Copilot card as `media`.
+            media: p.media || p.image || [],
           }))
         : [
             {

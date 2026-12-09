@@ -123,9 +123,10 @@ const service = () =>
     {},
     {
       getSocialIntegration: () => provider,
+      // A re-poster plug of a network that bills it (X has none any more)
       getInternalPlugs: () => ({
         internalPlugs: [
-          { identifier: 'x-repost-post-users', methodName: 'repostPostUsers' },
+          { identifier: 'net-repost-post-users', methodName: 'repostPostUsers' },
         ],
       }),
       getPlugMethodNames: () => ['autoRepostPost', 'repostPostUsers'],
@@ -145,7 +146,7 @@ const internal = () =>
     post: 'x-100',
     originalIntegration: 'ch-1',
     integration: 'ch-2',
-    plugName: 'x-repost-post-users',
+    plugName: 'net-repost-post-users',
     orgId: 'org-1',
     delay: 0,
     information: {},
@@ -343,7 +344,7 @@ describe(
 );
 
 describe('What the plug screens are told', { skip: !canLoadService }, () => {
-  it('prices X plugs by what they do: a watched post daily, a re-poster once', async () => {
+  it('prices X plugs by what they do: a watched post daily, and offers no re-posters', async () => {
     const { IntegrationManager } = await import(
       '../../../integrations/integration.manager.ts'
     );
@@ -368,9 +369,9 @@ describe('What the plug screens are told', { skip: !canLoadService }, () => {
     assert.deepEqual(v2.autoPlugPost, { check: 0.25, trigger: 1, withLink: 10 });
     // Without a list, today's: what a screen shows somebody with no plan.
     assert.deepEqual(manager.getAllPlugs(), manager.getAllPlugs('v2'));
-    const [reposters] = manager.getInternalPlugs('x', 'legacy').internalPlugs;
-    assert.deepEqual(reposters.credits, { check: 0, trigger: 0.4 });
-    const [v2Reposters] = manager.getInternalPlugs('x', 'v2').internalPlugs;
-    assert.deepEqual(v2Reposters.credits, { check: 0, trigger: 1 });
+    // X's developer policy forbids the same content across accounts, so
+    // other X accounts are never offered to repost a post.
+    assert.deepEqual(manager.getInternalPlugs('x', 'legacy').internalPlugs, []);
+    assert.deepEqual(manager.getInternalPlugs('x', 'v2').internalPlugs, []);
   });
 });

@@ -125,7 +125,7 @@ const service = (autopost = rule) =>
         );
         return [
           {
-            id: 'ch-1',
+            id: list[0]?.integration?.id || 'ch-1',
             valid: true,
             errors:
               refusesMedia && withMedia
@@ -133,6 +133,19 @@ const service = (autopost = rule) =>
                 : true,
           },
         ];
+      },
+      // X forbids the same text on two accounts: every X channel after the
+      // first with a text repeats it.
+      repeatedTextChannels: (list: any[]) => {
+        const seen = new Set<string>();
+        return new Map(
+          list.flatMap((p) => {
+            const text = `${p.identifier}:${p.value[0].content}`;
+            const repeats = p.identifier === 'x' && seen.has(text);
+            seen.add(text);
+            return repeats ? [[p.id, 'X does not allow the same text on more than one account.']] : [];
+          })
+        );
       },
       findFreeDateTime: async () => '2026-10-01T10:00:00',
       createPost: async (_org: string, body: any) => {
@@ -414,5 +427,16 @@ describe('Autopost channels', { skip: !canLoadService }, () => {
     await run({ ...withoutAi, autoPublish: false });
     assert.deepEqual(posts, ['draft']);
     assert.deepEqual(sentTo, [['ch-1', 'ch-2']]);
+  });
+
+  // The same text goes to every channel, which X refuses on two accounts.
+  it('publishes to the first X account and saves the others as drafts, saying why', async () => {
+    channels = [channel, { ...channel, id: 'ch-3', name: 'X founder' }];
+    await run(withoutAi);
+    assert.deepEqual(posts, ['now', 'draft']);
+    assert.deepEqual(sentTo, [['ch-1'], ['ch-3']]);
+    assert.deepEqual(notifications, [
+      'Autopost saved drafts instead of publishing',
+    ]);
   });
 });
