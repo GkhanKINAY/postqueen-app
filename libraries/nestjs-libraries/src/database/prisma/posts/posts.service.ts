@@ -1976,8 +1976,10 @@ export class PostsService {
         );
       }
       // Whatever it asks for, a save never ends the run still sending a
-      // failed post: the composer's own save would post it twice
-      if (queues && existing) {
+      // failed post: the composer's own save would post it twice. A draft
+      // ends it too (startWorkflow terminates the run before it skips the
+      // start), and scheduling that draft later would post it again.
+      if ((queues || body.type === 'draft') && existing) {
         await this.guardStillSending(existing);
       }
       if (queues && existing && !body.republish) {

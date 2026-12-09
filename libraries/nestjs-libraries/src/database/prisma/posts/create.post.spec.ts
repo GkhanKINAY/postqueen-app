@@ -1012,28 +1012,55 @@ describe(
       );
     });
 
-    // The composer's save of a failed post would end the run still sending it
-    it('is not saved into the queue while its run is still sending it, whatever it asks', async () => {
-      for (const republish of [false, true]) {
+    const draft = () =>
+      request({
+        type: 'draft',
+        posts: [
+          channel('first', [
+            { id: 'post-1', content: '<p>first</p>', image: [] },
+          ]),
+        ],
+      });
+
+    // The composer's save of a failed post would end the run still sending
+    // it, and so would its Save as draft: saving a draft terminates the run
+    it('is not saved into the queue or as a draft while its run is still sending it, whatever it asks', async () => {
+      for (const body of [schedule(), schedule(true), draft()]) {
         const instance = withPost({ state: 'ERROR', error: 'The platform answered 503' });
         instance._temporalService.client.getWorkflowHandle = async () => ({
           describe: async () => ({ status: { name: 'RUNNING' } }),
         });
         await assert.rejects(
-          instance.createPost('org-1', schedule(republish), 'WEB'),
+          instance.createPost('org-1', body, 'WEB'),
           /This post is still being sent/
         );
       }
-      await assert.rejects(
-        withPost({
-          state: 'ERROR',
-          error:
-            'Something went wrong while sending this post, and we are trying again. Please do not post it again yourself.',
-        }).createPost('org-1', schedule(true), 'WEB'),
-        /This post is still being sent/
-      );
+      for (const body of [schedule(true), draft()]) {
+        await assert.rejects(
+          withPost({
+            state: 'ERROR',
+            error:
+              'Something went wrong while sending this post, and we are trying again. Please do not post it again yourself.',
+          }).createPost('org-1', body, 'WEB'),
+          /This post is still being sent/
+        );
+      }
       await settle();
       assert.deepEqual(writes, []);
+    });
+
+    // Moving a failed post to drafts stays allowed once its run has ended,
+    // an unconfirmed one included, and a draft is edited as before
+    it('still saves a draft of a failed post whose run ended, and of a draft', async () => {
+      for (const post of [
+        { state: 'ERROR', error: 'Could not confirm the post status' },
+        { state: 'ERROR', error: 'The platform answered 503' },
+        { state: 'DRAFT' },
+      ]) {
+        await withPost(post).createPost('org-1', draft(), 'WEB');
+      }
+      await settle();
+      assert.equal(writes.length, 3);
     });
 
     it('still schedules a plain draft, and leaves a failed post to the composer', async () => {
