@@ -1549,7 +1549,7 @@ export class StripeService extends PaymentProviderAbstract {
     // A charge Stripe is retrying: whoever pays it on the invoice page keeps
     // the card that paid. In the background, as in `deleteSubscription`.
     if (event.data.object.status === 'past_due') {
-      this.keepCardOfOpenRenewals(event.data.object.id).catch(() => {});
+      this.keepCardOfOpenInvoices(event.data.object.id).catch(() => {});
     }
 
     // Terminal statuses are handled FIRST, before the metadata and card checks
@@ -2003,14 +2003,17 @@ export class StripeService extends PaymentProviderAbstract {
   }
 
   /**
-   * The renewal of a subscription Stripe is still retrying (`past_due`) can be
-   * paid on the hosted invoice page: by a trial locked after its first charge
-   * failed ("Update card and pay"), or by a customer in the retry window. As
-   * for an ended one above, the page keeps the paying card only on request,
-   * so it is flagged here, and `useCardThatPaid` then makes it the
-   * subscription's card. Never throws.
+   * The open invoices of a subscription Stripe is still retrying (`past_due`)
+   * can be paid on the hosted invoice page: by a trial locked after its first
+   * charge failed ("Update card and pay"), or by a customer in the retry
+   * window. As for an ended one above, the page keeps the paying card only on
+   * request, so it is flagged here, and `useCardThatPaid` then makes it the
+   * subscription's card. Every open one: a trial that ends naturally is
+   * billed as `subscription_cycle`, one ended by "Finish trial" as
+   * `subscription_update` (both checked in test mode, 2026-12-09). Never
+   * throws.
    */
-  private async keepCardOfOpenRenewals(subscriptionId: string) {
+  private async keepCardOfOpenInvoices(subscriptionId: string) {
     try {
       const invoices = await stripe.invoices.list({
         subscription: subscriptionId,
@@ -2018,9 +2021,7 @@ export class StripeService extends PaymentProviderAbstract {
         limit: 100,
       });
       for (const invoice of invoices.data) {
-        if (invoice.billing_reason === 'subscription_cycle') {
-          await this.keepCardOfInvoice(invoice.id!, subscriptionId);
-        }
+        await this.keepCardOfInvoice(invoice.id!, subscriptionId);
       }
     } catch (err) {
       Logger.warn(
@@ -2043,14 +2044,9 @@ export class StripeService extends PaymentProviderAbstract {
           (err as Error)?.message || err
         }`
       );
-    let paymentIntents: Stripe.PaymentIntent[];
-    try {
-      paymentIntents = await this.getInvoicePaymentIntents(invoiceId);
-    } catch (err) {
-      notKept(err);
-      return;
-    }
-    for (const paymentIntent of paymentIntents) {
+    for (const paymentIntent of await this.getInvoicePaymentIntents(
+      invoiceId
+    )) {
       // The only statuses Stripe lets the flag be set on;
       // `requires_action` is where a renewal that needed 3D Secure is left.
       if (
@@ -2080,6 +2076,13 @@ export class StripeService extends PaymentProviderAbstract {
    * subscription's. Otherwise the next renewal goes back to the card that was
    * declined: Stripe charges the subscription's own default card first, and
    * paying an invoice does not change it. Checked in test mode, 2026-12-09.
+   *
+   * On every paid invoice, not only those Stripe retried: `attempt_count`
+   * counts only automatic retries, so a first charge that failed and was then
+   * paid by hand still reads 1 (also checked in test mode). A renewal paid by
+   * the subscription's own card changes nothing. A subscription set to end is
+   * left alone: it has no renewal to protect, and any update moves its
+   * `canceled_at`, which `liftCancelForPaidUpgrade` reads.
    * Never throws: the payment went through either way.
    */
   private async useCardThatPaid(
@@ -2092,8 +2095,9 @@ export class StripeService extends PaymentProviderAbstract {
         : invoice.customer?.id;
     if (
       !customer ||
-      (invoice.attempt_count ?? 1) < 2 ||
       subscription.status === 'canceled' ||
+      subscription.cancel_at_period_end ||
+      subscription.cancel_at ||
       subscription.metadata?.service !== SUBSCRIPTION_SERVICE_TAG
     ) {
       return;

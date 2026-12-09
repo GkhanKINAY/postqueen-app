@@ -4458,7 +4458,7 @@ describe('the card that pays a charge Stripe was retrying', () => {
     fake(probe.paymentMethods, { retrieve: restore.methodsRetrieve });
   });
 
-  it('is kept when the subscription is past due, on its open renewals only', async () => {
+  it('is kept when the subscription is past due, on every open invoice', async () => {
     subscriptionInvoices = [
       { id: 'in_renewal', status: 'open', billing_reason: 'subscription_cycle' },
       { id: 'in_upgrade', status: 'open', billing_reason: 'subscription_update' },
@@ -4467,15 +4467,17 @@ describe('the card that pays a charge Stripe was retrying', () => {
       in_renewal: [{ id: 'pi_renewal', status: 'requires_payment_method' }],
       in_upgrade: [{ id: 'pi_upgrade', status: 'requires_payment_method' }],
     });
-    await (service() as any).keepCardOfOpenRenewals('sub_late');
+    await (service() as any).keepCardOfOpenInvoices('sub_late');
 
     assert.deepEqual(called('invoices.list')[0][0], {
       subscription: 'sub_late',
       status: 'open',
       limit: 100,
     });
+    // The upgrade's too: "Finish trial" bills the first charge as one.
     assert.deepEqual(called('paymentIntents.update'), [
       ['pi_renewal', { setup_future_usage: 'off_session' }],
+      ['pi_upgrade', { setup_future_usage: 'off_session' }],
     ]);
   });
 
@@ -4491,7 +4493,7 @@ describe('the card that pays a charge Stripe was retrying', () => {
         { inAppNotification: async () => ({}) } as any,
         { announce: async () => false } as any,
       ) as any;
-      const kept = t.mock.method(checked, 'keepCardOfOpenRenewals', async () => {});
+      const kept = t.mock.method(checked, 'keepCardOfOpenInvoices', async () => {});
       await checked.updateSubscription(updated('sub_late', { status }));
       assert.equal(kept.mock.callCount(), status === 'past_due' ? 1 : 0, status);
     }
@@ -4505,22 +4507,18 @@ describe('the card that pays a charge Stripe was retrying', () => {
       retrieve: async (id: string) => ({ id, customer: 'cus_1' }),
     });
     subs = [sub('sub_late', 100, { default_payment_method: 'pm_declined' } as any)];
-    const paidAfter = (attempt_count: number) =>
-      (service() as any).useCardThatPaid(
-        { id: 'in_paid', customer: 'cus_1', attempt_count },
-        { ...subs[0], metadata: { service: 'postqueen' } },
-      );
-
-    await paidAfter(1);
-    assert.equal(called('subscriptions.update').length, 0);
-
-    await paidAfter(3);
+    // Paid by hand after the first charge failed: Stripe still counts one
+    // attempt, as it counts only its own retries.
+    await (service() as any).useCardThatPaid(
+      { id: 'in_paid', customer: 'cus_1', attempt_count: 1 },
+      { ...subs[0], metadata: { service: 'postqueen' } },
+    );
     assert.deepEqual(called('subscriptions.update'), [
       ['sub_late', { default_payment_method: 'pm_new' }],
     ]);
   });
 
-  it('leaves the card alone when it is the same one, another customer’s, or the plan ended', async () => {
+  it('leaves the card alone when it is the same one, another customer’s, or the plan ends', async () => {
     withIntents({
       in_paid: [{ id: 'pi_paid', status: 'succeeded', payment_method: 'pm_same' }],
       in_other: [{ id: 'pi_other', status: 'succeeded', payment_method: 'pm_other' }],
@@ -4534,13 +4532,15 @@ describe('the card that pays a charge Stripe was retrying', () => {
     const ours = { metadata: { service: 'postqueen' } };
     const check = (invoice: string, extra: Record<string, unknown>) =>
       (service() as any).useCardThatPaid(
-        { id: invoice, customer: 'cus_1', attempt_count: 2 },
+        { id: invoice, customer: 'cus_1', attempt_count: 1 },
         { ...sub('sub_late', 100), ...ours, ...extra },
       );
 
     await check('in_paid', { default_payment_method: 'pm_same' });
     await check('in_other', { default_payment_method: 'pm_declined' });
     await check('in_paid', { status: 'canceled', default_payment_method: 'pm_x' });
+    await check('in_paid', { cancel_at_period_end: true, default_payment_method: 'pm_x' });
+    await check('in_paid', { cancel_at: 9_000, default_payment_method: 'pm_x' });
     await check('in_paid', { metadata: {}, default_payment_method: 'pm_x' });
     assert.equal(called('subscriptions.update').length, 0);
   });
