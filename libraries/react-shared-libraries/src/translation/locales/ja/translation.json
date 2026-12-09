@@ -1143,5 +1143,9 @@
   "tiktok_processing_notice": "公開後、投稿が処理されてプロフィールに表示されるまで数分かかる場合があります。",
   "open_preview": "プレビューを開く",
   "wrong_email_address": "メールアドレスを間違えましたか？",
-  "provider_email_not_verified": "Google または Apple がこのアカウントのメールアドレスを確認していないため、ここではサインインできません。そちらで確認してから再度お試しいただくか、メールアドレスをご利用ください。"
+  "provider_email_not_verified": "Google または Apple がこのアカウントのメールアドレスを確認していないため、ここではサインインできません。そちらで確認してから再度お試しいただくか、メールアドレスをご利用ください。",
+  "channel_reconnect_in_channels": "このチャンネルは再接続が必要です。チャンネルページで再接続してください。再接続しないと投稿は失敗します。",
+  "go_to_channels": "チャンネルへ移動",
+  "image_too_large": "この画像は大きすぎます。画像は {{size}} MB までです。",
+  "media_size_limits": "画像は {{size}} MB まで、動画は 1 GB まで"
 }

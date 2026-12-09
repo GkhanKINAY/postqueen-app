@@ -1161,5 +1161,9 @@
   "tiktok_processing_notice": "Yayınlandıktan sonra gönderinizin işlenip profilinizde görünmesi birkaç dakika sürebilir.",
   "open_preview": "Önizlemeyi aç",
   "wrong_email_address": "Yanlış adres mi yazdınız?",
-  "provider_email_not_verified": "Google veya Apple bu hesabın e-posta adresini doğrulamamış, bu yüzden burada giriş yapamazsınız. Adresi orada doğrulayıp tekrar deneyin ya da e-postanızla giriş yapın."
+  "provider_email_not_verified": "Google veya Apple bu hesabın e-posta adresini doğrulamamış, bu yüzden burada giriş yapamazsınız. Adresi orada doğrulayıp tekrar deneyin ya da e-postanızla giriş yapın.",
+  "channel_reconnect_in_channels": "Bu kanalın yeniden bağlanması gerekiyor. Kanallar sayfasından yeniden bağlayın, yoksa gönderileri başarısız olur.",
+  "go_to_channels": "Kanallara git",
+  "image_too_large": "Bu görsel çok büyük. Görseller en fazla {{size}} MB olabilir.",
+  "media_size_limits": "Görseller en fazla {{size}} MB, videolar en fazla 1 GB"
 }

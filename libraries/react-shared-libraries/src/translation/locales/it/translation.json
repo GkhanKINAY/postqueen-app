@@ -1143,5 +1143,9 @@
   "tiktok_processing_notice": "Dopo la pubblicazione, il tuo post potrebbe richiedere alcuni minuti per essere elaborato e comparire sul tuo profilo.",
   "open_preview": "Apri anteprima",
   "wrong_email_address": "Hai usato l'indirizzo sbagliato?",
-  "provider_email_not_verified": "Google o Apple non ha verificato l'email di quell'account, quindi non può farti accedere qui. Verificala con loro e riprova, oppure usa la tua email."
+  "provider_email_not_verified": "Google o Apple non ha verificato l'email di quell'account, quindi non può farti accedere qui. Verificala con loro e riprova, oppure usa la tua email.",
+  "channel_reconnect_in_channels": "Questo canale deve essere ricollegato. Ricollegalo dalla pagina Canali, altrimenti i suoi post non andranno a buon fine.",
+  "go_to_channels": "Vai ai canali",
+  "image_too_large": "Questa immagine è troppo grande. Le immagini possono arrivare a {{size}} MB.",
+  "media_size_limits": "Immagini fino a {{size}} MB, video fino a 1 GB"
 }
