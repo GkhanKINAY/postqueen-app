@@ -1825,7 +1825,6 @@ extension_not_available_title
 extension_not_installed
 facebook_background_none
 facebook_background_note
-facebook_made_with_ai
 facebook_video_title
 failed_to_resend
 failed_to_revoke
@@ -2034,6 +2033,7 @@ insert_media
 instagram_add_audio
 instagram_audio_facebook_login_only
 instagram_audio_label
+instagram_audio_login_expired
 instagram_audio_preview_unavailable
 instagram_audio_volume
 instagram_music
@@ -2090,6 +2090,7 @@ label_post_type_post
 label_stitch
 label_tag_color
 label_who_can_reply_to_this_post
+label_who_can_see_this_post
 label_who_can_see_this_video
 label_your_brand
 language
@@ -2762,6 +2763,7 @@ the_file
 the_hours_this_channel_publishes_at
 theme
 third_party_status_connected
+this_cannot_be_changed_once_photo_posted
 this_cannot_be_changed_once_posted
 this_feature_available_only_for_photos
 this_month
@@ -2792,6 +2794,7 @@ tiktok_privacy_none
 tiktok_privacy_none_with_branded
 tiktok_privacy_options_failed
 tiktok_privacy_required
+tiktok_processing_notice
 tiktok_random_music_only_for_photos
 tiktok_restriction_direct_video
 tiktok_restriction_upload_video
@@ -2996,6 +2999,8 @@ you_can_add_signatures_to_your_account_to_be_used_in_your_posts
 your_account
 your_comment
 your_comment_should_have_at_least_one_character_or_one_image
+your_photo_will_be_labeled_paid_partnership
+your_photo_will_be_labeled_promotional
 your_post_should_have_at_least_one_character_or_one_image
 your_video_will_be_labeled_paid_partnership
 your_video_will_be_labeled_promotional
