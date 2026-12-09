@@ -3208,7 +3208,19 @@ export class StripeService extends PaymentProviderAbstract {
     } catch (err) {
       /* no preview: the screens fall back to the plan's own price */
     }
-    const { billing, period } = this.tierOfSubscription(subscription);
+    // A listed subscription's product is only an id, so the tier came from
+    // the metadata, which a plan change Stripe applies later (an upgrade paid
+    // after 3D Secure, a downgrade at renewal) leaves behind. Billing then
+    // took the answer for another plan and showed the catalog's price.
+    const price = item?.price;
+    const product =
+      typeof price?.product === 'string'
+        ? await stripe.products.retrieve(price.product).catch(() => undefined)
+        : price?.product;
+    const { billing, period } = this.tierOfPrice(
+      price && product ? ({ ...price, product } as Stripe.Price) : price,
+      subscription.metadata
+    );
     return {
       renewsAt:
         (trialing ? subscription.trial_end : item?.current_period_end) || null,

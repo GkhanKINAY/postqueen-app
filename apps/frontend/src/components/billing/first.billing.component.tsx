@@ -995,6 +995,13 @@ export const FirstBillingComponent = () => {
   }, [user?.subscriptionEndedAt, user?.createdAt]);
 
   const endedFromSubscription = !!user?.subscriptionEndedAt;
+  // A workspace refused a trial at sign-up (an email or a card that had one
+  // already) has had nothing end, and its sign-up date plus the trial is
+  // still ahead: the strip said "Your trial ended on" a future date.
+  const nothingEnded = useMemo(() => {
+    const trial = trialWindow(user?.createdAt);
+    return !user?.subscriptionEndedAt && !!trial.endsAt && trial.open;
+  }, [user?.subscriptionEndedAt, user?.createdAt]);
 
   const JoinOver = () => {
     return (
@@ -1090,7 +1097,7 @@ export const FirstBillingComponent = () => {
           </div>
         )}
 
-        {!user?.allowTrial && (
+        {!user?.allowTrial && !nothingEnded && (
           <div
             data-lapsed-banner="1"
             className="mt-[6px] flex items-center gap-[11px] rounded-[14px] bg-pqAmberSoft p-[14px_17px] text-[15.5px] text-pqText ring-1 ring-inset ring-pqAmberLine"

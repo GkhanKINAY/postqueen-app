@@ -799,6 +799,10 @@ export const MainBillingComponent: FC<{
       ? tier.year_price
       : tier.month_price;
   }, [subscription, stripePrice]);
+  // Stripe's preview with VAT is cents, so the banner said "$24.8". Whole
+  // dollars stay whole, cents keep two, as `discountedPrice` writes them.
+  const trialPriceShown =
+    trialPrice % 1 === 0 ? trialPrice : trialPrice.toFixed(2);
   const renewsOn = renewal?.renewsAt
     ? fromUtc(renewal.renewsAt * 1000).format('D MMM, YYYY')
     : null;
@@ -1417,12 +1421,12 @@ export const MainBillingComponent: FC<{
                 ? t(
                     'trial_banner_active_until',
                     'Your free trial runs until {{date}}. Then your first payment of ${{price}} is charged.',
-                    { date: renewsOn, price: trialPrice }
+                    { date: renewsOn, price: trialPriceShown }
                   )
                 : t(
                     'trial_banner_active',
                     'Your free trial is running — you will be charged ${{price}} when it ends.',
-                    { price: trialPrice }
+                    { price: trialPriceShown }
                   )}
             </div>
             <button

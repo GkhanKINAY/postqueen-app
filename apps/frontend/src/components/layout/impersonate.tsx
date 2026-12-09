@@ -589,6 +589,7 @@ const ManageBilling = () => {
 export const Subscription = () => {
   const fetch = useFetch();
   const t = useT();
+  const toast = useToaster();
 
   const addSubscription: ChangeEventHandler<HTMLSelectElement> = useCallback(
     async (e) => {
@@ -599,12 +600,22 @@ export const Subscription = () => {
           'Add'
         )
       ) {
-        await fetch('/billing/add-subscription', {
+        const response = await fetch('/billing/add-subscription', {
           method: 'POST',
           body: JSON.stringify({
             subscription: value,
           }),
         });
+        // A refused grant (409: the workspace keeps a plan it pays for) used
+        // to reload as if it had worked.
+        if (!response.ok) {
+          toast.show(
+            (await response.json().catch(() => ({}))).message ||
+              t('something_went_wrong', 'Something went wrong'),
+            'warning'
+          );
+          return;
+        }
         window.location.reload();
       }
     },
