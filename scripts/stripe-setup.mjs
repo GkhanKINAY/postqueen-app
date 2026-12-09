@@ -224,6 +224,8 @@ const EVENTS = [
   'customer.subscription.created',
   'customer.subscription.updated',
   'customer.subscription.deleted',
+  // The reminder three days before a trial's first charge.
+  'customer.subscription.trial_will_end',
   'charge.dispute.created',
   'charge.refunded',
 ];

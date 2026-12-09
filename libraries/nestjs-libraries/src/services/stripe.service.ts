@@ -8,6 +8,7 @@ import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { BillingSubscribeDto } from '@gitroom/nestjs-libraries/dtos/billing/billing.subscribe.dto';
 import { groupBy, omit, pick } from 'lodash';
 import dayjs from 'dayjs';
+import utc from 'dayjs/plugin/utc';
 import { isBillingEnabled } from '@gitroom/helpers/utils/billing.enabled';
 import {
   CREDIT_PACK_MONTHS,
@@ -45,6 +46,8 @@ import {
 } from '@gitroom/nestjs-libraries/services/payment/payment.provider.interface';
 
 import { STRIPE_PROVIDER } from '@gitroom/nestjs-libraries/services/payment/payment.providers';
+
+dayjs.extend(utc);
 
 /**
  * Pinned on purpose. This file reads deep, version-sensitive shapes —
@@ -148,6 +151,10 @@ const LATE_PAYMENT_INVOICE = 'late_payment_invoice';
 const isOlderSubscription = (a: Stripe.Subscription, b: Stripe.Subscription) =>
   a.id !== b.id &&
   (a.created < b.created || (a.created === b.created && a.id < b.id));
+
+/** An amount in cents as the emails write it: $49, or $58.80. Prices are USD. */
+const usd = (cents: number) =>
+  `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
 
 /**
  * Of two subscriptions on one organization, whether `a` is the one to keep:
@@ -491,6 +498,9 @@ export class StripeService extends PaymentProviderAbstract {
           return await this.updateSubscription(event);
         case 'customer.subscription.deleted':
           return await this.deleteSubscription(event);
+        // Three days before a trial's first charge.
+        case 'customer.subscription.trial_will_end':
+          return await this.trialWillEnd(event);
         // Money leaving again. Neither of these used to be handled, so a
         // chargeback cost the payment, the bank's fee, and the plan stayed on.
         case 'charge.dispute.created': {
@@ -4364,6 +4374,116 @@ export class StripeService extends PaymentProviderAbstract {
         `[stripe] pixel ${TrackEnum[tt]} for ${eventId} not sent: ${err?.message}`
       );
     }
+  }
+
+  /**
+   * Tells the customer, three days ahead, when the trial ends and what the
+   * first charge will be, with the way to cancel before it. Without it the
+   * first word after "Pay $0 today" was the charge itself: a card left without
+   * the money for it was declined and the account locked, and a charge
+   * someone had forgotten about is how a dispute starts.
+   *
+   * Stripe also sends this event when a trial is ended at once (Finish trial
+   * now), and then there is nothing to warn about. Nor for a trial already
+   * cancelled, which will not be charged.
+   */
+  async trialWillEnd(event: Stripe.CustomerSubscriptionTrialWillEndEvent) {
+    // Decided on the subscription as it is now, as the other subscription
+    // events are: a redelivery can come after a cancellation, and the event's
+    // product is only an id, which would leave the plan to the metadata.
+    const subscription = await this.retrieveSubscription(event.data.object.id);
+    const customer =
+      typeof subscription.customer === 'string'
+        ? subscription.customer
+        : subscription.customer?.id;
+    const endsAt = (subscription.trial_end || 0) * 1000;
+    if (
+      !customer ||
+      subscription.status !== 'trialing' ||
+      subscription.cancel_at_period_end ||
+      subscription.cancel_at ||
+      endsAt < Date.now() + 60 * 60 * 1000
+    ) {
+      return { ok: true, notified: false };
+    }
+
+    const org = await this._organizationService.getOrgByCustomerId(customer);
+    if (!org) {
+      return { ok: true, notified: false };
+    }
+
+    // What the first invoice will take, with VAT and any coupon. A preview
+    // Stripe refuses falls back to the plan's own price, said as such.
+    let charge: string | null = null;
+    try {
+      const preview = await stripe.invoices.createPreview({
+        customer,
+        subscription: subscription.id,
+      });
+      // Nothing to charge (a coupon, or the customer's credit balance):
+      // nothing to warn about.
+      if (preview.amount_due <= 0) {
+        return { ok: true, notified: false };
+      }
+      charge = usd(preview.amount_due);
+    } catch (err) {
+      const amount = this.planAmountOf(subscription);
+      charge = amount === null ? null : `${usd(amount * 100)} plus any tax`;
+    }
+
+    const { billing, period } = this.tierOfSubscription(subscription);
+    const plan = pricing[billing]?.label || 'PostQueen';
+    const billed = period === 'YEARLY' ? 'yearly' : 'monthly';
+    // Billing shows the date in the user's own timezone, so the two can be a
+    // day apart: the email says which one it is (as the cancel email does).
+    const date = `${dayjs.utc(endsAt).format('MMMM D, YYYY')} (UTC)`;
+    const lead = charge
+      ? `Your trial ends on ${date}. Then your ${plan} plan starts and we charge ${charge} to your card.`
+      : `Your trial ends on ${date}. Then your ${plan} plan starts and we charge your card.`;
+
+    await this._notificationService.inAppNotification(
+      org.id,
+      // No "free" in a subject line: spam filters weigh it.
+      `Your PostQueen trial ends on ${dayjs.utc(endsAt).format('MMMM D')}`,
+      `${lead} To keep it, there is nothing to do. To stop, cancel from Billing before then and you won't be charged.`,
+      true,
+      false,
+      'info',
+      '/billing',
+      {
+        stream: 'notifications',
+        category: 'Billing',
+        preheader: charge
+          ? `Your ${plan} plan starts on ${date}: ${charge}. Cancel before then to pay nothing.`
+          : `Your ${plan} plan starts on ${date}. Cancel before then to pay nothing.`,
+        tone: 'brand',
+        icon: 'card',
+        title: 'Your trial ends soon',
+        lead,
+        blocks: [
+          {
+            type: 'details',
+            rows: [
+              ['Plan', `${plan}, billed ${billed}`],
+              ['Trial ends', date],
+              ['First charge', charge || 'The plan’s price, plus any tax'],
+            ],
+          },
+          {
+            type: 'text',
+            text: 'To keep your plan, there is nothing to do. To stop, cancel from Billing before the trial ends and you won’t be charged.',
+          },
+          { type: 'button', link: { label: 'Go to Billing', url: '/billing' } },
+          {
+            type: 'note',
+            text: 'Questions about a charge? Reply to this email.',
+          },
+        ],
+        footer: 'billing',
+      }
+    );
+
+    return { ok: true, notified: true };
   }
 
   /**
