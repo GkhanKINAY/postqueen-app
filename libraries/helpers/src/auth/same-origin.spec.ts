@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  isForeignCrossSiteRequest,
   isSameFrontendOrigin,
   isSessionWriteAllowed,
   localToolOrigins,
@@ -240,5 +241,41 @@ describe('localToolOrigins', () => {
     ]) {
       assert.deepEqual(localToolOrigins(url as any), [], String(url));
     }
+  });
+});
+
+describe('isForeignCrossSiteRequest', () => {
+  it('is a page on another site, by the browser\'s own word', () => {
+    assert.equal(
+      isForeignCrossSiteRequest({ 'sec-fetch-site': 'cross-site' }, FRONTEND),
+      true
+    );
+    assert.equal(
+      isForeignCrossSiteRequest(
+        {
+          'sec-fetch-site': 'cross-site',
+          referer: 'https://evil.example/page',
+        },
+        FRONTEND
+      ),
+      true
+    );
+  });
+
+  it('is not the app itself, on the same site or calling an API on another one', () => {
+    for (const site of ['same-origin', 'same-site', 'none', undefined]) {
+      assert.equal(
+        isForeignCrossSiteRequest({ 'sec-fetch-site': site }, FRONTEND),
+        false,
+        String(site)
+      );
+    }
+    assert.equal(
+      isForeignCrossSiteRequest(
+        { 'sec-fetch-site': 'cross-site', origin: FRONTEND },
+        FRONTEND
+      ),
+      false
+    );
   });
 });

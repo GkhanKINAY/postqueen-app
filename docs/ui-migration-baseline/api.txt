@@ -106,7 +106,6 @@
 /media/video/function
 /notifications
 /notifications/list
-/notifications/read
 /oauth/authorize
 /posts
 /posts/${current.group}

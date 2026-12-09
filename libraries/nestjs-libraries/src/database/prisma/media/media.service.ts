@@ -51,13 +51,15 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 import { CreditsService } from '@gitroom/nestjs-libraries/database/prisma/credits/credits.service';
 import { isBillingEnabled } from '@gitroom/helpers/utils/billing.enabled';
+import { isTrialFeatureLocksEnabled } from '@gitroom/helpers/utils/trial.feature.locks';
 import { createHash, randomBytes } from 'crypto';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { timer } from '@gitroom/helpers/utils/timer';
 
 /**
  * Whether this video type is held back because the organization is still on
- * trial.
+ * trial. Only with TRIAL_FEATURE_LOCKS on: off (the default), every video is
+ * open during the trial and spends its credits.
  *
  * `effectiveIsTrailing` answers that, billing included: on an install with no
  * Stripe keys there is no trial to finish, and the first week of every account
@@ -72,8 +74,12 @@ import { timer } from '@gitroom/helpers/utils/timer';
  */
 const isTrialLocked = (
   video: { trial?: boolean },
-  org: { isTrailing?: boolean; createdAt?: Date | string }
-) => !video.trial && effectiveIsTrailing(org);
+  org: {
+    isTrailing?: boolean;
+    createdAt?: Date | string;
+    subscription?: { isLifetime?: boolean | null } | null;
+  }
+) => !video.trial && isTrialFeatureLocksEnabled() && effectiveIsTrailing(org);
 
 /**
  * Uploaded videos are normalized in the background (h264 / yuv420p / aac,

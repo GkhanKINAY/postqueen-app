@@ -16,7 +16,7 @@ export class GenerateVideoOptionsTool implements AgentToolInterface {
   run() {
     return createTool({
       id: 'generateVideoOptions',
-      description: `The video generators this installation can use, with the identifier generateVideoTool takes, what each one makes, whether a trial account may use it, and the customParams it needs (a JSON schema).
+      description: `The video generators this installation can use, with the identifier generateVideoTool takes, what each one makes, whether a workspace on its free trial can use it now (trial: true), and the customParams it needs (a JSON schema).
                     When a generator lists tools, call videoFunctionTool with that identifier and functionName first to get the value the schema asks for (a voice id, for example).
                     Call this before generateVideoTool; an empty list means no video generator is configured and the user should be told so.`,
       inputSchema: z.object({

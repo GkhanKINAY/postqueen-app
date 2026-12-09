@@ -212,8 +212,9 @@ describe('compose AI assistant placement', () => {
   it('locks the rail with the same trial card as the Agents Copilot', () => {
     assert.match(assistant, /<TrialLockCard/);
     assert.match(assistant, /variant="overlay"/);
-    assert.match(assistant, /isTrailing/);
-    assert.match(assistant, /lifetimePaymentPending/);
+    // the trial only with TRIAL_FEATURE_LOCKS on; the founding fee either way
+    // (useTrialFeatureLocked, trial-lock-card.spec.ts)
+    assert.match(assistant, /const trialLocked = useTrialFeatureLocked\(\);/);
     assert.match(assistant, /ai_copilot_unlocks_after_your_trial/);
     assert.match(assistant, /ai_lock_perk_chat/);
   });

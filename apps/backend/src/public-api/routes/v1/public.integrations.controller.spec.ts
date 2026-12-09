@@ -64,7 +64,7 @@ describe('the trial lock reads one derived flag', () => {
     // row; the app hands in the middleware's derived one.
     assert.match(
       media,
-      /const isTrialLocked = \([\s\S]*?\) => !video\.trial && effectiveIsTrailing\(org\);/
+      /const isTrialLocked = \([\s\S]*?\) => !video\.trial && isTrialFeatureLocksEnabled\(\) && effectiveIsTrailing\(org\);/
     );
     // The job's own id rides along, to key the credits it spends.
     assert.match(
@@ -84,8 +84,10 @@ describe('the trial lock reads one derived flag', () => {
     assert.match(connect, /effectiveIsTrailing\(org\) &&/);
     assert.match(
       integrations,
-      /if \(!provider\.trialLocked \|\| !effectiveIsTrailing\(org\) \|\| refresh\)/
+      /!provider\.trialLocked \|\|\s*!isTrialFeatureLocksEnabled\(\) \|\|\s*!effectiveIsTrailing\(org\) \|\|\s*refresh/
     );
+    // and the connect flow reads the trial with its subscription
+    assert.match(connect, /getOrgByIdWithSubscription\(\s*organization\s*\)/);
   });
 });
 
@@ -430,9 +432,10 @@ describe('GET /public/v1/social/:integration', { skip: !canLoad }, () => {
     }
   });
 
-  it('turns a provider locked during the trial away before the platform', async () => {
+  it('turns a provider locked during the trial away before the platform, with TRIAL_FEATURE_LOCKS on', async () => {
     process.env.STRIPE_PUBLISHABLE_KEY = 'spec';
     process.env.STRIPE_SECRET_KEY = 'spec';
+    process.env.TRIAL_FEATURE_LOCKS = 'true';
     try {
       const trialing = { id: 'org-1', isTrailing: true, createdAt: new Date() };
       const { status, response, issued } = await connect('locked', undefined, trialing);
@@ -444,6 +447,23 @@ describe('GET /public/v1/social/:integration', { skip: !canLoad }, () => {
       // a reconnect, and a workspace past its trial, go through
       assert.deepEqual((await connect('locked', 'locked1', trialing)).issued, ['locked']);
       assert.deepEqual((await connect('locked')).issued, ['locked']);
+    } finally {
+      delete process.env.STRIPE_PUBLISHABLE_KEY;
+      delete process.env.STRIPE_SECRET_KEY;
+      delete process.env.TRIAL_FEATURE_LOCKS;
+    }
+  });
+
+  // The default: the trial is the whole product, X included (owner, 2026-12-09).
+  it('hands a trialing workspace the URL of that provider too, with TRIAL_FEATURE_LOCKS off', async () => {
+    process.env.STRIPE_PUBLISHABLE_KEY = 'spec';
+    process.env.STRIPE_SECRET_KEY = 'spec';
+    delete process.env.TRIAL_FEATURE_LOCKS;
+    try {
+      const trialing = { id: 'org-1', isTrailing: true, createdAt: new Date() };
+      const { status, issued } = await connect('locked', undefined, trialing);
+      assert.notEqual(status, 406);
+      assert.deepEqual(issued, ['locked']);
     } finally {
       delete process.env.STRIPE_PUBLISHABLE_KEY;
       delete process.env.STRIPE_SECRET_KEY;

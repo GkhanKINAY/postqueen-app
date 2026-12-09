@@ -30,8 +30,10 @@ import {
 } from '@gitroom/frontend/components/launches/provider.guides';
 import clsx from 'clsx';
 import copy from 'copy-to-clipboard';
-import { useUser } from '@gitroom/frontend/components/layout/user.context';
-import { TrialLockCard } from '@gitroom/frontend/components/billing/trial-lock-card';
+import {
+  TrialLockCard,
+  useTrialFeatureLocked,
+} from '@gitroom/frontend/components/billing/trial-lock-card';
 // Lives in helpers/ so the chrome can open this dialog without pulling this
 // module into every route's bundle. Only the dynamic edge points back here.
 import { useAddProvider } from '@gitroom/frontend/components/launches/helpers/use.add.provider';
@@ -880,7 +882,8 @@ const ProviderSetupStep: FC<{
 /**
  * What a trialing organization sees instead of a Connect button.
  * Shared TrialLockCard LOOK; FinishTrial opens from the primary CTA.
- * Foot date comes from trialWindow(user.createdAt) inside TrialLockCard.
+ * Foot date: the trial's end as TrialLockCard reads it (Stripe's, or the
+ * window from signup without a Stripe plan).
  */
 const TrialLock: FC<{ name: string }> = ({ name }) => {
   const t = useT();
@@ -1162,9 +1165,10 @@ export const AddProviderComponent: FC<{
   );
 
   const t = useT();
-  // Whether *this* organization is trialing. The provider only says whether it
-  // is lockable at all; the two together decide the tile.
-  const user = useUser();
+  // Whether the trial holds a lockable provider back for *this* organization.
+  // The provider only says whether it is lockable at all; the two together
+  // decide the tile.
+  const lockedForTrial = useTrialFeatureLocked();
 
   // The design sorts this grid into five groups. The category comes from the
   // provider itself (`social.integrations.interface.ts`), not from a list kept
@@ -1209,10 +1213,7 @@ export const AddProviderComponent: FC<{
       <ProviderSetupStep
         item={step}
         guide={guide}
-        locked={
-          !!step.trialLocked &&
-          (!!user?.isTrailing || !!user?.lifetimePaymentPending)
-        }
+        locked={!!step.trialLocked && lockedForTrial}
         inviteMode={inviteMode}
         onboarding={onboarding}
         onBack={() => setStep(null)}
@@ -1303,8 +1304,7 @@ export const AddProviderComponent: FC<{
                   // Still clickable when locked: the step behind it is where the
                   // reason lives. A tile that does nothing when pressed teaches
                   // nobody why.
-                  {...(item.trialLocked &&
-                  (user?.isTrailing || user?.lifetimePaymentPending)
+                  {...(item.trialLocked && lockedForTrial
                     ? { 'data-provider-trial-locked': '1' }
                     : {})}
                   onClick={() => setStep(item)}

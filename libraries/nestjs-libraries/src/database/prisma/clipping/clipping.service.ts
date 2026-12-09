@@ -27,6 +27,7 @@ import { randomBytes } from 'crypto';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { effectiveIsTrailing } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
+import { isTrialFeatureLocksEnabled } from '@gitroom/helpers/utils/trial.feature.locks';
 import { text } from 'stream/consumers';
 import dayjs from 'dayjs';
 import {
@@ -233,7 +234,8 @@ export class ClippingService {
       throw new HttpException('Only YouTube videos can be clipped', 400);
     }
 
-    if (await this.onTrial(org.id)) {
+    // Held back for the trial only with TRIAL_FEATURE_LOCKS on, like Seedance.
+    if (isTrialFeatureLocksEnabled() && (await this.onTrial(org.id))) {
       throw new HttpException(
         `Clipping is not available during the trial. To use it now, open ${process.env.FRONTEND_URL}/billing and click "End free trial": your plan's first payment is charged today instead of at the end of the trial. Only an admin of this workspace can end the trial and pay.`,
         406

@@ -53,7 +53,7 @@ Some platforms (${this.pagePickerPlatforms().join(', ')}) list the user's pages,
 With a redirectUrl, the confirmation shown once the channel is connected offers a button to that address, and the PostQueen page names that website before the user continues. Without it, a user who is signed in to PostQueen lands on their Channels page, and anyone else sees a confirmation that the channel is connected.
 It cannot reconnect or refresh an existing channel. Platforms that need an API key, an instance URL, a wallet or the browser extension are added from the PostQueen app instead.
 The workspace's plan is checked when the user continues from the page: if it has no channel left, the page says so and nothing is connected.
-If the URL cannot be created, the result contains output.errors explaining why (for example a platform that unlocks when the free trial ends).
+If the URL cannot be created, the result contains output.errors explaining why (for example a platform that cannot be connected with a link, or one this installation holds back until the free trial ends).
 `,
       inputSchema: z.object({
         platform: z

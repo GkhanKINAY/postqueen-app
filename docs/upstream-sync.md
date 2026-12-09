@@ -939,8 +939,9 @@ Where ours differs from upstream's, on purpose (keep these in later syncs):
   without the business SDK moved unchanged into `FacebookPixelProvider`, and
   logs carry platform error codes, never an answer. Pages whose address
   carries a secret load no ads tag (`untracked.pages.ts`,
-  `useTrackingAllowed()`). X runs with `hide_page_location` and its automatic
-  page reading off, Meta with `autoConfig` false. LinkedIn's Conversions API
+  `useTrackingAllowed()`). X runs with its automatic page reading off and,
+  since 2026-12-09, without `hide_page_location`, as upstream does; Meta with
+  `autoConfig` false. LinkedIn's Conversions API
   sends `202610`, the version our LinkedIn providers use. Cookie domains come
   from `FRONTEND_URL`.
 - **Comment automations (#451).** One fail-closed switch,
@@ -1486,6 +1487,49 @@ each against a vendor doc cited in the code:
   `total` and shows greenscreen videos; fal gets only the parameters
   ideogram/v2 documents; the image sets `COPILOTKIT_TELEMETRY_DISABLED`.
 
+## Notifications, the trial and the X pixel (parity batch D, 2026-12-09)
+
+Owner decisions from the same audit.
+
+- **The bell is upstream's again:** `GET /notifications/list` marks the
+  notifications read and returns the cutoff from before, which paints the
+  unread rows; the panel asks for it only when it opens. Our
+  `POST /notifications/read` is gone, and **Mark all read** only clears the
+  highlight. Keep upstream's side here on a later sync.
+- **Ours on top: notices are pushed.** No polling. Every notification
+  `NotificationService.inAppNotification` saves is published on the Redis
+  channel `notifications:live` (`LiveChannel` in
+  `libraries/nestjs-libraries/src/redis/live.channel.ts`), never awaited, so
+  an unreachable Redis cannot hold an activity. Each backend process
+  subscribes once and writes it to the open `GET /notifications/stream`
+  responses of that organization: server-sent events with a `ping` every
+  25 s, `resync` when the subscriber's Redis connection comes back, and
+  `bye` after about a minute, when the stream ends so the tab signs in again
+  through the auth middleware (an ended session or a removed member stops
+  getting notices). `X-Accel-Buffering: no`; at most 20 streams per person
+  in a process (429 above). The browser shows a toast and lights the dot
+  (`live.bridge.tsx`), keeps one stream per visible tab, drops it a minute
+  after the tab is hidden, reopens one that is silent for a minute, and
+  reconnects with a growing wait. `main.ts` ends the streams on SIGTERM.
+  Without REDIS_URL only notifications made in the backend's own process are
+  pushed; the rest wait for the bell. Upstream has no stream; keep ours.
+  `GET /notifications/list` does not mark read for a page on another site
+  (`isForeignCrossSiteRequest`), since GETs pass the session's CSRF rule.
+- **The trial is the whole product** unless `TRIAL_FEATURE_LOCKS=true`.
+  Upstream locks Seedance and clipping in the trial (`trial: false`,
+  `isTrailing`); ours reads the switch in `assertConnectAllowed` (X),
+  `media.service.ts` (Seedance) and `clipping.service.ts`, and the frontend
+  shows the lock cards only with it (`trialFeatureLocks`). The 412 for a
+  channel another account connected during a trial is upstream's anti-abuse
+  rule and stays on either way. The OAuth callback loads the organization
+  with its subscription, so a Stripe trial reads as running however long
+  after signup it started. The video list (`VideoManager.getAllVideos`, read
+  by the app, `generateVideoOptions` and the Copilot) marks every generator
+  usable in the trial while the switch is off.
+- **The X pixel** sends the page address, as upstream does: no
+  `hide_page_location`. Pages whose address carries a secret still load no
+  tag (`useTrackingAllowed`).
+
 ## Back to upstream's behaviour: providers (parity batch B, 2026-12-09)
 
 The owner went through the audit of where ours differs from upstream and
@@ -1630,7 +1674,7 @@ Skipped, deliberately:
 | `c8bf9d8f4` `e333f75bd` | Curating post errors at read time by parsing stored JSON; this fork stores the extracted text at write time, so parsing would hide every message |
 | `e5f6fff33` `3205ce10e` | An MCP video-cover attachment and its revert; net zero. Upstream re-landed it as `b318a6a5a`, taken in October (#397) |
 | `791d42c48` | Renames a settings tab to "Agents / Dev"; this fork's nav keeps Developers |
-| `f1a24b5fa` `31eda4942` | A notifications restyle on hex colours; its behaviour fix (no `dangerouslySetInnerHTML`) was already here, and our list does not mark items read |
+| `f1a24b5fa` `31eda4942` | A notifications restyle on hex colours; its behaviour fix (no `dangerouslySetInnerHTML`) was already here. The list marks items read again since parity batch D (2026-12-09) |
 | `4ea5af7d3` | Says autopost creates drafts; ours honours `onSlot` and asks draft or publish |
 | `cf9ed5afc` `2ffd05fc4` (in part) | Raised Sentry replay, trace and profiling rates: no replay here, and the rates are a quota call (the noise-span filter of `2ffd05fc4` was taken) |
 | `b53f41bdd` | Upstream's ChatGPT app submission file |

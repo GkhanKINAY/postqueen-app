@@ -12,8 +12,32 @@ import {
   emailContent,
   noticeEmail,
 } from '@gitroom/nestjs-libraries/emails/email.content';
+import {
+  LiveChannel,
+  LiveListener,
+} from '@gitroom/nestjs-libraries/redis/live.channel';
 
 export type NotificationType = 'success' | 'fail' | 'info';
+
+/** What a browser's notification stream gets the moment a row is created. */
+export type LiveNotification = {
+  id: string;
+  createdAt: Date | string;
+  content: string;
+  link: string | null;
+};
+
+/**
+ * Every new notification, pushed to the open tabs of its organization. One for
+ * the process: the backend's streams listen on it, and the orchestrator (where
+ * most notifications are made) only publishes. `main.ts` ends its streams on
+ * shutdown. One person holds at most 20 streams in a process: a tab keeps one
+ * while it is visible, so more is something other than tabs.
+ */
+export const liveNotifications = new LiveChannel<LiveNotification>(
+  'notifications:live',
+  { maxPerOwner: 20 }
+);
 
 @Injectable()
 export class NotificationService {
@@ -38,15 +62,26 @@ export class NotificationService {
     );
   }
 
-  getNotifications(organizationId: string, userId: string) {
+  /** `markRead` false lists them without moving the person's read time. */
+  getNotifications(organizationId: string, userId: string, markRead = true) {
     return this._notificationRepository.getNotifications(
       organizationId,
-      userId
+      userId,
+      markRead
     );
   }
 
-  markAllAsRead(userId: string) {
-    return this._notificationRepository.markAllAsRead(userId);
+  /**
+   * Hands each notification created for the organization from now on to the
+   * listener. Returns the function that stops it, or undefined when the
+   * person already holds as many streams as one may.
+   */
+  subscribeLive(
+    organizationId: string,
+    userId: string,
+    listener: LiveListener<LiveNotification>
+  ) {
+    return liveNotifications.subscribe(organizationId, listener, userId);
   }
 
   hasNotificationSince(
@@ -80,7 +115,17 @@ export class NotificationService {
     email?: EmailContent,
     row?: EmailRow,
   ) {
-    await this._notificationRepository.createNotification(orgId, message, link);
+    const created = await this._notificationRepository.createNotification(
+      orgId,
+      message,
+      link
+    );
+    // Not awaited: the Redis client holds commands until Redis is back, and
+    // the activity that made this notice must never wait on that. It never
+    // throws, and a tab that missed the push still finds the row in the bell.
+    if (created) {
+      void liveNotifications.publish(orgId, created);
+    }
     if (!sendEmail) {
       return;
     }

@@ -30,6 +30,7 @@ import { areCookiesSecured } from '@gitroom/helpers/utils/cookies.secured';
 import { copilotJsonOnly } from '@gitroom/backend/services/auth/copilot.json.middleware';
 import { automationsRawBody } from '@gitroom/backend/services/auth/automations.raw.body.middleware';
 import { localToolOrigins } from '@gitroom/helpers/auth/same-origin';
+import { liveNotifications } from '@gitroom/nestjs-libraries/database/prisma/notifications/notification.service';
 
 async function start() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -147,6 +148,10 @@ function closeOnSignal(app: NestExpressApplication) {
     }
     closing = true;
     Logger.log(`${signal}: finishing open requests`, 'Backend');
+    // The notification streams never finish on their own, so they would hold
+    // the close below for its whole 25 s. Ended, each tab reconnects once the
+    // backend is back.
+    liveNotifications.closeAll();
     await Promise.race([
       new Promise((resolve) => app.getHttpServer().close(resolve)),
       new Promise((resolve) => setTimeout(resolve, 25000)),

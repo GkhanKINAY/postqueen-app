@@ -35,6 +35,7 @@ import { isClippingEnabled } from '@gitroom/helpers/utils/clipping.enabled';
 import { isShortLinkEnabled } from '@gitroom/helpers/utils/short.link.enabled';
 import { isProductNewsEnabled } from '@gitroom/helpers/utils/product.news.enabled';
 import { isReviewAskEnabled } from '@gitroom/helpers/utils/review.ask.enabled';
+import { isTrialFeatureLocksEnabled } from '@gitroom/helpers/utils/trial.feature.locks';
 import { isEmailEnabled } from '@gitroom/helpers/utils/email.enabled';
 import { isWalletLoginEnabled } from '@gitroom/helpers/utils/wallet.login';
 import { isRegistrationDisabled } from '@gitroom/helpers/utils/registration.disabled';
@@ -133,6 +134,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           emailEnabled={isEmailEnabled()}
           productNewsEnabled={isProductNewsEnabled()}
           reviewAskEnabled={isReviewAskEnabled()}
+          trialFeatureLocks={isTrialFeatureLocksEnabled()}
           passwordlessLogin={process.env.PASSWORDLESS_LOGIN === 'true'}
           walletLogin={isWalletLoginEnabled()}
           disableRegistration={isRegistrationDisabled()}

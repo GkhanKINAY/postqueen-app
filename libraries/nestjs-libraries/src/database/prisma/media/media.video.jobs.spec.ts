@@ -442,3 +442,65 @@ describe('AI vendor outages', { skip: !canLoadService }, () => {
     assert.deepEqual(alerts, []);
   });
 });
+
+// Seedance is the one generator marked `trial: false`. Whether that holds it
+// back is TRIAL_FEATURE_LOCKS: off (the default) the trial is the whole
+// product and the video spends the trial's credits; on, it waits for the first
+// payment with the offer to end the trial.
+describe('A generator held back for the trial', { skip: !canLoadService }, () => {
+  const KEYS = ['STRIPE_PUBLISHABLE_KEY', 'STRIPE_SECRET_KEY', 'TRIAL_FEATURE_LOCKS'];
+  const saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
+  const restore = () => {
+    for (const key of KEYS) {
+      if (saved[key] === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = saved[key];
+      }
+    }
+  };
+  const allowed = (trialing: object) => {
+    const instance = Object.create(MediaService.prototype);
+    instance._videoManager = {
+      getVideoByName: () => ({ trial: false, instance: {} }),
+    };
+    return instance.generateVideoAllowed(trialing, 'seedance');
+  };
+  // A Stripe trial started weeks after signing up: the flag decides.
+  const trialing = {
+    id: 'org-1',
+    isTrailing: true,
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    subscription: { isLifetime: false },
+  };
+
+  beforeEach(() => {
+    process.env.STRIPE_PUBLISHABLE_KEY = 'spec';
+    process.env.STRIPE_SECRET_KEY = 'spec';
+  });
+
+  it('is open during the trial with the switch off', async () => {
+    delete process.env.TRIAL_FEATURE_LOCKS;
+    try {
+      assert.equal(await allowed(trialing), true);
+    } finally {
+      restore();
+    }
+  });
+
+  it('answers 406 with the end-trial offer with the switch on', async () => {
+    process.env.TRIAL_FEATURE_LOCKS = 'true';
+    try {
+      await assert.rejects(allowed(trialing), (err: HttpException) => {
+        assert.equal(err.getStatus(), 406);
+        assert.match(err.message, /not available during the trial/);
+        assert.match(err.message, /End free trial/);
+        return true;
+      });
+      // and once the trial is over, the switch changes nothing
+      assert.equal(await allowed({ ...trialing, isTrailing: false }), true);
+    } finally {
+      restore();
+    }
+  });
+});

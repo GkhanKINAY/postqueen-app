@@ -1,3 +1,5 @@
+import type { useT } from '@gitroom/react/translation/get.transation.service.client';
+
 /**
  * In-app notifications store a single HTML/text blob (and, for newer rows, a
  * `link` column). Publish success used to dump the live URL inline, which
@@ -336,4 +338,33 @@ export function splitNotificationContent(
     action,
     external,
   };
+}
+
+/** The row's button, and the live toast's, in the reader's language. */
+export function actionLabel(
+  action: NotificationAction,
+  t: ReturnType<typeof useT>
+): string | null {
+  if (action === 'view_post') {
+    return t('view_post', 'View post');
+  }
+  if (action === 'reconnect') {
+    return t('reconnect', 'Reconnect');
+  }
+  if (action === 'open_channel') {
+    return t('open_channel', 'Open channel');
+  }
+  if (action === 'open_billing') {
+    return t('go_to_billing', 'Go to billing');
+  }
+  if (action === 'open_calendar') {
+    return t('open_calendar', 'Open calendar');
+  }
+  if (action === 'open_link') {
+    return t('open_link', 'Open link');
+  }
+  if (action === 'open_preview') {
+    return t('open_preview', 'Open preview');
+  }
+  return null;
 }

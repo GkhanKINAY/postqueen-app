@@ -1073,10 +1073,7 @@ export const FirstBillingComponent = () => {
 
         <p className="max-w-[52ch] text-[21px] leading-[1.5] text-pqMuted">
           {user?.allowTrial
-            ? // Not "every channel" or "the AI editor": X and AI Copilot stay
-              // locked until the first payment (TrialLockCard), and a promise
-              // the trial then breaks is what makes people cancel.
-              t(
+            ? t(
                 'billing_trial_hero_sub',
                 'Add a card to start scheduling posts and tracking your analytics. Nothing is charged until your trial ends.'
               )

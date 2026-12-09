@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
+import { isTrialFeatureLocksEnabled } from '@gitroom/helpers/utils/trial.feature.locks';
 
 import {
   VideoAbstract,
@@ -30,7 +31,12 @@ export class VideoManager {
         dto: p.dto,
         description: p.description,
         placement: p.placement,
-        trial: p.trial,
+        // Whether a workspace on its free trial can use it now. A generator
+        // marked `trial: false` waits for the first payment only with
+        // TRIAL_FEATURE_LOCKS on (media.service.ts refuses it then); off,
+        // every generator is open in the trial, and the list (the app, the
+        // agents) must not say otherwise.
+        trial: p.trial || !isTrialFeatureLocksEnabled(),
       }));
   }
 

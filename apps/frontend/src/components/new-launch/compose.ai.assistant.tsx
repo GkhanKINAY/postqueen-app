@@ -61,7 +61,10 @@ import { useAiAvailable, useUser } from '@gitroom/frontend/components/layout/use
 import { useLaunchStore, Values } from '@gitroom/frontend/components/new-launch/store';
 import { useShallow } from 'zustand/react/shallow';
 import { useToaster } from '@gitroom/react/toaster/toaster';
-import { TrialLockCard } from '@gitroom/frontend/components/billing/trial-lock-card';
+import {
+  TrialLockCard,
+  useTrialFeatureLocked,
+} from '@gitroom/frontend/components/billing/trial-lock-card';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { getTimezone } from '@gitroom/frontend/components/layout/set.timezone';
 import { formatChannelHandle } from '@gitroom/frontend/components/channels/channel-handle';
@@ -1609,8 +1612,8 @@ export const ComposeAiRail: FC<{ docked?: boolean }> = ({ docked = false }) => {
     ? monthlyCredits(creditPricing, user?.tier?.current)
     : 0;
   const aiOk = useAiAvailable();
-  const trialLocked =
-    !!user?.isTrailing || !!user?.lifetimePaymentPending;
+  // As on the Copilot page: the trial locks it only with TRIAL_FEATURE_LOCKS.
+  const trialLocked = useTrialFeatureLocked();
   const label = t('ai_copilot', 'AI Copilot');
   // The label goes as the message, in the person's language, plus the
   // marker the server prompt keys the rewrite rules on (shorten keeps the

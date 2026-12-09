@@ -142,11 +142,13 @@ describe('every ads tag and DataFast asks first', () => {
     assert.match(code, /const search = useSearchParams\(\);/);
   });
 
-  it('keeps the page address out of X and Meta automatic events off', () => {
-    assert.match(
-      source('./x.pixel.component.tsx'),
-      /twq\('config',\$\{pixel\},\{hide_page_location:true\}\);/
-    );
+  // The address goes to X as in Postiz (owner, 2026-12-09); a page whose
+  // address carries a secret never loads the pixel (the tests above).
+  it('configures X as Postiz does, and keeps Meta automatic events off', () => {
+    const x = source('./x.pixel.component.tsx');
+    assert.match(x, /twq\('config',\$\{pixel\}\);/);
+    assert.doesNotMatch(x, /hide_page_location/);
+    assert.match(x, /if \(!xPixel \|\| !trackingAllowed\) \{/);
     assert.match(
       source('./facebook.component.tsx'),
       /fbq\('set', 'autoConfig', false, '\$\{facebookPixel\}'\);\nfbq\('init'/
