@@ -1,6 +1,6 @@
 'use client';
 
-import { FC } from 'react';
+import { FC, ReactNode, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { useLaunchStore } from '@gitroom/frontend/components/new-launch/store';
 import { useShallow } from 'zustand/react/shallow';
@@ -11,6 +11,89 @@ import {
 } from '@gitroom/frontend/components/new-launch/channel.avatar';
 import { channelNameWithHandle } from '@gitroom/frontend/components/channels/channel-handle';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { useAnchoredPopover } from '@gitroom/frontend/components/layout/use.anchored.popover';
+import { channelFocusPath } from '@gitroom/frontend/components/launches/oauth-return';
+import { Integrations } from '@gitroom/frontend/components/launches/calendar.context';
+
+/**
+ * A channel that needs reconnecting stays in the picker, as upstream's does,
+ * and can be picked: its post fails at its time, with the reconnect notice,
+ * unless the channel is reconnected before then. The red badge says so, and
+ * hovering (or tapping the badge) says where that is done. The link opens
+ * Channels in a new tab, so the post being written is not lost.
+ */
+const ReconnectHint: FC<{ integration: Integrations; children: ReactNode }> = ({
+  integration,
+  children,
+}) => {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const closing = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const { referenceRef, floatingRef } = useAnchoredPopover<
+    HTMLDivElement,
+    HTMLDivElement
+  >(open, 'start', { offsetPx: 8 });
+  // A short grace, so the pointer can cross from the chip to the card.
+  const show = () => {
+    clearTimeout(closing.current);
+    setOpen(true);
+  };
+  const hide = () => {
+    clearTimeout(closing.current);
+    closing.current = setTimeout(() => setOpen(false), 150);
+  };
+  return (
+    <div
+      ref={referenceRef}
+      data-pq="composer-channel-reconnect"
+      className="relative"
+      onMouseEnter={show}
+      onMouseLeave={hide}
+      onFocus={show}
+      onBlur={hide}
+    >
+      {children}
+      <button
+        type="button"
+        aria-label={t('channel_needs_reconnect', 'Needs to be reconnected')}
+        aria-expanded={open}
+        onClick={(e) => {
+          e.stopPropagation();
+          clearTimeout(closing.current);
+          setOpen((current) => !current);
+        }}
+        className="absolute -end-[4px] -top-[4px] z-[3] grid size-[16px] place-items-center rounded-full bg-pqDanger text-[10px] font-bold leading-none text-pqOnBrand shadow-[0_0_0_2px_var(--inner)] before:absolute before:-inset-[8px] before:content-['']"
+      >
+        <span aria-hidden="true">!</span>
+      </button>
+      {open && (
+        <div
+          ref={floatingRef}
+          role="tooltip"
+          className="z-[300] flex w-[248px] flex-col gap-[6px] rounded-[10px] bg-pqPop px-[12px] py-[10px] text-start text-[12.5px] leading-[1.45] text-pqText shadow-[var(--e3),inset_0_0_0_1px_var(--border)]"
+        >
+          <span className="truncate font-[600]">
+            {channelNameWithHandle(integration)}
+          </span>
+          <span className="text-pqMuted">
+            {t(
+              'channel_reconnect_in_channels',
+              'This channel needs to be reconnected. Reconnect it on the Channels page, or its posts will fail.'
+            )}
+          </span>
+          <a
+            href={channelFocusPath({ focus: integration.id })}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="self-start font-[600] text-pqDanger hover:underline"
+          >
+            {t('go_to_channels', 'Go to Channels')}
+          </a>
+        </div>
+      )}
+    </div>
+  );
+};
 
 export const PicksSocialsComponent: FC<{ toolTip?: boolean }> = ({
   toolTip,
@@ -54,12 +137,8 @@ export const PicksSocialsComponent: FC<{ toolTip?: boolean }> = ({
     if (selectedIntegrations.some((s: any) => s.integration?.id === f.id)) {
       return true;
     }
-    // refreshNeeded belongs here too: a disconnected channel was freely
-    // selectable with no warning, the post went to QUEUE, and it only failed
-    // at publish time. Every other picker in the product (autopost, webhooks,
-    // agents, chat tools) already filters it, and Channels blocks New post on
-    // it.
-    return !f.inBetweenSteps && !f.disabled && !f.refreshNeeded;
+    // A channel that needs reconnecting is listed, with ReconnectHint.
+    return !f.inBetweenSteps && !f.disabled;
   });
 
   if (!pickable.length) {
@@ -88,17 +167,19 @@ export const PicksSocialsComponent: FC<{ toolTip?: boolean }> = ({
                 // whole. A brand mark can't be: only its avatar, tick and
                 // ring are (see channelBrandMark).
                 const brand = isBrandMark(integration.identifier);
-                return (
+                const reconnect = !!integration.refreshNeeded;
+                const chip = (
                 <div
                   key={integration.id}
                   className={clsx(
                     'flex gap-[8px] items-center',
                     locked && !brand && 'opacity-50'
                   )}
-                  {...(toolTip && {
-                    'data-tooltip-id': 'tooltip',
-                    'data-tooltip-content': channelNameWithHandle(integration),
-                  })}
+                  {...(toolTip &&
+                    !reconnect && {
+                      'data-tooltip-id': 'tooltip',
+                      'data-tooltip-content': channelNameWithHandle(integration),
+                    })}
                 >
                   <button
                     type="button"
@@ -160,6 +241,13 @@ export const PicksSocialsComponent: FC<{ toolTip?: boolean }> = ({
                     />
                   </button>
                 </div>
+                );
+                return reconnect ? (
+                  <ReconnectHint key={integration.id} integration={integration}>
+                    {chip}
+                  </ReconnectHint>
+                ) : (
+                  chip
                 );
               })}
           </div>
