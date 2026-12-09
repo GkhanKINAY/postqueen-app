@@ -867,6 +867,11 @@ export const FirstBillingComponent = () => {
     }
   }, []);
 
+  // The plan comes back through Stripe's webhook, and a trial the server
+  // withdrew while making the checkout is only on the server, so ask for the
+  // user again when either may have changed. `/user/self` does not revalidate
+  // on focus.
+  const revalidateIdentity = useRevalidateIdentity();
   const loadCheckout = useCallback(async () => {
     const res = await fetch('/billing/embedded', {
       method: 'POST',
@@ -894,8 +899,17 @@ export const FirstBillingComponent = () => {
           : 'Could not load checkout';
       throw new Error(message);
     }
+    // The server withdraws a trial this email already had on another account
+    // while it makes the checkout. The session then charges today, but the
+    // headline, the trust row and the FAQ read the user loaded before, and
+    // kept promising seven free days above a form asking for the full price.
+    if (json?.trial === false && user?.allowTrial) {
+      revalidateIdentity();
+    }
     return json;
   }, [
+    user?.allowTrial,
+    revalidateIdentity,
     tier,
     period,
     datafast_visitor_id,
@@ -926,8 +940,7 @@ export const FirstBillingComponent = () => {
   const { data: pending, isLoading: pendingLoading } = usePendingPayment();
   // The invoice was paid: the plan comes back through Stripe's webhook, a few
   // seconds after the invoice itself reads paid, so ask for the user now and
-  // once more shortly after. `/user/self` does not revalidate on focus.
-  const revalidateIdentity = useRevalidateIdentity();
+  // once more shortly after.
   const hadPending = useRef(false);
   useEffect(() => {
     if (pending?.hostedInvoiceUrl) {
@@ -994,14 +1007,12 @@ export const FirstBillingComponent = () => {
     return ended ? newDayjs(ended).format('D MMM, YYYY') : null;
   }, [user?.subscriptionEndedAt, user?.createdAt]);
 
+  // Somebody whose subscription (a trial included) actually ended. A workspace
+  // refused a trial at sign-up (an email or a card that had one already) has
+  // had nothing end: it was told "Pick up where you left off", that its
+  // channels were "still connected", and once its sign-up date plus the trial
+  // had passed, "Your trial ended on" a day nothing ended.
   const endedFromSubscription = !!user?.subscriptionEndedAt;
-  // A workspace refused a trial at sign-up (an email or a card that had one
-  // already) has had nothing end, and its sign-up date plus the trial is
-  // still ahead: the strip said "Your trial ended on" a future date.
-  const nothingEnded = useMemo(() => {
-    const trial = trialWindow(user?.createdAt);
-    return !user?.subscriptionEndedAt && !!trial.endsAt && trial.open;
-  }, [user?.subscriptionEndedAt, user?.createdAt]);
 
   const JoinOver = () => {
     return (
@@ -1037,13 +1048,23 @@ export const FirstBillingComponent = () => {
                 })}
               </span>
             </>
-          ) : (
+          ) : endedFromSubscription ? (
             // Design `pwHeadA` / `pwHeadB`: "Pick up" + brand "where you left
             // off" — no trailing "with PostQueen" on the lapsed paywall.
             <>
               {t('billing_pick_up', 'Pick up')}{' '}
               <span className="text-pqBrand">
                 {t('billing_where_you_left_off', 'where you left off')}
+              </span>
+            </>
+          ) : (
+            // No trial and nothing ended: a first purchase, for somebody the
+            // server gave no trial (a card or address that has had one). The
+            // design draws no such state; it takes the other two's shape.
+            <>
+              {t('billing_pick_your_plan', 'Pick your plan')}{' '}
+              <span className="text-pqBrand">
+                {t('billing_and_start_posting', 'and start posting')}
               </span>
             </>
           )}
@@ -1058,9 +1079,14 @@ export const FirstBillingComponent = () => {
                 'billing_trial_hero_sub',
                 'Add a card to start scheduling posts and tracking your analytics. Nothing is charged until your trial ends.'
               )
-            : t(
+            : endedFromSubscription
+            ? t(
                 'billing_lapsed_hero_sub',
                 'Your channels are still connected and every draft, scheduled post and report is untouched. Pick a plan and the queue starts moving again.'
+              )
+            : t(
+                'billing_first_purchase_hero_sub',
+                'Schedule posts and track your analytics in one place. Cancel anytime from settings.'
               )}
         </p>
 
@@ -1100,7 +1126,7 @@ export const FirstBillingComponent = () => {
           </div>
         )}
 
-        {!user?.allowTrial && !nothingEnded && (
+        {!user?.allowTrial && endedFromSubscription && (
           <div
             data-lapsed-banner="1"
             className="mt-[6px] flex items-center gap-[11px] rounded-[14px] bg-pqAmberSoft p-[14px_17px] text-[15.5px] text-pqText ring-1 ring-inset ring-pqAmberLine"

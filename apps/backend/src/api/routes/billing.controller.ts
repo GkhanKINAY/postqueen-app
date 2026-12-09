@@ -159,26 +159,40 @@ export class BillingController {
     // somebody stuck in a dialog. But `ended: false` is not an error, and only
     // that specific answer clears the flag locally.
     //
-    // Two answers stop here instead. `declined`: the trial ended in Stripe and
-    // its first charge failed, so nothing is cleared and the caller says so
-    // (the subscription webhook locks the account, as for any failed first
-    // payment). `requiresAction`: the bank wants the customer to confirm, so
-    // the caller completes it in the browser before it polls.
+    // Two answers stop here instead. `declined`: the first charge failed, so
+    // nothing is cleared and the caller says so. With `trialKept` the trial is
+    // still running and its open invoice takes another card; without it the
+    // trial had already ended the old way, and the subscription webhook locks
+    // the account as for any failed first payment. `requiresAction`: the bank
+    // wants the customer to confirm, so the caller completes it in the browser
+    // before it polls.
     const provider = await this.provider(org);
     let captureBlocked = false;
     let error: string | undefined;
     let status: string | undefined;
     let action:
-      | { requiresAction: true; clientSecret: string; invoiceUrl?: string }
+      | {
+          requiresAction: true;
+          clientSecret: string;
+          invoiceUrl?: string;
+          trialKept?: true;
+        }
       | undefined;
     try {
-      const { ended, declined, requiresAction, clientSecret, invoiceUrl } =
-        await provider.finishTrial(org);
+      const {
+        ended,
+        declined,
+        requiresAction,
+        clientSecret,
+        invoiceUrl,
+        trialKept,
+      } = await provider.finishTrial(org);
       if (declined) {
         return {
           finish: false,
           declined: true,
           captureBlocked: false,
+          ...(trialKept ? { trialKept: true } : {}),
           ...(invoiceUrl ? { invoiceUrl } : {}),
         };
       }
@@ -186,6 +200,7 @@ export class BillingController {
         action = {
           requiresAction: true,
           clientSecret,
+          ...(trialKept ? { trialKept: true as const } : {}),
           ...(invoiceUrl ? { invoiceUrl } : {}),
         };
       }

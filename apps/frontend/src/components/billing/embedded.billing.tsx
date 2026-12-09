@@ -264,7 +264,7 @@ const CheckoutSessionStatus: FC = () => {
     const raw = checkoutState.error.message || '';
     const hint = t(
       'billing_payment_form_error_hint',
-      'Check that Stripe keys match this environment, then pick a plan again or refresh.'
+      'The payment form could not load. Refresh the page or pick a plan again. If it keeps happening, write to support@postqueen.ai.'
     );
     const detail =
       !raw.trim() || /internal server error|^error$/i.test(raw) ? hint : raw;
@@ -631,20 +631,23 @@ export const SubmitBarFallback: FC<{
 }> = ({ tier, period, allowTrial }) => {
   const t = useT();
   const toaster = useToaster();
+  const user = useUser();
   const plan = pricing[tier] || pricing.PRO;
   const amount = period === 'YEARLY' ? plan.year_price : plan.month_price;
-  // Match SubmitBar: lapsed (!allowTrial) → Resubscribe, not Pay Now.
+  // Match SubmitBar: a subscription that ended → Resubscribe, else Pay Now.
   const priceShort = `$${amount}`;
   const label = allowTrial
     ? t(
         'billing_pay_0_start_trial',
         'Pay $0 Today – Start your free trial!'
       )
-    : t(
+    : user?.subscriptionEndedAt
+    ? t(
         'billing_resubscribe_to_plan',
         'Resubscribe to {{plan}} – {{price}}',
         { plan: tierLabel(tier), price: priceShort }
-      );
+      )
+    : t('billing_pay_now', 'Pay Now');
 
   return (
     <CheckoutPayBarShell
@@ -1017,7 +1020,7 @@ export const CouponInput: FC<{ autoApplyCoupon?: string }> = ({
       toaster.show(
         t(
           'billing_coupon_when_checkout_ready',
-          'Enter your coupon again once checkout is ready, or on the Stripe payment page.'
+          'Enter your coupon again once the payment form has loaded.'
         ),
         'warning'
       );
@@ -1177,10 +1180,11 @@ const SubmitBar: FC<{ loading: boolean }> = ({ loading }) => {
 
   const { checkout } = checkoutState;
   const onTrial = !!checkout.recurring?.trial?.trialEnd;
-  // `allowTrial` false on the FREE paywall means a lapsed subscriber — design
-  // `subEnded` — so the CTA reads "Resubscribe…". First-time purchasers who
-  // are not trial-eligible still get "Pay Now" (`pwSubmitLabel` when !subEnded).
-  const lapsed = !user?.allowTrial;
+  // A subscription that actually ended (design `subEnded`) reads
+  // "Resubscribe…". Somebody refused a trial has never subscribed, so they get
+  // "Pay Now" (`pwSubmitLabel` when !subEnded): `!allowTrial` alone said
+  // "Resubscribe" to them.
+  const lapsed = !!user?.subscriptionEndedAt;
   const lineItem = checkout.lineItems?.[0];
   const planName = lineItem?.name || t('billing_subscription', 'Subscription');
   const dueToday = checkout.total?.total?.amount || '$0.00';

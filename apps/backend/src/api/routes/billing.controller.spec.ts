@@ -70,6 +70,26 @@ describe('ending a trial from Billing', () => {
     assert.deepEqual(cleared, []);
   });
 
+  it('says so when a declined card left the trial running', async () => {
+    const result = await make({
+      finishTrial: async () => ({
+        ended: false,
+        declined: true,
+        trialKept: true,
+        invoiceUrl: 'https://invoice.stripe.test/in_1',
+      }),
+    }).finishTrial(org);
+
+    assert.deepEqual(result, {
+      finish: false,
+      declined: true,
+      trialKept: true,
+      captureBlocked: false,
+      invoiceUrl: 'https://invoice.stripe.test/in_1',
+    });
+    assert.deepEqual(cleared, []);
+  });
+
   it('hands a bank check to the browser and clears nothing itself', async () => {
     const result = await make({
       finishTrial: async () => ({

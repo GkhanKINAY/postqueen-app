@@ -20,7 +20,7 @@ const useFaqList = () => {
             ),
             description: t(
               'faq_to_confirm_credit_card_information_postqueen_will_hold',
-              'To confirm your credit card a small temporary authorization may be placed and released immediately. You can cancel your subscription anytime from settings without talking to a person'
+              'Not during your trial. To confirm your card, we ask your bank to hold $1 and release it right away, and nothing is charged until your 7-day trial ends. You can cancel anytime from settings without talking to a person.'
             ),
           },
         ]

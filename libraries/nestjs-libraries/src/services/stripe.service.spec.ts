@@ -495,6 +495,193 @@ describe('a second subscription on one customer', () => {
   });
 });
 
+describe('the $1 card check before a trial', () => {
+  const methods = Object.getPrototypeOf(probe.paymentMethods);
+  const intents = Object.getPrototypeOf(probe.paymentIntents);
+  const saved = {
+    retrieve: methods.retrieve,
+    create: intents.create,
+    cancel: intents.cancel,
+  };
+  let hold: () => unknown;
+  let notified: string[];
+  before(() => {
+    methods.retrieve = async () => ({
+      card: { fingerprint: 'fp_1', funding: 'debit' },
+    });
+    intents.create = record('paymentIntents.create', () => hold());
+    intents.cancel = record('paymentIntents.cancel', (id) => ({ id }));
+  });
+  after(() => {
+    Object.assign(methods, { retrieve: saved.retrieve });
+    Object.assign(intents, { create: saved.create, cancel: saved.cancel });
+  });
+  beforeEach(() => {
+    localSub = null;
+    notified = [];
+    subs = [
+      sub('sub_trial', 100, {
+        status: 'trialing',
+        currency: 'eur',
+        default_payment_method: 'pm_1',
+      }),
+    ];
+  });
+  const trialService = () =>
+    new StripeService(
+      {
+        ...subscriptionService,
+        getCode: async () => null,
+        createUsedCode: async () => ({}),
+      } as any,
+      organizationService as any,
+      { getUserById: async () => ({ email: 'a@b.co' }) } as any,
+      {} as any,
+      {
+        inAppNotification: async (_org: string, _subject: string, message: string) => {
+          notified.push(message);
+        },
+      } as any,
+      { announce: async () => false } as any,
+    );
+  const start = () => trialService().createSubscription(created('sub_trial'));
+  const cardError = (code: string, declineCode?: string) =>
+    new Stripe.errors.StripeCardError({
+      type: 'card_error',
+      message: 'test',
+      code,
+      decline_code: declineCode,
+    });
+
+  it('holds $1 in the subscription currency, releases it, and starts the trial', async () => {
+    hold = () => ({ id: 'pi_hold', status: 'requires_capture' });
+    const result = await start();
+
+    const [[body, options]] = called('paymentIntents.create');
+    assert.deepEqual(
+      {
+        amount: body.amount,
+        currency: body.currency,
+        payment_method: body.payment_method,
+        off_session: body.off_session,
+        confirm: body.confirm,
+        capture_method: body.capture_method,
+      },
+      {
+        amount: 100,
+        currency: 'eur',
+        payment_method: 'pm_1',
+        off_session: true,
+        confirm: true,
+        capture_method: 'manual',
+      },
+    );
+    assert.deepEqual(options, { idempotencyKey: 'trial-card-check:sub_trial' });
+    assert.deepEqual(called('paymentIntents.cancel'), [['pi_hold']]);
+    assert.notEqual((result as { reason?: string }).reason, 'trial card refused');
+    assert.equal(called('createOrUpdateSubscription').length, 1);
+    assert.equal(called('subscriptions.cancel').length, 0);
+  });
+
+  it('cancels a trial whose bank declines the hold, and keeps the trial for another card', async () => {
+    hold = () => {
+      throw cardError('card_declined', 'insufficient_funds');
+    };
+    const result = await start();
+
+    assert.equal((result as { reason: string }).reason, 'trial card refused');
+    assert.deepEqual(called('subscriptions.cancel'), [
+      ['sub_trial', { cancellation_details: { comment: 'trial-card-declined' } }],
+    ]);
+    assert.equal(called('withdrawTrial').length, 0);
+    assert.equal(called('createOrUpdateSubscription').length, 0);
+    assert.equal(notified.length, 1);
+    assert.ok(notified[0].includes('another card'));
+  });
+
+  it('lets the trial start when the bank asks the customer to confirm', async () => {
+    hold = () => {
+      throw cardError('authentication_required', 'authentication_required');
+    };
+    await start();
+
+    assert.equal(called('subscriptions.cancel').length, 0);
+    assert.equal(called('createOrUpdateSubscription').length, 1);
+  });
+
+  it('lets the trial start when Stripe cannot answer', async () => {
+    hold = () => {
+      throw new Stripe.errors.StripeAPIError({ message: 'Stripe is down' });
+    };
+    await start();
+
+    assert.equal(called('subscriptions.cancel').length, 0);
+    assert.equal(called('createOrUpdateSubscription').length, 1);
+  });
+
+  it('lets the trial start on a soft decline asking for the customer or for a retry', async () => {
+    for (const [code, declineCode] of [
+      ['card_declined', 'authentication_required'],
+      ['card_declined', 'try_again_later'],
+      ['processing_error', undefined],
+    ] as const) {
+      calls = [];
+      hold = () => {
+        throw cardError(code, declineCode);
+      };
+      await start();
+
+      assert.equal(called('subscriptions.cancel').length, 0, code);
+      assert.equal(called('createOrUpdateSubscription').length, 1, code);
+    }
+  });
+
+  it('fails the webhook while the other event of the pair still waits on the bank', async () => {
+    hold = () => {
+      throw new Stripe.errors.StripeIdempotencyError({
+        message: 'in use',
+        code: 'idempotency_key_in_use',
+      });
+    };
+    await assert.rejects(start());
+
+    assert.equal(called('subscriptions.cancel').length, 0);
+    assert.equal(called('createOrUpdateSubscription').length, 0);
+  });
+
+  it('does not check the card of a plan already granted', async () => {
+    localSub = { isLifetime: false };
+    hold = () => ({ id: 'pi_hold', status: 'requires_capture' });
+    await start();
+
+    assert.equal(called('paymentIntents.create').length, 0);
+  });
+
+  it('tells the checkout to try again, and the deleted event leaves the account alone', async () => {
+    subs = [
+      sub('sub_trial', 100, {
+        status: 'canceled',
+        canceled_at: 300,
+        cancellation_details: { comment: 'trial-card-declined' } as any,
+      }),
+    ];
+    assert.equal(await trialService().checkSubscription('org1', 'u-sub_trial'), 1);
+
+    const result = await trialService().deleteSubscription({
+      ...deleted('sub_trial'),
+      data: {
+        object: {
+          id: 'sub_trial',
+          customer: 'cus_1',
+          cancellation_details: { comment: 'trial-card-declined' },
+        },
+      },
+    } as unknown as Stripe.CustomerSubscriptionDeletedEvent);
+    assert.equal((result as { reason?: string }).reason, 'trial card refused');
+    assert.equal(called('deleteSubscription').length, 0);
+  });
+});
+
 describe('a paid subscription next to a trial', () => {
   it('replaces an older trial on the same customer', async () => {
     subs = [
@@ -2614,6 +2801,50 @@ describe('the sales card for a paid invoice', () => {
   });
 });
 
+describe('a released card check', () => {
+  it('is not a refund: nothing is acted on or announced', async () => {
+    let announced = false;
+    const watching = new StripeService(
+      {
+        ...subscriptionService,
+        claimStripeEvent: async () => 'claimed',
+        completeStripeEvent: async () => ({}),
+        releaseStripeEvent: async () => ({}),
+      } as any,
+      organizationService as any,
+      { getUserById: async () => ({ email: 'a@b.co' }) } as any,
+      {} as any,
+      { inAppNotification: async () => ({}) } as any,
+      {
+        announce: async () => {
+          announced = true;
+          return false;
+        },
+      } as any,
+    );
+    const result = await watching.processWebhook({
+      id: 'evt_hold',
+      type: 'charge.refunded',
+      livemode: false,
+      data: {
+        object: {
+          id: 'ch_hold',
+          object: 'charge',
+          captured: false,
+          amount: 100,
+          amount_refunded: 100,
+          customer: 'cus_1',
+          metadata: {},
+        },
+      },
+    } as unknown as Stripe.Event);
+
+    assert.equal((result as { ok?: boolean }).ok, true);
+    assert.equal(announced, false);
+    assert.equal(calls.length, 0);
+  });
+});
+
 describe('a full refund', () => {
   // The invoice the refunded charge's PaymentIntent paid.
   let paidInvoice: string;
@@ -3584,7 +3815,14 @@ describe('ending a trial early', () => {
 
     assert.deepEqual(result, { ended: true });
     assert.deepEqual(called('subscriptions.update'), [
-      ['sub_trial', { trial_end: 'now' }],
+      [
+        'sub_trial',
+        {
+          trial_end: 'now',
+          payment_behavior: 'pending_if_incomplete',
+          proration_behavior: 'none',
+        },
+      ],
     ]);
     assert.deepEqual(called('invoices.retrieve'), [
       ['in_1', { expand: ['payments.data.payment.payment_intent'] }],
@@ -3602,6 +3840,7 @@ describe('ending a trial early', () => {
     assert.deepEqual(result, {
       ended: true,
       requiresAction: true,
+      trialKept: true,
       clientSecret: 'pi_secret',
       invoiceUrl: 'https://invoice.stripe.test/in_1',
     });
@@ -3618,6 +3857,7 @@ describe('ending a trial early', () => {
     assert.deepEqual(result, {
       ended: false,
       declined: true,
+      trialKept: true,
       invoiceUrl: 'https://invoice.stripe.test/in_1',
     });
   });
@@ -3633,8 +3873,32 @@ describe('ending a trial early', () => {
     assert.deepEqual(result, {
       ended: false,
       declined: true,
+      trialKept: true,
       invoiceUrl: 'https://invoice.stripe.test/in_1',
     });
+  });
+
+  it('keeps the trial on a repeat click after a decline, and charges nothing new', async () => {
+    // Stripe held the update back: still trialing, the charge waits on the
+    // pending update's invoice.
+    subs = [
+      sub('sub_trial', 100, {
+        status: 'trialing',
+        latest_invoice: 'in_1' as any,
+        pending_update: { expires_at: 1_900_000_000 } as any,
+      }),
+    ];
+    latest = invoice('open', { status: 'requires_payment_method' });
+    const result = await service().finishTrial(org);
+
+    assert.deepEqual(result, {
+      ended: false,
+      declined: true,
+      trialKept: true,
+      invoiceUrl: 'https://invoice.stripe.test/in_1',
+    });
+    assert.equal(called('subscriptions.update').length, 0);
+    assert.equal(called('invoices.pay').length, 0);
   });
 
   it('answers declined again when asked after the decline, and pays nothing', async () => {
@@ -4162,6 +4426,107 @@ describe('a subscription made for a renewal paid late', () => {
     assert.deepEqual(said, []);
   });
 
+  it('stays quiet about a declined "Finish trial" that left the trial running', async () => {
+    const said: string[] = [];
+    const notifying = new StripeService(
+      subscriptionService as any,
+      organizationService as any,
+      { getUserById: async () => ({ email: 'a@b.co' }) } as any,
+      {} as any,
+      {
+        inAppNotification: async (_org: string, subject: string) => {
+          said.push(subject);
+        },
+      } as any,
+      { announce: async () => false } as any,
+    );
+    const failed = () =>
+      notifying.paymentFailed({
+        data: {
+          object: {
+            customer: 'cus_1',
+            attempt_count: 1,
+            next_payment_attempt: null,
+            billing_reason: 'subscription_update',
+            parent: {
+              subscription_details: { subscription: 'sub_trial', metadata: {} },
+            },
+          },
+        },
+      } as unknown as Stripe.InvoicePaymentFailedEvent);
+
+    // pending_if_incomplete held the update back: the trial goes on.
+    subs = [
+      sub('sub_trial', 100, {
+        status: 'trialing',
+        pending_update: { expires_at: 1_900_000_000 } as any,
+      }),
+    ];
+    await failed();
+    assert.deepEqual(said, []);
+
+    // One that ended the trial the old way is locked, and says so.
+    subs = [sub('sub_trial', 100, { status: 'past_due' })];
+    await failed();
+    assert.deepEqual(said, [
+      'PostQueen is paused until your first payment goes through',
+    ]);
+  });
+
+  it('asks to confirm with the bank, not to update the card, when the bank wants a check', async () => {
+    const said: string[] = [];
+    const notifying = new StripeService(
+      subscriptionService as any,
+      organizationService as any,
+      { getUserById: async () => ({ email: 'a@b.co' }) } as any,
+      {} as any,
+      {
+        inAppNotification: async (_org: string, subject: string, message: string) => {
+          said.push(`${subject}: ${message}`);
+        },
+      } as any,
+      { announce: async () => false } as any,
+    );
+    const failed = (metadata: Record<string, string>) =>
+      notifying.paymentFailed({
+        data: {
+          object: {
+            id: 'in_3ds',
+            customer: 'cus_1',
+            attempt_count: 1,
+            next_payment_attempt: null,
+            billing_reason: 'subscription_cycle',
+            parent: {
+              subscription_details: { subscription: 'sub_late', metadata },
+            },
+          },
+        },
+      } as unknown as Stripe.InvoicePaymentFailedEvent);
+    const saved = Object.getPrototypeOf(probe.invoices).retrieve;
+    fake(probe.invoices, {
+      retrieve: record('invoices.retrieve', () => ({
+        payments: {
+          data: [{ payment: { payment_intent: { status: 'requires_action' } } }],
+        },
+      })),
+    });
+    try {
+      await failed({ late_payment_invoice: 'in_late' });
+      await failed({});
+    } finally {
+      fake(probe.invoices, { retrieve: saved });
+    }
+
+    assert.equal(said.length, 2);
+    assert.ok(
+      said.every((s) =>
+        s.startsWith('Your bank asks you to confirm your PostQueen payment: '),
+      ),
+    );
+    assert.ok(said[0].includes('nothing is cancelled yet'));
+    assert.ok(said[1].includes('PostQueen is paused until it is confirmed'));
+  });
+
   it('says the subscription is cancelled when Stripe ends it for a payment, and only then', async () => {
     const said: string[] = [];
     const notifying = new StripeService(
@@ -4335,9 +4700,56 @@ describe('an upgrade paid after the plan change returned', () => {
     assert.equal(called('createOrUpdateSubscription').at(-1)![7], null);
   });
 
+  it('makes the card that paid the upgrade the subscription’s as it lifts', async () => {
+    const methods = Object.getPrototypeOf(probe.paymentMethods).retrieve;
+    fake(probe.invoices, {
+      retrieve: record('invoices.retrieve', (id) => ({
+        id,
+        status: 'paid',
+        billing_reason: 'subscription_update',
+        created: 600,
+        payments: {
+          data: [
+            {
+              payment: {
+                payment_intent: { status: 'succeeded', payment_method: 'pm_new' },
+              },
+            },
+          ],
+        },
+      })),
+    });
+    fake(probe.paymentMethods, {
+      retrieve: async (id: string) => ({ id, customer: 'cus_1' }),
+    });
+    try {
+      subs = [upgraded({ default_payment_method: 'pm_declined' } as any)];
+      await service().updateSubscription(applied());
+    } finally {
+      fake(probe.paymentMethods, { retrieve: methods });
+    }
+
+    assert.deepEqual(called('subscriptions.update'), [
+      ['sub_up', { cancel_at_period_end: false, default_payment_method: 'pm_new' }],
+    ]);
+  });
+
   it('keeps a cancellation asked for after the upgrade', async () => {
     subs = [upgraded({ canceled_at: 700 })];
     await service().updateSubscription(applied());
+
+    assert.equal(called('subscriptions.update').length, 0);
+    assert.equal(called('createOrUpdateSubscription').at(-1)![7], 1_000_100);
+  });
+
+  it('keeps the cancellation of a trial that "End free trial" ended', async () => {
+    subs = [upgraded()];
+    await service().updateSubscription(
+      updated('sub_up', {
+        pending_update: { expires_at: 900 } as any,
+        status: 'trialing',
+      }),
+    );
 
     assert.equal(called('subscriptions.update').length, 0);
     assert.equal(called('createOrUpdateSubscription').at(-1)![7], 1_000_100);
@@ -4405,6 +4817,8 @@ describe('the reminder before a trial ends', () => {
       } as any,
     ];
     return {
+      // Three days before the trial ends, when Stripe sends it.
+      created: Date.UTC(2030, 0, 13, 12) / 1000,
       data: {
         object: {
           ...subs[0],
@@ -4420,6 +4834,16 @@ describe('the reminder before a trial ends', () => {
   };
   beforeEach(() => {
     said = [];
+  });
+
+  it('says nothing when Stripe sends it for an "End free trial" the bank declined', async () => {
+    // Sent at the click, a week before the trial that goes on ends.
+    const event = willEnd();
+    (event as any).created = Date.UTC(2030, 0, 9, 12) / 1000;
+    const result = await reminding().trialWillEnd(event);
+
+    assert.deepEqual(result, { ok: true, notified: false });
+    assert.equal(said.length, 0);
   });
 
   it('says when it ends, what the first charge is and how to stop', async (t) => {
@@ -4518,10 +4942,21 @@ describe('the card that pays a charge Stripe was retrying', () => {
     ]);
   });
 
-  it('is asked for on every past_due update, and not otherwise', async (t) => {
+  it('is asked for on every past_due update or pending update, and not otherwise', async (t) => {
     subscriptionInvoices = [{ id: 'in_zero', total: 0, status: 'paid' }];
-    for (const status of ['past_due', 'active'] as const) {
-      subs = [sub('sub_late', 100, { status })];
+    for (const [status, pending] of [
+      ['past_due', false],
+      ['active', false],
+      // An upgrade, or an "End free trial", the card declined.
+      ['active', true],
+      ['trialing', true],
+    ] as const) {
+      subs = [
+        sub('sub_late', 100, {
+          status,
+          ...(pending ? { pending_update: { expires_at: 1_900_000_000 } as any } : {}),
+        }),
+      ];
       const checked = new StripeService(
         subscriptionService as any,
         { ...organizationService, endTrial: async () => ({}) } as any,
@@ -4531,8 +4966,14 @@ describe('the card that pays a charge Stripe was retrying', () => {
         { announce: async () => false } as any,
       ) as any;
       const kept = t.mock.method(checked, 'keepCardOfOpenInvoices', async () => {});
+      // The trial card rules are tested on their own.
+      t.mock.method(checked, 'refuseTrialCard', async () => false);
       await checked.updateSubscription(updated('sub_late', { status }));
-      assert.equal(kept.mock.callCount(), status === 'past_due' ? 1 : 0, status);
+      assert.equal(
+        kept.mock.callCount(),
+        status === 'past_due' || pending ? 1 : 0,
+        `${status}${pending ? ' pending' : ''}`,
+      );
     }
   });
 

@@ -83,7 +83,7 @@ export const CouponChrome: FC<{
                 pendingHint ||
                   t(
                     'billing_coupon_when_checkout_ready',
-                    'Enter your coupon again once checkout is ready, or on the Stripe payment page.'
+                    'Enter your coupon again once the payment form has loaded.'
                   ),
                 'warning'
               );
@@ -102,7 +102,7 @@ export const CouponChrome: FC<{
               pendingHint ||
                 t(
                   'billing_coupon_when_checkout_ready',
-                  'Enter your coupon again once checkout is ready, or on the Stripe payment page.'
+                  'Enter your coupon again once the payment form has loaded.'
                 ),
               'warning'
             )
