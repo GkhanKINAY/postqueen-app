@@ -89,6 +89,9 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
   category = 'video' as const;
   name = 'YouTube';
   isBetweenSteps = true;
+  // postPending only opens the upload session: the video exists once
+  // finalizePost has sent its last byte.
+  pendingBeforeCreate = true;
   dto = YoutubeSettingsDto;
   // YouTube's developer policies (III.D.2.3, III.E.4) limit what PostQueen
   // keeps. A removed channel's data goes within 7 days; here within a day.
@@ -1153,19 +1156,40 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
       client.setCredentials({ access_token: accessToken });
       const youtubeClient = youtube(client);
 
+      // Read before the YouTube call and apart from it. Read inside
+      // runInConcurrent, a picture that could not be fetched was matched
+      // against handleErrors as text: the serialized error carries the TLS
+      // option `rejectUnauthorized`, which reads as "Unauthorized", so the
+      // workflow refreshed the token over and over and ended "could not
+      // confirm" on a video that was live.
+      let thumbnail: Buffer;
+      try {
+        thumbnail = await this.readOrFetch(pendingData.thumbnail);
+      } catch (err) {
+        const message =
+          'Your video was uploaded to YouTube, but PostQueen could not read the thumbnail you picked. Set it in YouTube Studio.';
+        if (pendingData.postDbId) {
+          throw new PublishedWithError(
+            this.identifier,
+            pendingData.postDbId,
+            videoId,
+            releaseURL,
+            message
+          );
+        }
+        throw new BadBody(
+          this.identifier,
+          JSON.stringify({ thumbnail: stripQuery(pendingData.thumbnail) }),
+          '{}',
+          message
+        );
+      }
+
       try {
         await this.runInConcurrent(async () =>
           youtubeClient.thumbnails.set({
             videoId,
-            media: {
-              body: (
-                await this.getSsrfSafeAxios()({
-                  url: pendingData.thumbnail,
-                  method: 'GET',
-                  responseType: 'stream',
-                })
-              ).data,
-            },
+            media: { body: thumbnail },
           })
         );
       } catch (err) {

@@ -44,6 +44,9 @@ export class MastodonProvider extends SocialAbstract implements SocialProvider {
   category = 'social' as const;
   name = 'Mastodon';
   isBetweenSteps = false;
+  // postPending only uploads the media: the status is created by
+  // finalizePost. The custom-instance provider inherits it.
+  pendingBeforeCreate = true;
   scopes = ['write:statuses', 'profile', 'write:media'];
   editor = 'normal' as const;
   maxLength() {

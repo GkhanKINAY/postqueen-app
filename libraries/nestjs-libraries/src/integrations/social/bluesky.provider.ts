@@ -290,6 +290,9 @@ export class BlueskyProvider extends SocialAbstract implements SocialProvider {
   toolTip =
     'Use a Bluesky app password, not your account password. App passwords work even when two-factor authentication is on.';
   isBetweenSteps = false;
+  // postPending only starts a video's upload: the post is created by
+  // finalizePost.
+  pendingBeforeCreate = true;
   scopes = ['write:statuses', 'profile', 'write:media'];
   editor = 'normal' as const;
   maxLength() {

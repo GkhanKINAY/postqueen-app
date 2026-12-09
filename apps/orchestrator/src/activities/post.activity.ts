@@ -117,7 +117,8 @@ const INTERNAL_FAILURE =
 // ENDS_WITHOUT_ITS_OWN_NOTICE), is INTERNAL_FAILURE_RETRYING: the post shows
 // as failed on the calendar meanwhile, and "try again" would have its owner
 // post it a second time while the next attempt may already be putting it
-// live. PostsService reads it too, to keep such a post where it is.
+// live. PostsService reads it too, to keep such a post where it is while
+// Temporal cannot say whether the run is still going.
 const RAW_ERRORS = [
   'TypeError',
   'SyntaxError',
@@ -1009,6 +1010,14 @@ export class PostActivity {
         };
         break;
       case 'processing':
+        // The network has not been sent the post yet, and may still refuse
+        // it: saying it was accepted would be followed by a failure notice.
+        if (
+          this._integrationManager.getSocialIntegration(id)
+            ?.pendingBeforeCreate
+        ) {
+          return;
+        }
         // Nothing parses this text, unlike the published one, so it can use
         // the network's own name. TikTok's guidelines want the creator told it
         // can take a few minutes to show on their profile.

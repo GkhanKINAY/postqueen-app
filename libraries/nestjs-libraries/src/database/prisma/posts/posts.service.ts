@@ -1779,32 +1779,50 @@ export class PostsService {
     );
   }
 
-  // Whether the run of a post is still going: one that wrote ERROR and
-  // publishes again (workflows v1.0.8 and up) is mid-send. No run, or a
-  // Temporal out of reach, reads as not running.
+  // Whether a run of a post is still going: one that wrote ERROR and
+  // publishes again (workflows v1.0.8 and up) is mid-send. Asked the way
+  // terminatePostWorkflows finds the runs a save would end, so a repeat's
+  // own run (`post_<id>_<rand>`) counts as well as `post_<id>`. Undefined
+  // when Temporal could not be asked.
   private async isPublishRunning(postId: string) {
     try {
-      const run = await this._temporalService.client.getWorkflowHandle(
-        `post_${postId}`
-      );
-      return (await run?.describe())?.status.name === 'RUNNING';
-    } catch (err) {
+      const workflows = this._temporalService.client
+        .getRawClient()
+        ?.workflow.list({
+          query: `postId="${postId}" AND ExecutionStatus="Running"`,
+        });
+
+      for await (const executionInfo of workflows) {
+        // Full-text search: keep only this post's own runs.
+        if (hasSearchAttribute(executionInfo, postIdSearchParam, postId)) {
+          return true;
+        }
+      }
       return false;
+    } catch (err) {
+      return undefined;
     }
   }
 
   // A failed post that is still being sent: its run is publishing it again
-  // after a failure of our own. Moving or queueing it would end that run
-  // mid-send, and the next publish could post it twice.
+  // after a failure of ours or of the network. Moving or queueing it would
+  // end that run mid-send, and the next publish could post it twice. What
+  // Temporal answers decides; the "we are trying again" text only while it
+  // cannot be asked, since the text outlives a run that was ended from
+  // outside or whose last write failed, and saving it as a draft is then
+  // the way out.
   private async guardStillSending(post: {
     id: string;
     state: State;
     error?: string | null;
   }) {
+    if (post.state !== 'ERROR') {
+      return;
+    }
+    const running = await this.isPublishRunning(post.id);
     if (
-      post.state === 'ERROR' &&
-      (post.error === INTERNAL_FAILURE_RETRYING ||
-        (await this.isPublishRunning(post.id)))
+      running ||
+      (running === undefined && post.error === INTERNAL_FAILURE_RETRYING)
     ) {
       throw new BadRequestException(
         'This post is still being sent: PostQueen is trying again. Wait for it to finish before you change it.'
@@ -1976,8 +1994,10 @@ export class PostsService {
         );
       }
       // Whatever it asks for, a save never ends the run still sending a
-      // failed post: the composer's own save would post it twice
-      if (queues && existing) {
+      // failed post: the composer's own save would post it twice. A draft
+      // ends it too (startWorkflow terminates the run before it skips the
+      // start), and scheduling that draft later would post it again.
+      if (existing) {
         await this.guardStillSending(existing);
       }
       if (queues && existing && !body.republish) {

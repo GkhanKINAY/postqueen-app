@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { PostActivity } from './post.activity.ts';
 import {
   MEDIA_NOT_FOUND,
@@ -49,7 +51,11 @@ const run = async (
             n.at >= since.getTime()
         ),
     },
-    { getSocialIntegrationName: () => 'LinkedIn Page' }
+    {
+      getSocialIntegrationName: () => 'LinkedIn Page',
+      getSocialIntegration: (identifier: string) =>
+        identifier === 'x' ? { pendingBeforeCreate: true } : {},
+    }
   );
   await activity.publishingNotice('org1', 'p1', notice, detail);
   return calls[0];
@@ -154,6 +160,41 @@ describe('publishingNotice', () => {
     assert.equal(subject, 'Publishing your post on LinkedIn Page');
     assert.match(message, /^LinkedIn Page accepted your post/);
     assert.match(message, /can take a few minutes to appear on your profile/);
+  });
+
+  // X is sent the post only after the wait (the media goes first), and may
+  // still refuse it then: "X accepted your post" came before X's refusal.
+  it('sends no processing notice while the network has not been sent the post', async () => {
+    const xPost = {
+      ...post,
+      integration: { ...post.integration, providerIdentifier: 'x' },
+    };
+    assert.equal(await run('processing', undefined, [], xPost), undefined);
+    assert.ok(await run('published', 'https://x.com/i/status/1', [], xPost));
+  });
+
+  // Their postPending uploads only the media, or opens an upload session,
+  // and finalizePost sends the post itself. TikTok, Instagram, Threads and
+  // Facebook stories hand over the whole post (a container with its text,
+  // the upload) and wait while the network processes it, which is what the
+  // notice says, even where finalizePost then publishes it.
+  it('is skipped for every provider that creates the post in finalizePost, and only for them', () => {
+    const provider = (name: string) =>
+      readFileSync(
+        fileURLToPath(
+          new URL(
+            `../../../../libraries/nestjs-libraries/src/integrations/social/${name}.provider.ts`,
+            import.meta.url
+          )
+        ),
+        'utf8'
+      );
+    for (const name of ['x', 'linkedin', 'bluesky', 'mastodon', 'pinterest', 'youtube']) {
+      assert.match(provider(name), /^  pendingBeforeCreate = true;$/m, name);
+    }
+    for (const name of ['tiktok', 'instagram', 'threads', 'facebook']) {
+      assert.doesNotMatch(provider(name), /pendingBeforeCreate/, name);
+    }
   });
 
   it('tells about a channel problem once a day for each channel', async () => {

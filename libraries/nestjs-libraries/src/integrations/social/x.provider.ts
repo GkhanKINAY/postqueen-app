@@ -156,6 +156,8 @@ export class XProvider extends SocialAbstract implements SocialProvider {
   // published: it is renewed and the create runs again. An OAuth 2.0 token
   // lasts two hours, so this is how most posts meet it.
   refreshRepeat = true;
+  // postPending only uploads the media: the post is created by finalizePost.
+  pendingBeforeCreate = true;
   // X bills every post read (once per post per UTC day), so analytics
   // covers the last week and is read only when someone presses Refresh.
   analyticsIntervals = [7] as const;

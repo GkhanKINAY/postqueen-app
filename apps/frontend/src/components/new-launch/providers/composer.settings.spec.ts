@@ -319,6 +319,23 @@ describe('YouTube settings in Create Post', () => {
     assert.match(youtube, /defaultValue=\{madeForKidsDefault\}/);
   });
 
+  // With no answer the default is '', which is empty once written: writing
+  // it again on every render looped until React gave up (error #185). It is
+  // registered during render, and the effect leaves it alone, as Select's.
+  it('leaves an empty default to the render-time register', () => {
+    const choice = read(
+      '../../../../../../libraries/react-shared-libraries/src/form/form.choice.tsx'
+    );
+    assert.match(
+      choice,
+      /form\.register\(name, initial === undefined \? undefined : \{ value: initial \}\);/
+    );
+    assert.match(
+      choice,
+      /useLayoutEffect\(\(\) => \{[\s\S]*?if \(defaultValue === undefined \|\| defaultValue === ''\) \{\s*return;\s*\}/
+    );
+  });
+
   it('declares paid promotion with a box that starts unticked', () => {
     const youtube = read('./youtube/youtube.provider.tsx');
     assert.match(

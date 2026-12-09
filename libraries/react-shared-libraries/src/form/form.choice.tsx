@@ -54,7 +54,11 @@ export const FormChoice: FC<{
         : String(painted ?? '');
 
   useLayoutEffect(() => {
-    if (defaultValue === undefined) {
+    // An empty default ('' is YouTube's "nobody chose yet") is registered
+    // above and is still empty once written, as Select skips it: writing it
+    // here validated, the new form state gave a new `form`, and this ran
+    // again without end (React #185).
+    if (defaultValue === undefined || defaultValue === '') {
       return;
     }
     const now = form.getValues(name);

@@ -157,6 +157,13 @@ export function spooledFile(
 }
 
 /**
+ * What `MediaService.uploadFromUrl` answers when the URL itself could not be
+ * fetched (DNS, connection, the SSRF guard), as opposed to a file it fetched
+ * and refused. The agent's upload tool reads it to say which URLs work.
+ */
+export const URL_FETCH_FAILED = 'Failed to fetch URL';
+
+/**
  * What `downloadToFile` throws for a body past `maxBytes`, declared or
  * counted, so a caller can tell "too large" apart from "could not fetch".
  */
