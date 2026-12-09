@@ -31,7 +31,7 @@ export class PostAnalyticsTool implements AgentToolInterface {
         },
       },
       description: `
-Get the analytics of one published post over the last days, for example views, likes and comments per day (the same data as a post's Statistics in the app and the "Post Analytics" API endpoint).
+Get the analytics of one published post over the last days, for example views, likes and comments per day (the same data as the "Post Analytics" API endpoint).
 Find the post first (postsListTool or analyticsPostsTool) and pass its "id" here - a post created for several channels has a separate id on each channel.
 For the current lifetime totals of a post use analyticsPostTool instead.
 The metrics differ per platform - each one has a "label" and a list of data points, and usually a "total" for the whole period.

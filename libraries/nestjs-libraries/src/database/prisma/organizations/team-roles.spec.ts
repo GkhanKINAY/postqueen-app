@@ -25,6 +25,12 @@ describe('canRemoveMember', () => {
     assert.equal(canRemoveMember('SUPERADMIN', 'ADMIN'), true);
   });
 
+  // As upstream's `myLevel < userLevel`; the service still refuses the last
+  // one (isLastSuperAdmin), so a workspace never loses its owner
+  it('lets one of two SUPERADMINs remove the other', () => {
+    assert.equal(canRemoveMember('SUPERADMIN', 'SUPERADMIN'), true);
+  });
+
   // Upstream: an admin may remove another admin (owner, 2026-12-09)
   it('lets ADMIN remove USER and another ADMIN, never the SUPERADMIN', () => {
     assert.equal(canRemoveMember('ADMIN', 'USER'), true);

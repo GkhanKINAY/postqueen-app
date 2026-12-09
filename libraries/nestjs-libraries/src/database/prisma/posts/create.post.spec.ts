@@ -694,10 +694,13 @@ describe(
     const change = async (
       status: 'draft' | 'schedule',
       post: Record<string, unknown> = {},
-      channel: Record<string, unknown> = {}
+      channel: Record<string, unknown> = {},
+      check: Record<string, unknown> = { valid: true, errors: true }
     ) => {
+      // changeState keeps the post's link and error, setPostDraft clears them
       const queued: string[] = [];
       const drafted: string[] = [];
+      const kept: string[] = [];
       const svc = new PostsService(
         {
           getPostById: async (id: string) => ({
@@ -718,7 +721,8 @@ describe(
               ...channel,
             },
           }),
-          changeState: async (id: string) => queued.push(id),
+          changeState: async (id: string, state: string) =>
+            (state === 'DRAFT' ? kept : queued).push(id),
           setPostDraft: async (id: string) => drafted.push(id),
         },
         { getSocialIntegration: () => ({}) },
@@ -735,16 +739,17 @@ describe(
       );
       // the draft's own checks pass, and no workflow is reachable here
       svc.getPost = async () => ({ integration: 'int-1', posts: [], settings: {} });
-      svc.validatePosts = async () => [{ valid: true, errors: true }];
+      svc.validatePosts = async () => [{ name: 'Channel', ...check }];
       svc.startWorkflow = async () => undefined;
       try {
         return {
           result: await svc.changePostStatus('org-1', 'post-1', status),
           queued,
           drafted,
+          kept,
         };
       } catch (err: any) {
-        return { error: err, queued, drafted };
+        return { error: err, queued, drafted, kept };
       }
     };
 
@@ -761,29 +766,45 @@ describe(
       }
     });
 
-    it('moves a failed post to drafts, whatever its error', async () => {
+    // keeping its link and error, which say whether it may be live
+    it('moves a failed post to drafts, whatever its error, keeping its link', async () => {
       for (const post of [
         { state: 'ERROR', error: 'post is too long' },
         { state: 'ERROR', error: 'Could not confirm the post status' },
         { state: 'ERROR', error: 'Thumbnail refused', releaseURL: 'https://x.example/1' },
       ]) {
-        const { result, drafted } = await change('draft', post);
+        const { result, drafted, kept } = await change('draft', post);
         assert.deepEqual(result, { id: 'post-1', state: 'DRAFT' });
-        assert.deepEqual(drafted, ['post-1']);
+        assert.deepEqual(kept, ['post-1']);
+        assert.deepEqual(drafted, []);
       }
+      // a scheduled post still leaves no link behind
+      const { drafted } = await change('draft', { state: 'QUEUE' });
+      assert.deepEqual(drafted, ['post-1']);
     });
 
-    it('queues a failed post again', async () => {
+    it('queues a failed post again once its own checks pass', async () => {
       const { result, queued } = await change('schedule', {
         state: 'ERROR',
-        error: 'post is too long',
+        error: 'The network refused the picture',
       });
       assert.deepEqual(result, { id: 'post-1', state: 'QUEUE' });
       assert.deepEqual(queued, ['post-1']);
+
+      const refused = await change(
+        'schedule',
+        { state: 'ERROR', error: 'post is too long' },
+        {},
+        { valid: true, errors: true, tooLong: true }
+      );
+      assert.match(refused.error.message, /^Channel: post is too long/);
+      assert.deepEqual(refused.queued, []);
     });
 
-    it('refuses to queue a failed post that may be live already', async () => {
+    it('refuses to queue a failed post that may be live already, also from drafts', async () => {
       for (const post of [
+        { state: 'DRAFT', error: 'Could not confirm the post status' },
+        { state: 'DRAFT', error: 'Thumbnail refused', releaseURL: 'https://x.example/1' },
         { state: 'ERROR', error: 'Could not confirm the post status' },
         {
           state: 'ERROR',

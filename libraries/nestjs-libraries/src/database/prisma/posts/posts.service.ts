@@ -2905,21 +2905,26 @@ export class PostsService {
     // fix the channel. A failed post moves to drafts, and is queued again,
     // unless it may be out already: the network failed while taking it or it
     // was never confirmed (its error says so), or it went live with a problem
-    // and kept its link. Queueing it again could post it twice.
+    // and kept its link. Queueing it again could post it twice. A failed post
+    // moved to drafts keeps both (see below), so the draft is refused alike.
     if (
       status === 'schedule' &&
-      getPostById.state === 'ERROR' &&
+      (getPostById.state === 'ERROR' || getPostById.state === 'DRAFT') &&
       (!!getPostById.releaseURL || isUnconfirmedPostError(getPostById.error))
     ) {
       throw new BadRequestException(
-        `${getPostById.integration?.name || 'This channel'}: This post may be live already. Check the channel before you post it again, so it does not appear twice.`
+        `${getPostById.integration?.name || 'This channel'}: This post may be live already. Check the channel first, then open the post in PostQueen to post it again, so it does not appear twice.`
       );
     }
 
-    // A draft can be saved with settings the network would refuse. Queueing
-    // it is the point where POST /posts would have checked them, so the same
-    // rules run here, before a publishing workflow starts.
-    if (status === 'schedule' && getPostById.state === 'DRAFT') {
+    // A draft can be saved with settings the network would refuse, and a
+    // failed post may have failed on them. Queueing it is the point where
+    // POST /posts would have checked them, so the same rules run here,
+    // before a publishing workflow starts.
+    if (
+      status === 'schedule' &&
+      (getPostById.state === 'DRAFT' || getPostById.state === 'ERROR')
+    ) {
       const post = await this.getPost(orgId, id);
       const [check] = await this.validatePosts(orgId, [
         {
@@ -2956,7 +2961,11 @@ export class PostsService {
       await this.assertSavedPublishCredits(orgId, id);
     }
 
-    if (status === 'draft') {
+    // A failed post keeps its link and its error as a draft, as upstream's
+    // plain state change keeps them: they say whether it may be live.
+    if (status === 'draft' && getPostById.state === 'ERROR') {
+      await this._postRepository.changeState(id, state);
+    } else if (status === 'draft') {
       await this._postRepository.setPostDraft(id);
     } else {
       await this._postRepository.changeState(id, state);

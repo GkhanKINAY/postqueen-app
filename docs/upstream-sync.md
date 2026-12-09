@@ -1485,7 +1485,7 @@ each against a vendor doc cited in the code:
   `total` and shows greenscreen videos; fal gets only the parameters
   ideogram/v2 documents; the image sets `COPILOTKIT_TELEMETRY_DISABLED`.
 
-## Back to upstream's behaviour (v3.6.189)
+## Back to upstream's behaviour (December 2026 parity)
 
 The owner went through the divergences one by one on 2026-12-09 and moved
 these back to upstream's behaviour (Batch A, API, MCP and teams). Our
@@ -1517,10 +1517,15 @@ the `@DashboardFunction` allow-list, and the snapshot-only rule for X.
   matches several (`take: 1`).
 - **A failed post** moves to drafts and is queued again through
   `PUT /posts/:id/status`, unless it may be live already (its error says so,
-  or it kept its link).
+  or it kept its link). As a draft it keeps both, as upstream's plain state
+  change does, so the draft is refused alike; queueing it runs the checks a
+  draft gets (ours).
 - **Comment automations** are created, changed, switched and deleted by any
   member. The scope refill of older Meta channels (`3349231e4`, `6b1c05cf6`)
-  is taken, as `AutomationService.fillMissingScopes`.
+  is taken. Upstream keeps `fillMissingScopes` in `IntegrationService`; here
+  it sits in `AutomationService` beside `channelActions` and the
+  subscriptions, and writes through `IntegrationService.fillScopes`. Keep it
+  there when upstream changes it.
 
 ## Where the sync currently stands
 
