@@ -11,6 +11,8 @@ import {
   Disconnect,
   MEDIA_READ_SLOW,
   NotEnoughScopes,
+  PublishedWithError,
+  RefreshToken,
 } from '../social.abstract.ts';
 import {
   getYoutubeTagsLength,
@@ -727,6 +729,7 @@ describe('YouTube thumbnail after processing', () => {
     const provider = new YoutubeProvider() as any;
     const reads: string[] = [];
     provider.probeUploadSession = async () => ({ videoId: 'vid-1' });
+    provider.readOrFetch = async () => Buffer.from('jpg');
     provider.fetch = async (url: string) => {
       reads.push(url);
       if (processing instanceof Error) {
@@ -852,6 +855,62 @@ describe('YouTube thumbnail after processing', () => {
       postId: 'vid-1',
       releaseURL: 'https://www.youtube.com/watch?v=vid-1',
     });
+  });
+
+  it('hands thumbnails.set the picture it read', async (t) => {
+    const { provider } = youtube('succeeded');
+    const sent: unknown[] = [];
+    t.mock.method(google, 'youtube', () => ({
+      thumbnails: {
+        set: async (params: { media: { body: unknown } }) => {
+          sent.push(params.media.body);
+          return { data: {} };
+        },
+      },
+    }));
+    await provider.finalizePost(
+      'token',
+      { ...pendingData, videoId: 'vid-1', processingSince: 1000 },
+      {} as any
+    );
+    assert.deepEqual(sent, [Buffer.from('jpg')]);
+  });
+
+  // The serialized error of a failed https read carries the TLS option
+  // `rejectUnauthorized`, which read as an expired sign-in: the workflow then
+  // refreshed the token again and again on a video that was live.
+  it('keeps the live video when the picked thumbnail cannot be read, and asks for no sign-in', async () => {
+    const { provider } = youtube('succeeded');
+    let thumbnails = 0;
+    provider.runInConcurrent = async () => {
+      thumbnails++;
+    };
+    provider.readOrFetch = async () => {
+      throw Object.assign(new Error('Request failed with status code 404'), {
+        config: { httpsAgent: { options: { rejectUnauthorized: true } } },
+        response: { status: 404 },
+      });
+    };
+    await assert.rejects(
+      provider.finalizePost(
+        'token',
+        { ...pendingData, videoId: 'vid-1', processingSince: 1000 },
+        {} as any
+      ),
+      (err: unknown) => {
+        assert.ok(err instanceof PublishedWithError);
+        assert.ok(!(err instanceof RefreshToken));
+        assert.equal(err.postDbId, 'post-1');
+        assert.equal(err.releaseId, 'vid-1');
+        assert.equal(err.releaseURL, 'https://www.youtube.com/watch?v=vid-1');
+        assert.match(
+          err.message,
+          /^Your video was uploaded to YouTube, but PostQueen could not read the thumbnail/
+        );
+        return true;
+      }
+    );
+    assert.equal(thumbnails, 0);
   });
 });
 
