@@ -1794,6 +1794,63 @@ export class StripeService extends PaymentProviderAbstract {
       customer,
       STRIPE_PROVIDER
     );
+
+    if (event.data.object.cancellation_details?.reason === 'payment_failed') {
+      await this.tellCancelledForPayment(event.data.object);
+    }
+  }
+
+  /**
+   * Stripe ended a subscription it could not charge: when its retries ran
+   * out, or at once when the card's decline allows no retry. Said here, once,
+   * when it happens, rather than at the last failed payment: a decline Stripe
+   * may not retry (an expired or stolen card) brings no last failure, and a
+   * renewal left payable after the end fails again each time it is tried.
+   */
+  private async tellCancelledForPayment(subscription: Stripe.Subscription) {
+    const customer =
+      typeof subscription.customer === 'string'
+        ? subscription.customer
+        : subscription.customer?.id;
+    const org = customer
+      ? await this._organizationService.getOrgByCustomerId(customer)
+      : null;
+    if (!org) {
+      return;
+    }
+    const lead = (await this.hasPaidInvoice(subscription))
+      ? 'We could not take the payment for your PostQueen subscription, so it has been cancelled.'
+      : 'We could not take the first payment for your PostQueen subscription, so it has been cancelled.';
+    await this._notificationService.inAppNotification(
+      org.id,
+      'Your PostQueen subscription has been cancelled',
+      `${lead} Your channels and posts are kept. Choose a plan from Billing to continue.`,
+      true,
+      false,
+      'info',
+      '/billing',
+      {
+        stream: 'notifications',
+        category: 'Billing',
+        preheader:
+          'Your channels and posts are kept. Choose a plan from Billing to continue.',
+        tone: 'danger',
+        icon: 'card',
+        title: 'Your subscription has been cancelled',
+        lead,
+        blocks: [
+          {
+            type: 'callout',
+            text: 'Your channels and posts are kept. Posts are not sent until you choose a plan again.',
+          },
+          {
+            type: 'button',
+            link: { label: 'Choose a plan', url: '/billing' },
+          },
+        ],
+        footer: 'billing',
+      }
+    );
   }
 
   private async keepSurvivingSubscription(
@@ -4337,15 +4394,11 @@ export class StripeService extends PaymentProviderAbstract {
     // Stripe tries a declined charge again on its own, up to eight times over
     // two weeks (Smart Retries), and each failure is an event: a card that
     // stayed declined got this same notice up to eight times. It goes out at
-    // the first failure, and once more when Stripe has stopped trying on a
-    // period's charge, which is when the subscription is cancelled. A payment
-    // the customer tries on the invoice page counts as an attempt too, and
-    // that page shows its own result.
-    const lastTry =
-      invoice.billing_reason === 'subscription_cycle' &&
-      !invoice.next_payment_attempt;
-    if ((invoice.attempt_count ?? 1) > 1 && !lastTry) {
-      return { ok: true, notified: false };
+    // the first failure only. `attempt_count` counts Stripe's own retries, so
+    // a payment tried by hand on the invoice page leaves it as it was. When
+    // Stripe gives up and cancels, `deleteSubscription` says so.
+    if ((invoice.attempt_count ?? 1) > 1) {
+      return { ok: true };
     }
 
     // `type` defaults to 'success', and sendEmailsToOrg then skips anyone with
@@ -4372,40 +4425,12 @@ export class StripeService extends PaymentProviderAbstract {
         metadata: subscriptionDetails?.metadata ?? {},
       }));
 
-    if (lastTry) {
-      const lead = firstCharge
-        ? 'We tried your card several times and could not take the first payment for your PostQueen subscription, so it has been cancelled.'
-        : 'We tried your card several times and could not take the payment for your PostQueen subscription, so it has been cancelled.';
-      await this._notificationService.inAppNotification(
-        org.id,
-        'Your PostQueen subscription has been cancelled',
-        `${lead} Your channels and posts are kept. Choose a plan from Billing to continue.`,
-        true,
-        false,
-        'info',
-        '/billing',
-        {
-          stream: 'notifications',
-          category: 'Billing',
-          preheader:
-            'Your channels and posts are kept. Choose a plan from Billing to continue.',
-          tone: 'danger',
-          icon: 'card',
-          title: 'Your subscription has been cancelled',
-          lead,
-          blocks: [
-            {
-              type: 'callout',
-              text: 'Your channels and posts are kept. Posts are not sent until you choose a plan again.',
-            },
-            {
-              type: 'button',
-              link: { label: 'Choose a plan', url: '/billing' },
-            },
-          ],
-          footer: 'billing',
-        }
-      );
+    // A declined upgrade changes nothing: the plan stays as it was until the
+    // change is paid (`pending_if_incomplete`), Stripe does not retry it, and
+    // the customer was told on the screen where they asked for it. "Nothing is
+    // cancelled yet, we'll try again" would describe a renewal. A first charge
+    // billed as an update ("Finish trial") is still told.
+    if (invoice.billing_reason === 'subscription_update' && !firstCharge) {
       return { ok: true };
     }
 
