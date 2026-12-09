@@ -112,6 +112,24 @@ describe('Media library thumbnails', () => {
     assert.match(source, /bulkDeleting && 'pointer-events-none opacity-50'/);
   });
 
+  it("deletes the picker's selected files on a phone, as upstream does", () => {
+    // the same delete, run on the files picked to add to the post
+    assert.match(
+      source,
+      /const ids = standalone \? bulkSelected : selected\.map\(\(media\) => media\.id\);/
+    );
+    // failures stay picked, the deleted ones leave the selection
+    assert.match(
+      source,
+      /setSelected\(\(prev\) => prev\.filter\(\(media\) => stillSelected\.includes\(media\.id\)\)\)/
+    );
+    assert.match(
+      source,
+      /\{mobile && selected\.length > 0 && \(\s*<button\s+type="button"\s+data-pq="media-picker-delete-selected"\s+onClick=\{deleteSelected\}/
+    );
+    assert.match(source, /\{t\('delete_selected', 'Delete selected'\)\}\s*<span className="tabular-nums">\(\{selected\.length\}\)<\/span>/);
+  });
+
   it('makes the bulk selection usable from the keyboard and a screen reader', () => {
     assert.match(source, /role: 'checkbox' as const/);
     assert.match(source, /'aria-checked': picked/);

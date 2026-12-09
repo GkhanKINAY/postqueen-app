@@ -31,7 +31,7 @@ import { Pagination } from '@gitroom/frontend/components/media/media.pagination'
 import { MediaComponentInner } from '@gitroom/frontend/components/launches/helpers/media.settings.component';
 import { useAnchoredPopover } from '@gitroom/frontend/components/layout/use.anchored.popover';
 import { NoChannelsArt } from '@gitroom/frontend/components/ui/no-channels-art';
-import { CloseIcon } from '@gitroom/frontend/components/ui/icons';
+import { CloseIcon, TrashIcon } from '@gitroom/frontend/components/ui/icons';
 import { Skeleton } from '@gitroom/react/ui/skeleton';
 import { EmptyState } from '@gitroom/react/ui/empty-state';
 import { Spinner } from '@gitroom/react/ui/spinner';
@@ -648,8 +648,10 @@ export const MediaBox: FC<{
 
   // The same DELETE /media/:id the single delete sends, once per file, three
   // at a time. Files that fail stay selected so the next try is one click.
+  // /media deletes its own selection. The composer's picker deletes the files
+  // picked to add, as upstream's does on a phone, where no tile has a hover.
   const deleteSelected = useCallback(async () => {
-    const ids = bulkSelected;
+    const ids = standalone ? bulkSelected : selected.map((media) => media.id);
     if (!ids.length || bulkDeleting) return;
     confirmingRef.current = true;
     const confirmed = await deleteDialog(
@@ -699,8 +701,12 @@ export const MediaBox: FC<{
     const stillSelected = listed
       ? failed.filter((id) => listed.has(id))
       : failed;
-    setBulkSelected(stillSelected);
-    if (!stillSelected.length) setSelecting(false);
+    if (standalone) {
+      setBulkSelected(stillSelected);
+      if (!stillSelected.length) setSelecting(false);
+    } else {
+      setSelected((prev) => prev.filter((media) => stillSelected.includes(media.id)));
+    }
     // Emptying the last page leaves nothing to show on it.
     if (result?.pages && page >= result.pages) {
       setPage(Math.max(0, result.pages - 1));
@@ -726,7 +732,17 @@ export const MediaBox: FC<{
         : t('media_n_deleted', '{{count}} files deleted', { count: deleted }),
       'success'
     );
-  }, [bulkSelected, bulkDeleting, fetch, mutate, page, toaster, t]);
+  }, [
+    standalone,
+    bulkSelected,
+    selected,
+    bulkDeleting,
+    fetch,
+    mutate,
+    page,
+    toaster,
+    t,
+  ]);
 
   useEffect(() => {
     if (!selecting) return;
@@ -1914,6 +1930,31 @@ export const MediaBox: FC<{
           </div>
         )}
       </div>
+      {mobile && selected.length > 0 && (
+        <button
+          type="button"
+          data-pq="media-picker-delete-selected"
+          onClick={deleteSelected}
+          disabled={bulkDeleting}
+          className="relative flex h-[44px] shrink-0 items-center justify-center gap-[8px] rounded-[10px] text-[14px] font-[600] text-pqDanger transition-colors hover:bg-pqHover disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {bulkDeleting && (
+            <span className="absolute inset-0 grid place-items-center">
+              <Spinner width={14} height={14} />
+            </span>
+          )}
+          <span
+            className={clsx(
+              'flex items-center gap-[8px]',
+              bulkDeleting && 'invisible'
+            )}
+          >
+            <TrashIcon size={16} />
+            {t('delete_selected', 'Delete selected')}
+            <span className="tabular-nums">({selected.length})</span>
+          </span>
+        </button>
+      )}
       <div className="flex shrink-0 items-center justify-end gap-[8px] pt-[4px]">
         <button
           type="button"
