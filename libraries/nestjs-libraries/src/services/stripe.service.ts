@@ -3087,8 +3087,9 @@ export class StripeService extends PaymentProviderAbstract {
             },
           }
         : {}),
-      // Yearly and monthly both accept promotion codes (checkout fidelity).
-      allow_promotion_codes: true,
+      // Promotion codes on monthly plans only, as in Postiz (owner,
+      // 2026-12-09): yearly already has its months free.
+      allow_promotion_codes: body.period === 'MONTHLY',
       line_items: [
         {
           price,
@@ -3168,7 +3169,8 @@ export class StripeService extends PaymentProviderAbstract {
           credit_pricing: CURRENT_CREDIT_PRICING,
         },
       },
-      allow_promotion_codes: true,
+      // As in `createEmbeddedCheckout`.
+      allow_promotion_codes: body.period === 'MONTHLY',
       line_items: [
         {
           price,

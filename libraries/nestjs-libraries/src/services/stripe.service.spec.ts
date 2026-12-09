@@ -2699,6 +2699,36 @@ describe('a plan change', () => {
     expectOurs(session.subscription_data.metadata);
     assert.equal(session.subscription_data.metadata.organizationId, 'org1');
   });
+
+  it('takes promotion codes on a monthly checkout only, as Postiz does', async () => {
+    subs = [];
+    localPlan = null;
+    const checkout = Object.getPrototypeOf(probe.checkout.sessions).create;
+    fake(probe.checkout.sessions, {
+      create: record('checkout.sessions.create', () => ({
+        url: 'https://checkout.stripe.test/c',
+      })),
+    });
+    try {
+      for (const period of ['MONTHLY', 'YEARLY']) {
+        await service().subscribe(
+          'unique',
+          'org1',
+          'user1',
+          { billing: 'PRO', period } as any,
+          false,
+        );
+      }
+    } finally {
+      fake(probe.checkout.sessions, { create: checkout });
+    }
+    assert.deepEqual(
+      called('checkout.sessions.create').map(
+        ([session]: any[]) => session.allow_promotion_codes,
+      ),
+      [true, false],
+    );
+  });
 });
 
 describe('the sales card for a paid invoice', () => {

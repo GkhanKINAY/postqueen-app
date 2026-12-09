@@ -156,7 +156,8 @@ const OrderSummaryFallbackCard: FC<{
           <span className="font-[600]">-${amount}</span>
         </div>
       )}
-      {!checkoutUnavailable && <CouponChrome />}
+      {/* Coupons are for monthly plans only, as in the live checkout. */}
+      {!checkoutUnavailable && period === 'MONTHLY' && <CouponChrome />}
       <div className="h-px bg-pqLine" />
       <div className="flex items-baseline justify-between gap-[16px]">
         <span className="text-[16px] font-[600]">
@@ -1310,7 +1311,10 @@ export const FirstBillingComponent = () => {
             <EmbeddedBilling
               stripe={stripe}
               secret={data.client_secret}
-              showCoupon
+              // A promotion code applies to a monthly plan only
+              // (`allow_promotion_codes` in createEmbeddedCheckout); the
+              // founding checkout keeps its own.
+              showCoupon={activeMode === 'lifetime' || period === 'MONTHLY'}
               autoApplyCoupon={data.auto_apply_coupon}
               suppressCheckoutChrome={activeMode === 'lifetime'}
               fallbackTier={tier}
