@@ -1314,7 +1314,7 @@ Where ours now differs from upstream's, on purpose (keep these in later syncs):
   Changing a webhook needs `[Create, ADMIN]`, where upstream checks the
   `WEBHOOKS` plan section. Adding and removing a third-party API key, and the
   answer of API key rotation, are upstream's again (see "Back to upstream's
-  behaviour").
+  behaviour: API, MCP and teams").
 - **Session writes and invites (#467, #486).** `AuthMiddleware` refuses a
   change signed in by the session cookie unless its `Origin`, or its `Referer`
   when there is no `Origin`, is on `FRONTEND_URL` (`isSessionWriteAllowed` in
@@ -1330,7 +1330,8 @@ Where ours now differs from upstream's, on purpose (keep these in later syncs):
   `POST /public/v1/posts` is a `schedule`, with every check a schedule gets
   (upstream passes the missing type on). A post to a disabled,
   needs-reconnect or unfinished channel is saved again, as upstream saves it
-  (see "Back to upstream's behaviour").
+  (see "Back to upstream's behaviour: API, MCP and
+  teams").
   `POST /oauth/register` is throttled per address (`OAUTH_REGISTER_LIMIT`, 60
   an hour when unset) and caps `redirect_uris` and `client_name`; the MCP
   schedule tool has an hourly cap of its own (`MCP_POST_LIMIT`, 300 when
@@ -1528,7 +1529,7 @@ what stays ours is named.
   same newest 100 for the post numbers (`analyticsMaxPosts`), since the
   credits balance pays for every read. Credit prices did not change.
 
-## Back to upstream's behaviour (December 2026 parity)
+## Back to upstream's behaviour: API, MCP and teams (parity batch A, 2026-12-09)
 
 The owner went through the divergences one by one on 2026-12-09 and moved
 these back to upstream's behaviour (Batch A, API, MCP and teams). Our
@@ -1715,7 +1716,7 @@ Already here, or empty once picked (second sync):
 | `e28bac568` | `saveProviderPage` already refuses another provider's page with a 400, before any write (#419) |
 | `3b5c87b54` | `Window.fbq` is declared globally here instead of ignored |
 | `885053277` | Both LinkedIn providers already send `LinkedIn-Version: 202610` on every `/rest` call (`91bd55315`); upstream moved from 202601 to 202611. A bump can wait until LinkedIn retires 202610 |
-| `23f9c85fb` | Role changes already exist (`PATCH /settings/team/:id`, `changeTeamRole`, ownership transfer); its rules and the email to the member were taken with "Back to upstream's behaviour" |
+| `23f9c85fb` | Role changes already exist (`PATCH /settings/team/:id`, `changeTeamRole`, ownership transfer); its rules and the email to the member were taken with "Back to upstream's behaviour: API, MCP and teams" |
 | `e00e53770` | Every post create path already resolves its channels with `getIntegrationByIdNotDeleted` |
 
 Also left out of commits that were otherwise taken: `chatgpt-app-submission.json`
@@ -1725,7 +1726,7 @@ for their hosted service.
 In November, the same: `optionalOnSelfHosted` and the
 `chatgpt-app-submission.json` hunks of `df1eac308`, `4823080b4` and
 `12911db24` (its `postAnalyticsTool` came later, see "Back to upstream's
-behaviour"); the `main.ts` keep-alive and `headersTimeout`
+behaviour: API, MCP and teams"); the `main.ts` keep-alive and `headersTimeout`
 hunk of `08ab8196c` (upstream's AWS load balancer); the drop of
 `Post_releaseURL_idx` in `9b3f11b05` (`getPublishedByReleaseUrl` reads it);
 the neutral analytics empty-state text of `85e941eba`; the discount-modal
