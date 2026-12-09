@@ -4348,24 +4348,39 @@ describe('the reminder before a trial ends', () => {
       } as any,
       { announce: async () => false } as any,
     );
-  const willEnd = (extra: Record<string, unknown> = {}) =>
-    ({
+  // The subscription as it is now (`subs`, which the handler retrieves), and
+  // the event as Stripe sent it: a trialing subscription whose product is
+  // only an id.
+  const willEnd = (extra: Record<string, unknown> = {}) => {
+    subs = [
+      {
+        id: 'sub_trial',
+        customer: orgCustomer,
+        status: 'trialing',
+        trial_end: Date.UTC(2030, 0, 16, 12) / 1000,
+        cancel_at_period_end: false,
+        cancel_at: null,
+        metadata: {},
+        items: {
+          data: [{ price: { ...proPrice, unit_amount: 4900 }, quantity: 1 }],
+        },
+        ...extra,
+      } as any,
+    ];
+    return {
       data: {
         object: {
-          id: 'sub_trial',
-          customer: orgCustomer,
+          ...subs[0],
           status: 'trialing',
-          trial_end: Date.UTC(2030, 0, 16, 12) / 1000,
           cancel_at_period_end: false,
           cancel_at: null,
-          metadata: {},
           items: {
-            data: [{ price: { ...proPrice, unit_amount: 4900 }, quantity: 1 }],
+            data: [{ price: { ...proPrice, product: 'prod_pro' }, quantity: 1 }],
           },
-          ...extra,
         },
       },
-    }) as unknown as Stripe.CustomerSubscriptionTrialWillEndEvent;
+    } as unknown as Stripe.CustomerSubscriptionTrialWillEndEvent;
+  };
   beforeEach(() => {
     said = [];
   });
@@ -4397,10 +4412,9 @@ describe('the reminder before a trial ends', () => {
     assert.match(said[0].message, /we charge \$49 plus any tax/);
   });
 
-  it('says nothing for a trial that was cancelled or is ending now', async (t) => {
-    t.mock.method(Object.getPrototypeOf(probe.invoices), 'createPreview', async () => ({
-      amount_due: 4900,
-    }));
+  it('says nothing for a trial that is cancelled now, is ending now, or charges nothing', async (t) => {
+    const preview = { amount_due: 4900 };
+    t.mock.method(Object.getPrototypeOf(probe.invoices), 'createPreview', async () => preview);
     await reminding().trialWillEnd(willEnd({ cancel_at_period_end: true }));
     await reminding().trialWillEnd(willEnd({ cancel_at: Date.UTC(2030, 0, 16) / 1000 }));
     await reminding().trialWillEnd(willEnd({ status: 'active' }));
@@ -4408,6 +4422,9 @@ describe('the reminder before a trial ends', () => {
     await reminding().trialWillEnd(
       willEnd({ trial_end: Math.floor(Date.now() / 1000) }),
     );
+    // A coupon, or the customer's credit balance, covers the first charge.
+    preview.amount_due = 0;
+    await reminding().trialWillEnd(willEnd());
     assert.equal(said.length, 0);
   });
 });

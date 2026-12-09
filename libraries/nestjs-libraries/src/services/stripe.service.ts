@@ -8,6 +8,7 @@ import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { BillingSubscribeDto } from '@gitroom/nestjs-libraries/dtos/billing/billing.subscribe.dto';
 import { groupBy, omit, pick } from 'lodash';
 import dayjs from 'dayjs';
+import utc from 'dayjs/plugin/utc';
 import { isBillingEnabled } from '@gitroom/helpers/utils/billing.enabled';
 import {
   CREDIT_PACK_MONTHS,
@@ -45,6 +46,8 @@ import {
 } from '@gitroom/nestjs-libraries/services/payment/payment.provider.interface';
 
 import { STRIPE_PROVIDER } from '@gitroom/nestjs-libraries/services/payment/payment.providers';
+
+dayjs.extend(utc);
 
 /**
  * Pinned on purpose. This file reads deep, version-sensitive shapes —
@@ -4374,19 +4377,6 @@ export class StripeService extends PaymentProviderAbstract {
   }
 
   /**
-   * A renewal Stripe could not charge.
-   *
-   * Nothing handled this before, so the customer's first sign that anything was
-   * wrong was the app dropping to the paywall weeks later, when Stripe gave up
-   * retrying and cancelled the subscription. Now they are told, and the Billing
-   * screen has something to draw (`hasFailedPayment` below).
-   *
-   * Deliberately does not touch the subscription: Stripe retries a failed
-   * invoice on its own schedule and most of them succeed on the second attempt.
-   * Cancelling here would take the plan away from somebody whose bank simply
-   * asked for a confirmation.
-   */
-  /**
    * Tells the customer, three days ahead, when the trial ends and what the
    * first charge will be, with the way to cancel before it. Without it the
    * first word after "Pay $0 today" was the charge itself: a card left without
@@ -4398,7 +4388,10 @@ export class StripeService extends PaymentProviderAbstract {
    * cancelled, which will not be charged.
    */
   async trialWillEnd(event: Stripe.CustomerSubscriptionTrialWillEndEvent) {
-    const subscription = event.data.object;
+    // Decided on the subscription as it is now, as the other subscription
+    // events are: a redelivery can come after a cancellation, and the event's
+    // product is only an id, which would leave the plan to the metadata.
+    const subscription = await this.retrieveSubscription(event.data.object.id);
     const customer =
       typeof subscription.customer === 'string'
         ? subscription.customer
@@ -4427,6 +4420,11 @@ export class StripeService extends PaymentProviderAbstract {
         customer,
         subscription: subscription.id,
       });
+      // Nothing to charge (a coupon, or the customer's credit balance):
+      // nothing to warn about.
+      if (preview.amount_due <= 0) {
+        return { ok: true, notified: false };
+      }
       charge = usd(preview.amount_due);
     } catch (err) {
       const amount = this.planAmountOf(subscription);
@@ -4438,14 +4436,7 @@ export class StripeService extends PaymentProviderAbstract {
     const billed = period === 'YEARLY' ? 'yearly' : 'monthly';
     // Billing shows the date in the user's own timezone, so the two can be a
     // day apart: the email says which one it is (as the cancel email does).
-    const day = (year: boolean) =>
-      new Date(endsAt).toLocaleDateString('en-US', {
-        month: 'long',
-        day: 'numeric',
-        ...(year ? { year: 'numeric' as const } : {}),
-        timeZone: 'UTC',
-      });
-    const date = `${day(true)} (UTC)`;
+    const date = `${dayjs.utc(endsAt).format('MMMM D, YYYY')} (UTC)`;
     const lead = charge
       ? `Your trial ends on ${date}. Then your ${plan} plan starts and we charge ${charge} to your card.`
       : `Your trial ends on ${date}. Then your ${plan} plan starts and we charge your card.`;
@@ -4453,7 +4444,7 @@ export class StripeService extends PaymentProviderAbstract {
     await this._notificationService.inAppNotification(
       org.id,
       // No "free" in a subject line: spam filters weigh it.
-      `Your PostQueen trial ends on ${day(false)}`,
+      `Your PostQueen trial ends on ${dayjs.utc(endsAt).format('MMMM D')}`,
       `${lead} To keep it, there is nothing to do. To stop, cancel from Billing before then and you won't be charged.`,
       true,
       false,
@@ -4495,6 +4486,19 @@ export class StripeService extends PaymentProviderAbstract {
     return { ok: true, notified: true };
   }
 
+  /**
+   * A renewal Stripe could not charge.
+   *
+   * Nothing handled this before, so the customer's first sign that anything was
+   * wrong was the app dropping to the paywall weeks later, when Stripe gave up
+   * retrying and cancelled the subscription. Now they are told, and the Billing
+   * screen has something to draw (`hasFailedPayment` below).
+   *
+   * Deliberately does not touch the subscription: Stripe retries a failed
+   * invoice on its own schedule and most of them succeed on the second attempt.
+   * Cancelling here would take the plan away from somebody whose bank simply
+   * asked for a confirmation.
+   */
   async paymentFailed(event: Stripe.InvoicePaymentFailedEvent) {
     const invoice = event.data.object;
     const customer = invoice.customer as string;
