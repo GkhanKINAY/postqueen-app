@@ -1104,7 +1104,10 @@ export const FirstBillingComponent = () => {
         )}
 
         {!!user?.allowTrial && (
-          <div className="mt-[2px] flex flex-nowrap mobile:flex-col gap-x-[22px] gap-y-[10px] text-[17px] font-[500]">
+          // Wraps: at 17px the three items are wider than the hero column on
+          // laptop widths (measured 1180 to 1440), and nowrap ran the last one
+          // under the plan card.
+          <div className="mt-[2px] flex flex-wrap mobile:flex-col gap-x-[22px] gap-y-[10px] text-[17px] font-[500]">
             <div className="flex items-center gap-[9px] whitespace-nowrap">
               <TrustCheck />
               <div>{t('billing_no_risk_trial', '100% no-risk free trial')}</div>
