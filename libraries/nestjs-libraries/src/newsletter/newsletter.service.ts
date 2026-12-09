@@ -1,5 +1,6 @@
 import { newsletterProviders } from '@gitroom/nestjs-libraries/newsletter/providers';
 import { isProductNewsEnabled } from '@gitroom/helpers/utils/product.news.enabled';
+import { isBillingEnabled } from '@gitroom/helpers/utils/billing.enabled';
 
 export class NewsletterService {
   static getProvider() {
@@ -20,6 +21,20 @@ export class NewsletterService {
       return;
     }
     return NewsletterService.getProvider().register(email);
+  }
+  /**
+   * At sign-up, and for an account that adds its first mailbox. Where
+   * accounts pay (billing on), product news goes to customers only: the
+   * soft opt-in the sign-up form tells them about covers people who bought,
+   * so a sign-up alone, an invited teammate included, joins nothing, and the
+   * buyer joins when a charge is paid (StripeService). An install without
+   * billing joins everyone here, as before.
+   */
+  static async registerAtSignup(email: string) {
+    if (isBillingEnabled()) {
+      return;
+    }
+    return NewsletterService.register(email);
   }
   /**
    * Null when there is no choice to show: the provider keeps none, or the
@@ -59,7 +74,7 @@ export class NewsletterService {
     }
     // An account that had no mailbox before joins like a new sign-up.
     if (from.indexOf('@') === -1) {
-      await provider.register(to);
+      await NewsletterService.registerAtSignup(to);
       return;
     }
     await provider.setSubscribed(to, await provider.subscribed(from));
