@@ -1512,8 +1512,11 @@ what stays ours is named.
 - **Google Business Profile:** an event without dates is dated on the day it
   is published (`formatDate`); only its title is required. Ours ends an
   event that has only a start date on that date, where upstream ends it on
-  the publish day, before a later start. An offer still needs its title and
-  both dates.
+  the publish day, before a later start. And ours refuses before
+  scheduling what Google refuses at publish (`scheduleProblem`, events and
+  offers): an end date without a start, an end before the start, an end
+  already past (a day of slack west of UTC), and on one day an end time
+  before the start time. An offer still needs its title and both dates.
 - **Mastodon:** posts and replies are `public`.
 - **TikTok and TikTok Business `auth_removed`:** a `disconnect`, so the
   channel is flagged for a reconnect (upstream's TikTok Business reads it as
