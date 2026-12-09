@@ -2392,7 +2392,7 @@ export class PostsService {
           ].separatePosts,
         action: 'separate_posts',
       },
-      () => this._openaiService.separatePosts(content, len)
+      () => this._openaiService.separatePosts(content, len, orgId)
     );
   }
 

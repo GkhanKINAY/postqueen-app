@@ -101,3 +101,110 @@ describe('Listmonk post statistics', () => {
     assert.equal(asked.length, 0);
   });
 });
+
+// Answers each request with the next status and body, in order
+const replies = (...answers: [number, unknown][]) => {
+  const sent: { url: string; method?: string; body?: any }[] = [];
+  globalThis.fetch = (async (url: string, init: any = {}) => {
+    sent.push({
+      url: String(url),
+      method: init.method,
+      body: init.body ? JSON.parse(init.body) : undefined,
+    });
+    const [status, body] = answers.shift() || [200, {}];
+    return new Response(JSON.stringify(body), { status });
+  }) as typeof fetch;
+  return sent;
+};
+
+const code = Buffer.from(
+  JSON.stringify({ url: 'https://list.example', username: 'api', password: 'secret' })
+).toString('base64');
+
+describe('Listmonk connect', () => {
+  it('names the channel after the site', async () => {
+    replies([200, { data: { 'app.site_name': 'News', 'app.logo_url': 'https://l.png' } }]);
+    const auth: any = await new ListmonkProvider().authenticate({ code, codeVerifier: '' });
+    assert.equal(auth.name, 'News');
+    assert.equal(auth.picture, 'https://l.png');
+  });
+
+  it('connects an API user without settings:get, named after the address', async () => {
+    replies([403, { message: 'permission denied: settings:get' }]);
+    const auth: any = await new ListmonkProvider().authenticate({ code, codeVerifier: '' });
+    assert.equal(auth.name, 'list.example');
+    assert.equal(auth.accessToken, Buffer.from('api:secret').toString('base64'));
+  });
+
+  it('refuses credentials ListMonk does not know', async () => {
+    replies([403, { message: 'invalid API credentials' }]);
+    assert.equal(
+      await new ListmonkProvider().authenticate({ code, codeVerifier: '' }),
+      'Invalid credentials'
+    );
+  });
+});
+
+describe('Listmonk refusals', () => {
+  const provider = new ListmonkProvider();
+
+  it('asks for a reconnect when the API user is not known', () => {
+    assert.equal(
+      provider.handleErrors('{"message":"invalid API credentials"}', 403)?.type,
+      'refresh-token'
+    );
+  });
+
+  it('names the permission a role lacks', () => {
+    const refused = provider.handleErrors(
+      '{"message":"permission denied: campaigns:manage"}',
+      403
+    );
+    assert.equal(refused?.type, 'bad-body');
+    assert.match(refused!.value, /campaigns:manage permission/);
+  });
+});
+
+describe('Listmonk lists', () => {
+  it('reads every list in one request', async () => {
+    const sent = replies([200, { data: { results: [{ id: 1, name: 'All' }] } }]);
+    const lists = await new ListmonkProvider().list('t', {}, 'id', integration());
+    assert.equal(sent[0].url, 'https://list.example/api/lists?per_page=all');
+    assert.deepEqual(lists, [{ id: 1, name: 'All' }]);
+  });
+});
+
+describe('Listmonk campaign', () => {
+  const post = (subject: string) =>
+    [
+      {
+        id: 'p1',
+        message: '<p>Hello</p>',
+        settings: { subject, list: '3', template: '0', preview: '' },
+      },
+    ] as any;
+
+  it('names a campaign after its subject when the slug is empty', async () => {
+    const sent = replies([200, { data: { uuid: 'u1', id: 9 } }], [200, {}]);
+    await new ListmonkProvider().post('id', 't', post('你好世界'), integration());
+    assert.equal(sent[0].body.name, '你好世界');
+
+    const slugged = replies([200, { data: { uuid: 'u1', id: 9 } }], [200, {}]);
+    await new ListmonkProvider().post('id', 't', post('Big News!'), integration());
+    assert.equal(slugged[0].body.name, 'big-news');
+  });
+
+  it('links no preview that needs a login, only a public archive page', async () => {
+    replies([200, { data: { uuid: 'u1', id: 9, archive: false } }], [200, {}]);
+    const [draft] = await new ListmonkProvider().post('id', 't', post('Hi'), integration());
+    assert.equal(draft.releaseURL, '');
+    assert.equal(draft.postId, 'u1');
+
+    replies(
+      [200, { data: { uuid: 'u1', id: 9, archive: true, archive_slug: 'hi' } }],
+      [200, {}]
+    );
+    const [archived] = await new ListmonkProvider().post('id', 't', post('Hi'), integration());
+    assert.equal(archived.releaseURL, 'https://list.example/archive/hi');
+  });
+});

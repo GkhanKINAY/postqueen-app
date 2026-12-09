@@ -8,9 +8,11 @@ import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import {
   BadBody,
   hasAttachedMedia,
+  PublishedWithError,
   SocialAbstract,
   ValidityMedia,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
+import { solveWordProblem } from '@gitroom/nestjs-libraries/openai/openai.service';
 import dayjs from 'dayjs';
 import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import { MoltbookDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/moltbook.dto';
@@ -84,6 +86,60 @@ export class MoltbookProvider extends SocialAbstract implements SocialProvider {
     }
 
     return undefined;
+  }
+
+  // New content from an agent Moltbook does not trust yet comes back with a
+  // verification challenge (`verification_code`, `challenge_text`): an
+  // obfuscated sum to answer at POST /verify within five minutes, the answer
+  // a number such as "15.00". Until then the post or comment stays out of
+  // every feed, and an agent whose last 10 challenges all failed, wrong or
+  // expired, is suspended (https://www.moltbook.com/skill.md, v1.12.0). So
+  // the challenge is answered at once and only once: another wrong answer
+  // would only bring the suspension closer. Undefined when Moltbook asked for
+  // nothing or took the answer; otherwise why the content stays hidden.
+  private async answerChallenge(
+    created: any,
+    content: any,
+    what: 'post' | 'comment',
+    accessToken: string,
+    integration: Integration
+  ): Promise<string | undefined> {
+    const verification = created?.verification ?? content?.verification;
+    if (!verification?.verification_code) {
+      return undefined;
+    }
+
+    const hidden = (reason: string) =>
+      `Moltbook is holding this ${what} back until its verification challenge is answered, and ${reason}, so it stays hidden from Moltbook's feeds. Delete it on Moltbook and post it again. Moltbook suspends an agent after 10 failed challenges in a row.`;
+
+    const answer = await solveWordProblem(
+      String(verification.challenge_text || ''),
+      integration.organizationId
+    ).catch(() => undefined);
+    if (answer === undefined) {
+      return hidden('PostQueen could not work out the answer');
+    }
+
+    const verified = await this.getSsrfSafeAxios()
+      .post(
+        `${MOLTBOOK_API_BASE}/verify`,
+        {
+          verification_code: verification.verification_code,
+          answer: answer.toFixed(2),
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          // a refusal is read here, never sent again
+          validateStatus: () => true,
+        }
+      )
+      .then((response) => response.data?.success === true)
+      .catch(() => false);
+
+    return verified ? undefined : hidden('Moltbook did not accept the answer');
   }
 
   async refreshToken(refreshToken: string): Promise<AuthTokenDetails> {
@@ -210,10 +266,27 @@ export class MoltbookProvider extends SocialAbstract implements SocialProvider {
       }
 
       const postId = response.data.post.id;
+      const releaseURL = `https://www.moltbook.com/post/${postId}`;
+      const problem = await this.answerChallenge(
+        response.data,
+        response.data.post,
+        'post',
+        accessToken,
+        integration
+      );
+      if (problem) {
+        throw new PublishedWithError(
+          this.identifier,
+          post.id,
+          String(postId),
+          releaseURL,
+          problem
+        );
+      }
       results.push({
         id: post.id,
         postId: String(postId),
-        releaseURL: `https://www.moltbook.com/post/${postId}`,
+        releaseURL,
         status: 'completed',
       });
     }
@@ -265,6 +338,22 @@ export class MoltbookProvider extends SocialAbstract implements SocialProvider {
       }
 
       const commentId = response.data.comment.id;
+      const problem = await this.answerChallenge(
+        response.data,
+        response.data.comment,
+        'comment',
+        accessToken,
+        integration
+      );
+      if (problem) {
+        throw new PublishedWithError(
+          this.identifier,
+          post.id,
+          String(commentId),
+          `https://www.moltbook.com/post/${postId}`,
+          problem
+        );
+      }
       results.push({
         id: post.id,
         postId: String(commentId),

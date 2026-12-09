@@ -4,7 +4,27 @@ export abstract class ThirdPartyAbstract<T = any> {
   abstract checkConnection(
     apiKey: string
   ): Promise<false | { name: string; username: string; id: string }>;
-  abstract sendData(apiKey: string, data: T): Promise<string>;
+  /**
+   * Makes what the integration makes from its form: the file's URL when it
+   * is ready at once, or `{ jobId }` for work that takes minutes (a rendered
+   * video), which the browser then asks `checkData` about until it is done.
+   * `idempotencyKey` is the browser's, the same for a retry of one request,
+   * for a platform that answers a retry with the first request's result.
+   */
+  abstract sendData(
+    apiKey: string,
+    data: T,
+    idempotencyKey?: string
+  ): Promise<string | { jobId: string }>;
+  /**
+   * One read of a job sendData started: `url` once its file is ready,
+   * `error` when the platform failed it, neither while it is still being
+   * made.
+   */
+  checkData?(
+    apiKey: string,
+    jobId: string
+  ): Promise<{ url?: string; error?: string }>;
   [key: string]: ((apiKey: string, data?: any) => Promise<any>) | undefined;
 }
 export interface ThirdPartyParams {

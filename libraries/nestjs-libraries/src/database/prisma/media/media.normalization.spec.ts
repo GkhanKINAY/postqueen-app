@@ -7,6 +7,7 @@ const read = (rel: string) =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 
 const service = read('./media.service.ts');
+const thirdPartyManager = read('../../../3rdparties/thirdparty.manager.ts');
 const repository = read('./media.repository.ts');
 const schema = read('../schema.prisma');
 const migration = read('../migrations/20260918120000_media_processing_status/migration.sql');
@@ -17,6 +18,7 @@ const localStorage = read('../../../upload/local.storage.ts');
 const cloudflare = read('../../../upload/cloudflare.storage.ts');
 const validation = read('../../../upload/custom.upload.validation.ts');
 const r2Uploader = read('../../../upload/r2.uploader.ts');
+const r2Endpoint = read('../../../upload/r2.endpoint.ts');
 const temporalModule = read('../../../temporal/temporal.module.ts');
 const uploadTool = read('../../../chat/tools/upload.from.url.tool.ts');
 const mediaController = read('../../../../../../apps/backend/src/api/routes/media.controller.ts');
@@ -55,7 +57,11 @@ describe('Uploaded video normalization', () => {
     assert.equal(count(publicController, 'this._mediaService.uploadFromUrl('), 1);
     assert.equal(count(uploadTool, 'this._mediaService.uploadFromUrl('), 1);
     assert.match(service, /async uploadFromUrl\(org: string, url: string\) \{[\s\S]*?return await this\.saveUploadedFile\(/);
-    assert.equal(count(thirdParty, 'saveUploadedFile('), 2);
+    // The Media import saves here; a video a provider made goes through
+    // the manager to saveGeneratedFromUrl, which ends the same way.
+    assert.equal(count(thirdParty, 'saveUploadedFile('), 1);
+    assert.equal(count(thirdPartyManager, 'this._mediaService.saveGeneratedFromUrl('), 2);
+    assert.match(service, /async saveGeneratedFromUrl\(org: string, url: string\) \{[\s\S]*?return this\.saveUploadedFile\(/);
     assert.match(service, /const PROCESSABLE_EXTENSIONS = new Set\(\['\.mp4', '\.mov'\]\);/);
     assert.match(service, /const USABLE_AS_IS = new Set\(\['\.mp4'\]\);/);
     assert.match(service, /client\.workflow\.start\(PROCESS_MEDIA_WORKFLOW, \{\n\s+workflowId: `media_\$\{media\.id\}`,\n\s+taskQueue: 'main',/);
@@ -68,6 +74,8 @@ describe('Uploaded video normalization', () => {
     // A .mov is waited on: a post takes no .mov, so "attach it now" would be a lie.
     assert.match(uploadTool, /if \(saved\.status !== 'processing' \|\| \/\\\.mp4\$\/i\.test\(saved\.name\)\) \{\n\s+return saved;/);
     assert.match(thirdParty, /file\.split\('\/'\)\.pop\(\),\n\s+file,\n\s+item\.name \|\| undefined/);
+    // An import keeps the provider's word on whether its AI made the file.
+    assert.match(thirdParty, /item\.name \|\| undefined,\n\s+undefined,\n\s+item\.aiGenerated === true\n/);
   });
 
   it('normalizes idempotently, to a new key, and removes the original afterwards', () => {
@@ -100,6 +108,23 @@ describe('Uploaded video normalization', () => {
     // The URL uploads take the multipart allow-list rather than a copy of it
     assert.match(service, /UPLOAD_ALLOWED_MIME\.has\(detected\.mime\)/);
     assert.match(r2Uploader, /'\.mov': 'video\/quicktime'/);
+  });
+
+  it('writes to R2 with what R2 supports, gives up on a hung write, and hands the browser only what it reads', () => {
+    // R2 has no object ACLs, and ChecksumMode belongs to GetObject
+    assert.doesNotMatch(cloudflare, /\bACL: '/);
+    assert.doesNotMatch(cloudflare, /ChecksumMode: '/);
+    // Silence, not the whole upload, ends a write: a large video takes as long as it takes
+    assert.match(r2Endpoint, /export const R2_WRITER_TIMEOUTS = \{\n\s+connectionTimeout: 20 \* 1000,\n\s+socketTimeout: 60 \* 1000,\n\};/);
+    assert.doesNotMatch(r2Endpoint, /requestTimeout:/);
+    for (const writer of [cloudflare, r2Uploader]) {
+      assert.match(writer, /requestHandler: R2_WRITER_TIMEOUTS,/);
+    }
+    // The multipart answer: the address and the saved row, not the storage's own answer
+    assert.match(mediaController, /res\.status\(200\)\.json\(\{\n\s+\/\/ @ts-ignore\n\s+Location: upload\.Location,\n\s+saved: saveFile,\n\s+\}\);/);
+    assert.doesNotMatch(mediaController, /\.\.\.upload/);
+    assert.match(uploader, /uploadURL: response\.body\.Location,/);
+    assert.match(uploader, /p\.response\.body\.saved/);
   });
 
   it('runs on its own queue, one at a time, heartbeating, and never retries a bad file', () => {

@@ -13,27 +13,37 @@ const getOptions = () => ({
 export class Kutt implements ShortLinking {
   shortLinkDomain = KUTT_SHORT_LINK_DOMAIN;
 
+  // A link's clicks are its visit_count. The stats route takes the link's
+  // uuid, which PostQueen does not keep, so the link is found by its address
+  // in the list, which searches addresses
+  // (https://github.com/thedevs-network/kutt/blob/main/server/handlers/links.handler.js,
+  // fields in https://github.com/thedevs-network/kutt/blob/main/docs/api/api.js).
   async linksStatistics(links: string[]) {
     return Promise.all(
       links.map(async (link) => {
-        const linkId = link.split('/').pop();
-        
+        const address = link.split('/').pop() || '';
+
         try {
           const response = await fetch(
-            `${KUTT_API_ENDPOINT}/links/${linkId}/stats`,
+            `${KUTT_API_ENDPOINT}/links?search=${encodeURIComponent(
+              address
+            )}&limit=50`,
             getOptions()
           );
-          
+
           if (!response.ok) {
             throw new Error(`HTTP error! status: ${response.status}`);
           }
-          
+
           const data = await response.json();
-          
+          const found = data.data?.find(
+            (item: any) => item.address === address
+          );
+
           return {
             short: link,
-            original: data.address || '',
-            clicks: data.lastDay?.stats?.reduce((total: number, stat: any) => total + stat, 0)?.toString() || '0',
+            original: found?.target || '',
+            clicks: String(found?.visit_count ?? 0),
           };
         } catch (error) {
           return {
@@ -66,58 +76,6 @@ export class Kutt implements ShortLinking {
       return data.link;
     } catch (error) {
       throw new Error(`Failed to create short link: ${error}`);
-    }
-  }
-
-  async convertShortLinkToLink(shortLink: string) {
-    const linkId = shortLink.split('/').pop();
-    
-    try {
-      const response = await fetch(
-        `${KUTT_API_ENDPOINT}/links/${linkId}/stats`,
-        getOptions()
-      );
-
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-
-      const data = await response.json();
-      return data.address || '';
-    } catch (error) {
-      throw new Error(`Failed to get original link: ${error}`);
-    }
-  }
-
-  async getAllLinksStatistics(
-    id: string,
-    page = 1
-  ): Promise<{ short: string; original: string; clicks: string }[]> {
-    try {
-      const response = await fetch(
-        `${KUTT_API_ENDPOINT}/links?limit=100&skip=${(page - 1) * 100}`,
-        getOptions()
-      );
-
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-
-      const data = await response.json();
-      
-      const mapLinks = data.data?.map((link: any) => ({
-        short: link.link,
-        original: link.address,
-        clicks: link.visit_count?.toString() || '0',
-      })) || [];
-
-      if (mapLinks.length < 100) {
-        return mapLinks;
-      }
-
-      return [...mapLinks, ...(await this.getAllLinksStatistics(id, page + 1))];
-    } catch (error) {
-      return [];
     }
   }
 }

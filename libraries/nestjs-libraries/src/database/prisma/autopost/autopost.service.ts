@@ -21,7 +21,10 @@ import {
   pricing,
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 import { CreditsService } from '@gitroom/nestjs-libraries/database/prisma/credits/credits.service';
-import { OpenaiService } from '@gitroom/nestjs-libraries/openai/openai.service';
+import {
+  OpenaiService,
+  safetyIdentifier,
+} from '@gitroom/nestjs-libraries/openai/openai.service';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 import { createHash } from 'crypto';
@@ -52,15 +55,22 @@ interface WorkflowChannelsState {
   };
 }
 
-const model = new ChatOpenAI({
-  apiKey: process.env.OPENAI_API_KEY || 'sk-proj-',
-  model: 'gpt-6.2-sol',
-  // A fixed price pays for these calls (`autopostText`, `autopostPicture`),
-  // so their reasoning is kept low. Sent as a model kwarg: @langchain/openai
-  // only sends its own `reasoning` option to the o-series and gpt-5 models it
-  // knows by name.
-  modelKwargs: { reasoning_effort: 'low' },
-});
+// One model per organization, which OpenAI is told the call is for
+// (`safetyIdentifier`): @langchain/openai sends that field only as a model
+// kwarg.
+const model = (organizationId: string) =>
+  new ChatOpenAI({
+    apiKey: process.env.OPENAI_API_KEY || 'sk-proj-',
+    model: 'gpt-6.2-sol',
+    // A fixed price pays for these calls (`autopostText`, `autopostPicture`),
+    // so their reasoning is kept low. Sent as a model kwarg: @langchain/openai
+    // only sends its own `reasoning` option to the o-series and gpt-5 models it
+    // knows by name.
+    modelKwargs: {
+      reasoning_effort: 'low',
+      safety_identifier: safetyIdentifier(organizationId),
+    },
+  });
 
 // Sent as strict structured outputs (see agent.graph.service.ts).
 export const generateContent = z.object({
@@ -407,7 +417,7 @@ export class AutopostService {
             ].autopostText,
           action: 'autopost',
         },
-        () => this.writeDescription(description)
+        () => this.writeDescription(description, state.body.organizationId)
       );
 
       return {
@@ -424,8 +434,9 @@ export class AutopostService {
     }
   }
 
-  private async writeDescription(description: string) {
-    const structuredOutput = model.withStructuredOutput(generateContent);
+  private async writeDescription(description: string, organizationId: string) {
+    const structuredOutput =
+      model(organizationId).withStructuredOutput(generateContent);
     const { socialMediaPostContent } = await ChatPromptTemplate.fromTemplate(
       `
         You are an assistant that gets raw 'description' of a content and generate a social media post content.
@@ -465,7 +476,9 @@ export class AutopostService {
           action: 'autopost_image',
         },
         async () => {
-          const structuredOutput = model.withStructuredOutput(dallePrompt);
+          const structuredOutput = model(
+            state.body.organizationId
+          ).withStructuredOutput(dallePrompt);
           const { generatedTextToBeSentToDallE } =
             await ChatPromptTemplate.fromTemplate(
               `
@@ -493,7 +506,8 @@ export class AutopostService {
             generatedTextToBeSentToDallE,
             'square',
             isBillingEnabled() ? 'medium' : undefined,
-            { timeout: 3 * 60 * 1000, maxRetries: 0 }
+            { timeout: 3 * 60 * 1000, maxRetries: 0 },
+            state.body.organizationId
           );
           return this.storage.uploadSimple('data:image/png;base64,' + image);
         }

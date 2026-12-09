@@ -168,6 +168,7 @@
 /third-party/${id}
 /third-party/${integration.id}/import
 /third-party/${thirdParty.id}/submit
+/third-party/${thirdParty.id}/submit/${job}
 /third-party/function/${integration.id}/listMedia
 /third-party/function/${thirdParty.id}/${functionName}
 /third-party/list

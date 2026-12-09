@@ -21,6 +21,25 @@ import { LemmySettingsDto } from '@gitroom/nestjs-libraries/dtos/posts/providers
 import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
 
+// Lemmy counts every login in its `register` rate limit (/user/login wraps
+// rate_limit.register(),
+// https://github.com/LemmyNet/lemmy/blob/release/v0.19/src/api_routes_http.rs),
+// and lemmy.world allows 5 of those a day per IP (GET /api/v3/site,
+// local_site_rate_limit.register). So the session saved at connect is used,
+// and PostQueen logs in again only once Lemmy has refused it.
+//
+// Lengths are counted in UTF-16 code units, as JavaScript counts them
+// (https://github.com/LemmyNet/lemmy/blob/main/crates/utils/src/utils/validation.rs):
+// POST_BODY_MAX_LENGTH 50,000 for a post, BODY_MAX_LENGTH 10,000 for a comment.
+const LEMMY_COMMENT_MAX_LENGTH = 10000;
+
+// The instance as the person typed it, without the slash a pasted address
+// ends with, so `${service}/api/v3/...` never asks for `//api`.
+const lemmyInstance = (service: string) =>
+  String(service || '')
+    .trim()
+    .replace(/\/+$/, '');
+
 export class LemmyProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 3; // Lemmy instances typically have moderate limits
   identifier = 'lemmy';
@@ -30,7 +49,7 @@ export class LemmyProvider extends SocialAbstract implements SocialProvider {
   scopes = [] as string[];
   editor = 'normal' as const;
   maxLength() {
-    return 10000;
+    return 50000;
   }
   dto = LemmySettingsDto;
 
@@ -144,10 +163,32 @@ export class LemmyProvider extends SocialAbstract implements SocialProvider {
     return undefined;
   }
 
+  // A Lemmy post has one picture (CreatePost's `custom_thumbnail`) and a
+  // comment none (CreateComment takes only `content`):
+  // https://github.com/LemmyNet/lemmy-js-client/blob/release/v0.19/src/types/CreatePost.ts
+  // https://github.com/LemmyNet/lemmy-js-client/blob/release/v0.19/src/types/CreateComment.ts
+  // Media Lemmy would not get is refused here rather than left out of a post
+  // still counted as published.
   override async checkValidity(
-    items: Array<ValidityMedia[]>
+    items: Array<ValidityMedia[]>,
+    settings?: any,
+    additionalSettings?: any[],
+    texts: string[] = []
   ): Promise<string | true> {
-    const [firstItems] = items ?? [];
+    const [firstItems, ...comments] = items ?? [];
+    if ((firstItems?.length ?? 0) > 1) {
+      return 'A Lemmy post takes one picture, shown as its thumbnail. Keep one and remove the others.';
+    }
+    if (comments.some((media) => (media?.length ?? 0) > 0)) {
+      return 'Lemmy comments are text only. Remove the media from the comments.';
+    }
+    if (
+      texts
+        .slice(1)
+        .some((text) => (text?.length ?? 0) > LEMMY_COMMENT_MAX_LENGTH)
+    ) {
+      return 'A Lemmy comment can be up to 10,000 characters. Shorten the longer comments.';
+    }
     if (
       firstItems?.length &&
       (firstItems?.[0]?.path?.indexOf?.('png') ?? -1) === -1 &&
@@ -212,8 +253,9 @@ export class LemmyProvider extends SocialAbstract implements SocialProvider {
     refresh?: string;
   }) {
     const body = JSON.parse(Buffer.from(params.code, 'base64').toString());
+    const service = lemmyInstance(body.service);
 
-    const load = await fetch(body.service + '/api/v3/user/login', {
+    const load = await fetch(service + '/api/v3/user/login', {
       // @ts-ignore - undici-only option; blocks SSRF to internal IPs
       dispatcher: getSsrfSafeDispatcher(),
       body: JSON.stringify({
@@ -230,23 +272,43 @@ export class LemmyProvider extends SocialAbstract implements SocialProvider {
       return 'Invalid credentials';
     }
 
-    const { jwt } = await load.json();
+    const login = await load.json().catch(() => ({}));
+    const jwt: string | undefined = login?.jwt;
+
+    // LoginResponse's jwt is optional
+    // (https://github.com/LemmyNet/lemmy-js-client/blob/release/v0.19/src/types/LoginResponse.ts):
+    // an account the instance has not approved yet, or whose email is not
+    // confirmed, gets no session, and a channel without one could never post.
+    if (!jwt) {
+      const waiting =
+        load.ok ||
+        ['registration_application_is_pending', 'email_not_verified'].includes(
+          login?.error
+        );
+      return waiting
+        ? 'Lemmy did not sign this account in yet. Finish what the instance asks first (its approval of the account, or the confirmation email), then connect again.'
+        : 'Invalid credentials';
+    }
 
     try {
       const user = await (
-        await fetch(body.service + `/api/v3/user?username=${body.identifier}`, {
-          // @ts-ignore - undici-only option; blocks SSRF to internal IPs
-          dispatcher: getSsrfSafeDispatcher(),
-          headers: {
-            Authorization: `Bearer ${jwt}`,
-          },
-        })
+        await fetch(
+          service +
+            `/api/v3/user?username=${encodeURIComponent(body.identifier)}`,
+          {
+            // @ts-ignore - undici-only option; blocks SSRF to internal IPs
+            dispatcher: getSsrfSafeDispatcher(),
+            headers: {
+              Authorization: `Bearer ${jwt}`,
+            },
+          }
+        )
       ).json();
 
       return {
-        refreshToken: jwt!,
+        refreshToken: jwt,
         expiresIn: dayjs().add(100, 'years').unix() - dayjs().unix(),
-        accessToken: jwt!,
+        accessToken: jwt,
         id: String(user.person_view.person.id),
         name:
           user.person_view.person.display_name ||
@@ -261,10 +323,21 @@ export class LemmyProvider extends SocialAbstract implements SocialProvider {
     }
   }
 
-  private async getJwtAndService(integration: Integration): Promise<{ jwt: string; service: string }> {
+  // The instance and the login saved at connect.
+  private instance(integration: Integration): {
+    service: string;
+    identifier: string;
+    password: string;
+  } {
     const body = JSON.parse(
       AuthService.fixedDecryption(integration.customInstanceDetails!)
     );
+    return { ...body, service: lemmyInstance(body.service) };
+  }
+
+  // A new session, for when Lemmy has refused the saved one.
+  private async login(integration: Integration): Promise<string> {
+    const body = this.instance(integration);
 
     const options = {
       // @ts-ignore - undici-only option; blocks SSRF to internal IPs
@@ -306,8 +379,78 @@ export class LemmyProvider extends SocialAbstract implements SocialProvider {
     }
 
     const { jwt } = await login.json();
+    if (!jwt) {
+      throw new RefreshToken(
+        this.identifier,
+        '{}',
+        {} as BodyInit,
+        'Lemmy did not sign this account in. Reconnect the channel.'
+      );
+    }
+    return jwt;
+  }
 
-    return { jwt, service: body.service };
+  // One write with the saved session, or with a new one when Lemmy refuses
+  // it (not_logged_in). A refused session created nothing, so the write is
+  // sent once more; a run logs in at most once.
+  private async send(
+    integration: Integration,
+    session: { jwt: string; renewed: boolean },
+    path: string,
+    payload: Record<string, unknown>
+  ) {
+    const { service } = this.instance(integration);
+    const write = async () =>
+      (
+        await this.fetch(service + path, {
+          // @ts-ignore - undici-only option; blocks SSRF to internal IPs
+          dispatcher: getSsrfSafeDispatcher(),
+          body: JSON.stringify(payload),
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${session.jwt}`,
+            'Content-Type': 'application/json',
+          },
+        })
+      ).json();
+
+    if (!session.jwt) {
+      session.jwt = await this.login(integration);
+      session.renewed = true;
+    }
+
+    try {
+      return await write();
+    } catch (err) {
+      if (!(err instanceof RefreshToken) || session.renewed) {
+        throw err;
+      }
+      session.jwt = await this.login(integration);
+      session.renewed = true;
+      return write();
+    }
+  }
+
+  // Once a community has the post (or a comment), publishing it again would
+  // put it there twice. Whatever the next one answered, the run ends as a
+  // refusal, keeping the links of those that have it.
+  private partlyPublished(
+    postDbId: string,
+    published: PostResponse[],
+    total: number,
+    what: 'post' | 'comment',
+    err: unknown
+  ) {
+    const reason = err instanceof ApplicationFailure ? err.message : '';
+    return new PublishedWithError(
+      this.identifier,
+      postDbId,
+      published.map((p) => String(p.postId)).join(','),
+      published.map((p) => p.releaseURL).join(','),
+      `Lemmy published the ${what} in ${published.length} of ${total} communities, then stopped${
+        reason ? `: ${reason}` : '.'
+      } It was not sent again, so no community has it twice.`
+    );
   }
 
   async post(
@@ -317,41 +460,36 @@ export class LemmyProvider extends SocialAbstract implements SocialProvider {
     integration: Integration
   ): Promise<PostResponse[]> {
     const [firstPost] = postDetails;
-    const { jwt, service } = await this.getJwtAndService(integration);
+    const { service } = this.instance(integration);
+    const session = { jwt: accessToken, renewed: false };
 
     const valueArray: PostResponse[] = [];
 
     const communities = firstPost.settings.subreddit;
     for (const lemmy of communities) {
       try {
-        const { post_view } = await (
-          await this.fetch(service + '/api/v3/post', {
-            // @ts-ignore - undici-only option; blocks SSRF to internal IPs
-            dispatcher: getSsrfSafeDispatcher(),
-            body: JSON.stringify({
-              community_id: +lemmy.value.id,
-              name: lemmy.value.title,
-              body: firstPost.message,
-              ...(lemmy.value.url
-                ? {
-                    url:
-                      lemmy.value.url.indexOf('http') === -1
-                        ? `https://${lemmy.value.url}`
-                        : lemmy.value.url,
-                  }
-                : {}),
-              ...(firstPost.media?.length
-                ? { custom_thumbnail: firstPost.media[0].path }
-                : {}),
-              nsfw: false,
-            }),
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${jwt}`,
-              'Content-Type': 'application/json',
-            },
-          })
-        ).json();
+        const { post_view } = await this.send(
+          integration,
+          session,
+          '/api/v3/post',
+          {
+            community_id: +lemmy.value.id,
+            name: lemmy.value.title,
+            body: firstPost.message,
+            ...(lemmy.value.url
+              ? {
+                  url:
+                    lemmy.value.url.indexOf('http') === -1
+                      ? `https://${lemmy.value.url}`
+                      : lemmy.value.url,
+                }
+              : {}),
+            ...(firstPost.media?.length
+              ? { custom_thumbnail: firstPost.media[0].path }
+              : {}),
+            nsfw: false,
+          }
+        );
 
         valueArray.push({
           postId: post_view.post.id,
@@ -360,24 +498,15 @@ export class LemmyProvider extends SocialAbstract implements SocialProvider {
           status: 'published',
         });
       } catch (err) {
-        // Once a community has the post, publishing it again would post it
-        // there twice. Whatever the next community answered, the run ends
-        // here as a refusal, keeping the links of those that have it.
         if (!valueArray.length) {
           throw err;
         }
-        const reason =
-          err instanceof ApplicationFailure ? err.message : '';
-        throw new PublishedWithError(
-          this.identifier,
+        throw this.partlyPublished(
           firstPost.id,
-          valueArray.map((p) => String(p.postId)).join(','),
-          valueArray.map((p) => p.releaseURL).join(','),
-          `Lemmy published the post in ${valueArray.length} of ${
-            communities.length
-          } communities, then stopped${
-            reason ? `: ${reason}` : '.'
-          } It was not sent again, so no community has it twice.`
+          valueArray,
+          communities.length,
+          'post',
+          err
         );
       }
     }
@@ -401,35 +530,43 @@ export class LemmyProvider extends SocialAbstract implements SocialProvider {
     integration: Integration
   ): Promise<PostResponse[]> {
     const [commentPost] = postDetails;
-    const { jwt, service } = await this.getJwtAndService(integration);
+    const { service } = this.instance(integration);
+    const session = { jwt: accessToken, renewed: false };
 
     // postId can be comma-separated if posted to multiple communities
     const postIds = postId.split(',');
     const valueArray: PostResponse[] = [];
 
     for (const singlePostId of postIds) {
-      const { comment_view } = await (
-        await this.fetch(service + '/api/v3/comment', {
-          // @ts-ignore - undici-only option; blocks SSRF to internal IPs
-          dispatcher: getSsrfSafeDispatcher(),
-          body: JSON.stringify({
+      try {
+        const { comment_view } = await this.send(
+          integration,
+          session,
+          '/api/v3/comment',
+          {
             post_id: +singlePostId,
             content: commentPost.message,
-          }),
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${jwt}`,
-            'Content-Type': 'application/json',
-          },
-        })
-      ).json();
+          }
+        );
 
-      valueArray.push({
-        postId: String(comment_view.comment.id),
-        releaseURL: service + '/comment/' + comment_view.comment.id,
-        id: commentPost.id,
-        status: 'published',
-      });
+        valueArray.push({
+          postId: String(comment_view.comment.id),
+          releaseURL: service + '/comment/' + comment_view.comment.id,
+          id: commentPost.id,
+          status: 'published',
+        });
+      } catch (err) {
+        if (!valueArray.length) {
+          throw err;
+        }
+        throw this.partlyPublished(
+          commentPost.id,
+          valueArray,
+          postIds.length,
+          'comment',
+          err
+        );
+      }
     }
 
     return [
@@ -458,9 +595,7 @@ export class LemmyProvider extends SocialAbstract implements SocialProvider {
     try {
       // No new login here (Lemmy rate limits it): the stored jwt is enough,
       // and Lemmy reads a post anonymously when the jwt is no longer valid
-      const { service } = JSON.parse(
-        AuthService.fixedDecryption(integration.customInstanceDetails)
-      );
+      const { service } = this.instance(integration);
 
       if (!service) {
         return [];
@@ -499,8 +634,8 @@ export class LemmyProvider extends SocialAbstract implements SocialProvider {
           found++;
         } catch (err: any) {
           // No RefreshToken rethrow: refreshToken() cannot renew a Lemmy
-          // session (post() logs in again every time), so a refresh would
-          // only flag a working channel
+          // session (post() logs in again when Lemmy refuses the saved one),
+          // so a refresh would only flag a working channel
           console.error(
             'Error fetching Lemmy post analytics:',
             err?.cause?.code || err?.message || err
@@ -560,22 +695,30 @@ export class LemmyProvider extends SocialAbstract implements SocialProvider {
     id: string,
     integration: Integration
   ) {
-    const { jwt, service } = await this.getJwtAndService(integration);
+    const { service } = this.instance(integration);
 
+    // No login for a search (Lemmy counts logins, see above): the saved
+    // session is sent as it is, and Lemmy searches anonymously when it is no
+    // longer valid, as it reads a post for the statistics.
     const { communities } = await (
       await this.fetch(
-        service + `/api/v3/search?type_=Communities&sort=Active&q=${data.word}`,
+        service +
+          `/api/v3/search?type_=Communities&sort=Active&q=${encodeURIComponent(
+            String(data?.word ?? '')
+          )}`,
         {
           // @ts-ignore - undici-only option; blocks SSRF to internal IPs
           dispatcher: getSsrfSafeDispatcher(),
-          headers: {
-            Authorization: `Bearer ${jwt}`,
-          },
+          headers: accessToken
+            ? {
+                Authorization: `Bearer ${accessToken}`,
+              }
+            : {},
         }
       )
     ).json();
 
-    return communities.map((p: any) => ({
+    return (communities || []).map((p: any) => ({
       title: p.community.title,
       name: p.community.title,
       id: p.community.id,

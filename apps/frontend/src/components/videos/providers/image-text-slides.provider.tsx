@@ -180,6 +180,8 @@ const ImageSlidesComponent = () => {
         {...register('prompt', {
           required: true,
           minLength: 5,
+          // The server takes 5,000 (ImagesSlidesParams.prompt).
+          maxLength: 5000,
           value,
         })}
         error={formState?.errors?.prompt?.message}

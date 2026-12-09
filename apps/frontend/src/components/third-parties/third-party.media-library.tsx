@@ -132,7 +132,11 @@ const ThirdPartyMediaLibraryBrowser: FC<{
               Gating on `data` there left the pane completely blank. */}
           {!isLoading && !data?.results?.length && (
             <div className="flex items-center justify-center h-full text-textColor/60">
-              {t('no_media_found', 'No media found')}
+              {/* A refusal (the platform's rate limit) says why, rather than
+                  reading as an empty library. */}
+              {typeof data?.message === 'string'
+                ? data.message
+                : t('no_media_found', 'No media found')}
             </div>
           )}
           {!!data?.results?.length && (

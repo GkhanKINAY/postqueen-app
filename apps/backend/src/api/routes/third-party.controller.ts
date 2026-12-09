@@ -5,6 +5,7 @@ import {
   HttpException,
   Param,
   Post,
+  Query,
   Delete,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
@@ -80,11 +81,16 @@ export class ThirdPartyController {
     return this._thirdPartyManager.deleteIntegration(organization.id, id);
   }
 
+  // A provider that takes minutes answers a job, which the browser asks
+  // about on the route below (ThirdPartyManager.submit).
   @Post('/:id/submit')
   async generate(
     @GetOrgFromRequest() organization: Organization,
     @Param('id') id: string,
-    @Body() data: any
+    @Body() data: any,
+    // A query parameter rather than the Idempotency-Key header, which a
+    // browser on another origin may not send without a CORS change.
+    @Query('idempotencyKey') idempotencyKey?: string
   ) {
     const thirdParty = await this._thirdPartyManager.getIntegrationById(
       organization.id,
@@ -103,16 +109,44 @@ export class ThirdPartyController {
       throw new HttpException('Invalid identifier', 400);
     }
 
-    const loadedData = await thirdPartyInstance?.instance?.sendData(
+    return this._thirdPartyManager.submit(
+      organization.id,
+      thirdPartyInstance.instance,
       AuthService.fixedDecryption(thirdParty.apiKey),
-      data
+      data,
+      idempotencyKey
+    );
+  }
+
+  @Get('/:id/submit/:jobId')
+  async generateStatus(
+    @GetOrgFromRequest() organization: Organization,
+    @Param('id') id: string,
+    @Param('jobId') jobId: string
+  ) {
+    const thirdParty = await this._thirdPartyManager.getIntegrationById(
+      organization.id,
+      id
     );
 
-    const file = await this.storage.uploadSimple(loadedData);
-    return this._mediaService.saveUploadedFile(
+    if (!thirdParty) {
+      throw new HttpException('Integration not found', 404);
+    }
+
+    const thirdPartyInstance = this._thirdPartyManager.getThirdPartyByName(
+      thirdParty.identifier
+    );
+
+    if (!thirdPartyInstance) {
+      throw new HttpException('Invalid identifier', 400);
+    }
+
+    return this._thirdPartyManager.jobStatus(
       organization.id,
-      file.split('/').pop(),
-      file
+      id,
+      thirdPartyInstance.instance,
+      AuthService.fixedDecryption(thirdParty.apiKey),
+      jobId
     );
   }
 
@@ -198,11 +232,14 @@ export class ThirdPartyController {
     const results = [];
     for (const item of downloadUrls) {
       const file = await this.storage.uploadSimple(item.url);
+      // A provider says which of its files its AI made.
       const saved = await this._mediaService.saveUploadedFile(
         organization.id,
         file.split('/').pop(),
         file,
-        item.name || undefined
+        item.name || undefined,
+        undefined,
+        item.aiGenerated === true
       );
       results.push(saved);
     }

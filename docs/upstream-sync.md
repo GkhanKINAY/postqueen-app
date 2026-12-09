@@ -1449,6 +1449,42 @@ Since then, in the PR that follows #486:
   at most 2048 characters. `/auth/resend-activation` is capped like
   `/auth/forgot`.
 
+And in the long-tail networks and AI PR (`fix/longtail-networks-ai-2026-12`),
+each against a vendor doc cited in the code:
+
+- **Lemmy logs in only when it must.** Upstream logs in on every post, comment
+  and community search; Lemmy counts logins in its `register` rate limit
+  (lemmy.world: 5 a day per IP). Here the session saved at connect is used, a
+  write Lemmy refuses with `not_logged_in` logs in once and is sent again, and
+  the search sends the saved session without a login. A connect that gets no
+  `jwt` (an account awaiting approval or email confirmation) is refused. Posts
+  take 50,000 characters and comments 10,000 (upstream: 10,000 for both); a
+  second picture or comment media is refused at schedule time.
+- **Moltbook verification challenges are answered** once, by
+  `solveWordProblem` in `openai.service.ts`; a post or comment Moltbook keeps
+  hidden ends as `PublishedWithError`, never as published.
+- **OpenAI `safety_identifier`** (sha256 of the organization id) on every
+  OpenAI call made for an organization: `OpenaiService`, the generator and
+  autopost LangChain models (built per organization) and the Copilot's
+  provider options. `OpenaiService.meteredClient` and its metering helpers are
+  gone (no caller).
+- **AI vendor outages reach the alerts channel** (`aiVendorOutage`,
+  `AiVendorError`), at most once an hour per vendor and reason.
+- **HeyGen renders as a job**: `/third-party/:id/submit` answers `{ jobId }`
+  and `GET /third-party/:id/submit/:jobId` saves the video once, marked as made
+  with AI. The engine is sent as Avatar III, as v2 rendered.
+- **Smaller:** Nostr takes `nsec` keys, connects to a relay with a 5 s limit
+  and tags replies per NIP-10; VK uses API 5.199, checks the granted scope at
+  connect and uploads one file at a time; Listmonk lists with `per_page=all`,
+  connects without `settings:get` and links only an archived campaign;
+  Farcaster sends `idem`, keeps to 2 embeds and checks the signer at connect;
+  Twitch tokens are validated hourly (`validateSession`); Kick cuts at code
+  points; R2 writes send no ACL or `ChecksumMode` and have timeouts; Kutt reads
+  `visit_count`; Short.io's domain is `SHORT_IO_SHORT_LINK_DOMAIN`; the unused
+  short-link conversion and listing methods are removed; Reel.Farm pages by
+  `total` and shows greenscreen videos; fal gets only the parameters
+  ideogram/v2 documents; the image sets `COPILOTKIT_TELEMETRY_DISABLED`.
+
 ## Where the sync currently stands
 
 Watermark: `2a4f078e5` (upstream head 2026-12-08, merged with `-s ours` in #457).

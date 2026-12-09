@@ -13,6 +13,7 @@ import {
 } from '@gitroom/helpers/utils/copilot.context';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { isBillingEnabled } from '@gitroom/helpers/utils/billing.enabled';
+import { safetyIdentifier } from '@gitroom/nestjs-libraries/openai/openai.service';
 import {
   CreditPricing,
   llmCreditCost,
@@ -195,8 +196,17 @@ export class CopilotCreditsService {
       // stays small. No summary: given an effort, @ai-sdk/openai asks for a
       // detailed reasoning summary unless told not to, and the Copilot
       // never asked for one before.
+      // safetyIdentifier: which organization the run is for, hashed, as
+      // OpenAI asks of every request (see safetyIdentifier); @ai-sdk/openai
+      // sends it as safety_identifier.
       providerOptions: {
-        openai: { reasoningEffort: 'low', reasoningSummary: null },
+        openai: {
+          reasoningEffort: 'low',
+          reasoningSummary: null,
+          ...(organizationId
+            ? { safetyIdentifier: safetyIdentifier(organizationId) }
+            : {}),
+        },
       },
       // Checked before every further step: a run that took the balance past
       // the floor stops there, however it started. Runs started together,

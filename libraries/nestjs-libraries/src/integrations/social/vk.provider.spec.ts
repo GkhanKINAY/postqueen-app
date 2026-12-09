@@ -68,6 +68,83 @@ describe('VK video upload', () => {
   });
 });
 
+describe('VK media upload order', () => {
+  it('uploads one file at a time, as a user token gets 3 requests a second', async () => {
+    const { provider, urls, uploads } = answers(
+      { response: { upload_url: 'https://upload.vk.test/1', video_id: 1 } },
+      { response: { upload_url: 'https://upload.vk.test/2', video_id: 2 } },
+      { response: { post_id: 42 } }
+    );
+    const order: string[] = [];
+    const fetch = (provider as any).fetch;
+    (provider as any).fetch = async (url: string) => {
+      order.push('call');
+      return fetch(url);
+    };
+    const axios = (provider as any).getSsrfSafeAxios();
+    (provider as any).getSsrfSafeAxios = () => ({
+      get: axios.get,
+      post: async (url: string, form: any) => {
+        order.push('upload');
+        return axios.post(url, form);
+      },
+    });
+
+    await provider.post(
+      '1',
+      'token',
+      post([
+        { path: 'https://cdn.test/a.mp4' },
+        { path: 'https://cdn.test/b.mp4' },
+      ])
+    );
+
+    assert.deepEqual(order, ['call', 'upload', 'call', 'upload', 'call']);
+    assert.deepEqual(
+      uploads.map((u) => u.url),
+      ['https://upload.vk.test/1', 'https://upload.vk.test/2']
+    );
+    assert.match(urls[2], /method\/wall\.post\?/);
+  });
+});
+
+describe('VK connect', () => {
+  const connect = (scope?: string) => {
+    const { provider, urls } = answers(
+      {
+        access_token: 'tok',
+        refresh_token: 'ref',
+        expires_in: 3600,
+        ...(scope === undefined ? {} : { scope }),
+      },
+      { user: { user_id: 5, first_name: 'Ada', last_name: 'L', avatar: '' } }
+    );
+    return {
+      urls,
+      result: provider.authenticate({ code: 'code&&&&device', codeVerifier: 'v' }),
+    };
+  };
+
+  it('refuses an account VK did not grant the posting rights for', async () => {
+    const { result, urls } = connect('vkid.personal_info email wall status docs');
+    assert.match(String(await result), /wall, photos and video access/);
+    // the user is not read for a channel that is not connected
+    assert.equal(urls.length, 1);
+  });
+
+  it('connects an account with wall, photos and video', async () => {
+    const { result } = connect('vkid.personal_info email wall status docs photos video');
+    const auth = await result;
+    assert.equal(typeof auth, 'object');
+    assert.equal((auth as any).id, 5);
+  });
+
+  it('does not refuse an answer that lists no rights', async () => {
+    const auth = await connect().result;
+    assert.equal(typeof auth, 'object');
+  });
+});
+
 describe('VK in-body errors', () => {
   it('fail the upload with VK’s reason instead of a TypeError', async () => {
     const { provider, uploads } = answers({
@@ -86,6 +163,19 @@ describe('VK in-body errors', () => {
       /Access denied: no access to call this method/
     );
     assert.equal(uploads.length, 0);
+  });
+
+  it('explain an access refusal as the rights VK grants only on request', async () => {
+    const { provider } = answers({
+      error: { error_code: 15, error_msg: 'Access denied' },
+    });
+
+    await assert.rejects(provider.post('1', 'token', post()), (err) => {
+      assert.ok(err instanceof BadBody);
+      assert.match(err.message, /VK refused access \(Access denied\)/);
+      assert.match(err.message, /wall, photos and video access/);
+      return true;
+    });
   });
 
   it('fail a refused wall post instead of marking it published', async () => {

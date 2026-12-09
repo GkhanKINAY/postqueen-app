@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { before, beforeEach, describe, it } from 'node:test';
+import { createHash } from 'crypto';
 
 // The module's OpenAI client takes the global fetch when it is built, on
 // import, so the fake is in place before the service is loaded.
@@ -38,7 +39,7 @@ before(async () => {
     return completion(answers.shift() || []);
   }) as typeof fetch;
   const { OpenaiService } = await import('./openai.service.ts');
-  service = new OpenaiService({} as any);
+  service = new OpenaiService();
 });
 
 beforeEach(() => {
@@ -77,5 +78,29 @@ describe('OpenaiService.separatePosts', () => {
     assert.match(system, /maximum 280 characters/);
     assert.doesNotMatch(system, /minimum/);
     assert.equal(sent[0].reasoning_effort, 'low');
+  });
+
+  it('holds the shrinking of a long thread to ten calls, a few at a time', async () => {
+    // Twenty parts too long, and no answer that shrinks one: without a
+    // budget that was eighty calls under one price.
+    answers = [Array.from({ length: 20 }, (_, i) => `${i} ${'x'.repeat(300)}`)];
+    const result = await service.separatePosts('A post to split', 280);
+    assert.equal(result.posts.length, 20);
+    assert.equal(sent.length, 1 + 10);
+  });
+
+  it('says which organization asks, hashed', async () => {
+    answers = [['Only part.']];
+    await service.separatePosts('A post to split', 280, 'org-1');
+    assert.equal(
+      sent[0].safety_identifier,
+      createHash('sha256').update('org-1').digest('hex')
+    );
+  });
+
+  it('sends no identifier when no organization is given', async () => {
+    answers = [['Only part.']];
+    await service.separatePosts('A post to split', 280);
+    assert.equal('safety_identifier' in sent[0], false);
   });
 });

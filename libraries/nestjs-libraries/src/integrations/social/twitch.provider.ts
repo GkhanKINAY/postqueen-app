@@ -18,6 +18,10 @@ import { TwitchDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settin
 import { timer } from '@gitroom/helpers/utils/timer';
 import { isUUID } from 'class-validator';
 
+// When a channel's token was last found valid (validateSession).
+const validatedKey = (integrationId: string) =>
+  `twitch:token-validated:${integrationId}`;
+
 export class TwitchProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 5; // Twitch limits are per user
   identifier = 'twitch';
@@ -282,28 +286,41 @@ export class TwitchProvider extends SocialAbstract implements SocialProvider {
     return undefined;
   }
 
-  // Twitch requires an app to validate a token it uses at least once an hour
-  // (https://dev.twitch.tv/docs/authentication/validate-tokens/). Asked before
-  // a token is used, when the channel's last check is an hour old. A token
-  // Twitch no longer accepts is refreshed by the workflow before anything is
-  // sent; a check that could not be made is tried on the next use.
-  private async validateHourly(integrationId: string, accessToken: string) {
-    const key = `twitch:token-validated:${integrationId}`;
-    if (await ioRedis.get(key).catch((): null => null)) {
-      return;
-    }
+  // Twitch requires an app to validate every token it keeps when it starts
+  // and once an hour after; a 401 means the token is no longer valid
+  // (https://dev.twitch.tv/docs/authentication/validate-tokens/). The hourly
+  // run asks for every live channel, and a post asks too when its channel's
+  // last check is an hour old. Any answer but that 401, or no answer, says
+  // nothing about the token.
+  async validateSession(accessToken: string, integration: Integration) {
     const res = await fetch('https://id.twitch.tv/oauth2/validate', {
       headers: { Authorization: `OAuth ${accessToken}` },
-    }).catch(() => undefined);
+      signal: AbortSignal.timeout(10000),
+    }).catch((): undefined => undefined);
     if (res?.status === 401) {
-      throw new RefreshToken(
-        this.identifier,
-        await res.text().catch(() => '{}'),
-        '{}'
-      );
+      return false;
     }
     if (res?.ok) {
-      await ioRedis.set(key, '1', 'EX', 60 * 60).catch((): null => null);
+      await ioRedis
+        .set(validatedKey(integration.id), '1', 'EX', 60 * 60)
+        .catch((): null => null);
+    }
+    return true;
+  }
+
+  // Before a token is used: a token Twitch no longer accepts is refreshed by
+  // the workflow before anything is sent.
+  private async validateHourly(integration: Integration, accessToken: string) {
+    if (await ioRedis.get(validatedKey(integration.id)).catch((): null => null)) {
+      return;
+    }
+    if (!(await this.validateSession(accessToken, integration))) {
+      throw new RefreshToken(
+        this.identifier,
+        '{}',
+        '{}',
+        'Twitch no longer accepts the token of this channel.'
+      );
     }
   }
 
@@ -313,7 +330,7 @@ export class TwitchProvider extends SocialAbstract implements SocialProvider {
     postDetails: PostDetails[],
     integration: Integration
   ): Promise<PostResponse[]> {
-    await this.validateHourly(integration.id, accessToken);
+    await this.validateHourly(integration, accessToken);
     await timer(2000);
     const [firstPost] = postDetails;
     const messageType = firstPost.settings?.messageType || 'message';
@@ -358,7 +375,7 @@ export class TwitchProvider extends SocialAbstract implements SocialProvider {
     postDetails: PostDetails[],
     integration: Integration
   ): Promise<PostResponse[]> {
-    await this.validateHourly(integration.id, accessToken);
+    await this.validateHourly(integration, accessToken);
     await timer(2000);
     const [commentPost] = postDetails;
     const messageType = commentPost.settings?.messageType || 'message';

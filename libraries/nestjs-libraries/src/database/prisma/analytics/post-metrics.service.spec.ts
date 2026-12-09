@@ -163,6 +163,9 @@ const service = () =>
       clearExpiredProfiles: async () => {
         profileRuns.push('clear');
       },
+      validateChannelSessions: async () => {
+        profileRuns.push('validate');
+      },
       checkAnalytics: async (
         _: unknown,
         id: string,
@@ -458,11 +461,11 @@ describe('post metrics retention', () => {
     assert.equal(prunes.length, 1);
   });
 
-  it('reads due channel profiles, erases expired channel data and clears expired profiles on the hourly run only', async () => {
+  it('reads due channel profiles, erases expired channel data, clears expired profiles and checks channel tokens on the hourly run only', async () => {
     await service().listIntegrationsNeedingSync();
-    assert.deepEqual(profileRuns, ['refresh', 'erase', 'clear']);
+    assert.deepEqual(profileRuns, ['refresh', 'erase', 'clear', 'validate']);
     await service().maybeEnqueueStaleSync('org-1');
-    assert.deepEqual(profileRuns, ['refresh', 'erase', 'clear']);
+    assert.deepEqual(profileRuns, ['refresh', 'erase', 'clear', 'validate']);
   });
 
   it('still lists the hourly targets when the prune fails', async () => {

@@ -203,7 +203,13 @@ export class MediaController {
       originalName || undefined
     );
 
-    res.status(200).json({ ...upload, saved: saveFile });
+    // Only what the uploader reads: the file's address and its saved row.
+    // The storage's own answer (bucket, key, ETag, request ids) stays here.
+    res.status(200).json({
+      // @ts-ignore
+      Location: upload.Location,
+      saved: saveFile,
+    });
   }
 
   @Get('/')

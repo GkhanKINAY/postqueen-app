@@ -127,6 +127,7 @@ services:
       # DUB_API_ENDPOINT: "https://api.dub.co"
       # DUB_SHORT_LINK_DOMAIN: "dub.sh"
       # SHORT_IO_SECRET_KEY: ""
+      # SHORT_IO_SHORT_LINK_DOMAIN: "link.example.com"
       # KUTT_API_KEY: ""
       # KUTT_API_ENDPOINT: "https://kutt.it/api/v2"
       # KUTT_SHORT_LINK_DOMAIN: "kutt.it"

@@ -17,3 +17,18 @@ export function r2Endpoint(accountId: string, jurisdiction?: string): string {
     ? `https://${accountId}.${jur}.r2.cloudflarestorage.com`
     : `https://${accountId}.r2.cloudflarestorage.com`;
 }
+
+/**
+ * Timeouts for a client that writes to R2: a write that hangs fails instead
+ * of holding its request open for good. The socket timeout counts silence,
+ * not the whole request, so a large video that keeps moving uploads for as
+ * long as it takes; requestTimeout counts the whole request up to the answer,
+ * the upload included, which is why a writer does not use it (r2.reader.ts
+ * does, for reads). The connection timeout also counts the time a request
+ * waits in the agent's queue for a free socket, so it is generous: several
+ * uploads at once must not fail for waiting their turn.
+ */
+export const R2_WRITER_TIMEOUTS = {
+  connectionTimeout: 20 * 1000,
+  socketTimeout: 60 * 1000,
+};

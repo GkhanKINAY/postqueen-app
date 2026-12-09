@@ -86,4 +86,20 @@ describe('OpsAlertService.alertOnce', () => {
     globalThis.fetch = (async () => new Response('ok')) as any;
     assert.equal(await new OpsAlertService().alertOnce('k', 60, 'x'), true);
   });
+
+  it('warns once an hour about an AI vendor refusing our own account, and about nothing else', async () => {
+    const { AiVendorError } = await import('../openai/generation.error.ts');
+    const service = new OpsAlertService();
+    const alerts: unknown[][] = [];
+    service.alertOnce = async (...args: [string, number, string]) => {
+      alerts.push(args);
+      return true;
+    };
+    service.alertAiVendorOutage(new AiVendorError('fal', 401, 'fal 401: bad key'));
+    service.alertAiVendorOutage(new Error('fal 422: prompt refused'));
+    assert.equal(alerts.length, 1);
+    assert.equal(alerts[0][0], 'ai-vendor:fal:401');
+    assert.equal(alerts[0][1], 3600);
+    assert.match(String(alerts[0][2]), /^fal refused PostQueen's own account/);
+  });
 });

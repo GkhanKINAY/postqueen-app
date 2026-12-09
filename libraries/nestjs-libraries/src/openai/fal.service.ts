@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { AiVendorError } from '@gitroom/nestjs-libraries/openai/generation.error';
 
 import pLimit from 'p-limit';
 const limit = pLimit(10);
@@ -17,27 +18,26 @@ export class FalService {
           Authorization: `Key ${process.env.FAL_KEY}`,
           'Content-Type': 'application/json',
         },
+        // Only what ideogram/v2, the one model asked for, documents
+        // (https://fal.ai/models/fal-ai/ideogram/v2/api): it expands the
+        // prompt by default (enable_prompt_expansion) and answers one image.
         body: JSON.stringify({
           prompt: text,
           aspect_ratio: isVertical ? '9:16' : '16:9',
-          resolution: '720p',
-          num_images: 1,
-          output_format: 'jpeg',
-          expand_prompt: true,
         }),
         signal: AbortSignal.timeout(300000),
       })
     );
 
     if (!response.ok) {
-      throw new Error(
+      throw new AiVendorError(
+        'fal',
+        response.status,
         `fal ${response.status}: ${(await response.text()).slice(0, 500)}`
       );
     }
 
-    const { images, video, ...all } = await response.json();
-
-    console.log(all, video, images);
+    const { images, video } = await response.json();
 
     if (video) {
       return video.url;

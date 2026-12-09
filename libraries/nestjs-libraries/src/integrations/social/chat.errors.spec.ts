@@ -542,4 +542,40 @@ describe('Twitch hourly token check', () => {
     );
     assert.equal(provider.sent, 0);
   });
+
+  it('answers the hourly run: false only for a 401, and a post after a valid check asks nothing', async () => {
+    const validated: string[] = [];
+    let status = 200;
+    globalThis.fetch = (async (url: string) => {
+      validated.push(String(url));
+      return new Response('{}', { status });
+    }) as typeof fetch;
+    const provider = new SendingTwitchProvider();
+    const channel = { ...integration, id: 'twitch-hourly-3' };
+
+    assert.equal(await provider.validateSession('token', channel), true);
+    await provider.post('1', 'token', post(), channel);
+    assert.deepEqual(validated, ['https://id.twitch.tv/oauth2/validate']);
+
+    // A check that could not be made says nothing about the token
+    status = 500;
+    assert.equal(
+      await provider.validateSession('token', { ...integration, id: 'twitch-hourly-4' }),
+      true
+    );
+    globalThis.fetch = (async () => {
+      throw new TypeError('fetch failed');
+    }) as typeof fetch;
+    assert.equal(
+      await provider.validateSession('token', { ...integration, id: 'twitch-hourly-5' }),
+      true
+    );
+
+    status = 401;
+    globalThis.fetch = (async () => new Response('{}', { status })) as typeof fetch;
+    assert.equal(
+      await provider.validateSession('token', { ...integration, id: 'twitch-hourly-6' }),
+      false
+    );
+  });
 });

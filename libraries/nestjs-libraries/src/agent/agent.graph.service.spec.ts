@@ -83,7 +83,9 @@ const credits = {
   },
 };
 
-const service = () => new AgentGraphService({}, {}, credits);
+// Outages are classified for the alerts channel; none is sent from a spec.
+const alerts = { alertAiVendorOutage: () => undefined };
+const service = () => new AgentGraphService({}, {}, credits, {}, alerts);
 const body = (format: string, isPicture: boolean) => ({
   research: 'Our spring launch',
   format,
@@ -155,7 +157,9 @@ describe('The AI post generator and credits', { skip: !canLoadService }, () => {
         async refund() {
           throw new Error('database down');
         },
-      }
+      },
+      {},
+      alerts
     );
     generator.run = async function* () {
       throw new Error('model down');
@@ -366,5 +370,38 @@ describe('Structured outputs sent to the model', { skip: !canLoadService }, () =
     viaOpenAI('separatePosts', openaiSchemas.SeparatePostsPrompt);
     viaOpenAI('separatePost', openaiSchemas.SeparatePostPrompt);
     viaOpenAI('slides', openaiSchemas.SlidesPrompt);
+    viaOpenAI('wordProblemAnswer', openaiSchemas.WordProblemAnswer);
+  });
+});
+
+// OpenAI asks every request to say which end user it is for, hashed. One
+// LangChain model serves every organization's runs, so each call builds its
+// own with the run's organization.
+describe('The generator tells OpenAI who a run is for', { skip: !canLoadService }, () => {
+  it('sends the hashed organization as safety_identifier', async () => {
+    const { HumanMessage } = await import('@langchain/core/messages');
+    const { createHash } = await import('node:crypto');
+    const realFetch = globalThis.fetch;
+    const sent: any[] = [];
+    globalThis.fetch = (async (_url: unknown, init: any) => {
+      sent.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ error: { message: 'stop here' } }), {
+        status: 400,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+    try {
+      await service()
+        .startCall({ orgId: 'org-1', messages: [new HumanMessage('Spring')] })
+        .catch(() => undefined);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    assert.equal(sent.length, 1);
+    assert.equal(
+      sent[0].safety_identifier,
+      createHash('sha256').update('org-1').digest('hex')
+    );
+    assert.deepEqual(sent[0].reasoning, { effort: 'low' });
   });
 });

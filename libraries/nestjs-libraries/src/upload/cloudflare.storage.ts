@@ -14,7 +14,10 @@ import axios from 'axios';
 import { isSafePublicHttpsUrl } from '@gitroom/nestjs-libraries/dtos/webhooks/webhook.url.validator';
 import { ssrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 import { parseDataUrl } from '@gitroom/nestjs-libraries/upload/data.url';
-import { r2Endpoint } from '@gitroom/nestjs-libraries/upload/r2.endpoint';
+import {
+  R2_WRITER_TIMEOUTS,
+  r2Endpoint,
+} from '@gitroom/nestjs-libraries/upload/r2.endpoint';
 import {
   detectUploadType,
   uploadBody,
@@ -64,6 +67,7 @@ class CloudflareStorage implements IUploadProvider {
         secretAccessKey: secretKey,
       },
       requestChecksumCalculation: 'WHEN_REQUIRED',
+      requestHandler: R2_WRITER_TIMEOUTS,
     });
 
     this._client.middlewareStack.add(
@@ -119,15 +123,15 @@ class CloudflareStorage implements IUploadProvider {
     const safeContentType = detected.mime;
     const id = makeId(10);
 
-    const params = {
+    // No ChecksumMode: it asks GetObject and HeadObject for the stored
+    // checksum, and PutObject has no such input
+    // (https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html).
+    const command = new PutObjectCommand({
       Bucket: this._bucketName,
       Key: `${id}.${extension}`,
       Body: body,
       ContentType: safeContentType,
-      ChecksumMode: 'DISABLED',
-    };
-
-    const command = new PutObjectCommand({ ...params });
+    });
     await this._client.send(command);
 
     return `${this._uploadUrl}/${id}.${extension}`;
@@ -146,9 +150,11 @@ class CloudflareStorage implements IUploadProvider {
       // Create the PutObjectCommand to upload the file to Cloudflare R2.
       // A spooled file is streamed rather than read into memory, which means
       // no length is implied by the body and S3 needs to be told it outright.
+      // No ACL: R2 has no object ACLs, so x-amz-acl is not supported on
+      // PutObject (https://developers.cloudflare.com/r2/api/s3/api/); the
+      // bucket's own setting decides who can read it.
       const command = new PutObjectCommand({
         Bucket: this._bucketName,
-        ACL: 'public-read',
         Key: `${id}.${extension}`,
         Body: uploadBody(file),
         ContentLength: uploadLength(file),

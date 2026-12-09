@@ -635,7 +635,8 @@ export class ClippingService {
       clipping.title || '',
       language,
       segments,
-      clipping.maxClips
+      clipping.maxClips,
+      clipping.organizationId
     );
 
     const clips = picked
