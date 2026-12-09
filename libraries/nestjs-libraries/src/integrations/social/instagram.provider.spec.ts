@@ -923,6 +923,23 @@ describe('Instagram (Facebook login) token choice', () => {
     );
   });
 
+  it('gives the Page token\'s answer when the user token has expired too', async () => {
+    // A rate limit on the Page token must not become a reconnect request
+    // because the user token behind it expired.
+    const provider = new InstagramProvider();
+    (provider as any).fetch = async (url: string) => {
+      if (new URL(url).searchParams.get('access_token') === 'user') {
+        throw refused();
+      }
+      throw new BadBody('instagram', '{"error":{"code":4}}', '{}', 'Meta is limiting requests');
+    };
+
+    await assert.rejects(
+      provider.checkPostStatus('page___user', single as any, integration),
+      (err: Error) => err instanceof BadBody && !(err instanceof RefreshToken)
+    );
+  });
+
   it('fails as it did with the user token when both are refused', async () => {
     const { provider } = run(() => true, graph);
 

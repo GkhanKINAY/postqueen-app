@@ -463,9 +463,10 @@ export interface SocialProvider
   /**
    * Whether a post saved without the label (MCP, the public API, the CLI,
    * Auto Post, a Copilot card) gets it set for media our generators made.
-   * Only where sending the label is safe for every account: a label
-   * parameter a platform added recently can fail a publish for some, and
-   * those keep the composer's tick only.
+   * Only where sending the label is safe for every account: a parameter the
+   * platform documents for every API version, or an edit after publishing
+   * that cannot fail the post. A label parameter a platform has only just
+   * added can fail a publish for some, and keeps the composer's tick only.
    */
   aiLabelAutoApply?: boolean;
   inlineImages?: (settings?: any) => boolean;

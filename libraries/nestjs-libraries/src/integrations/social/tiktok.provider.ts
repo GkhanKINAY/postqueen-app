@@ -436,10 +436,17 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
         })
       ).json();
 
+    // An OAuth failure names itself in error / error_description, as the
+    // Business tile's refresh does in its code and message.
     if (!access_token) {
-      throw new Error(
-        [answer.error, answer.error_description].filter(Boolean).join(': ') ||
-          'TikTok returned no access token'
+      const asString = JSON.stringify(answer);
+      throw new BadBody(
+        this.identifier,
+        asString,
+        Buffer.from('{}'),
+        this.handleErrors(asString)?.value ||
+          [answer.error, answer.error_description].filter(Boolean).join(': ') ||
+          'Could not refresh the TikTok access token'
       );
     }
 
@@ -1151,7 +1158,8 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
     const refusal = info.cannotPost
       ? this.handleErrors(info.cannotPost) || {
           type: 'bad-body' as const,
-          value: 'TikTok says this account cannot post right now. Please try again later.',
+          // the composer's tiktok_cannot_post_now
+          value: 'TikTok says this account cannot post right now. Try again later.',
         }
       : info.privacyLevelOptions.length &&
         !info.privacyLevelOptions.includes(privacyLevel)
@@ -1168,8 +1176,12 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
       },
       privacy_level: privacyLevel,
     });
+    // Typed as the abstract fetch types a mapped answer.
     if (refusal.type === 'disconnect') {
       throw new Disconnect(this.identifier, answer, '{}', refusal.value);
+    }
+    if (refusal.type === 'refresh-token') {
+      throw new RefreshToken(this.identifier, answer, '{}', refusal.value);
     }
     throw new BadBody(this.identifier, answer, '{}', refusal.value);
   }

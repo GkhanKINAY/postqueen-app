@@ -64,6 +64,15 @@ describe('Threads text', () => {
     );
     // a file name or an abbreviation is not a link
     assert.equal(await text(`${links(5)} notes.txt e.g. 3.14`), true);
+    // links written together or in quotes count once each: five here
+    assert.equal(
+      await text('https://a.com,https://b.com “https://c.com” www.d.com. e.com'),
+      true
+    );
+    assert.equal(
+      await text('https://a.com,https://b.com “https://c.com” www.d.com. e.com f.com'),
+      'Threads allows up to 5 links per post'
+    );
   });
 
   it('leaves the length, in characters, to the generic too-long check', async () => {
@@ -144,11 +153,12 @@ describe('Threads account statistics', () => {
     const rows = await new ThreadsProvider().analytics('me', 'token', 7);
 
     assert.deepEqual(
-      rows.map((r) => [r.label, r.data[0].total]),
+      rows.map((r) => [r.label, String(r.data[0].total), r.aggregation]),
       [
-        ['Likes', 9],
-        ['Link Clicks', 7],
-        ['Followers', 120],
+        ['Likes', '9', undefined],
+        ['Link Clicks', '7', undefined],
+        // a level, shown as the latest value rather than a period total
+        ['Followers', '120', 'latest'],
       ]
     );
     const followers = asked.find((url) => url.includes('followers_count'))!;

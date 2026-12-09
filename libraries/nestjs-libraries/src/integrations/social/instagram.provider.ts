@@ -977,9 +977,11 @@ export class InstagramProvider
   // the IG Container reference the user token
   // (https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-container).
   // So the Page token, which never expires, is tried first, and only when
-  // Graph refuses it is the same read made with the user token, as every
-  // read was before: never worse than that, and a channel whose user token
-  // has expired keeps publishing.
+  // that read fails is it made with the user token, as every read was
+  // before: never worse than that, and a channel whose user token has
+  // expired keeps publishing. When the user token is refused too, the Page
+  // token's own answer is the one given: an expired user token must not turn
+  // a passing failure (a rate limit, a 500) into a request to reconnect.
   private async pageTokenRead(
     token: string,
     url: (accessToken: string) => string
@@ -998,9 +1000,15 @@ export class InstagramProvider
           url('')
         )}`
       );
-      return (
-        await this.fetch(url(userToken), undefined, '', 0, true)
-      ).json();
+      try {
+        return await (
+          await this.fetch(url(userToken), undefined, '', 0, true)
+        ).json();
+      } catch (userErr) {
+        throw userErr instanceof RefreshToken || userErr instanceof Disconnect
+          ? err
+          : userErr;
+      }
     }
   }
 

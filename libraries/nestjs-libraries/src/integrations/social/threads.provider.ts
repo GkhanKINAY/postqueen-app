@@ -116,18 +116,26 @@ export class ThreadsProvider extends SocialAbstract implements SocialProvider {
     // "The number of links is restricted to 5 or fewer", and a post with
     // more fails since 2025-12-22
     // (https://developers.facebook.com/docs/threads/posts). A bare domain
-    // such as example.com is a link too: twitter-text finds those by their
-    // top-level domain, the pattern any address with a scheme or www.
+    // such as example.com is a link too: twitter-text finds links by their
+    // top-level domain, and the pattern adds an address with a scheme or
+    // www. whose domain it does not know, where no link it found sits.
     for (const text of texts) {
+      const found = twitter.extractUrlsWithIndices(text) as {
+        url: string;
+        indices: [number, number];
+      }[];
+      const unknown = [...text.matchAll(/(?:https?:\/\/|www\.)[^\s]+/gi)]
+        .filter(
+          (match) =>
+            !found.some(
+              ({ indices: [start, end] }) =>
+                match.index! < end && match.index! + match[0].length > start
+            )
+        )
+        .map((match) => match[0]);
       const links = new Set(
-        [
-          ...(text.match(/(?:https?:\/\/|www\.)[^\s]+/gi) || []),
-          ...(twitter.extractUrls(text) as string[]),
-        ].map((link) =>
-          link
-            .toLowerCase()
-            .replace(/^https?:\/\//, '')
-            .replace(/[.,;:!?)\]}'"]+$/, '')
+        [...found.map(({ url }) => url), ...unknown].map((link) =>
+          link.toLowerCase().replace(/^https?:\/\//, '')
         )
       );
       if (links.size > 5) {
@@ -915,24 +923,39 @@ export class ThreadsProvider extends SocialAbstract implements SocialProvider {
       extra(`metric=clicks&period=day&since=${since}&until=${until}`),
       offset ? Promise.resolve([] as any[]) : extra('metric=followers_count'),
     ]);
-    const totals = [
+    const totals: AnalyticsData[] = [
       ...clicks
         .filter((d: any) => Array.isArray(d?.link_total_values))
         .map((d: any) => ({
           label: 'Link Clicks',
-          value: d.link_total_values.reduce(
-            (sum: number, link: any) => sum + (Number(link?.value) || 0),
-            0
-          ),
+          percentageChange: 5,
+          data: [
+            {
+              total: String(
+                d.link_total_values.reduce(
+                  (sum: number, link: any) => sum + (Number(link?.value) || 0),
+                  0
+                )
+              ),
+              date: end.format('YYYY-MM-DD'),
+            },
+          ],
         })),
+      // A level, not a count of the period, as TikTok's followers are.
       ...followers
         .filter((d: any) => d?.total_value?.value != null)
-        .map((d: any) => ({ label: 'Followers', value: d.total_value.value })),
-    ].map(({ label, value }) => ({
-      label,
-      percentageChange: 5,
-      data: [{ total: value, date: end.format('YYYY-MM-DD') }],
-    }));
+        .map((d: any) => ({
+          label: 'Followers',
+          percentageChange: 5,
+          aggregation: 'latest' as const,
+          data: [
+            {
+              total: String(d.total_value.value),
+              date: end.format('YYYY-MM-DD'),
+            },
+          ],
+        })),
+    ];
 
     return [
       ...(Array.isArray(data) ? data : []).map((d: any) => ({

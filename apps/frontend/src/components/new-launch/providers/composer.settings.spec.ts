@@ -212,7 +212,9 @@ describe('composer channel settings controls', () => {
     assert.match(hook, /video\.preload = 'metadata';/);
     assert.match(hook, /Number\.isFinite\(video\.duration\)/);
     assert.match(hook, /video\.onloadedmetadata = null;/);
-    assert.match(hook, /setValue\(STORY_VIDEO_SECONDS_SETTING, seconds\)/);
+    assert.match(hook, /setValue\(\s*STORY_VIDEO_SECONDS_SETTING,/);
+    assert.match(hook, /\}, \[videos\]\);/);
+    assert.match(hook, /\}, \[seconds, setValue\]\);/);
   });
 
   // Media our generators made ticks the platform's own label, named by the

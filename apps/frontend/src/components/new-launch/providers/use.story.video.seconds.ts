@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSettings } from '@gitroom/frontend/components/launches/helpers/use.values';
 import { useIntegration } from '@gitroom/frontend/components/launches/helpers/use.integration';
 import { useMediaDirectory } from '@gitroom/react/helpers/use.media.directory';
@@ -18,23 +18,23 @@ export const useStoryVideoSeconds = (isStory: boolean) => {
   const { setValue } = useSettings();
   const mediaDir = useMediaDirectory();
 
-  const paths = useMemo(
-    () =>
-      isStory
-        ? (value?.[0]?.image ?? [])
-            .map((media) => media?.path)
-            .filter((path): path is string => hasExtension(path, 'mp4'))
-        : [],
-    [isStory, value]
-  );
-  const key = paths.join('\n');
+  // One line per story video, its stored path and the address it is read
+  // from (as the TikTok composer passes useVideoDuration a ready address).
+  const videos = isStory
+    ? (value?.[0]?.image ?? [])
+        .map((media) => media?.path)
+        .filter((path): path is string => hasExtension(path, 'mp4'))
+        .map((path) => `${path}\t${mediaDir.set(path)}`)
+        .join('\n')
+    : '';
 
   // Kept by the path each was measured from, so a video added later never
   // shows another one's length.
   const [measured, setMeasured] = useState<Record<string, number>>({});
 
   useEffect(() => {
-    const videos = (key ? key.split('\n') : []).map((path) => {
+    const players = (videos ? videos.split('\n') : []).map((line) => {
+      const [path, src] = line.split('\t');
       const video = document.createElement('video');
       video.preload = 'metadata';
       video.onloadedmetadata = () => {
@@ -42,29 +42,37 @@ export const useStoryVideoSeconds = (isStory: boolean) => {
           setMeasured((all) => ({ ...all, [path]: video.duration }));
         }
       };
-      video.src = mediaDir.set(path);
+      video.src = src;
       return video;
     });
 
     return () => {
-      for (const video of videos) {
+      for (const video of players) {
         video.onloadedmetadata = null;
         video.removeAttribute('src');
         video.load();
       }
     };
-  }, [key]);
+  }, [videos]);
 
-  // Only the videos still in the story.
-  const seconds = useMemo(() => {
-    const current = paths.filter((path) => measured[path] != null);
-    return current.length
-      ? Object.fromEntries(current.map((path) => [path, measured[path]]))
-      : undefined;
-  }, [paths, measured]);
-  const secondsKey = JSON.stringify(seconds ?? null);
+  // Only the videos still in the story, one `path<TAB>seconds` line each.
+  const seconds = (videos ? videos.split('\n') : [])
+    .map((line) => line.split('\t')[0])
+    .filter((path) => measured[path] != null)
+    .map((path) => `${path}\t${measured[path]}`)
+    .join('\n');
 
   useEffect(() => {
-    setValue(STORY_VIDEO_SECONDS_SETTING, seconds);
-  }, [secondsKey, setValue]);
+    setValue(
+      STORY_VIDEO_SECONDS_SETTING,
+      seconds
+        ? Object.fromEntries(
+            seconds.split('\n').map((line) => {
+              const [path, duration] = line.split('\t');
+              return [path, Number(duration)];
+            })
+          )
+        : undefined
+    );
+  }, [seconds, setValue]);
 };
