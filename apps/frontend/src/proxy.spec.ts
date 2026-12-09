@@ -15,16 +15,25 @@ const open = (path: string, init: { cookie?: string } = {}) =>
     }),
   );
 
-const isLoginRedirect = (res: Response) =>
+const redirectsTo = (res: Response, pathname: string) =>
   res.status === 307 &&
-  new URL(res.headers.get('location') || '').pathname === '/auth/login';
+  new URL(res.headers.get('location') || '').pathname === pathname;
 
 describe('?loggedAuth= in the proxy', () => {
-  for (const path of ['/launches', '/settings', '/oauth/authorize?client_id=x']) {
+  // A signed-out visit lands on sign-up, as upstream's does. The consent page
+  // is opened by someone connecting a client to an account they have.
+  for (const [path, target] of [
+    ['/launches', '/auth'],
+    ['/settings', '/auth'],
+    ['/oauth/authorize?client_id=x', '/auth/login'],
+  ]) {
     it(`does not open ${path.split('?')[0]}`, async () => {
       const glue = path.includes('?') ? '&' : '?';
       const res = await open(`${path}${glue}loggedAuth=token-1`);
-      assert.ok(isLoginRedirect(res), `${res.status} ${res.headers.get('location')}`);
+      assert.ok(
+        redirectsTo(res, target),
+        `${res.status} ${res.headers.get('location')}`
+      );
     });
   }
 
@@ -44,6 +53,30 @@ describe('?loggedAuth= in the proxy', () => {
     const res = await open('/launches', { cookie: 'auth=token-1' });
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('location'), null);
+  });
+});
+
+describe('a signed-out visit', () => {
+  it('lands on the sign-up page and keeps the address it asked for', async () => {
+    const res = await open('/launches?display=week');
+    assert.ok(redirectsTo(res, '/auth'), `${res.status} ${res.headers.get('location')}`);
+    const location = new URL(res.headers.get('location') || '');
+    assert.equal(location.searchParams.get('display'), 'week');
+  });
+
+  it('shows sign-up on `/` itself, not a redirect a crawler cannot read', async () => {
+    const res = await open('/');
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('location'), null);
+    assert.match(res.headers.get('x-middleware-rewrite') || '', /\/auth$/);
+  });
+
+  it('still opens Sign in and the sign-up page themselves', async () => {
+    for (const path of ['/auth', '/auth/login']) {
+      const res = await open(path);
+      assert.equal(res.status, 200, path);
+      assert.equal(res.headers.get('location'), null, path);
+    }
   });
 });
 

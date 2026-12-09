@@ -129,14 +129,14 @@ export async function proxy(request: NextRequest) {
   if (!nextUrl.pathname.startsWith('/auth') && !authCookie) {
     // Logged-out `/` used to 307 with no HTML. Share crawlers scrape the
     // homepage URL and may read that first response. Rewrite so `/` is 200
-    // with the same og:* / fb:app_id head as login. `?org=` still 307s.
+    // with the sign-up page and its og:* / fb:app_id head. `?org=` still 307s.
     if (
       unauthenticatedRootNeedsShareHtml(nextUrl.pathname, {
         hasAuth: false,
         hasOrgQuery: !!org,
       })
     ) {
-      return NextResponse.rewrite(new URL('/auth/login', nextUrl.href), {
+      return NextResponse.rewrite(new URL('/auth', nextUrl.href), {
         request: { headers: requestHeaders },
       });
     }
@@ -165,8 +165,10 @@ export async function proxy(request: NextRequest) {
             : 'github'
           : findIndex
         ).toUpperCase()}`;
+    // A signed-out visit lands on the sign-up page, as upstream's does; it
+    // links to Sign in for an account that exists.
     return NextResponse.redirect(
-      new URL(`/auth/login${url}${additional}`, nextUrl.href)
+      new URL(`/auth${url}${additional}`, nextUrl.href)
     );
   }
 
