@@ -39,6 +39,7 @@ import {
   OWN_FAILURE_MESSAGES,
   PublishedWithError,
   RefreshToken,
+  SIGN_IN_NOT_ANSWERED,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { isBillingEnabled } from '@gitroom/helpers/utils/billing.enabled';
 import { extractPostErrorMessage } from '@gitroom/helpers/utils/post.error.message';
@@ -1233,6 +1234,16 @@ export class PostActivity {
       !AFTER_ACCEPTED.includes(err?.activityType);
     const refreshWithoutText =
       refreshFailed && !(cause.message || cause.failure?.message);
+    // A refresh that failed for good flagged the channel (or set it between
+    // steps) and told its person. One the network did not answer
+    // (RefreshUnavailable) changed nothing and told no one: this post's own
+    // notice goes out, and it does not ask for a reconnect.
+    const refreshUnanswered =
+      refreshFailed &&
+      !!before?.integration &&
+      !before.integration.refreshNeeded &&
+      !before.integration.inBetweenSteps &&
+      !before.integration.deletedAt;
 
     // Live on the network but failed a later step (YouTube refused the
     // thumbnail): the publish activity kept its link, and it keeps its credits.
@@ -1246,6 +1257,8 @@ export class PostActivity {
 
     if (lapsed) {
       reason = LAPSED_SUBSCRIPTION;
+    } else if (refreshUnanswered) {
+      reason = SIGN_IN_NOT_ANSWERED;
     } else if (refreshWithoutText) {
       reason = 'Refresh channel needed';
     } else if (internal) {
@@ -1305,7 +1318,7 @@ export class PostActivity {
       // per dropped part, all saying the same thing.
       reason === 'This channel cannot post comments' ||
       (err?.cause?.type === 'bad_body' && !lapsed) ||
-      refreshFailed;
+      (refreshFailed && !refreshUnanswered);
     // Said too early: the run publishes again, and speaks for itself when it
     // gives up. A lapsed plan is final and keeps its billing notice.
     const stillTrying =
@@ -1377,7 +1390,8 @@ export class PostActivity {
               stream: 'notifications',
               category: 'Not published',
               // our own failure is not something the network said
-              preheader: internal
+              preheader:
+                internal || refreshUnanswered
                 ? reason
                 : reason
                 ? `${network} said: ${reason}`

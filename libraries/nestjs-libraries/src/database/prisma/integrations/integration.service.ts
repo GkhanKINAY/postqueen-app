@@ -89,6 +89,10 @@ const CHANNEL_SLOTS_HOLD_SECONDS = 600;
 const CHANNEL_SLOTS_WAIT_MS = 30 * 1000;
 const CHANNEL_SLOTS_POLL_MS = 200;
 
+// How long the id of a channel's connection is kept without a billed lookup
+// (functionConnection): longer than the day its answers last.
+const FUNCTION_CONNECTION_SECONDS = 2 * 24 * 60 * 60;
+
 // Provider methods that publish, read analytics, handle tokens or price
 // work. The workflows and the app's own routes run them, with their checks
 // and charges; `/integrations/function` never does. Plugs are added per
@@ -124,6 +128,9 @@ const TOKEN_EXCHANGE_BUDGET_MS = 15 * 60 * 1000;
 const TOKEN_EXCHANGE_HOLD_SECONDS = 30 * 60;
 const TOKEN_EXCHANGE_PASSES = 4;
 const TOKEN_EXCHANGE_RETRY_MS = 30 * 60 * 1000;
+// Accounts in a row that may answer 'stop' (keys that look wrong) before a
+// provider is left alone for the pass: one odd account must not stop it.
+const TOKEN_EXCHANGE_STOP_AFTER = 3;
 
 @Injectable()
 export class IntegrationService implements OnModuleInit {
@@ -215,7 +222,7 @@ export class IntegrationService implements OnModuleInit {
         const counts = await this.exchangeProviderTokens(provider, stopAt);
         if (counts === 'stop') {
           Logger.error(
-            `${provider.name}: stopped exchanging stored tokens, the platform refused tokens that still work. Check that the keys belong to the app the channels connected with. Nothing more was asked.`,
+            `${provider.name}: stopped exchanging stored tokens, the platform's answers looked wrong for ${TOKEN_EXCHANGE_STOP_AFTER} accounts before any was exchanged (tokens refused although they still work, or pairs without the scopes asked for). Check that the keys belong to the app the channels connected with. Nothing more was asked.`,
             'IntegrationService'
           );
           continue;
@@ -253,8 +260,9 @@ export class IntegrationService implements OnModuleInit {
    * One provider's channels, account by account: every channel of one
    * account, in every workspace, shares its tokens (oneTimeToken), so each
    * account is asked once and its answer goes to all of them. Never two at
-   * once. 'stop' when the provider's keys look wrong: only before any account
-   * of this pass was exchanged, which proves them.
+   * once. 'stop' when the provider's keys look wrong: a few accounts in a row
+   * answered so before any was exchanged, which would prove them. Until then,
+   * and after, such an account is only left for later.
    */
   private async exchangeProviderTokens(
     provider: SocialProvider,
@@ -262,6 +270,7 @@ export class IntegrationService implements OnModuleInit {
   ) {
     const counts = { exchanged: 0, copied: 0, refused: 0, later: 0 };
     let proven = false;
+    let stops = 0;
     const channels =
       await this._integrationRepository.getChannelsForTokenExchange(
         provider.identifier
@@ -295,13 +304,14 @@ export class IntegrationService implements OnModuleInit {
           proven = true;
         }
         if (done === 'stop') {
-          if (!proven) {
+          if (!proven && ++stops >= TOKEN_EXCHANGE_STOP_AFTER) {
             return 'stop' as const;
           }
-          // The keys work for other accounts: this one is asked again later
+          // One odd account, or keys that work for the others: asked again
+          // later
           counts.later += old.length;
           Logger.warn(
-            `${provider.name}: ${old.length} channel(s) of one account kept their old token, the platform refused to exchange it although it still works. Asked again later.`,
+            `${provider.name}: ${old.length} channel(s) of one account kept their old token, the platform's answer looked wrong (a token refused although it still works, or a pair without the scopes asked for). Asked again later.`,
             'IntegrationService'
           );
         }
@@ -375,6 +385,12 @@ export class IntegrationService implements OnModuleInit {
         (channel) => channel.tokenExpiration?.getTime() || 0
       );
       if (live) {
+        // Scopes stored unreadable are left out, never a reason to stop
+        let scopes: string[] | undefined;
+        try {
+          const parsed = JSON.parse(live.scopes || 'null');
+          scopes = Array.isArray(parsed) ? parsed : undefined;
+        } catch (err) {}
         counts.copied += await store({
           accessToken: live.token,
           refreshToken: live.refreshToken!,
@@ -382,7 +398,7 @@ export class IntegrationService implements OnModuleInit {
             ((live.tokenExpiration?.getTime() || Date.now()) - Date.now()) /
               1000
           ),
-          ...(live.scopes ? { scopes: JSON.parse(live.scopes) } : {}),
+          ...(scopes ? { scopes } : {}),
         });
       }
       return;
@@ -690,32 +706,65 @@ export class IntegrationService implements OnModuleInit {
       scopes
     );
 
-    // A connect, not a renewal: the channel's lookups start afresh
+    // A connect, not a renewal: the lookups of the channel start afresh, and
+    // of every channel a oneTimeToken connect gave its tokens to
     if (expectedRootInternalId === undefined && saved?.id) {
-      await this.forgetFunctionAnswers(saved.id);
+      const login =
+        oneTimeToken && saved.rootInternalId
+          ? await this._integrationRepository.getLoginChannelIds(
+              provider,
+              saved.rootInternalId
+            )
+          : [];
+      await this.forgetFunctionAnswers(
+        uniq([saved.id, ...login.map((channel) => channel.id)])
+      );
     }
 
     return saved;
   }
 
   // The day's answers of a channel's billed lookups (withFunctionCredits)
-  // are kept under the number of its connection: a reconnect, after the
-  // account moved to X Premium say, takes the next number and asks again.
-  // The number outlives the answers, which last until the end of the UTC day.
+  // are kept under the id of its connection, a random one a connect
+  // replaces: a reconnect, after the account moved to X Premium say, asks
+  // again. One that is missing (two quiet days, or evicted) is a new
+  // connection, so an answer from before a reconnect is never served.
   private functionConnectionKey(integrationId: string) {
     return `function:${integrationId}:connection`;
   }
 
-  async forgetFunctionAnswers(integrationId: string) {
+  private async functionConnection(integrationId: string) {
+    const key = this.functionConnectionKey(integrationId);
+    const current = await ioRedis.get(key);
+    if (current) {
+      await ioRedis.expire(key, FUNCTION_CONNECTION_SECONDS);
+      return current;
+    }
+    await ioRedis.set(
+      key,
+      randomBytes(8).toString('hex'),
+      'EX',
+      FUNCTION_CONNECTION_SECONDS,
+      'NX'
+    );
+    return (await ioRedis.get(key)) || '';
+  }
+
+  async forgetFunctionAnswers(integrationIds: string[]) {
     try {
-      const key = this.functionConnectionKey(integrationId);
-      await ioRedis.incr(key);
-      await ioRedis.expire(key, 2 * 24 * 60 * 60);
+      for (const id of integrationIds) {
+        await ioRedis.set(
+          this.functionConnectionKey(id),
+          randomBytes(8).toString('hex'),
+          'EX',
+          FUNCTION_CONNECTION_SECONDS
+        );
+      }
     } catch (err) {
       Logger.warn(
-        `Could not start the lookups of channel ${integrationId} afresh: ${
-          (err as Error)?.message || String(err)
-        }`,
+        `Could not start the lookups of channel(s) ${integrationIds.join(
+          ', '
+        )} afresh: ${(err as Error)?.message || String(err)}`,
         'IntegrationService'
       );
     }
@@ -1379,6 +1428,22 @@ export class IntegrationService implements OnModuleInit {
 
   async refreshNeeded(org: string, id: string) {
     return this._integrationRepository.refreshNeeded(org, id);
+  }
+
+  // After a renewal that failed: whether the channel now waits for its
+  // person (flagged, between steps, or gone), as a refused renewal leaves it,
+  // or not, as one the network did not answer (RefreshUnavailable) does.
+  private async waitsForReconnect(org: string, id: string) {
+    const stored = await this._integrationRepository.getIntegrationById(
+      org,
+      id
+    );
+    return (
+      !stored ||
+      !!stored.deletedAt ||
+      !!stored.refreshNeeded ||
+      !!stored.inBetweenSteps
+    );
   }
 
   async setBetweenRefreshSteps(id: string) {
@@ -2289,6 +2354,14 @@ export class IntegrationService implements OnModuleInit {
         getIntegration
       );
       if (!data) {
+        // A renewal the network did not answer flagged nothing: a reconnect
+        // would not help, asking again shortly does
+        if (!(await this.waitsForReconnect(org.id, getIntegration.id))) {
+          throw new HttpException(
+            'The network did not answer just now. Try again shortly.',
+            HttpStatus.SERVICE_UNAVAILABLE
+          );
+        }
         throw new HttpException(
           'This channel needs to be refreshed',
           HttpStatus.BAD_REQUEST
@@ -2710,8 +2783,7 @@ export class IntegrationService implements OnModuleInit {
     // token, which a renewal replaces (an X token on OAuth 2.0 every two
     // hours): the same question would be charged again.
     const day = dayjs.utc().format('YYYY-MM-DD');
-    const connection =
-      (await ioRedis.get(this.functionConnectionKey(integration.id))) || '0';
+    const connection = await this.functionConnection(integration.id);
     const key = `function:${integration.id}:${name}:${createHash('sha256')
       .update(
         JSON.stringify([integration.internalId, connection, data ?? null])
@@ -2777,8 +2849,9 @@ export class IntegrationService implements OnModuleInit {
     // A plug acts with the channel's token, so one past its stored expiry is
     // renewed first, as checkAnalytics does: an X token on OAuth 2.0 lasts
     // two hours, and a plug runs every six. One that cannot be renewed ends
-    // the plug before it is charged; the refresh asked for a reconnect. Not
-    // for a provider that has nothing to renew a token with.
+    // the plug before it is charged, as the refresh asked for a reconnect;
+    // one the network did not answer waits for the next run. Not for a
+    // provider that has nothing to renew a token with.
     let channel = getPlugById.integration;
     if (
       !integration.cannotRefreshToken &&
@@ -2786,7 +2859,15 @@ export class IntegrationService implements OnModuleInit {
     ) {
       const renewed = await this._refreshIntegrationService.refresh(channel);
       if (!renewed || !renewed.accessToken) {
-        return true;
+        // A renewal the network did not answer flagged nothing: the next
+        // run tries again, unless this was the last
+        return (
+          data.totalRuns === data.currentRun ||
+          (await this.waitsForReconnect(
+            getPlugById.organizationId,
+            channel.id
+          ))
+        );
       }
       channel = {
         ...channel,

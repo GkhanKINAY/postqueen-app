@@ -1296,6 +1296,28 @@ describe('the exchange of stored X tokens', { skip: !canLoad }, () => {
     assert.equal(byId(old.id).refreshToken, 'refresh-live');
   });
 
+  it('copies the token whatever the scopes stored with it hold', async () => {
+    xChannel({
+      organizationId: 'org-a',
+      internalId: 'user-1',
+      rootInternalId: 'user-1',
+      token: 'access-live',
+      refreshToken: 'refresh-live',
+      tokenExpiration: new Date(Date.now() + 60 * 60 * 1000),
+      scopes: '{not json',
+    });
+    const old = xChannel({
+      organizationId: 'org-b',
+      internalId: 'user-1',
+      rootInternalId: 'user-1',
+      token: 'tok1:sec1',
+    });
+
+    assert.equal(await service().exchangeStoredTokensOnce(), false);
+    assert.deepEqual(asked, []);
+    assert.equal(byId(old.id).token, 'access-live');
+  });
+
   it('flags the channels of a token X no longer takes, tells each workspace once, and leaves them to the reconnect', async () => {
     const a = xChannel({
       organizationId: 'org-a',
@@ -1371,14 +1393,40 @@ describe('the exchange of stored X tokens', { skip: !canLoad }, () => {
     assert.equal(byId(a.id).refreshNeeded, false);
   });
 
-  it('stops, changing nothing, when the keys cannot exchange any token', async () => {
-    const a = xChannel({
+  it('stops, changing nothing, after three accounts in a row answer as if the keys were wrong', async () => {
+    const stopped = [1, 2, 3, 4].map((n) =>
+      xChannel({
+        organizationId: 'org-a',
+        internalId: `user-${n}`,
+        rootInternalId: `user-${n}`,
+        token: `tok${n}:sec${n}`,
+      })
+    );
+    answers = {
+      'tok1:sec1': 'stop',
+      'tok2:sec2': 'stop',
+      'tok3:sec3': 'stop',
+      'tok4:sec4': pair(4),
+    };
+
+    assert.equal(await service().exchangeStoredTokensOnce(), false);
+    assert.deepEqual(asked, ['tok1:sec1', 'tok2:sec2', 'tok3:sec3']);
+    for (const row of stopped) {
+      assert.match(byId(row.id).token, /^tok\d:sec\d$/);
+      assert.equal(byId(row.id).refreshNeeded, false);
+    }
+  });
+
+  // An odd account that comes first must not hold up every other one, boot
+  // after boot.
+  it('goes on past one odd account before the keys have worked, and leaves it for later', async () => {
+    const odd = xChannel({
       organizationId: 'org-a',
       internalId: 'user-1',
       rootInternalId: 'user-1',
       token: 'tok1:sec1',
     });
-    xChannel({
+    const next = xChannel({
       organizationId: 'org-a',
       internalId: 'user-2',
       rootInternalId: 'user-2',
@@ -1386,10 +1434,10 @@ describe('the exchange of stored X tokens', { skip: !canLoad }, () => {
     });
     answers = { 'tok1:sec1': 'stop', 'tok2:sec2': pair(2) };
 
-    assert.equal(await service().exchangeStoredTokensOnce(), false);
-    assert.deepEqual(asked, ['tok1:sec1']);
-    assert.equal(byId(a.id).token, 'tok1:sec1');
-    assert.equal(byId(a.id).refreshNeeded, false);
+    assert.equal(await service().exchangeStoredTokensOnce(), true);
+    assert.deepEqual(asked, ['tok1:sec1', 'tok2:sec2']);
+    assert.equal(byId(odd.id).token, 'tok1:sec1');
+    assert.equal(byId(next.id).token, 'access-2');
   });
 
   it('keeps the old token of a channel changed meanwhile, and gives it the new one on the next pass', async () => {

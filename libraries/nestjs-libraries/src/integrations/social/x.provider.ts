@@ -1058,10 +1058,12 @@ export class XProvider extends SocialAbstract implements SocialProvider {
    * invalid_grant is X's answer both for a token revoked and for one another
    * app issued, so the token is tried once more as OAuth 1.0a (one user read):
    * a token that still works there means these OAuth 2.0 keys belong to
-   * another app, and nothing more is asked ('stop'). invalid_scope, or a
-   * pair without every scope this provider asks a connect for, is an
-   * authorization without write access, which could not post either. No
-   * answer from X is 'later'.
+   * another app, and nothing more is asked ('stop'). invalid_scope is an
+   * authorization without write access, which could not post either. A pair
+   * X gave without every scope this provider asks a connect for is not this
+   * person's doing ('stop' too: nothing changes and the log says so, rather
+   * than every channel being asked to reconnect). No answer from X is
+   * 'later'.
    */
   async exchangeToken(
     token: string
@@ -1086,7 +1088,7 @@ export class XProvider extends SocialAbstract implements SocialProvider {
 
     if (answer.token) {
       if (!this.scopes.every((scope) => answer.token!.scopes.includes(scope))) {
-        return 'refused';
+        return 'stop';
       }
       return {
         id: '',

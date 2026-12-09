@@ -1358,7 +1358,9 @@ describe('X exchanges an OAuth 1.0a token for OAuth 2.0', () => {
     assert.equal(answer.expiresIn, 7200);
   });
 
-  it('needs a reconnect for a pair without a scope it posts with', async (t) => {
+  // Not this person's doing: asking every channel to reconnect for it would
+  // be a mass email over a change on X's side.
+  it('stops, flagging nothing, on a pair without a scope it posts with', async (t) => {
     withOAuth2(t);
     tokenEndpoint(t, () => ({
       status: 200,
@@ -1369,7 +1371,7 @@ describe('X exchanges an OAuth 1.0a token for OAuth 2.0', () => {
         scope: 'tweet.read users.read offline.access',
       },
     }));
-    assert.equal(await provider.exchangeToken(OAUTH1), 'refused');
+    assert.equal(await provider.exchangeToken(OAUTH1), 'stop');
   });
 
   // invalid_grant is the same answer for a revoked token and for one another

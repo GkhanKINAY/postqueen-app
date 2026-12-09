@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import { PostActivity } from './post.activity.ts';
 import { insufficientCredits } from '../../../../libraries/nestjs-libraries/src/database/prisma/credits/credits.repository.ts';
-import { BadBody } from '../../../../libraries/nestjs-libraries/src/integrations/social.abstract.ts';
+import {
+  BadBody,
+  SIGN_IN_NOT_ANSWERED,
+} from '../../../../libraries/nestjs-libraries/src/integrations/social.abstract.ts';
 
 /**
  * The publish activities keep their signatures; the credits an X post set
@@ -13,6 +16,10 @@ let short: boolean;
 // what changeState wrote: the error for the Errors row, the line for the user
 let stored: { err?: unknown; reason?: string };
 let notified: number;
+// the notices sent: subject and email preheader
+let notices: string[];
+// the post's channel as changeState reads it, when a test gives one
+let channel: Record<string, unknown> | undefined;
 // the refusals handed to the alerts channel check, by network
 let alerted: [string, string][];
 
@@ -28,7 +35,12 @@ const activity = (provider: Record<string, unknown> = commentingProvider) =>
   new (PostActivity as any)(
     {
       getPostsRecursively: async () => [
-        { id: 'p1', organizationId: 'org-1', state: 'QUEUE' },
+        {
+          id: 'p1',
+          organizationId: 'org-1',
+          state: 'QUEUE',
+          ...(channel ? { integration: channel } : {}),
+        },
       ],
       changeState: async (
         id: string,
@@ -56,8 +68,18 @@ const activity = (provider: Record<string, unknown> = commentingProvider) =>
       shouldSkipPublishNotice: () => true,
     },
     {
-      inAppNotification: async () => {
+      inAppNotification: async (
+        _org: string,
+        subject: string,
+        _message: string,
+        _email: boolean,
+        _digest: boolean,
+        _type: string,
+        _link: string,
+        content?: { preheader?: string }
+      ) => {
         notified++;
+        notices.push(`${subject} | ${content?.preheader}`);
       },
     },
     {
@@ -88,6 +110,8 @@ beforeEach(() => {
   short = false;
   stored = {};
   notified = 0;
+  notices = [];
+  channel = undefined;
   alerted = [];
 });
 
@@ -169,6 +193,38 @@ describe('Publish credits in the post activities', () => {
     await activity().changeState('p1', 'ERROR', err, thread);
     assert.notEqual(stored.reason, 'Refresh channel needed');
     assert.deepEqual(calls.at(-1), ['release', 'p1', ['p1', 'p2', 'p3']]);
+    assert.equal(notified, 0);
+  });
+
+  // A renewal the network did not answer (RefreshUnavailable) flagged
+  // nothing and sent nothing: the post's own notice goes out, and it does not
+  // ask for a reconnect the channel does not need.
+  it("tells its person when the network did not answer the renewal, without asking for a reconnect", async () => {
+    channel = {
+      name: 'Brand',
+      providerIdentifier: 'x',
+      refreshNeeded: false,
+      inBetweenSteps: false,
+      deletedAt: null,
+    };
+    const err = failed(
+      'postSocialPending',
+      'refresh_token',
+      'X rejected the connected account, please reconnect your account'
+    );
+    await activity().changeState('p1', 'ERROR', err, thread);
+    assert.deepEqual(stored, { err, reason: SIGN_IN_NOT_ANSWERED });
+    assert.doesNotMatch(stored.reason!, /reconnect/i);
+    assert.deepEqual(calls.at(-1), ['release', 'p1', ['p1', 'p2', 'p3']]);
+    assert.equal(notified, 1);
+    // our own line, not something the network said
+    assert.ok(notices[0].endsWith(`| ${SIGN_IN_NOT_ANSWERED}`), notices[0]);
+
+    // flagged by the refresh, which told its person already
+    notified = 0;
+    channel = { ...channel, refreshNeeded: true };
+    await activity().changeState('p1', 'ERROR', err, thread);
+    assert.notEqual(stored.reason, SIGN_IN_NOT_ANSWERED);
     assert.equal(notified, 0);
   });
 

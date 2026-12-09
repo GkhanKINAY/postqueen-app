@@ -1737,6 +1737,18 @@ export class IntegrationRepository {
     });
   }
 
+  /** The channels of a login in every workspace, as copyToSameLogin reaches them. */
+  getLoginChannelIds(provider: string, rootInternalId: string) {
+    return this._integration.model.integration.findMany({
+      where: {
+        providerIdentifier: provider,
+        rootInternalId,
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+  }
+
   /**
    * The tokens of a login, exchanged or taken from another of its channels,
    * written to one of its channels. Only lands if the channel is unchanged

@@ -68,12 +68,16 @@ const network = {
 // The channel's token as stored is not past its expiry, unless a test says.
 const notExpired = { isExpired: () => false };
 
+// The channel as it is stored after a failed renewal
+let afterRenewal: Record<string, unknown>;
+
 const runPlug = (
   fields: { name: string; value: string }[],
   refreshService: any = notExpired
 ) =>
   new IntegrationService(
     {
+      getIntegrationById: async () => afterRenewal,
       getPlug: async () => ({
         id: 'plug-1',
         organizationId: 'org-1',
@@ -119,6 +123,7 @@ beforeEach(() => {
   received = undefined;
   receivedToken = undefined;
   spent = 0;
+  afterRenewal = { id: 'ch-1', refreshNeeded: true, deletedAt: null };
 });
 
 afterEach(() => {
@@ -204,6 +209,26 @@ describe('A plug on a channel whose token ran out', { skip: !canLoadService }, (
         refresh: async () => false,
       }),
       true
+    );
+    assert.equal(received, undefined);
+    assert.equal(spent, 0);
+  });
+
+  // The network did not answer the renewal: nothing flagged the channel, so
+  // the next run tries again.
+  it('waits for its next run, unpaid, when the renewal was not answered', async () => {
+    afterRenewal = {
+      id: 'ch-1',
+      refreshNeeded: false,
+      inBetweenSteps: false,
+      deletedAt: null,
+    };
+    assert.equal(
+      await runPlug(fields, {
+        isExpired: () => true,
+        refresh: async () => false,
+      }),
+      false
     );
     assert.equal(received, undefined);
     assert.equal(spent, 0);
