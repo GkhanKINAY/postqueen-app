@@ -223,6 +223,42 @@ describe('Instagram error mapping', () => {
     });
   });
 
+  // Meta documents 2207053 as an unknown upload error, to be tried again
+  it('does not call an unknown upload error a file that is too large (2207053)', () => {
+    assert.deepEqual(handle(graph({ message: 'unknown upload error', code: -1, error_subcode: 2207053 })), {
+      type: 'bad-body',
+      value:
+        "Instagram reported an unknown error while uploading the video. Please try again. If it keeps failing, export the video again within Instagram's limits (300 MB, 1920 px wide, 25 Mbps bitrate).",
+    });
+  });
+
+  // 2207085 is read by the call it answered: only media_publish comes after
+  // Instagram took the video
+  it('reads 2207085 on media_publish apart from one on creating a container', () => {
+    const body = graph({ message: 'Fatal', code: -1, error_subcode: 2207085 });
+    const answer = (url: string, provider: InstagramProvider | InstagramStandaloneProvider) =>
+      provider.handleErrors(body, 400, { url, method: 'POST' });
+    for (const [name, provider] of igTiles) {
+      assert.deepEqual(
+        answer('https://graph.facebook.com/v25.0/ig-1/media_publish?creation_id=c-1&access_token=t', provider),
+        {
+          type: 'bad-body',
+          value:
+            'Instagram accepted the video but refused to publish it, reporting an internal error. Please try again later.',
+        },
+        name
+      );
+      assert.deepEqual(
+        answer('https://graph.facebook.com/v25.0/ig-1/media?video_url=x&media_type=REELS&access_token=t', provider),
+        {
+          type: 'bad-body',
+          value: 'Instagram could not process the video. Please try again later.',
+        },
+        name
+      );
+    }
+  });
+
   it('reads a subcode from a failed container status too', () => {
     assert.equal(
       handle('Error: Media upload has failed with error code 2207026', 200)?.value,

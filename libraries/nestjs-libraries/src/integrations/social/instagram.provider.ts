@@ -44,6 +44,8 @@ import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashbo
 // comment automation's public reply and private reply. Sent twice, each shows
 // twice.
 const INSTAGRAM_SENDS = /\/(comments|replies|messages)\?/;
+// The call that publishes a container Instagram has finished processing.
+const INSTAGRAM_PUBLISHES = /\/media_publish\?/;
 
 // A story refuses the post metrics as a whole ("does not support the saved,
 // likes, comments metric for this media product type") and has a set of its own.
@@ -449,11 +451,14 @@ export class InstagramProvider
       };
     }
 
+    // Meta documents 2207053 as an "unknown upload error", fixed by trying
+    // again with a new container. Nothing in it says the file is too large,
+    // so the limits are only what to check if it keeps failing.
     if (/\b2207053\b/.test(body)) {
       return {
         type: 'bad-body' as const,
         value:
-          "Instagram failed to upload the video. If it exceeds Instagram's limits (300MB, 1920px width, 25Mbps bitrate), export a smaller version and try again",
+          "Instagram reported an unknown error while uploading the video. Please try again. If it keeps failing, export the video again within Instagram's limits (300 MB, 1920 px wide, 25 Mbps bitrate).",
       };
     }
 
@@ -656,11 +661,22 @@ export class InstagramProvider
       };
     }
 
+    // 2207085 is not on Meta's list of error codes. On media_publish it comes
+    // as "Fatal" with "Generic Internal Error" for a container that already
+    // FINISHED: Instagram took the video, so the file is not the reason
+    // (igMediaPublish asks the Page whether it still has the account). In a
+    // container's status it is a processing failure that names no cause.
     if (/\b2207085\b/.test(body)) {
+      if (request?.method === 'POST' && INSTAGRAM_PUBLISHES.test(request.url)) {
+        return {
+          type: 'bad-body' as const,
+          value:
+            'Instagram accepted the video but refused to publish it, reporting an internal error. Please try again later.',
+        };
+      }
       return {
         type: 'bad-body' as const,
-        value:
-          'Instagram could not process the video, please check the video format, duration and resolution and try again',
+        value: 'Instagram could not process the video. Please try again later.',
       };
     }
 
@@ -1101,6 +1117,81 @@ export class InstagramProvider
     }
   }
 
+  // Publishes a container Instagram has finished. A 2207085 refusal here
+  // comes after Instagram took the video, and has been seen on reels of
+  // accounts whose Facebook Page had lost its link to them, which photos do
+  // not need. So on the Facebook-login tile the Page is asked, and when the
+  // link is gone the refusal says so. Either answer stays a bad body: nothing
+  // is published again.
+  private async igMediaPublish(
+    creationId: string,
+    igId: string,
+    token: string,
+    type: string
+  ): Promise<string> {
+    const [accessToken] = token.split('___');
+    try {
+      const { id } = await (
+        await this.fetch(
+          `https://${type}/${META_GRAPH_API_VERSION}/${igId}/media_publish?creation_id=${creationId}&access_token=${accessToken}&field=id`,
+          {
+            method: 'POST',
+          }
+        )
+      ).json();
+      return id;
+    } catch (err) {
+      const json = String((err as any)?.details?.[0]?.json ?? '');
+      if (
+        type !== 'graph.facebook.com' ||
+        !(err instanceof BadBody) ||
+        !/\b2207085\b/.test(json)
+      ) {
+        throw err;
+      }
+
+      const linked = await this.igPageLinked(token, igId);
+      console.log(
+        `Instagram refused media_publish for container ${creationId} with 2207085: Page link ${
+          linked === undefined ? 'unknown' : linked ? 'present' : 'missing'
+        }`
+      );
+      if (linked === false) {
+        throw new BadBody(
+          this.identifier,
+          json,
+          '{}',
+          'Instagram refused to publish the video. This Instagram account is no longer connected to its Facebook Page, and videos will not publish until it is connected again in Meta Business Suite (Settings, Accounts, Instagram accounts). Photos still publish in the meantime.'
+        );
+      }
+      throw err;
+    }
+  }
+
+  // Whether the Facebook Page behind the channel still names the account as
+  // its Instagram account. Asked once with the Page token, for which `/me` is
+  // the Page (with the user token it would be the person), and never resent:
+  // it only words a refusal. undefined when Graph gave no Page answer.
+  private async igPageLinked(
+    token: string,
+    igId: string
+  ): Promise<boolean | undefined> {
+    const [pageToken] = token.split('___');
+    try {
+      const response = await fetch(
+        `https://graph.facebook.com/${META_GRAPH_API_VERSION}/me?fields=instagram_business_account&access_token=${pageToken}`,
+        { signal: AbortSignal.timeout(10_000) }
+      );
+      const page = await response.json();
+      if (!response.ok || !page?.id) {
+        return undefined;
+      }
+      return page.instagram_business_account?.id === igId;
+    } catch {
+      return undefined;
+    }
+  }
+
   // The post is live, the permalink is only cosmetic: never fail (and risk
   // re-publishing) a live post over it.
   private async igPermalink(
@@ -1370,15 +1461,12 @@ export class InstagramProvider
           continue;
         }
 
-        const { id: mediaId } = await (
-          await this.fetch(
-            `https://${pendingData.type}/${META_GRAPH_API_VERSION}/${igId}/media_publish?creation_id=${mediaCreationId}&access_token=${accessToken}&field=id`,
-            {
-              method: 'POST',
-            }
-          )
-        ).json();
-        lastMediaId = mediaId;
+        lastMediaId = await this.igMediaPublish(
+          mediaCreationId,
+          igId,
+          token,
+          pendingData.type
+        );
       }
 
       return {
@@ -1433,14 +1521,12 @@ export class InstagramProvider
 
     let mediaId: string;
     try {
-      ({ id: mediaId } = await (
-        await this.fetch(
-          `https://${pendingData.type}/${META_GRAPH_API_VERSION}/${igId}/media_publish?creation_id=${creationId}&access_token=${accessToken}&field=id`,
-          {
-            method: 'POST',
-          }
-        )
-      ).json());
+      mediaId = await this.igMediaPublish(
+        creationId!,
+        igId,
+        token,
+        pendingData.type
+      );
     } catch (err) {
       // Instagram sometimes answers media_publish with 2207051 ("action is
       // blocked") and still publishes the container: ask Instagram before

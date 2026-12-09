@@ -709,6 +709,160 @@ describe('Instagram media_publish refused as blocked', () => {
   });
 });
 
+// Instagram refuses media_publish with 2207085 ("Fatal", "Generic Internal
+// Error") for a container that already FINISHED, which says nothing about
+// the file. Every call goes through the providers' own fetch and mapping.
+describe('Instagram media_publish refused with 2207085', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+  const fatal = {
+    error: {
+      message: 'Fatal',
+      code: -1,
+      type: 'OAuthException',
+      error_subcode: 2207085,
+      is_transient: false,
+      error_user_msg: 'An internal server error occurred. Please try again later.',
+      error_user_title: 'Generic Internal Error',
+    },
+  };
+  const unlinked =
+    'Instagram refused to publish the video. This Instagram account is no longer connected to its Facebook Page, and videos will not publish until it is connected again in Meta Business Suite (Settings, Accounts, Instagram accounts). Photos still publish in the meantime.';
+  const internal =
+    'Instagram accepted the video but refused to publish it, reporting an internal error. Please try again later.';
+  const integration = { internalId: 'ig-1', profile: 'creator' } as any;
+
+  // `page` is what the Page answers about its Instagram account, or what its
+  // read throws.
+  const publish = async (
+    page: [number, object] | Error,
+    pending: Record<string, unknown> = { postType: 'single', story: false },
+    provider: InstagramProvider | InstagramStandaloneProvider = new InstagramProvider(),
+    type = 'graph.facebook.com'
+  ) => {
+    const publishes: string[] = [];
+    const pageReads: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      const href = String(url);
+      if (href.includes('/media_publish')) {
+        publishes.push(href);
+        return new Response(JSON.stringify(fatal), { status: 400 });
+      }
+      if (href.includes('/me?fields=instagram_business_account')) {
+        pageReads.push(href);
+        if (page instanceof Error) {
+          throw page;
+        }
+        return new Response(JSON.stringify(page[1]), { status: page[0] });
+      }
+      return new Response(JSON.stringify({ status_code: 'FINISHED' }));
+    }) as typeof fetch;
+    const err = await provider
+      .finalizePost(
+        'page___user',
+        { type, containers: ['container-1'], ...pending } as any,
+        integration
+      )
+      .then(
+        () => undefined,
+        (e: Error) => e
+      );
+    return { err, publishes, pageReads };
+  };
+
+  it('says the account lost its Facebook Page when the Page no longer has it', async () => {
+    for (const answer of [
+      { id: 'page-1' },
+      { id: 'page-1', instagram_business_account: { id: 'ig-other' } },
+    ]) {
+      const { err, publishes, pageReads } = await publish([200, answer]);
+      assert.ok(err instanceof BadBody);
+      assert.equal(err.message, unlinked);
+      assert.equal(publishes.length, 1);
+      // asked once, as the Page
+      assert.equal(pageReads.length, 1);
+      assert.equal(new URL(pageReads[0]).searchParams.get('access_token'), 'page');
+    }
+  });
+
+  it('says so for a story and a carousel too', async () => {
+    for (const pending of [
+      { postType: 'stories', containers: ['story-1', 'story-2'] },
+      { postType: 'carousel', carouselId: 'carousel-1' },
+    ]) {
+      const { err, publishes } = await publish([200, { id: 'page-1' }], pending);
+      assert.equal(err?.message, unlinked);
+      assert.equal(publishes.length, 1);
+    }
+  });
+
+  it('says Instagram refused it with an internal error when the Page still has the account', async () => {
+    const { err, publishes, pageReads } = await publish([
+      200,
+      { id: 'page-1', instagram_business_account: { id: 'ig-1' } },
+    ]);
+    assert.ok(err instanceof BadBody);
+    assert.equal(err.message, internal);
+    assert.doesNotMatch(err.message, /format|duration|resolution/);
+    assert.equal(publishes.length, 1);
+    assert.equal(pageReads.length, 1);
+  });
+
+  it('gives the internal error answer when the Page cannot be asked', async () => {
+    for (const page of [
+      new Error('fetch failed'),
+      [400, { error: { message: 'Error validating access token', code: 190 } }] as [number, object],
+      [500, { error: { message: 'An unknown error occurred', code: 1 } }] as [number, object],
+      [200, {}] as [number, object],
+    ]) {
+      const { err, publishes, pageReads } = await publish(page);
+      assert.ok(err instanceof BadBody);
+      assert.equal(err.message, internal);
+      // the read is not resent, and neither is the publish
+      assert.equal(pageReads.length, 1);
+      assert.equal(publishes.length, 1);
+    }
+  });
+
+  it('does not ask a Page on the standalone tile, which has none', async () => {
+    const { err, publishes, pageReads } = await publish(
+      [200, { id: 'page-1' }],
+      undefined,
+      new InstagramStandaloneProvider(),
+      'graph.instagram.com'
+    );
+    assert.ok(err instanceof BadBody);
+    assert.equal(err.message, internal);
+    assert.equal(pageReads.length, 0);
+    assert.equal(publishes.length, 1);
+  });
+
+  // The container's status names no cause, so the file is not blamed.
+  for (const [name, provider] of tiles) {
+    it(`${name}: keeps a processing answer for 2207085 in a container's status`, async () => {
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            status_code: 'ERROR',
+            status: 'Error: Media upload has failed with error code 2207085',
+          })
+        )) as typeof fetch;
+      await assert.rejects(
+        provider.checkPostStatus(
+          'page___user',
+          { type: 'graph.facebook.com', postType: 'single', containers: ['c-1'] } as any,
+          integration
+        ),
+        (err: Error) =>
+          err instanceof BadBody &&
+          err.message === 'Instagram could not process the video. Please try again later.'
+      );
+    });
+  }
+});
+
 // The account list goes to the browser for the picker, even when Graph lists
 // the Facebook pages behind it with their page tokens.
 describe('Instagram account picker', () => {
