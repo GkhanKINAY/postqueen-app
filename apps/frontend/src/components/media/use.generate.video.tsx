@@ -177,8 +177,9 @@ export const useVideoJob = (jobId?: string) => {
 
 /**
  * One video job followed to its end: polls while it runs, and when the video
- * lands gives it a poster (unless the row has one already) before handing it
- * over, so whatever attaches it carries a thumbnail. `onReady` and `onFailed`
+ * lands gives its library row a poster (unless it has one already) before
+ * handing it over. The poster is for the card (`poster`); what attaches the
+ * video gets a thumbnail only when it came with one. `onReady` and `onFailed`
  * fire once per job per mount, whatever the caller re-renders. A lookup that
  * throws is not the job failing: SWR retries it and the job goes on, so only
  * the runner's own `failed` and `expired` answers settle the card. The
@@ -197,8 +198,13 @@ export const useVideoJobResult = (
   const savePoster = useSaveVideoPoster();
   const { mutate } = useSWRConfig();
   // Keyed by job, so a new job id never shows the previous job's video.
-  const [ready, setReady] = useState<{ jobId: string; media: VideoJobMedia } | null>(null);
+  const [ready, setReady] = useState<{
+    jobId: string;
+    media: VideoJobMedia;
+    poster?: string;
+  } | null>(null);
   const media = ready && ready.jobId === jobId ? ready.media : null;
+  const poster = (ready && ready.jobId === jobId && ready.poster) || undefined;
   const settledFor = useRef<string | null>(null);
   const callbacksRef = useRef(callbacks);
   useEffect(() => {
@@ -239,13 +245,16 @@ export const useVideoJobResult = (
     };
     const made = done.aiGenerated ? { aiGenerated: true } : {};
     savePoster(row).then((thumbnail) => {
-      const result = thumbnail
-        ? { id: row.id, path: row.path, thumbnail, ...made }
+      // What a post gets: the video, and a thumbnail only when it came with
+      // one. The poster made here is drawn on the card, and is not sent as
+      // the video's custom thumbnail (see withPosters in new.uploader).
+      const result = row.thumbnail
+        ? { id: row.id, path: row.path, thumbnail: row.thumbnail, ...made }
         : { id: row.id, path: row.path, ...made };
-      setReady({ jobId, media: result });
+      setReady({ jobId, media: result, poster: thumbnail });
       callbacksRef.current?.onReady?.(result);
     });
   }, [jobId, done, failure, savePoster, mutate]);
 
-  return { media, failure, pending: !!jobId && !media && !failure };
+  return { media, poster, failure, pending: !!jobId && !media && !failure };
 };

@@ -40,7 +40,9 @@ export const VideoJobCard: FC<{
   onUndo,
   onReady,
 }) => {
-  const { media, failure } = useVideoJobResult(error ? undefined : jobId, { onReady });
+  const { media, poster, failure } = useVideoJobResult(error ? undefined : jobId, {
+    onReady,
+  });
   const shown = error || failure;
 
   return (
@@ -50,7 +52,8 @@ export const VideoJobCard: FC<{
       style={provider}
       orientation={orientation}
       status={shown ? 'failed' : media ? 'ready' : 'generating'}
-      media={media || undefined}
+      // the card draws the poster; Use hands on the video as a post gets it
+      media={media ? { ...media, thumbnail: media.thumbnail || poster } : undefined}
       error={shown}
       used={used}
       useLabel={useLabel}

@@ -56,18 +56,22 @@ export function useUppyUploader(props: {
   const { onUploadSuccess, allowedFileTypes } = props;
   const fetch = useFetch();
   const savePoster = useSaveVideoPoster();
-  // A video that comes back without a poster gets one before anyone sees
-  // it, so its tile, chip and calendar entry are a frame and not grey.
-  const withPosters = async (rows: any[]) =>
-    Promise.all(
+  // A video that comes back without a poster gets one on its library row, so
+  // its tile is a frame and not grey. Only to look at: the row handed on to
+  // the post carries no thumbnail, so the frame is not sent as the video's
+  // custom thumbnail. Upstream sends none, and YouTube's thumbnails.set costs
+  // quota and fails on a channel that is not verified
+  // (https://developers.google.com/youtube/v3/docs/thumbnails/set).
+  const withPosters = async (rows: any[]) => {
+    await Promise.all(
       (rows || []).map(async (row) => {
-        if (!row?.id || !row?.path || row.thumbnail) {
-          return row;
+        if (row?.id && row?.path && !row.thumbnail) {
+          await savePoster(row);
         }
-        const thumbnail = await savePoster(row);
-        return thumbnail ? { ...row, thumbnail } : row;
       })
     );
+    return rows;
+  };
   return useMemo(() => {
     // Track file order to maintain original sequence after upload
     let fileOrderIndex = 0;
