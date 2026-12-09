@@ -695,7 +695,8 @@ describe(
       status: 'draft' | 'schedule',
       post: Record<string, unknown> = {},
       channel: Record<string, unknown> = {},
-      check: Record<string, unknown> = { valid: true, errors: true }
+      check: Record<string, unknown> = { valid: true, errors: true },
+      running = false
     ) => {
       // changeState keeps the post's link and error, setPostDraft clears them
       const queued: string[] = [];
@@ -725,12 +726,27 @@ describe(
             (state === 'DRAFT' ? kept : queued).push(id),
           setPostDraft: async (id: string) => drafted.push(id),
         },
-        { getSocialIntegration: () => ({}) },
+        {
+          getSocialIntegration: () => ({}),
+          getSocialIntegrationName: () => 'Bluesky',
+        },
         {},
         {},
         {},
         {},
-        {},
+        // the post's run, as Temporal describes it
+        {
+          client: {
+            getWorkflowHandle: async (id: string) => {
+              assert.equal(id, 'post_post-1');
+              return {
+                describe: async () => ({
+                  status: { name: running ? 'RUNNING' : 'COMPLETED' },
+                }),
+              };
+            },
+          },
+        },
         {},
         {},
         {},
@@ -815,9 +831,47 @@ describe(
       ]) {
         const { error, queued } = await change('schedule', post);
         assert.ok(error instanceof BadRequestException, JSON.stringify(post));
-        assert.match(error.message, /^Channel: This post may be live already\./);
+        assert.match(
+          error.message,
+          /^This post may be live on Bluesky already\. Please check your Channel account first/
+        );
         assert.deepEqual(queued, []);
       }
+    });
+
+    // Workflows v1.0.8 and up write ERROR and publish again: ending that run
+    // mid-send and queueing the post could post it twice
+    it('neither drafts nor queues a failed post while it is still being sent', async () => {
+      for (const status of ['draft', 'schedule'] as const) {
+        const retrying = await change(status, {
+          state: 'ERROR',
+          error:
+            'Something went wrong while sending this post, and we are trying again. Please do not post it again yourself.',
+        });
+        assert.match(retrying.error.message, /^This post is still being sent/);
+
+        const running = await change(
+          status,
+          { state: 'ERROR', error: 'The platform answered 503' },
+          {},
+          { valid: true, errors: true },
+          true
+        );
+        assert.match(running.error.message, /^This post is still being sent/);
+        assert.deepEqual(
+          [...running.queued, ...running.drafted, ...running.kept],
+          []
+        );
+      }
+      // a scheduled post's own waiting run is no reason to refuse
+      const queuedPost = await change(
+        'draft',
+        { state: 'QUEUE' },
+        {},
+        { valid: true, errors: true },
+        true
+      );
+      assert.deepEqual(queuedPost.drafted, ['post-1']);
     });
 
     it('still refuses any change to a published post', async () => {
@@ -827,6 +881,106 @@ describe(
         });
         assert.ok(error instanceof BadRequestException);
         assert.deepEqual([...queued, ...drafted], []);
+      }
+    });
+  }
+);
+
+// A failed post moved to drafts keeps what says it may be live (its link,
+// its error), and the composer shows nothing for a draft: adding it to the
+// calendar is refused, and so is dragging a failed post that may be live
+describe(
+  'a post that may be live already',
+  {
+    skip: !canLoadService,
+  },
+  () => {
+    const withPost = (post: Record<string, unknown>) => {
+      const instance = service();
+      instance._integrationManager = {
+        getSocialIntegration: () => ({}),
+        getSocialIntegrationName: () => 'Bluesky',
+      };
+      instance._postRepository.getPostById = async (id: string) => ({
+        id,
+        publishDate: new Date('2026-09-01T10:00:00Z'),
+        error: null,
+        releaseURL: null,
+        deletedAt: null,
+        parentPostId: null,
+        integration: { providerIdentifier: 'bluesky', name: 'Ada' },
+        ...post,
+      });
+      return instance;
+    };
+    const schedule = (republish = false) =>
+      request({
+        type: 'schedule',
+        ...(republish ? { republish: true } : {}),
+        posts: [
+          channel('first', [
+            { id: 'post-1', content: '<p>first</p>', image: [] },
+          ]),
+        ],
+      });
+
+    it('is not added to the calendar from drafts unless asked on purpose', async () => {
+      for (const post of [
+        { state: 'DRAFT', releaseURL: 'https://bsky.example/1' },
+        { state: 'DRAFT', error: 'Could not confirm the post status' },
+      ]) {
+        await assert.rejects(
+          withPost(post).createPost('org-1', schedule(), 'API'),
+          (err: unknown) =>
+            err instanceof BadRequestException &&
+            /may be live on Bluesky already\. Please check your Ada account first[\s\S]*pass republish: true/.test(
+              err.message
+            )
+        );
+      }
+      await settle();
+      assert.deepEqual(writes, []);
+
+      await withPost({
+        state: 'DRAFT',
+        error: 'Could not confirm the post status',
+      }).createPost('org-1', schedule(true), 'API');
+      await settle();
+      assert.equal(writes.length, 1);
+    });
+
+    it('still schedules a plain draft, and leaves a failed post to the composer', async () => {
+      for (const post of [
+        { state: 'DRAFT' },
+        { state: 'ERROR', error: 'Could not confirm the post status' },
+      ]) {
+        await withPost(post).createPost('org-1', schedule(), 'API');
+      }
+      await settle();
+      assert.equal(writes.length, 2);
+    });
+
+    it('is not queued again by a calendar drag, even with the drag\'s republish', async () => {
+      for (const post of [
+        { state: 'ERROR', releaseURL: 'https://bsky.example/1' },
+        { state: 'ERROR', error: 'Could not publish after several attempts' },
+      ]) {
+        const instance = withPost(post);
+        let moved = 0;
+        instance._postRepository.changeDate = async () => {
+          moved += 1;
+        };
+        await assert.rejects(
+          instance.changeDate(
+            'org-1',
+            'post-1',
+            '2026-12-20T10:00:00',
+            'schedule',
+            true
+          ),
+          /may be live on Bluesky already/
+        );
+        assert.equal(moved, 0);
       }
     });
   }

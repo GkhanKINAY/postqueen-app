@@ -196,3 +196,49 @@ describe('publishingNotice', () => {
     assert.ok(await run('disabled', undefined, sent, null));
   });
 });
+
+// markUnconfirmed stores whatever ended the run, Temporal's text among them.
+// The row then says it was never confirmed, which keeps it from being queued
+// or drafted into a second publish (PostsService.guardMayBeLive).
+describe('publishingNotice on a post never confirmed', () => {
+  const unconfirmed = async (notice: string, row: Record<string, unknown>) => {
+    const written: unknown[][] = [];
+    const activity = new (PostActivity as any)(
+      {
+        getPostsRecursively: async () => [{ ...post, ...row }],
+        changeState: async (...args: unknown[]) => {
+          written.push(args);
+        },
+      },
+      {
+        inAppNotification: async () => undefined,
+        hasNotificationSince: async () => false,
+      },
+      { getSocialIntegrationName: () => 'LinkedIn Page' }
+    );
+    await activity.publishingNotice('org1', 'p1', notice);
+    return written;
+  };
+
+  it('writes that it could not be confirmed over Temporal\'s own text', async () => {
+    for (const notice of ['unconfirmed', 'unconfirmed_comment']) {
+      assert.deepEqual(
+        await unconfirmed(notice, {
+          state: 'ERROR',
+          error: 'Activity task timed out',
+        }),
+        [['p1', 'ERROR', 'Could not confirm the post status']]
+      );
+    }
+  });
+
+  it('keeps a reason that already says so, and never touches a post that moved on', async () => {
+    for (const row of [
+      { state: 'ERROR', error: 'A previous publish attempt was interrupted' },
+      { state: 'ERROR', error: 'Could not publish after several attempts' },
+      { state: 'PUBLISHED', error: 'Activity task timed out' },
+    ]) {
+      assert.deepEqual(await unconfirmed('unconfirmed', row), [], JSON.stringify(row));
+    }
+  });
+});

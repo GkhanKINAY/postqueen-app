@@ -12,6 +12,7 @@ import { MediaDto } from '@gitroom/nestjs-libraries/dtos/media/media.dto';
 import dayjs from 'dayjs';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import {
+  INTERNAL_FAILURE_RETRYING,
   isUnconfirmedPostError,
   UNCONFIRMED_POST_ERRORS,
   unconfirmedPostError,
@@ -1783,6 +1784,77 @@ export class PostsService {
     );
   }
 
+  // Whether the run of a post is still going: one that wrote ERROR and
+  // publishes again (workflows v1.0.8 and up) is mid-send. No run, or a
+  // Temporal out of reach, reads as not running.
+  private async isPublishRunning(postId: string) {
+    try {
+      const run = await this._temporalService.client.getWorkflowHandle(
+        `post_${postId}`
+      );
+      return (await run?.describe())?.status.name === 'RUNNING';
+    } catch (err) {
+      return false;
+    }
+  }
+
+  // A failed post that is still being sent: its run is publishing it again
+  // after a failure of our own. Moving or queueing it would end that run
+  // mid-send, and the next publish could post it twice.
+  private async guardStillSending(post: {
+    id: string;
+    state: State;
+    error?: string | null;
+  }) {
+    if (
+      post.state === 'ERROR' &&
+      (post.error === INTERNAL_FAILURE_RETRYING ||
+        (await this.isPublishRunning(post.id)))
+    ) {
+      throw new BadRequestException(
+        'This post is still being sent: PostQueen is trying again. Wait for it to finish before you change it.'
+      );
+    }
+  }
+
+  // A failed post that may be out already must not go out again unasked:
+  // the network failed while taking it or it was never confirmed (its error
+  // says so), or it went live with a problem and kept its link. A failed
+  // post moved to drafts keeps both, so such a draft is refused alike. The
+  // composer's banner says the same on the failed post itself.
+  private guardMayBeLive(
+    post: {
+      state: State;
+      error?: string | null;
+      releaseURL?: string | null;
+      integration?: { providerIdentifier: string; name: string } | null;
+    } | null,
+    source: 'createPost' | 'changeDate' | 'changePostStatus'
+  ) {
+    if (
+      !post ||
+      (post.state !== 'ERROR' && post.state !== 'DRAFT') ||
+      !(post.releaseURL || isUnconfirmedPostError(post.error))
+    ) {
+      return;
+    }
+
+    const network = post.integration
+      ? this._integrationManager.getSocialIntegrationName(
+          post.integration.providerIdentifier
+        )
+      : 'the network';
+    throw new BadRequestException(
+      `This post may be live on ${network} already. Please check your ${
+        post.integration?.name || network
+      } account first, to avoid duplicates. If it is not there, duplicate the post and schedule the copy.${
+        source === 'createPost'
+          ? ' To intentionally publish it again, pass republish: true.'
+          : ''
+      }`
+    );
+  }
+
   // An update changes a post that exists, named by the first entry of its
   // thread. The rows are upserted by id, so an id that matched nothing created
   // a new main post instead: in QUEUE, because an update leaves the state
@@ -1901,10 +1973,16 @@ export class PostsService {
         !body.republish &&
         post.value?.[0]?.id
       ) {
-        this.guardAgainstRepublish(
-          await this._postRepository.getPostById(post.value[0].id, orgId),
-          'createPost'
+        const existing = await this._postRepository.getPostById(
+          post.value[0].id,
+          orgId
         );
+        this.guardAgainstRepublish(existing, 'createPost');
+        // A failed post itself is the composer's to decide, with its banner;
+        // a draft that came from one shows nothing and is refused here
+        if (existing?.state === 'DRAFT') {
+          this.guardMayBeLive(existing, 'createPost');
+        }
       }
 
       // Media entries carrying an id but no path are resolved from the database
@@ -2903,18 +2981,10 @@ export class PostsService {
     // waiting for a reconnect or connected without its page takes the post,
     // and at its time the workflow fails it with the notice that says how to
     // fix the channel. A failed post moves to drafts, and is queued again,
-    // unless it may be out already: the network failed while taking it or it
-    // was never confirmed (its error says so), or it went live with a problem
-    // and kept its link. Queueing it again could post it twice. A failed post
-    // moved to drafts keeps both (see below), so the draft is refused alike.
-    if (
-      status === 'schedule' &&
-      (getPostById.state === 'ERROR' || getPostById.state === 'DRAFT') &&
-      (!!getPostById.releaseURL || isUnconfirmedPostError(getPostById.error))
-    ) {
-      throw new BadRequestException(
-        `${getPostById.integration?.name || 'This channel'}: This post may be live already. Check the channel first, then open the post in PostQueen to post it again, so it does not appear twice.`
-      );
+    // unless it is still being sent, or, to be queued, may be out already.
+    await this.guardStillSending(getPostById);
+    if (status === 'schedule') {
+      this.guardMayBeLive(getPostById, 'changePostStatus');
     }
 
     // A draft can be saved with settings the network would refuse, and a
@@ -3029,6 +3099,15 @@ export class PostsService {
     // for the case where publishing again is the actual intent.
     if (action === 'schedule' && !republish) {
       this.guardAgainstRepublish(getPostById, 'changeDate');
+    }
+
+    // A failed post dragged to another slot is queued again: not while its
+    // run is still sending it, and not when it may be out already. The
+    // calendar sends `republish` with every `schedule`, so it opts out of
+    // neither.
+    if (action === 'schedule' && getPostById) {
+      await this.guardStillSending(getPostById);
+      this.guardMayBeLive(getPostById, 'changeDate');
     }
 
     if (action === 'schedule') {

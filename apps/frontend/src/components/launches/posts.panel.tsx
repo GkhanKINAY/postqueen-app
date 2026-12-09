@@ -168,8 +168,10 @@ export const PostsPanel: FC = () => {
           body: JSON.stringify({ status: 'draft' }),
         });
         if (!res.ok) {
+          // A failed post still being sent says so
+          const { message } = await res.json().catch(() => ({ message: '' }));
           toaster.show(
-            t('something_went_wrong', 'Something went wrong'),
+            message || t('something_went_wrong', 'Something went wrong'),
             'warning'
           );
           return;

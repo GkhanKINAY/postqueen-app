@@ -1516,10 +1516,17 @@ the `@DashboardFunction` allow-list, and the snapshot-only rule for X.
 - **The webhook payload** carries the newest post when a platform id
   matches several (`take: 1`).
 - **A failed post** moves to drafts and is queued again through
-  `PUT /posts/:id/status`, unless it may be live already (its error says so,
-  or it kept its link). As a draft it keeps both, as upstream's plain state
-  change does, so the draft is refused alike; queueing it runs the checks a
-  draft gets (ours).
+  `PUT /posts/:id/status`. Ours on top: not while its run is still sending
+  it (`post_<id>` running, or `INTERNAL_FAILURE_RETRYING`), and not into a
+  queue when it may be live already (its error says so, or it kept its
+  link). As a draft it keeps both, as upstream's plain state change does, so
+  `createPost` refuses to schedule that draft without `republish: true`, and
+  a calendar drag of such a failed post is refused too
+  (`PostsService.guardStillSending`, `guardMayBeLive`). Queueing a failed
+  post runs the checks a draft gets. The unconfirmed notice writes
+  "Could not confirm the post status" over whatever text ended the run, and
+  the post list hands a channel that never picked its page to the workflow
+  as in between steps, so it fails with the "unfinished" notice.
 - **Comment automations** are created, changed, switched and deleted by any
   member. The scope refill of older Meta channels (`3349231e4`, `6b1c05cf6`)
   is taken. Upstream keeps `fillMissingScopes` in `IntegrationService`; here
