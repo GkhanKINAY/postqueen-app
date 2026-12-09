@@ -113,10 +113,11 @@ export class NotificationService {
       message,
       link
     );
-    // Never throws: the row is saved, and a tab that missed the push still
-    // finds it in the bell.
+    // Not awaited: the Redis client holds commands until Redis is back, and
+    // the activity that made this notice must never wait on that. It never
+    // throws, and a tab that missed the push still finds the row in the bell.
     if (created) {
-      await liveNotifications.publish(orgId, created);
+      void liveNotifications.publish(orgId, created);
     }
     if (!sendEmail) {
       return;

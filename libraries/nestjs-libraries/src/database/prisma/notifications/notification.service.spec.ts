@@ -91,3 +91,16 @@ describe('the hourly digest', () => {
     );
   });
 });
+
+// The orchestrator's activities make most notices. Its Redis client holds a
+// command until Redis answers, so the push must never be waited on there.
+describe('the push of a new notification', () => {
+  it('is sent without holding the caller', () => {
+    const source = readFileSync(
+      fileURLToPath(new URL('./notification.service.ts', import.meta.url)),
+      'utf8',
+    );
+    assert.match(source, /void liveNotifications\.publish\(orgId, created\);/);
+    assert.doesNotMatch(source, /await liveNotifications\.publish/);
+  });
+});
