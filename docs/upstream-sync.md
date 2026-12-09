@@ -1622,6 +1622,46 @@ the `@DashboardFunction` allow-list, and the snapshot-only rule for X.
   subscriptions, and writes through `IntegrationService.fillScopes`. Keep it
   there when upstream changes it.
 
+## Back to upstream's behaviour: composer, calendar and media (parity batch C, 2026-12-09)
+
+The owner went through the audit item by item and chose upstream's
+behaviour for these. Take upstream's side on a later sync; what stays ours
+is named.
+
+- **A published post** opens editable, with the date picker, Update and Post
+  now: Update asks Just update or Republish. Ours keeps the republish guard
+  (`republish: true` is still required, `951cb5e45` above), never offers
+  Save as draft on a published post, and keeps Stop repeating, because a
+  repeating post's next run already waits and clearing Repeat would still
+  publish it once more.
+- **Comments** are entries of the thread in the full editor; the textarea
+  comment card is gone.
+- **Closing the composer** always asks, an empty one too. The delete checklist
+  of a post on several channels starts all ticked. The customer selector is
+  hidden on a saved post.
+- **Channel picker:** a channel that needs reconnecting is listed and can be
+  picked; its post fails at its time with the reconnect notice. Ours adds a
+  red badge and a card linking to Channels (owner's design).
+- **Create Post's default time** (`GET /posts/find-slot`) is
+  `findFreeDateTime`, the next free posting-time slot; `soon-slot.ts` is
+  removed.
+- **Calendar view** comes from the `calendar-display` cookie (week, month or
+  day). Ours never saves the Posts list there, since Posts is its own rail
+  entry, and keeps week as the first default on every width: the phone's
+  week is already a one-day agenda.
+- **Card actions:** Statistics on week cards and month chips too, on every
+  post that went out with a release id, even when the window would be
+  empty (X only while its analytics are on). Go to post only for a post
+  that went out, or failed after going out, and does not repeat.
+- **Media:** the picker deletes its selected files on a phone. The automatic
+  video poster stays on the library row for display and is no longer handed
+  to the post as its custom thumbnail. An image is stored up to 10 MB; the
+  uploader takes 30 MB of an image it compresses first, and 10 MB of any
+  other, so nothing is uploaded only to be refused (upstream's browser
+  allows 30 MB of any image).
+- **A signed-out visit** lands on `/auth` (sign-up), and `/` shows sign-up.
+  Ours keeps the OAuth consent page going to Sign in with its `returnUrl`.
+
 ## Where the sync currently stands
 
 Watermark: `2a4f078e5` (upstream head 2026-12-08, merged with `-s ours` in #457).
