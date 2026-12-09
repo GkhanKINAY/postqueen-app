@@ -949,6 +949,49 @@ describe(
       assert.equal(writes.length, 1);
     });
 
+    // `republish` exists only on the public API (and the CLI on it)
+    it('mentions republish: true to the public API only', async () => {
+      const draft = {
+        state: 'DRAFT',
+        error: 'Could not confirm the post status',
+      };
+      await assert.rejects(
+        withPost(draft).createPost('org-1', schedule(), 'WEB'),
+        (err: unknown) =>
+          err instanceof BadRequestException &&
+          /may be live on Bluesky already/.test(err.message) &&
+          !/republish/.test(err.message)
+      );
+      await assert.rejects(
+        withPost(draft).createPost('org-1', schedule(), 'CLI'),
+        /pass republish: true/
+      );
+    });
+
+    // The composer's save of a failed post would end the run still sending it
+    it('is not saved into the queue while its run is still sending it, whatever it asks', async () => {
+      for (const republish of [false, true]) {
+        const instance = withPost({ state: 'ERROR', error: 'The platform answered 503' });
+        instance._temporalService.client.getWorkflowHandle = async () => ({
+          describe: async () => ({ status: { name: 'RUNNING' } }),
+        });
+        await assert.rejects(
+          instance.createPost('org-1', schedule(republish), 'WEB'),
+          /This post is still being sent/
+        );
+      }
+      await assert.rejects(
+        withPost({
+          state: 'ERROR',
+          error:
+            'Something went wrong while sending this post, and we are trying again. Please do not post it again yourself.',
+        }).createPost('org-1', schedule(true), 'WEB'),
+        /This post is still being sent/
+      );
+      await settle();
+      assert.deepEqual(writes, []);
+    });
+
     it('still schedules a plain draft, and leaves a failed post to the composer', async () => {
       for (const post of [
         { state: 'DRAFT' },
@@ -978,7 +1021,10 @@ describe(
             'schedule',
             true
           ),
-          /may be live on Bluesky already/
+          (err: unknown) =>
+            err instanceof BadRequestException &&
+            /may be live on Bluesky already/.test(err.message) &&
+            !/republish/.test(err.message)
         );
         assert.equal(moved, 0);
       }

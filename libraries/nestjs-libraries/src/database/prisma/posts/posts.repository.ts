@@ -983,6 +983,9 @@ export class PostsRepository {
         // object put a multi-KB blob with internal stack traces in front of
         // every org member. The Errors row below still keeps the full object.
         ...(err ? { error: reason || extractPostErrorMessage(err) } : {}),
+        // Queued again, a post leaves its last failure behind (see
+        // createOrUpdatePost)
+        ...(state === 'QUEUE' ? { error: null } : {}),
         // A failure settles the publish too. Any other change leaves the
         // claim alone: re-queueing a post mid-publish must not free it for a
         // second run while the first may still reach the platform.
@@ -1080,6 +1083,7 @@ export class PostsRepository {
               releaseId: null,
               releaseURL: null,
               publishedAt: null,
+              error: null,
             }
           : {}),
       },
@@ -1228,12 +1232,14 @@ export class PostsRepository {
           ? {}
           : { approvedSubmitForOrder: APPROVED_SUBMIT_FOR_ORDER.NO }),
         ...(type === 'create' ? { creationMethod } : {}),
+        // Queued, a post leaves its last failure behind: the person chose to
+        // post it again, and an old "could not confirm" must not hold it back
+        // later. A draft keeps it (PostsService.guardMayBeLive).
         ...(state === 'update'
           ? {}
-          : {
-              state:
-                state === 'draft' ? ('DRAFT' as const) : ('QUEUE' as const),
-            }),
+          : state === 'draft'
+          ? { state: 'DRAFT' as const }
+          : { state: 'QUEUE' as const, error: null }),
         image: JSON.stringify(value.image),
         settings: JSON.stringify(body.settings),
         ...automation,

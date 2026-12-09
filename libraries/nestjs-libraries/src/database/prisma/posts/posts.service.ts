@@ -1829,7 +1829,8 @@ export class PostsService {
       releaseURL?: string | null;
       integration?: { providerIdentifier: string; name: string } | null;
     } | null,
-    source: 'createPost' | 'changeDate' | 'changePostStatus'
+    // Only the public API (and the CLI on it) can pass `republish: true`
+    publicApi = false
   ) {
     if (
       !post ||
@@ -1848,9 +1849,7 @@ export class PostsService {
       `This post may be live on ${network} already. Please check your ${
         post.integration?.name || network
       } account first, to avoid duplicates. If it is not there, duplicate the post and schedule the copy.${
-        source === 'createPost'
-          ? ' To intentionally publish it again, pass republish: true.'
-          : ''
+        publicApi ? ' To intentionally publish it again, pass republish: true.' : ''
       }`
     );
   }
@@ -1968,20 +1967,24 @@ export class PostsService {
     // another, unless two channels name the same post, so the same requests
     // are refused, only before anything is saved.
     for (const post of body.posts) {
-      if (
-        this.queuesPost(body.type) &&
-        !body.republish &&
-        post.value?.[0]?.id
-      ) {
-        const existing = await this._postRepository.getPostById(
-          post.value[0].id,
-          orgId
-        );
+      const existing =
+        this.queuesPost(body.type) && post.value?.[0]?.id
+          ? await this._postRepository.getPostById(post.value[0].id, orgId)
+          : null;
+      // Whatever it asks for, a save never ends the run still sending a
+      // failed post: the composer's own save would post it twice
+      if (existing) {
+        await this.guardStillSending(existing);
+      }
+      if (existing && !body.republish) {
         this.guardAgainstRepublish(existing, 'createPost');
         // A failed post itself is the composer's to decide, with its banner;
         // a draft that came from one shows nothing and is refused here
-        if (existing?.state === 'DRAFT') {
-          this.guardMayBeLive(existing, 'createPost');
+        if (existing.state === 'DRAFT') {
+          this.guardMayBeLive(
+            existing,
+            creationMethod === 'API' || creationMethod === 'CLI'
+          );
         }
       }
 
@@ -2984,7 +2987,7 @@ export class PostsService {
     // unless it is still being sent, or, to be queued, may be out already.
     await this.guardStillSending(getPostById);
     if (status === 'schedule') {
-      this.guardMayBeLive(getPostById, 'changePostStatus');
+      this.guardMayBeLive(getPostById);
     }
 
     // A draft can be saved with settings the network would refuse, and a
@@ -3107,7 +3110,7 @@ export class PostsService {
     // neither.
     if (action === 'schedule' && getPostById) {
       await this.guardStillSending(getPostById);
-      this.guardMayBeLive(getPostById, 'changeDate');
+      this.guardMayBeLive(getPostById);
     }
 
     if (action === 'schedule') {
