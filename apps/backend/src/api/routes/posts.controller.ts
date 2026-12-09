@@ -105,10 +105,15 @@ export class PostsController {
   @Post('/:id/comments')
   async createComment(
     @GetUserFromRequest() user: User,
+    @GetOrgFromRequest() org: Organization,
     @Param('id') id: string,
     @Body() body: CreatePublicCommentDto
   ) {
-    return this._postsService.createPublicComment(id, body, user.id);
+    return this._postsService.createPublicComment(id, body, user.id, {
+      name: user.name,
+      lastName: user.lastName,
+      orgId: org.id,
+    });
   }
 
   @Put('/comments/:commentId/resolve')

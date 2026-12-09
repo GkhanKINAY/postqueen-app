@@ -69,6 +69,7 @@ export type NotificationAction =
   | 'open_billing'
   | 'open_calendar'
   | 'open_link'
+  | 'open_preview'
   | null;
 
 export type SplitNotification = {
@@ -251,6 +252,22 @@ export function splitNotificationContent(
   let action = actionFrom(`${content} ${text}`);
 
   const storedPath = storedLink ? appPathFromHref(storedLink) || storedLink : null;
+
+  // A comment on a post preview: the row quotes what the commenter wrote, so
+  // its words never decide the look or the button (a guest could write
+  // "could not refresh" or "go to billing"). The stored link does. It opens
+  // in a new tab, as the calendar opens a preview: a preview's address is one
+  // the ads tags and DataFast must not see (untracked.pages.ts), and only a
+  // full page load leaves them out.
+  if (storedPath?.startsWith('/p/')) {
+    return {
+      text,
+      url: storedPath,
+      kind: 'info',
+      action: 'open_preview',
+      external: true,
+    };
+  }
   const extractedPath = extracted ? appPathFromHref(extracted) : null;
   const provider =
     providerFromHref(storedPath) ||

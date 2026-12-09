@@ -1054,7 +1054,8 @@ Left for later:
   `_` as wildcards, as post search did before `c00481725`. Low impact.
 - `/third-party/function` could be limited further (`checkConnection`,
   `sendData` and `importMedia` stay callable); the optional tightening of
-  `6e0a37db9` was not taken.
+  `6e0a37db9` was not taken. (Done after the sync, in #467: see "Ours after
+  the December sync".)
 - The `#ae8afc` mention colour in the eight composer previews is still a
   literal; moving it to a token is a separate change (#441).
 - LinkedIn first comments on `202610` without the `*_feed` scopes, which
@@ -1114,6 +1115,302 @@ Lessons:
   `ILIKE` with the value as it is, so `50%` also found `500`. Upstream's
   escaping (`c00481725`) was taken after that measurement; had Prisma escaped,
   it would have escaped twice.
+
+## Ours after the December sync (#466 to #486)
+
+Twenty-one PRs of our own merged on 2026-12-08 and 2026-12-09, after the
+December watermark. Two take an idea of upstream's, named in their entries:
+the calendar's hour clock of `47175b5af` (#466) and the dashboard-function
+allow-list of `6e0a37db9` (#467). No workflow file and no activity
+parameter changed. Two migrations, both
+additive: `20261209120000_media_ai_generated` (#472) and
+`20261209140000_automation_run_claim` (#485). The container's PID 1 (#471)
+is recorded under "Where the sync currently stands". #468, #474 to #477,
+#479, #480 and #483 change billing paths that upstream's Stripe code does
+not have (declined charges, the trial reminder, the checkout form, pending
+upgrades), so they add only the one line under "Smaller" below.
+
+Where ours now differs from upstream's, on purpose (keep these in later syncs):
+
+- **Resending a failed request (#470, #478, #484, #485).** The rule: a retry
+  resends only where the docs say the failed call created nothing. So an
+  unmapped 500 is resent only for a GET or HEAD, a request that carries an
+  `Idempotency-Key`, an OAuth token request (`grant_type` in the address or
+  body, so a passing 500 on a refresh no longer disconnects a channel), and
+  the writes a provider names through `resendsServerError(url, method, body)`
+  in `social.abstract.ts`: upload steps and draft containers that nobody sees
+  until the call that publishes. Upstream resends every unmapped 500, POSTs
+  included, which could publish a post twice. A 502 or 503 is resent only with
+  an `Idempotency-Key` (Mastodon's statuses and replies), a 504 never, and the
+  wait follows the platform's `Retry-After` (capped at 30 s) instead of a
+  fixed 5 s. `handleErrors` is told the failed request as a third argument,
+  so a provider can make a mapped retry final on the call that publishes:
+  Pinterest's `POST /v5/pins`, Facebook's publishing calls and private
+  replies, LinkedIn's `POST /rest/posts` and comments, X's `POST /2/tweets`
+  and article calls, and Instagram's replies, private messages and first
+  comment now fail with a refusal that says it may be live. Instagram's
+  `media_publish` and Threads' `threads_publish` are not named, because Meta's
+  docs do not say a container can be published only once. When upstream adds
+  a `retry` mapping or a resend, check whether that call publishes before
+  taking it as it is.
+- **"May be live" in the failure email and Create Post (#470, #473, #486).**
+  An unmapped server error on a publish write stores `SERVER_ERROR_MAY_BE_LIVE`
+  (`social.abstract.ts`), and every mapped "may be live" refusal carries the
+  sentence `NOT_SENT_AGAIN`
+  (`libraries/helpers/src/utils/post.error.message.ts`). The post workflows
+  hand the notice activity only the failure's text, so that
+  sentence is the signal: `isUnconfirmedPostError` recognises it, the failure
+  email reads like the "couldn't confirm" one, and Create Post's banner says to
+  check the network first. A spec scans the providers so a new "may be out
+  anyway" line cannot leave it out. In a run that publishes again (post
+  workflows v1.0.8 and later), the "didn't go out" email waits for a final
+  cause, and a raw error stores a line saying we are trying again
+  (`ENDS_WITHOUT_ITS_OWN_NOTICE` and `INTERNAL_FAILURE_RETRYING` in
+  `post.activity.ts`). None of this is upstream's. A synced provider message
+  that says a post may have gone out must carry `NOT_SENT_AGAIN`.
+- **LinkedIn Page on `/rest` (#470).** The page picker, the Page profile
+  re-read, the page, follower and share statistics and `socialActions` call
+  `/rest` with the versioned header (`organizationAcls`, `organizationsLookup`
+  and the Images API take the place of `/v2` decorations). Only `/v2/me` and
+  `/v2/userinfo` stay; they have no `/rest` form. Upstream still calls `/v2`
+  there, with a `LinkedIn-Version` header that `/v2` ignores. Both LinkedIn
+  tiles and the LinkedIn pixel read one exported `LINKEDIN_API_VERSION` in
+  `linkedin.provider.ts`, `202610` here. Upstream has a constant of the same
+  name in the same file at `202611` (`8cd3af502`, its value not taken in
+  December), and still pins its comment call to `202306`, which LinkedIn
+  sunset on 2024-12-16. On a conflict keep our value and our `/rest`
+  addresses, and move the version on purpose, for both tiles and the pixel at
+  once.
+- **HeyGen on v3, and the dashboard functions (#470, #467).**
+  `heygen.provider.ts` calls `/v3/users/me`, `/v3/models/audio/voices`,
+  `/v3/avatars/looks`, `POST /v3/videos` and `GET /v3/videos/{id}`. Upstream
+  still calls v1 and v2, which HeyGen stopped supporting on 2026-10-31. The
+  method names and signatures are upstream's, so a synced HeyGen change is
+  mapped onto the v3 calls. `POST /third-party/function/:id/:name` runs only
+  methods marked `@DashboardFunction`, as upstream's `6e0a37db9` does (left out
+  in December, taken here). Ours adds an optional `creditCost` to the
+  decorator, charged by `ThirdPartyManager.callFunction`, so HeyGen's
+  `generateVoice` costs what `autopostText` costs; its metadata is the options
+  object, not upstream's `true`. `/integrations/function` keeps our deny list.
+- **Discord API v10 (#470).** Every call goes to
+  `https://discord.com/api/v10` (`DISCORD_API`) with the
+  `DiscordBot (url, version)` User-Agent that Discord asks bots to send.
+  Upstream calls the unversioned `/api`, which is the deprecated v6. Map a
+  synced Discord address onto `DISCORD_API`.
+- **API version pins (#470).** Whop's `/api/v1` calls send
+  `Api-Version-Date: 2025-01-01` (`WHOP_API_VERSION`), the behaviour the
+  provider was written against. DEV sends Forem's v1 `Accept` header
+  (`application/vnd.forem.api-v1+json`), as v0 is deprecated. Google Business
+  Profile reads the location picture from the v4 media list, since v1 has no
+  media read. VK reads one `VK_API_VERSION`. Upstream sends none of these
+  headers. Keep them on any synced call.
+- **Twitch token validation (#470).** Twitch's token is validated at
+  `id.twitch.tv/oauth2/validate` at most once an hour per channel before it is
+  used (a Redis key, `twitch:token-validated:<id>`), as Twitch requires of
+  every app. Upstream never validates.
+- **X: one text per account (#484).** X's developer policy forbids identical
+  or substantially similar content across accounts, and a breach can cost the
+  app its API access. `uniqueTextPerAccount(message, settings)`, a new
+  optional method that only X sets, lets `PostsService.repeatedTextChannels`
+  refuse the same text on more than one X account in one request: in
+  `validatePosts`, in `createPost` before anything is written, across the MCP
+  schedule tool's channels, and in Auto Post, which saves the later X channels
+  as drafts. The **Add Re-posters** plug (`x-repost-post-users`, other X
+  accounts reposting the post) is removed for the same reason, and a post saved
+  with it is skipped by `processInternalPlug` without a charge. Upstream has
+  neither the check nor the removal: never take the plug back. Also ours on X:
+  pictures keep their format (only a real GIF goes as a GIF, others are made
+  2,048 px wide only when wider) where upstream re-encodes every picture as a
+  1,000 px GIF; alt text through `POST /2/media/metadata`; a 402
+  credits-depleted answer mapped and sent to the owner through the new
+  optional `ownerAlert(body)`; and `creditCost` finding links with
+  `twitter.extractUrls`.
+- **YouTube (#484).** `selfDeclaredMadeForKids` is sent only when it is
+  `'yes'` or `'no'`; left out, the channel's own setting applies. Upstream
+  always sends it, as false unless `'yes'`, which overrode the channel. The
+  channel's `status.madeForKids` is read when the channel is picked
+  (`fetchPageInformation`) and kept as a "Made for kids" entry in its
+  additional settings, which the composer starts from. Channels connected
+  earlier are backfilled through the new optional
+  `missingAdditionalSettings(accessToken, internalId, current)`, asked after a
+  token refresh and after a reconnect; it adds only an entry of a title the
+  channel has none of, so an answer edited in Publishing options is never
+  replaced. Paid promotion is a new `paid_product_placement` setting, always
+  sent as `paidProductPlacementDetails.hasPaidProductPlacement`: since
+  2026-11-16 an upload that leaves it out is not declared free of paid
+  placement, and upstream leaves it out. Post statistics read through
+  `videos.batchGetStats`, and the new optional `dailyPublishCap` (100 a day,
+  America/Los_Angeles) warns the alerts channel at 50% and 80%.
+- **Instagram (Facebook Login) reads with the Page token (#482).** Container
+  status, the permalink, the blocked-publish check and a comment's permalink
+  try the Page token first and ask with the user token only when Graph refuses
+  the Page token (`pageTokenRead`). The provider has `tokenNeverExpires`, so
+  the user token's 59-day expiry no longer flags the channel and stops its
+  posts. Upstream reads with the user token whenever there is one and only
+  sets `noRefreshBeforeCall` (`82121e28c`). Audio search keeps the user token,
+  which the Audio API asks for, and when it is refused the picker says the
+  music list is unavailable without flagging the channel.
+- **TikTok (#482).** `refreshToken` returns the exchange's answer with no
+  profile read after it. TikTok rotates refresh tokens since 2026-11-30, and
+  upstream's read after the exchange threw the new pair away when it failed,
+  so the channel needed a reconnect. Keep the refresh free of reads. Each
+  Direct Post reads `creator_info` first and is refused before anything is sent
+  when the answer says the creator cannot post that way, because TikTok counts
+  `privacy_level_option_mismatch` as misuse of the API; upstream reads
+  `creator_info` only for the video length. TikTok Business refuses a Direct
+  Post video that is not public, since its video endpoint has no privacy
+  field, and its photos can carry `is_ai_generated`.
+- **"Made with AI" for media our generators made (#472, #482).**
+  `Media.aiGenerated` marks what our image and video generators, the post
+  generator and Auto Post made. Each provider names its label's settings key
+  (`aiLabelSetting`), the composer ticks the label when such media is
+  attached, and on providers with `aiLabelAutoApply` the server sets it on a
+  saved post whose caller left the key out (MCP, public API, CLI, Auto Post,
+  Copilot cards); a value sent either way is kept. Since #482 that is X,
+  YouTube, TikTok, TikTok Business, Facebook, both Instagram tiles and Threads:
+  Meta's label parameters are now documented for every API version, and
+  Facebook's label is an edit after publishing that cannot fail a post.
+  Facebook story videos carry it on the finish call; Instagram stories never
+  do. Pinterest has `aiLabelSetting` only (#478), so the composer ticks it and
+  the server never sets it. Upstream has the labels but never ticks them.
+- **Mastodon and Bluesky (#478).** Mastodon posts and replies no longer send
+  `visibility: public`, so the account's default visibility applies, as when
+  posting on Mastodon itself. Upstream forces public. An account whose default
+  is unlisted or followers-only now publishes that way, on purpose. Bluesky
+  pictures are downscaled only above 2,000,000 bytes
+  (`BLUESKY_IMAGE_MAX_BYTES`, the current `app.bsky.embed.images` blob limit),
+  where upstream downscales above about 976 KB, and a video over 300,000,000
+  bytes is refused before scheduling. A self-hosted PDS older than the April
+  2026 lexicon change may still refuse pictures between 1 and 2 MB; that risk
+  was accepted.
+- **Threads counting (#482).** Emoji count as their UTF-8 bytes toward the
+  500, as Threads documents, through a per-network option in `count.length.ts`
+  (`PER_CHARACTER`), so no other network changes. Upstream counts Threads in
+  characters, which this fork took in November (#424). Keep the option when
+  upstream changes the counters.
+- **Comment automations (#485).** On top of the December entry above, none of
+  it upstream's: `AutomationRun.claimedAt` is set with one conditional write
+  before the first send, as a post's `claimPost` is, and a run found claimed
+  is closed as unconfirmed, never sent again. Deleting an automation clears
+  `Post.automationId`, so its posts fall back to the channel's automation. An
+  Instagram comment on a boosted post is matched through `original_media_id`.
+  A connect, a reconnect, a page pick or `/enable` subscribes the channel at
+  once. When upstream changes `runAutomation`, keep the claim ahead of the
+  first platform call.
+- **Roles (#467, #486).** With billing off, `PermissionsService.check` still
+  asks for an `ADMIN` or `SUPERADMIN` role for the `ADMIN` section; only the
+  plan sections open up. Upstream opens every section, `ADMIN` included, to
+  every member when billing is off. A refusal of the `ADMIN` section answers
+  403 (`SubscriptionException`), where upstream answers 402 for every section,
+  so the app no longer opens its Payment Required dialog for a role refusal.
+  Changing a webhook needs `[Create, ADMIN]`, where upstream checks the
+  `WEBHOOKS` plan section, and so do adding and removing a third-party API
+  key, which upstream leaves to any member. API key rotation answers
+  `{ rotated: true }` instead of the organization row.
+- **Session writes and invites (#467, #486).** `AuthMiddleware` refuses a
+  change signed in by the session cookie unless its `Origin`, or its `Referer`
+  when there is no `Origin`, is on `FRONTEND_URL` (`isSessionWriteAllowed` in
+  `libraries/helpers/src/auth/same-origin.ts`); a request with the `auth`
+  header and no `Origin` (the mobile apps, the frontend's server-side calls)
+  passes. The check is ours: keep it when upstream changes
+  `auth.middleware.ts`. Invite links are single use (`invite:used:<org>:<id>`
+  in Redis, `SET NX`), a signed-in visit joins through the same email check as
+  a sign-in, and `POST /user/join-org` answers a `reason` (`expired`, `used`,
+  `no_team_seats`, `other_email`) that the proxy carries to `?invite=` for a
+  translated toast. Upstream's route answers `{ id }` only.
+- **Public API, MCP and OAuth registration (#469, #472).** An untyped
+  `POST /public/v1/posts` is a `schedule`, with every check a schedule gets
+  (upstream passes the missing type on). A `schedule` or `now` post to a
+  disabled, needs-reconnect or unfinished channel is refused through
+  `IntegrationService.publishRefusal`, shared with the MCP schedule tool.
+  `POST /oauth/register` is throttled per address (`OAUTH_REGISTER_LIMIT`, 60
+  an hour when unset) and caps `redirect_uris` and `client_name`; the MCP
+  schedule tool has an hourly cap of its own (`MCP_POST_LIMIT`, 300 when
+  unset); a member who is not an admin can deny on the consent page. Channel
+  analytics `?date=N` reads the shortest offered window that covers `N`.
+  `POST /public/v1/generate-video` takes an `Idempotency-Key`, and
+  `/generate-video/start` with `/generate-video/status/:jobId` run the same job
+  as the app and MCP; without the key the synchronous route is unchanged for
+  n8n. None of these limits or routes is upstream's.
+- **Copilot (#472).** `@copilotkit/react-textarea` 1.72 sends nothing, so
+  Plugs, Auto Post and Signatures use plain textareas, and the
+  `/copilot/chat` route that only those fields used is removed, with
+  `GET /copilot/credits` and `GET /copilot/:thread/list`, which nothing called.
+  Upstream still has all three routes: a synced change to them is a
+  modify/delete conflict, drop it. A person's message in a turn is capped at
+  25,000 characters (413), and composer runs ask Mastra memory for no thread
+  title.
+- **Posts (#486).** A `type: 'update'` save that changes a queued main post's
+  date re-arms its workflow after the save, and refuses a date already past
+  first, the rule `changeDate` already had. Upstream's `createPost` starts no
+  workflow for an update, so the post still went out at the old time. Keep
+  this when upstream changes `createPost`.
+- **Product news at sign-up (#481).** With billing on, sign-up, activation and
+  invite joins call `NewsletterService.registerAtSignup`, which adds nobody,
+  and a buyer is added when a charge of our plan is paid
+  (`StripeService.paymentSucceeded`): the soft opt-in the list relies on covers
+  customers only. Without billing everyone is added at sign-up, as upstream
+  does. A synced `NewsletterService.register` call on a sign-up path becomes
+  `registerAtSignup`.
+- **Calendar (#466).** The week and month cells read one hour clock from the
+  calendar context (`useNow('hour')`), the clock of upstream's `47175b5af`,
+  adapted; its now line and month-day badge are not taken, as our calendar has
+  its own now marker. The refusal of a drop on a past hour and the next
+  five-minute mark for a drop on the current hour are ours.
+- **Other provider changes (#470, #478, #482, #484).** Each is checked against
+  the platform's docs, linked beside the code; on a conflict keep ours. Kick,
+  Twitch, DEV, Hashnode, ListMonk and Moltbook refuse attached media in
+  `checkValidity` instead of publishing the text without it. LinkedIn: a `#`
+  that starts a word with a letter in it is a real hashtag (upstream escapes
+  every `#`), comments are plain text with mention `attributes`, a video goes
+  up part by part to each upload instruction's own address, and images carry
+  alt text. Alt text is also sent on Discord, Slack and WordPress. Pinterest
+  maps `PINNER_DATA_ACCESS_DENIED` and pages its boards through `bookmark`.
+  Google Business Profile posts in the location's own `languageCode` (upstream
+  sends `'en'`). Instagram asks for `follower_count` in a call of its own.
+  Slack's channel list pages through `conversations.list`, and Hashnode takes
+  up to 15 tags (`HASHNODE_MAX_TAGS`).
+- **Smaller (#466, #468, #486).** `GET /media` takes an optional `type`
+  (`image`, `image-static`, `video`), also on the public API, and searches the
+  name the library shows. `getIntegrationsList` orders its rows (enabled
+  first, then network, name and id). Channel analytics keep an answer without
+  data points for 5 minutes, not the hour. `/user/subscription` answers
+  `platform: null` for a plan no registered provider sells, where upstream
+  leaves the field out. `ConfigurationChecker` warns, without refusing to
+  boot, on a shipped or short `JWT_SECRET`, on `ENCRYPTION_KEY` unset on an
+  install others can reach, and on open registration with billing off.
+
+Not recorded, because upstream has no counterpart or it is a plain fix: the
+Seedance status retries, Image Text Slides and the post generator (#472),
+Slack's permalink fallback and Lemmy's partial publish (#470), and the
+Configure Channel page count, review-ask banner and post-search fixes (#486).
+
+Since then, in the PR that follows #486:
+
+- **DataFast (`datafast.component.tsx`).** It loads whenever
+  `DATAFAST_WEBSITE_ID` is set, as upstream's does, but from a client
+  component that skips the pages whose address carries a secret
+  (`untracked.pages.ts`), like the ads tags; upstream's is a plain `<Script>`
+  in the root layout that also runs on reset, activation, invite, connect and
+  preview links and reports their address. Its `data-domain` is the root
+  domain of the page's own host, measured in the browser, where upstream
+  hardcodes `postiz.com`. The sign-up reads `datafast_visitor_id` when the form
+  is sent, not when it mounted (the script runs after the page loads, so a
+  first visit that starts on the form had no cookie yet). Keep all three.
+- **A comment on a post preview tells the team (`createPublicComment`).**
+  Upstream only writes the comment. Here a guest's comment, or one from an
+  account outside the workspace, adds an in-app notification linking to
+  `/p/<id>?share=true`, at most once an hour per preview (a Redis `SET NX`
+  key), and the notifications panel gives `/p/` links an "Open preview" button
+  (a new tab, so the ads tags and DataFast of the app page never see the
+  preview's address) whatever the comment says. No email: the publishing emails follow the
+  success and failure preferences, and a comment is neither.
+- **LinkedIn comment ids.** A first comment keeps its own `commentUrn` and
+  links to `feed/update/<post URN>`; upstream stores the parent post's URN
+  (`object`) and an `embed/feed/update` link.
+- **Instagram `music()` removed.** It called `/music/search`, which Meta does
+  not document; `audioSearch` (`/ig_audio`) is the audio search. If upstream
+  touches `music()`, leave it out.
 
 ## Where the sync currently stands
 
@@ -1244,7 +1541,7 @@ Already here, or empty once picked (second sync):
 | `aa3954ee8` | `f92427a14` already refuses only post ids of another organization (`countPostsOfOtherOrganizations`), so the editor's new ids go through |
 | `a4b92f2a0` | `5b2136dfe` already stores generator images before they enter the graph state |
 | `1bf6d7665` | Puts back the TikTok Business scope list `2a86ee059` deleted. That deletion was left out when `2a86ee059` was taken (#437), so the list never left |
-| `82121e28c` | Deleted channels already return nothing on every analytics path before a refresh, and Facebook already skips the stored-expiry refresh (`tokenNeverExpires`, since v3.6.121). Instagram keeps its expiry on purpose: its user token, which expires after 60 days, is what audio search and the blocked-publish check use |
+| `82121e28c` | Deleted channels already return nothing on every analytics path before a refresh, and Facebook already skips the stored-expiry refresh (`tokenNeverExpires`, since v3.6.121). Instagram kept its expiry at the time, because its user token, which expires after 60 days, was what audio search and the blocked-publish check used. Since #482 its reads try the Page token first and it has `tokenNeverExpires` too; only audio search still needs the user token (see "Ours after the December sync") |
 | `f01b86359` (December, GHSA-wwhf-37f4-qvmv) | Tag edits have been scoped to the organization since `9c5ea9aee` |
 | `816216a9f` `21fb75d34` (GHSA-p4x5-q7x2-fwgv) | Login and register errors already go out as plain text (`0045c940c`), and both sign-in DTOs already check the provider against the enum |
 | `088145811` (GHSA-p9hv-vqgm-29jj) | Credits v2 checks the balance and writes the charge under one advisory lock |
