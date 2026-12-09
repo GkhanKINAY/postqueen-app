@@ -41,7 +41,7 @@ describe('NotificationsLiveBridge', () => {
     // one stream per tab: a second connect while one is open does nothing,
     // and neither does a retry in a tab left in the background
     assert.match(source, /if \(stopped \|\| backgrounded \|\| source\) \{\s*return;/);
-    assert.match(source, /backgrounded = true;\s*byeAt = 0;\s*clearTimeout\(retryTimer\);\s*close\(\);/);
+    assert.match(source, /backgrounded = true;\s*clearTimeout\(retryTimer\);\s*close\(\);/);
   });
 
   it('opens no stream outside the signed-in app', () => {
@@ -88,15 +88,12 @@ describe('NotificationsLiveBridge', () => {
     assert.match(source, /addEventListener\('ping', heard\)/);
     assert.match(source, /addEventListener\('resync', \(\) => \{\s*heard\(\);\s*liveEmitter\.emit\('resync'\);/);
     // the minute is up: the next stream opens at once, not after a failure's wait
-    assert.match(source, /addEventListener\('bye', \(\) => \{[\s\S]*?failures = 0;\s*byeAt = Date\.now\(\);\s*retry\(Math\.random\(\) \* 500\);/);
+    assert.match(source, /addEventListener\('bye', \(\) => \{[\s\S]*?failures = 0;\s*retry\(Math\.random\(\) \* 500\);/);
     assert.match(source, /const SILENT_MS = 60_000;/);
-    // a reopen right after the server's bye re-reads nothing; one after an
-    // error, a back-off or a hidden tab does
-    assert.match(source, /byeAt = Date\.now\(\);\s*retry\(Math\.random\(\) \* 500\);/);
-    assert.match(source, /const quietReopen = !!byeAt && openedAt - byeAt < QUIET_REOPEN_MS;/);
-    assert.match(source, /if \(connectedOnce && !quietReopen\) \{\s*liveEmitter\.emit\('resync'\);/);
-    // cleared on open, on an error and when a hidden tab lets its stream go
-    assert.equal((source.match(/(?<!let )byeAt = 0;/g) || []).length, 3);
+    // every reopen re-reads the dot, the one right after bye too: a notice
+    // published between the two streams reached neither
+    assert.match(source, /if \(connectedOnce\) \{\s*liveEmitter\.emit\('resync'\);/);
+    assert.doesNotMatch(source, /byeAt|QUIET_REOPEN/);
     assert.match(source, /Date\.now\(\) - heardAt > SILENT_MS/);
     assert.match(source, /clearInterval\(watchdog\)/);
   });

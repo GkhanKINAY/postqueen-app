@@ -39,12 +39,6 @@ const HIDDEN_KEEP_MS = 60_000;
  * dead (a laptop woke up, a proxy dropped it without closing): open another.
  */
 const SILENT_MS = 60_000;
-/**
- * A stream reopened this soon after the server's `bye` missed nothing worth a
- * re-read of the dot: only a reopen after an error, a back-off or a hidden
- * tab asks for one.
- */
-const QUIET_REOPEN_MS = 2_000;
 
 const liveEmitter = new EventEmitter();
 
@@ -103,9 +97,6 @@ export const NotificationsLiveBridge = (): null => {
     let failures = 0;
     let openedAt = 0;
     let heardAt = 0;
-    // When the last stream ended with the server's `bye`; 0 when it ended any
-    // other way.
-    let byeAt = 0;
     let connectedOnce = false;
     // A tab left in the background past HIDDEN_KEEP_MS: no stream, and no
     // retry opens one, until it is seen again.
@@ -196,15 +187,15 @@ export const NotificationsLiveBridge = (): null => {
         }
         close();
         failures = 0;
-        byeAt = Date.now();
         retry(Math.random() * 500);
       });
       opened.onopen = () => {
         heard();
         openedAt = Date.now();
-        const quietReopen = !!byeAt && openedAt - byeAt < QUIET_REOPEN_MS;
-        byeAt = 0;
-        if (connectedOnce && !quietReopen) {
+        // Every reopen re-reads the dot, the one after `bye` too: a notice
+        // published in the half second between the two streams reached
+        // neither.
+        if (connectedOnce) {
           liveEmitter.emit('resync');
         }
         connectedOnce = true;
@@ -216,7 +207,6 @@ export const NotificationsLiveBridge = (): null => {
           return;
         }
         close();
-        byeAt = 0;
         // A stream that stayed up a while starts the waits again; one that
         // drops as soon as it opens keeps backing off.
         if (openedAt && Date.now() - openedAt > RETRY_MAX_MS) {
@@ -249,7 +239,6 @@ export const NotificationsLiveBridge = (): null => {
       clearTimeout(hiddenTimer);
       hiddenTimer = setTimeout(() => {
         backgrounded = true;
-        byeAt = 0;
         clearTimeout(retryTimer);
         close();
       }, HIDDEN_KEEP_MS);
