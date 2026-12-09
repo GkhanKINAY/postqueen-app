@@ -5132,3 +5132,61 @@ describe('product news', () => {
     );
   });
 });
+
+describe('the retention offer', () => {
+  // Half off for three months, for a monthly plan, once, and since Postiz's
+  // rule: only for somebody whose latest charge is over $10.
+  const offering = () =>
+    new StripeService(
+      { ...subscriptionService, getCode: async () => null } as any,
+      organizationService as any,
+      { getUserById: async () => ({ email: 'a@b.co' }) } as any,
+      {} as any,
+      { inAppNotification: async () => ({}) } as any,
+      { announce: async () => false } as any,
+    );
+  const offered = async (
+    t: { mock: { method: (...args: any[]) => unknown } },
+    charges: { amount: number }[],
+    interval: 'month' | 'year' = 'month',
+  ) => {
+    t.mock.method(Object.getPrototypeOf(probe.coupons), 'retrieve', async () => ({
+      id: 'PQ_RETENTION_50',
+      valid: true,
+    }));
+    t.mock.method(Object.getPrototypeOf(probe.charges), 'list', async () => ({
+      data: charges,
+    }));
+    t.mock.method(Object.getPrototypeOf(probe.subscriptions), 'list', async () => ({
+      data: [
+        {
+          id: 'sub_1',
+          status: 'active',
+          discounts: [],
+          items: { data: [{ price: { recurring: { interval } } }] },
+        },
+      ],
+    }));
+    return offering().checkDiscount({ id: 'org1', paymentId: 'cus_1' } as any);
+  };
+  before(() => {
+    process.env.STRIPE_DISCOUNT_ID = 'PQ_RETENTION_50';
+  });
+  after(() => {
+    delete process.env.STRIPE_DISCOUNT_ID;
+  });
+
+  it('is offered to a monthly plan whose latest charge is over $10', async (t) => {
+    assert.equal(await offered(t, [{ amount: 4900 }]), true);
+  });
+
+  it('is not offered to a trial that has paid nothing, or only the $1 check', async (t) => {
+    assert.equal(await offered(t, []), false);
+    assert.equal(await offered(t, [{ amount: 100 }]), false);
+    assert.equal(await offered(t, [{ amount: 1000 }]), false);
+  });
+
+  it('is still not offered on a yearly plan', async (t) => {
+    assert.equal(await offered(t, [{ amount: 39600 }], 'year'), false);
+  });
+});
