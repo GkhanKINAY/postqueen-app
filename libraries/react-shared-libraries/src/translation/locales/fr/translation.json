@@ -1120,6 +1120,10 @@
   "shortlink_admin_only": "Seul un administrateur de cet espace de travail peut modifier ce réglage.",
   "team_removed_admin_rotate_key": "Membre retiré. Les administrateurs peuvent voir la clé API de l'espace de travail, pensez donc à la renouveler dans Paramètres, Clés API.",
   "invite_for_other_email": "Cette invitation a été envoyée à une autre adresse e-mail. Connectez-vous avec cette adresse pour rejoindre l'espace de travail.",
+  "invite_expired": "Cette invitation a expiré ou le lien n'est pas valide. Demandez à l'administrateur de l'espace de travail de vous en envoyer une nouvelle.",
+  "invite_already_used": "Cette invitation a déjà été utilisée. Demandez à l'administrateur de l'espace de travail de vous en envoyer une nouvelle.",
+  "invite_no_team_seats": "Le forfait de cet espace de travail n'inclut pas de membres d'équipe, vous n'avez donc pas pu le rejoindre. Demandez à l'administrateur de l'espace de travail de passer à un forfait supérieur.",
+  "page_limits_load_failed": "Impossible de vérifier combien de canaux supplémentaires votre forfait autorise. L'enregistrement le vérifiera quand même.",
   "search_media_by_name": "Rechercher par nom de fichier",
   "no_media_match_search": "Aucun média ne correspond à votre recherche",
   "copilot_message_paste_cut": "Les messages à AI Copilot peuvent contenir jusqu'à 20 000 caractères, le texte collé a donc été coupé.",
@@ -1128,5 +1132,6 @@
   "your_photo_will_be_labeled_paid_partnership": "Votre photo sera étiquetée « Partenariat rémunéré ».",
   "your_photo_will_be_labeled_promotional": "Votre photo sera étiquetée « Contenu promotionnel ».",
   "this_cannot_be_changed_once_photo_posted": "Ceci ne pourra plus être modifié une fois votre photo publiée.",
-  "tiktok_processing_notice": "Une fois publiée, votre publication peut mettre quelques minutes à être traitée et à apparaître sur votre profil."
+  "tiktok_processing_notice": "Une fois publiée, votre publication peut mettre quelques minutes à être traitée et à apparaître sur votre profil.",
+  "open_preview": "Ouvrir l'aperçu"
 }

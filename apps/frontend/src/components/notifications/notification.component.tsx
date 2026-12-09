@@ -123,6 +123,9 @@ function actionLabel(
   if (action === 'open_link') {
     return t('open_link', 'Open link');
   }
+  if (action === 'open_preview') {
+    return t('open_preview', 'Open preview');
+  }
   return null;
 }
 

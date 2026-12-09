@@ -1720,3 +1720,60 @@ describe('an X channel on OAuth 2.0, renewed', { skip: !canLoad }, () => {
     }
   });
 });
+
+// A new channel's posting times (Auto Post, find-slot and the generator pick
+// from them) start at 09:20, 14:10 and 19:00 where the person connecting is:
+// Create Post's callback sends the offset of the timezone the app shows. Only
+// without one does the column default, 02:00, 06:40 and 11:40 UTC, apply, and
+// a channel that exists keeps the times it has.
+describe('the posting times of a channel', { skip: !canLoad }, () => {
+  const connectFrom = (timezone?: number) =>
+    repository().createOrUpdateIntegration(
+      undefined,
+      false,
+      'org-1',
+      'Channel',
+      undefined,
+      'social',
+      'page-1',
+      'linkedin',
+      'token',
+      '',
+      3600,
+      'someone',
+      false,
+      undefined,
+      timezone
+    );
+  const times = (row: Row) =>
+    row.postingTimes === undefined
+      ? undefined
+      : JSON.parse(row.postingTimes).map((slot: { time: number }) => slot.time);
+
+  it('start at 09:20, 14:10 and 19:00 in the timezone of the connect', async () => {
+    for (const [offset, utcMinutes] of [
+      [0, [560, 850, 1140]],
+      // UTC+3: 06:20, 11:10 and 16:00 UTC
+      [180, [380, 670, 960]],
+      // UTC-5
+      [-300, [860, 1150, 1440]],
+    ] as const) {
+      rows = [];
+      assert.deepEqual(times(await connectFrom(offset)), utcMinutes, String(offset));
+    }
+  });
+
+  it('are left to the column default when no offset came', async () => {
+    for (const offset of [undefined, NaN]) {
+      rows = [];
+      assert.equal(times(await connectFrom(offset)), undefined);
+    }
+  });
+
+  it('stay as they are on a reconnect, from wherever it is made', async () => {
+    const row = await connectFrom(180);
+    byId(row.id).postingTimes = JSON.stringify([{ time: 600 }]);
+    await connectFrom(-300);
+    assert.deepEqual(times(byId(row.id)), [600]);
+  });
+});

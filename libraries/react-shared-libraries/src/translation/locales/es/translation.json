@@ -1120,6 +1120,10 @@
   "shortlink_admin_only": "Solo un administrador de este espacio de trabajo puede cambiar esto.",
   "team_removed_admin_rotate_key": "Miembro eliminado. Los administradores pueden ver la clave de API del espacio de trabajo, así que considera rotarla en Configuración, Claves de API.",
   "invite_for_other_email": "Esta invitación se envió a otra dirección de correo. Inicia sesión con esa dirección para unirte al espacio de trabajo.",
+  "invite_expired": "Esta invitación ha caducado o el enlace no es válido. Pide al administrador del espacio de trabajo que te envíe una nueva.",
+  "invite_already_used": "Esta invitación ya se utilizó. Pide al administrador del espacio de trabajo que te envíe una nueva.",
+  "invite_no_team_seats": "El plan de este espacio de trabajo no incluye miembros del equipo, así que no pudiste unirte. Pide al administrador del espacio de trabajo que mejore el plan.",
+  "page_limits_load_failed": "No se pudo comprobar cuántos canales más permite tu plan. Se comprobará igualmente al guardar.",
   "search_media_by_name": "Buscar por nombre de archivo",
   "no_media_match_search": "Ningún archivo multimedia coincide con tu búsqueda",
   "copilot_message_paste_cut": "Los mensajes para AI Copilot pueden tener hasta 20.000 caracteres, así que el texto pegado se ha recortado.",
@@ -1128,5 +1132,6 @@
   "your_photo_will_be_labeled_paid_partnership": "Tu foto será etiquetada como \"Colaboración pagada\".",
   "your_photo_will_be_labeled_promotional": "Tu foto será etiquetada como \"Contenido promocional\".",
   "this_cannot_be_changed_once_photo_posted": "Esto no se puede cambiar una vez que tu foto sea publicada.",
-  "tiktok_processing_notice": "Después de publicarse, tu publicación puede tardar unos minutos en procesarse y aparecer en tu perfil."
+  "tiktok_processing_notice": "Después de publicarse, tu publicación puede tardar unos minutos en procesarse y aparecer en tu perfil.",
+  "open_preview": "Abrir vista previa"
 }

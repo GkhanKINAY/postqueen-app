@@ -1120,6 +1120,10 @@
   "shortlink_admin_only": "이 워크스페이스의 관리자만 이 설정을 변경할 수 있습니다.",
   "team_removed_admin_rotate_key": "멤버를 제거했습니다. 관리자는 워크스페이스의 API 키를 볼 수 있으므로 설정, API 키에서 키 교체를 고려하세요.",
   "invite_for_other_email": "이 초대는 다른 이메일 주소로 보내졌습니다. 워크스페이스에 참여하려면 그 주소로 로그인하세요.",
+  "invite_expired": "이 초대가 만료되었거나 링크가 유효하지 않습니다. 워크스페이스 관리자에게 새 초대를 보내 달라고 요청하세요.",
+  "invite_already_used": "이 초대는 이미 사용되었습니다. 워크스페이스 관리자에게 새 초대를 보내 달라고 요청하세요.",
+  "invite_no_team_seats": "이 워크스페이스의 요금제에는 팀원이 포함되어 있지 않아 참여할 수 없습니다. 워크스페이스 관리자에게 요금제 업그레이드를 요청하세요.",
+  "page_limits_load_failed": "요금제에서 채널을 몇 개 더 추가할 수 있는지 확인하지 못했습니다. 저장할 때 다시 확인됩니다.",
   "search_media_by_name": "파일 이름으로 검색",
   "no_media_match_search": "검색과 일치하는 미디어가 없습니다",
   "copilot_message_paste_cut": "AI Copilot 메시지는 최대 20,000자까지 가능하므로 붙여넣은 텍스트가 잘렸습니다.",
@@ -1128,5 +1132,6 @@
   "your_photo_will_be_labeled_paid_partnership": "사진에 \"유료 파트너십\" 라벨이 표시됩니다.",
   "your_photo_will_be_labeled_promotional": "사진에 \"프로모션 콘텐츠\" 라벨이 표시됩니다.",
   "this_cannot_be_changed_once_photo_posted": "사진을 게시한 후에는 변경할 수 없습니다.",
-  "tiktok_processing_notice": "게시 후 게시물이 처리되어 프로필에 표시되기까지 몇 분 정도 걸릴 수 있습니다."
+  "tiktok_processing_notice": "게시 후 게시물이 처리되어 프로필에 표시되기까지 몇 분 정도 걸릴 수 있습니다.",
+  "open_preview": "미리보기 열기"
 }

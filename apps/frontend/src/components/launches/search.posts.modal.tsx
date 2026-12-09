@@ -98,9 +98,20 @@ const useSearchPosts = (query: string) => {
     revalidateOnFocus: false,
     // The key carries the keywords: keep the last results on screen while the
     // next ones load, instead of a ghost on every keystroke. The page they
-    // answer is checked against `query` before they are read as current.
+    // answer is checked against `query` before they are read as current, and
+    // is never shown for another customer or channel (`sameEntities`).
     keepPreviousData: true,
   });
+};
+
+// The customer and the channels a search is limited to. The last page is
+// kept on screen only while these stay the same: another customer's posts
+// under the new customer's name are wrong results, not stale ones.
+const sameEntities = (a: string, b: string) => {
+  const [first, second] = [a, b].map((query) => new URLSearchParams(query));
+  return ['customer', 'integrations'].every(
+    (name) => first.get(name) === second.get(name)
+  );
 };
 
 const SearchResultsPage: FC<{
@@ -115,9 +126,12 @@ const SearchResultsPage: FC<{
   const user = useUser();
   const { touch, mobile } = useViewport();
   const query = `${params}&cursor=${cursor}`;
-  const { data, error, mutate } = useSearchPosts(query);
+  const { data: answer, error, mutate } = useSearchPosts(query);
   // keepPreviousData hands back the last query's page while this one loads
-  // and after it fails: it is shown dimmed, never as this query's answer.
+  // and after it fails: it is shown dimmed, never as this query's answer,
+  // and not at all when the customer or the channels changed.
+  const data =
+    answer && sameEntities(answer.query, query) ? answer : undefined;
   const stale = !!data && data.query !== query;
   const {
     editPost,

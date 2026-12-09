@@ -8,7 +8,10 @@ import {
 import { CreateOrgUserDto } from '@gitroom/nestjs-libraries/dtos/auth/create.org.user.dto';
 import { LoginUserDto } from '@gitroom/nestjs-libraries/dtos/auth/login.user.dto';
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
-import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
+import {
+  InviteRefusal,
+  OrganizationService,
+} from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
 import { AuthService as AuthChecker } from '@gitroom/helpers/auth/auth.service';
 import { AuthProviderManager } from '@gitroom/backend/services/auth/providers/providers.manager';
 import dayjs from 'dayjs';
@@ -70,6 +73,11 @@ type InviteToOrg =
       email?: string;
       timeLimit?: string;
     };
+
+// Why a signed-in visit to an invite link joined nobody (joinInviteLink):
+// the workspace's own refusals, a link that expired or is not an invite, and
+// an emailed invite opened by another account.
+export type InviteLinkRefusal = InviteRefusal | 'expired' | 'other_email';
 
 @Injectable()
 export class AuthService {
@@ -392,6 +400,36 @@ export class AuthService {
     user: { id: string; email: string },
     addToOrg?: InviteToOrg,
   ) {
+    const joined = await this.joinInvite(user, addToOrg);
+    return typeof joined === 'string' ? (false as const) : joined;
+  }
+
+  /**
+   * A signed-in visit to an invite link (POST /user/join-org), joined as
+   * signing in with it joins: the workspace it joined, or why it joined none,
+   * for the app to say (InviteNotice). `expired` is also a link that is not
+   * an invite at all. A refusal with nothing to tell the person, such as a
+   * member already there or a database error, has no reason, as before.
+   */
+  async joinInviteLink(
+    user: { id: string; email: string },
+    cookie?: string,
+  ): Promise<{ id: string | null; reason?: InviteLinkRefusal }> {
+    const invite = this.getOrgFromCookie(cookie);
+    if (!invite) {
+      return { id: null, reason: 'expired' };
+    }
+    const joined = await this.joinInvite(user, invite);
+    if (typeof joined === 'string') {
+      return { id: null, reason: joined };
+    }
+    return { id: joined ? joined.organizationId : null };
+  }
+
+  private async joinInvite(
+    user: { id: string; email: string },
+    addToOrg?: InviteToOrg,
+  ) {
     if (!addToOrg || typeof addToOrg === 'boolean') {
       return false as const;
     }
@@ -400,7 +438,7 @@ export class AuthService {
       this._logger.warn(
         `Invite to ${addToOrg.orgId} not joined: it was sent to another address`,
       );
-      return false as const;
+      return 'other_email' as const;
     }
 
     try {

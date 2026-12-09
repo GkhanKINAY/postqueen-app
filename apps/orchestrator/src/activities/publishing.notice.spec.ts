@@ -6,6 +6,7 @@ import {
   MEDIA_READ_FAILED,
   MEDIA_READ_SLOW,
   MEDIA_SIZE_UNKNOWN,
+  SERVER_ERROR_MAY_BE_LIVE,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 
 /**
@@ -99,6 +100,40 @@ describe('publishingNotice', () => {
         { type: 'reason', label: 'What happened', text: reason }
       );
     }
+  });
+
+  // "Returned an error, so it was not published" invited a second copy of a
+  // post the network may have taken before it failed.
+  it('asks to look first when the post may be live anyway', async () => {
+    const mapped =
+      'LinkedIn was unavailable while creating the post, and it may be live anyway. PostQueen did not send it again, so it does not appear twice. Check the profile or Page before posting again.';
+    for (const reason of [SERVER_ERROR_MAY_BE_LIVE, mapped]) {
+      const [, subject, message, , , type, , email, row] = await run('bad_body', reason);
+      assert.equal(subject, 'Check LinkedIn Page before you post again');
+      assert.equal(message, `An error occurred while posting on linkedin-page: ${reason}`);
+      assert.equal(type, 'fail');
+      assert.equal(email.tone, 'warn');
+      assert.match(email.lead, /The post may be live anyway\.$/);
+      assert.doesNotMatch(email.lead, /not published/);
+      assert.deepEqual(
+        email.blocks.find((b: any) => b.type === 'reason'),
+        { type: 'reason', label: 'What happened', text: reason }
+      );
+      assert.match(
+        email.blocks.find((b: any) => b.type === 'callout').text,
+        /^Look at Sunrise Studio on LinkedIn Page before you post it again\. If it is there, do not post it again\.$/
+      );
+      assert.equal(row.text, reason);
+    }
+    const [, subject, , , , , , email] = await run('bad_body_comment', SERVER_ERROR_MAY_BE_LIVE);
+    assert.equal(subject, 'Check the comment on LinkedIn Page before you add it again');
+    assert.match(email.lead, /the comment may be there anyway\.$/);
+  });
+
+  it('keeps "not published" for a refusal that did not go out', async () => {
+    const [, subject, , , , , , email] = await run('bad_body', 'Duplicate content');
+    assert.equal(subject, 'LinkedIn Page didn’t accept your post');
+    assert.match(email.lead, /returned an error, so it was not published\.$/);
   });
 
   it('keeps the published text the panel and the quiet-post check read', async () => {

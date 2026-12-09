@@ -14,7 +14,7 @@ import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
-import { Organization, Role, ShortLinkPreference, User } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
+import { Organization, Role, ShortLinkPreference, User, UserOrganization } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import { AutopostService } from '@gitroom/nestjs-libraries/database/prisma/autopost/autopost.service';
 import { isEmailActivationRequired } from '@gitroom/helpers/utils/activation.required';
 import { isBillingEnabled } from '@gitroom/helpers/utils/billing.enabled';
@@ -30,6 +30,12 @@ dayjs.extend(utc);
 
 // How long an invite link works: two days.
 const INVITE_LIFETIME_SECONDS = 2 * 24 * 60 * 60;
+
+/**
+ * Why an invite link joined nobody, for the person who opened it: someone
+ * joined with it already, or the workspace's plan has no team members.
+ */
+export type InviteRefusal = 'used' | 'no_team_seats';
 
 @Injectable()
 export class OrganizationService {
@@ -87,6 +93,9 @@ export class OrganizationService {
    * With billing on, a workspace with no live subscription is on FREE, which
    * has no team members: the invite was sent under a plan that has since
    * ended, and accepting it must not add a member.
+   *
+   * A refusal the person can do something about is named (`InviteRefusal`);
+   * one with nothing to tell them, such as a member already there, is false.
    */
   async acceptInvite(
     userId: string,
@@ -96,13 +105,13 @@ export class OrganizationService {
       role: 'USER' | 'ADMIN';
       timeLimit?: string;
     }
-  ) {
+  ): Promise<UserOrganization | InviteRefusal | false> {
     if (isBillingEnabled()) {
       const tier = await this._organizationRepository.getLiveSubscriptionTier(
         invite.orgId
       );
       if (!pricing[tier || 'FREE']?.team_members) {
-        return false as const;
+        return 'no_team_seats';
       }
     }
 
@@ -113,8 +122,10 @@ export class OrganizationService {
         ? dayjs(invite.timeLimit).diff(dayjs(), 'second')
         : INVITE_LIFETIME_SECONDS
     );
+    // The claim keeps who made it: the person who joined with the link and
+    // opens it again is not told it was used by someone else.
     if (!(await ioRedis.set(key, userId, 'EX', ttl, 'NX'))) {
-      return false as const;
+      return (await ioRedis.get(key)) === userId ? false : 'used';
     }
 
     try {

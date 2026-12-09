@@ -4,7 +4,7 @@ import {
   PostComment,
   withProvider,
 } from '@gitroom/frontend/components/new-launch/providers/high.order.provider';
-import { FC, useEffect, useRef } from 'react';
+import { FC, useEffect } from 'react';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 import { FormChoice } from '@gitroom/react/form/form.choice';
 import { Checkbox } from '@gitroom/react/form/checkbox';
@@ -13,6 +13,7 @@ import { InstagramDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-set
 import { InstagramCollaboratorsTags } from '@gitroom/frontend/components/new-launch/providers/instagram/instagram.tags';
 import { InstagramAudioSelector } from '@gitroom/frontend/components/new-launch/providers/instagram/instagram.audio';
 import { useIntegration } from '@gitroom/frontend/components/launches/helpers/use.integration';
+import { useExistingData } from '@gitroom/frontend/components/launches/helpers/use.existing.data';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { InstagramPreview } from '@gitroom/frontend/components/new-launch/providers/instagram/instagram.preview';
 import { useStoryVideoSeconds } from '@gitroom/frontend/components/new-launch/providers/use.story.video.seconds';
@@ -28,12 +29,18 @@ const graduationStrategies = [
   { value: 'SS_PERFORMANCE', label: 'Auto (based on performance)' },
 ];
 
+// The channel forms whose media was seen as a Reel once (see below). These
+// settings unmount with their channel's tab and mount again over the same
+// form, where the type is the person's choice by then.
+const reelDefaultSettled = new WeakSet<object>();
+
 const InstagramCollaborators: FC<{
   values?: any;
 }> = () => {
   const t = useT();
-  const { watch, register, setValue, getValues } = useSettings();
+  const { watch, register, setValue, getValues, control } = useSettings();
   const { integration, value } = useIntegration();
+  const existingData = useExistingData();
   const postCurrentType = watch('post_type');
   const isTrialReel = watch('is_trial_reel');
   const audio = watch('audio');
@@ -48,19 +55,21 @@ const InstagramCollaborators: FC<{
   // A single video sent as a post is published as a Reel, and a post made
   // through the API or by an agent can carry the Reel-only settings that way.
   // When the composer opens on one, it shows as the Reel it is instead of
-  // losing them; once open, the type is the person's to choose.
-  const opened = useRef(false);
+  // losing them. Only for a post opened for editing (as the Made with AI
+  // tick in high.order.provider), and once for the channel's form, when its
+  // media is first a single video: after that the type is the person's to
+  // choose, and switching tabs and back does not choose it again.
   useEffect(() => {
-    const opening = !opened.current;
-    opened.current = true;
-    if (
-      opening &&
-      postCurrentType === 'post' &&
-      singleVideo &&
-      (isTrialReel || audio?.id)
-    ) {
-      setValue('post_type', 'reel', { shouldDirty: false });
-      return;
+    if (singleVideo && !reelDefaultSettled.has(control)) {
+      reelDefaultSettled.add(control);
+      if (
+        existingData.integration &&
+        postCurrentType === 'post' &&
+        (isTrialReel || audio?.id)
+      ) {
+        setValue('post_type', 'reel', { shouldDirty: false });
+        return;
+      }
     }
     // Read from the form rather than this render, which may predate the
     // switch above
@@ -73,6 +82,8 @@ const InstagramCollaborators: FC<{
     audio?.id,
     postCurrentType,
     singleVideo,
+    control,
+    existingData.integration,
     getValues,
     setValue,
   ]);

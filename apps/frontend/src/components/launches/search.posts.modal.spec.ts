@@ -32,6 +32,23 @@ describe('The search dialog', () => {
     assert.equal(serverTakes('😀'), false);
   });
 
+  // CLAUDE.md: never keepPreviousData on a key carrying an entity id. The
+  // key carries the customer and the channels as well as the keywords.
+  it('keeps the last results only while the customer and channels stay', () => {
+    assert.match(modal, /keepPreviousData: true,/);
+    assert.match(
+      modal,
+      /return \['customer', 'integrations'\]\.every\(\s*\(name\) => first\.get\(name\) === second\.get\(name\)\s*\);/
+    );
+    assert.match(
+      modal,
+      /const data =\s*answer && sameEntities\(answer\.query, query\) \? answer : undefined;/
+    );
+    // the dialog sends them under these names
+    assert.match(modal, /\.\.\.\(customer \? \{ customer \} : \{\}\),/);
+    assert.match(modal, /\{ integrations: channelFilter\.join\(','\) \}/);
+  });
+
   it('draws its loading rows as tall as a result row on each screen', () => {
     // ListItem withDate: header and two lines of text, and on a phone the
     // chips wrap under the date.

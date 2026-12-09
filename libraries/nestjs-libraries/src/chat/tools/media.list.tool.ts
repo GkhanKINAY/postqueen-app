@@ -21,7 +21,9 @@ This is also how to pick up files the user uploaded on the Media page of PostQue
           .string()
           .max(200)
           .optional()
-          .describe('Filter by original filename (case-insensitive contains)'),
+          .describe(
+            'Filter by file name (case-insensitive contains): the original filename, or the stored one for a generated file, which has none'
+          ),
         page: z
           .number()
           .int()

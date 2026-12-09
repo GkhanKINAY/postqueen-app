@@ -1,11 +1,12 @@
 import { usePathname, useSearchParams } from 'next/navigation';
 
 // Pages whose address carries a secret. No ads tag (Meta, X, LinkedIn,
-// Google Tag Manager) loads on them, so the address never reaches an ads
-// platform: a tag reads the page's address, and LinkedIn's sends it with every
-// page view. A tag left out here loads on the next ordinary page the visitor
-// opens. These pages are reached from an email, a shared link or another
-// site, so they are entered with a full page load, before any tag ran.
+// Google Tag Manager) and no DataFast loads on them, so the address never
+// reaches a third party: a tag reads the page's address, and LinkedIn's and
+// DataFast's send it with every page view. A tag left out here loads on the
+// next ordinary page the visitor opens. These pages are reached from an
+// email, a shared link or another site, so they are entered with a full page
+// load, before any tag ran.
 const UNTRACKED_PATHS = [
   // /auth/forgot/[token], the password reset link
   '/auth/forgot/',
@@ -51,7 +52,8 @@ export const isUntrackedPage = (
   UNTRACKED_PATHS.some((path) => pathname.startsWith(path)) ||
   SECRET_PARAMS.some((param) => !!search?.has(param));
 
-// For the ads tag components: false on a page whose address carries a secret.
+// For the ads tags and DataFast: false on a page whose address carries a
+// secret.
 export const useTrackingAllowed = () => {
   const pathname = usePathname();
   const search = useSearchParams();

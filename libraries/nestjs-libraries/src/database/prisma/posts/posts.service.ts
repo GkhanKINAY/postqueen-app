@@ -99,6 +99,7 @@ import {
 } from '@gitroom/helpers/utils/sanitize.post.content';
 import { CreatePublicCommentDto } from '@gitroom/nestjs-libraries/dtos/comments/add.comment.dto';
 import { AutomationService } from '@gitroom/nestjs-libraries/database/prisma/automations/automation.service';
+import { NotificationService } from '@gitroom/nestjs-libraries/database/prisma/notifications/notification.service';
 
 type PostWithConditionals = Post & {
   integration?: Integration;
@@ -109,6 +110,18 @@ type PostWithConditionals = Post & {
 // How long a platform may take to release a post's public link before the
 // open-post icon stops saying "try again in a minute".
 const RELEASE_PENDING_WINDOW_HOURS = 24;
+
+// A preview tells its team about a new comment at most once in this many
+// seconds: the first comment of a burst rings the bell, the preview shows
+// the rest.
+const PREVIEW_COMMENT_NOTICE_EVERY_S = 3600;
+
+// The comment as the notification quotes it: one line, cut at a length the
+// notifications panel shows whole.
+const commentExcerpt = (content: string) => {
+  const line = content.replace(/\s+/g, ' ').trim();
+  return line.length > 140 ? `${line.slice(0, 139).trimEnd()}…` : line;
+};
 
 @Injectable()
 export class PostsService {
@@ -125,7 +138,8 @@ export class PostsService {
     private _subscriptionService: SubscriptionService,
     private _organizationService: OrganizationService,
     private _creditsService: CreditsService,
-    private _automationService: AutomationService
+    private _automationService: AutomationService,
+    private _notificationService: NotificationService
   ) {}
 
   /**
@@ -1763,11 +1777,16 @@ export class PostsService {
   // published it. Only the first entry is checked: a comment added while
   // editing is new, and the composer gives it an id of its own making. Every
   // post is checked before any is written, so a refusal writes nothing.
-  private async guardUpdateTargets(
-    orgId: string,
-    posts: CreatePostDto['posts']
-  ) {
-    for (const post of posts) {
+  //
+  // An update writes the date it is given, and a scheduled post waits in a
+  // workflow that read its date when it started (see changeDate): the card
+  // moved while the post still went out at the old time. Answers the queued
+  // posts the update moves to another minute, whose runs are re-armed once
+  // saved; like changeDate's `update`, it refuses to move one into the past,
+  // which re-arming would publish at once.
+  private async guardUpdateTargets(orgId: string, body: CreatePostDto) {
+    const moved = new Set<string>();
+    for (const post of body.posts) {
       const id = post.value?.[0]?.id;
       const existing = id
         ? await this._postRepository.getPostById(id, orgId)
@@ -1777,7 +1796,21 @@ export class PostsService {
           `type 'update' changes an existing post: value[0].id must be the id of a post in this workspace (the main post, not a comment). To create a post, use type 'draft', 'schedule' or 'now'.`
         );
       }
+      const date = dayjs.utc(post.date || body.date);
+      if (
+        existing.state !== 'QUEUE' ||
+        date.isSame(dayjs.utc(existing.publishDate), 'minute')
+      ) {
+        continue;
+      }
+      if (date.isBefore(dayjs.utc())) {
+        throw new BadRequestException(
+          "A scheduled post cannot be moved to a date that already passed. To publish it now, use type 'now', or 'schedule' with that date."
+        );
+      }
+      moved.add(existing.id);
     }
+    return moved;
   }
 
   /**
@@ -1820,9 +1853,10 @@ export class PostsService {
     // An out-of-band update of an existing post (see createOrUpdatePost)
     inPlace = false
   ): Promise<any[]> {
-    if (body.type === 'update') {
-      await this.guardUpdateTargets(orgId, body.posts);
-    }
+    const moved =
+      body.type === 'update'
+        ? await this.guardUpdateTargets(orgId, body)
+        : new Set<string>();
 
     // Every caller lands here (the composer, the public API, MCP, Copilot
     // cards, Auto Post), so the same text going out on two accounts of a
@@ -2066,7 +2100,16 @@ export class PostsService {
         await this.syncAfterSave(orgId, rootId);
       }
 
-      if (body.type !== 'update') {
+      // An update starts nothing, unless it moved a queued post (see
+      // guardUpdateTargets): its run is re-armed for the new time. Read on the
+      // saved row: a post its run published, or that was deleted, while this
+      // request was on its way must not be restarted.
+      if (
+        body.type !== 'update' ||
+        (moved.has(posts[0].id) &&
+          posts[0].state === 'QUEUE' &&
+          !posts[0].deletedAt)
+      ) {
         // The row is already written, so a failure here does not undo the post:
         // it leaves it in QUEUE with nothing scheduled to publish it. Swallowing
         // that made an unreachable Temporal look exactly like a successful
@@ -3291,7 +3334,9 @@ export class PostsService {
   async createPublicComment(
     previewId: string,
     body: CreatePublicCommentDto,
-    userId: string | null
+    userId: string | null,
+    // The signed-in commenter's name and the workspace they have open
+    author?: { name?: string | null; lastName?: string | null; orgId?: string }
   ) {
     const posts = await this.getPostsRecursively(previewId, false);
     if (!posts.length) {
@@ -3345,7 +3390,7 @@ export class PostsService {
       }
     }
 
-    return this._postRepository.createComment(
+    const comment = await this._postRepository.createComment(
       post.organizationId,
       userId,
       post.id,
@@ -3358,6 +3403,67 @@ export class PostsService {
         anchorQuote: hasStart ? body.anchorQuote : undefined,
       }
     );
+
+    // A member of the team commenting is the team itself.
+    if (!userId || author?.orgId !== post.organizationId) {
+      await this.notifyPreviewComment(post.organizationId, posts[0].id, {
+        name: userId
+          ? [author?.name, author?.lastName].filter(Boolean).join(' ').trim()
+          : body.displayName!.trim(),
+        guest: !userId,
+        reply: !!body.parentId,
+        content: body.content,
+      });
+    }
+
+    return comment;
+  }
+
+  // The team hears about a comment on one of its previews in the app, with a
+  // link to the preview, at most once an hour per preview
+  // (PREVIEW_COMMENT_NOTICE_EVERY_S) so a chatty guest cannot flood the bell.
+  // In-app only: the publishing emails go by the success and failure
+  // preferences, and a comment is neither. A notice that fails is logged and
+  // never fails the comment.
+  private async notifyPreviewComment(
+    orgId: string,
+    previewId: string,
+    comment: { name: string; guest: boolean; reply: boolean; content: string }
+  ) {
+    try {
+      const first = await ioRedis.set(
+        `preview_comment_notice:${previewId}`,
+        '1',
+        'EX',
+        PREVIEW_COMMENT_NOTICE_EVERY_S,
+        'NX'
+      );
+      if (!first) {
+        return;
+      }
+
+      // A typed name is not an account, so the notice says so, as the
+      // preview page does.
+      const who = comment.guest
+        ? `${comment.name} (guest)`
+        : comment.name || 'Someone';
+      const what = comment.reply ? 'replied on' : 'commented on';
+      await this._notificationService.inAppNotification(
+        orgId,
+        'New comment on a post preview',
+        `${who} ${what} a post preview: "${commentExcerpt(comment.content)}"`,
+        false,
+        false,
+        'info',
+        `/p/${previewId}?share=true`
+      );
+    } catch (err) {
+      Logger.warn(
+        `[preview] comment notice for ${previewId} not sent: ${String(
+          (err as Error)?.message || err
+        )}`
+      );
+    }
   }
 
   async resolveComment(orgId: string, commentId: string, resolved: boolean) {

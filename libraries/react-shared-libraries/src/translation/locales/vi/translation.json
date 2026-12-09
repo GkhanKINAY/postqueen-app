@@ -1120,6 +1120,10 @@
   "shortlink_admin_only": "Chỉ quản trị viên của không gian làm việc này mới có thể thay đổi mục này.",
   "team_removed_admin_rotate_key": "Đã xóa thành viên. Quản trị viên có thể xem khóa API của không gian làm việc, vì vậy hãy cân nhắc xoay vòng khóa trong Cài đặt, Khóa API.",
   "invite_for_other_email": "Lời mời này đã được gửi đến một địa chỉ email khác. Hãy đăng nhập bằng địa chỉ đó để tham gia không gian làm việc.",
+  "invite_expired": "Lời mời này đã hết hạn hoặc liên kết không hợp lệ. Hãy nhờ quản trị viên không gian làm việc gửi cho bạn một lời mời mới.",
+  "invite_already_used": "Lời mời này đã được sử dụng. Hãy nhờ quản trị viên không gian làm việc gửi cho bạn một lời mời mới.",
+  "invite_no_team_seats": "Gói của không gian làm việc này không bao gồm thành viên nhóm, vì vậy bạn không thể tham gia. Hãy nhờ quản trị viên không gian làm việc nâng cấp gói.",
+  "page_limits_load_failed": "Không thể kiểm tra gói của bạn cho phép thêm bao nhiêu kênh. Việc lưu vẫn sẽ kiểm tra điều này.",
   "search_media_by_name": "Tìm theo tên tệp",
   "no_media_match_search": "Không có tệp phương tiện nào khớp với tìm kiếm của bạn",
   "copilot_message_paste_cut": "Tin nhắn gửi AI Copilot có thể dài tối đa 20.000 ký tự, nên văn bản đã dán bị cắt bớt.",
@@ -1128,5 +1132,6 @@
   "your_photo_will_be_labeled_paid_partnership": "Ảnh của bạn sẽ được dán nhãn \"Hợp tác có trả phí\".",
   "your_photo_will_be_labeled_promotional": "Ảnh của bạn sẽ được dán nhãn \"Nội dung quảng cáo\".",
   "this_cannot_be_changed_once_photo_posted": "Điều này không thể thay đổi sau khi ảnh đã được đăng.",
-  "tiktok_processing_notice": "Sau khi đăng, bài đăng của bạn có thể mất vài phút để xử lý và hiển thị trên trang cá nhân."
+  "tiktok_processing_notice": "Sau khi đăng, bài đăng của bạn có thể mất vài phút để xử lý và hiển thị trên trang cá nhân.",
+  "open_preview": "Mở bản xem trước"
 }

@@ -17,6 +17,15 @@ import {
 import { unauthenticatedRootNeedsShareHtml } from '@gitroom/frontend/components/auth/auth.open-graph';
 acceptLanguage.languages(languages);
 
+// Why /user/join-org joined nothing (InviteLinkRefusal on the backend), each
+// of which the app explains (InviteNotice).
+const INVITE_REFUSALS: string[] = [
+  'other_email',
+  'expired',
+  'used',
+  'no_team_seats',
+];
+
 // This function can be marked `async` if using `await` inside
 export async function proxy(request: NextRequest) {
   const nextUrl = request.nextUrl;
@@ -197,12 +206,12 @@ export async function proxy(request: NextRequest) {
           headers: { showorg: '' },
         })
       ).json();
-      // An invite emailed to another address is not joined; the app says
-      // so (InviteNotice) instead of landing on the calendar in silence.
+      // An invite that joined nothing says why (InviteNotice) instead of
+      // landing on the calendar in silence.
       const redirect = NextResponse.redirect(
         new URL(
-          reason === 'other_email'
-            ? `/?invite=other_email`
+          INVITE_REFUSALS.includes(reason)
+            ? `/?invite=${reason}`
             : `/?added=true`,
           nextUrl.href
         )
@@ -230,9 +239,10 @@ export async function proxy(request: NextRequest) {
           : `/analytics`,
         nextUrl.href
       );
-      // the one notice the join above hands on
-      if (nextUrl.searchParams.get('invite') === 'other_email') {
-        home.searchParams.set('invite', 'other_email');
+      // the notices the join above hands on
+      const invite = nextUrl.searchParams.get('invite');
+      if (invite && INVITE_REFUSALS.includes(invite)) {
+        home.searchParams.set('invite', invite);
       }
       return NextResponse.redirect(home);
     }

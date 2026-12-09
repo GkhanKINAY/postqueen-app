@@ -1120,6 +1120,10 @@
   "shortlink_admin_only": "これを変更できるのは、このワークスペースの管理者のみです。",
   "team_removed_admin_rotate_key": "メンバーを削除しました。管理者はワークスペースの API キーを閲覧できるため、設定の API キーからキーの更新を検討してください。",
   "invite_for_other_email": "この招待は別のメールアドレスに送信されました。ワークスペースに参加するには、そのアドレスでサインインしてください。",
+  "invite_expired": "この招待は期限切れか、リンクが無効です。ワークスペースの管理者に新しい招待を送ってもらってください。",
+  "invite_already_used": "この招待はすでに使用されています。ワークスペースの管理者に新しい招待を送ってもらってください。",
+  "invite_no_team_seats": "このワークスペースのプランにはチームメンバーが含まれていないため、参加できませんでした。ワークスペースの管理者にプランのアップグレードを依頼してください。",
+  "page_limits_load_failed": "プランであと何件のチャンネルを追加できるか確認できませんでした。保存時には引き続き確認されます。",
   "search_media_by_name": "ファイル名で検索",
   "no_media_match_search": "検索に一致するメディアはありません",
   "copilot_message_paste_cut": "AI Copilot へのメッセージは最大 20,000 文字です。貼り付けたテキストは切り詰められました。",
@@ -1128,5 +1132,6 @@
   "your_photo_will_be_labeled_paid_partnership": "あなたの写真には「有料パートナーシップ」とラベルが付きます。",
   "your_photo_will_be_labeled_promotional": "あなたの写真には「プロモーションコンテンツ」とラベルが付きます。",
   "this_cannot_be_changed_once_photo_posted": "写真を投稿すると、これは変更できません。",
-  "tiktok_processing_notice": "公開後、投稿が処理されてプロフィールに表示されるまで数分かかる場合があります。"
+  "tiktok_processing_notice": "公開後、投稿が処理されてプロフィールに表示されるまで数分かかる場合があります。",
+  "open_preview": "プレビューを開く"
 }

@@ -1120,6 +1120,10 @@
   "shortlink_admin_only": "只有此工作区的管理员才能更改此项。",
   "team_removed_admin_rotate_key": "已移除成员。管理员可以查看工作区的 API 密钥，建议在设置、API 密钥中轮换该密钥。",
   "invite_for_other_email": "此邀请已发送到另一个电子邮件地址。请使用该地址登录以加入工作区。",
+  "invite_expired": "此邀请已过期或链接无效。请让工作区管理员给您发送新的邀请。",
+  "invite_already_used": "此邀请已被使用。请让工作区管理员给您发送新的邀请。",
+  "invite_no_team_seats": "此工作区的套餐不包含团队成员，因此您无法加入。请让工作区管理员升级套餐。",
+  "page_limits_load_failed": "无法检查您的套餐还允许添加多少个频道。保存时仍会进行检查。",
   "search_media_by_name": "按文件名搜索",
   "no_media_match_search": "没有与您的搜索匹配的媒体",
   "copilot_message_paste_cut": "发给 AI Copilot 的消息最多 20,000 个字符，粘贴的文本已被截断。",
@@ -1128,5 +1132,6 @@
   "your_photo_will_be_labeled_paid_partnership": "您的照片将被标记为“付费合作”。",
   "your_photo_will_be_labeled_promotional": "您的照片将被标记为“推广内容”。",
   "this_cannot_be_changed_once_photo_posted": "照片发布后此项不可更改。",
-  "tiktok_processing_notice": "发布后，您的帖子可能需要几分钟才能处理完成并显示在您的个人主页上。"
+  "tiktok_processing_notice": "发布后，您的帖子可能需要几分钟才能处理完成并显示在您的个人主页上。",
+  "open_preview": "打开预览"
 }

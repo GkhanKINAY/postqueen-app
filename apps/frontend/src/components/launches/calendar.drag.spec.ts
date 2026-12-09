@@ -135,6 +135,31 @@ describe('"Just update the post details" is offered only where it works', () => 
     assert.equal(canJustUpdateDate('PUBLISHED', on('14:00:00'), now), true);
   });
 
+  // A post whose date passed while it waited (overdue) is saved at the time
+  // it has: that moves nothing, so nothing is re-armed or refused.
+  it('for a scheduled post kept at its own time, even one that passed', () => {
+    const saved = on('13:00:00');
+    assert.equal(canJustUpdateDate('QUEUE', on('13:00:30'), now, saved), true);
+    assert.equal(canJustUpdateDate('QUEUE', on('13:05:00'), now, saved), false);
+  });
+
+  it('in Create Post too, from the time each channel is saved with', () => {
+    const composer = readFileSync(
+      fileURLToPath(
+        new URL('../new-launch/manage.modal.tsx', import.meta.url)
+      ),
+      'utf8'
+    );
+    assert.match(
+      composer,
+      /const canJustUpdate = republishing\.every\(\(p\) =>\s*canJustUpdateDate\(\s*p\.posts\?\.\[0\]\?\.state,\s*dateOf\(p\.integration\),\s*dayjs\(\),\s*dayjs\.utc\(p\.posts\?\.\[0\]\?\.publishDate\)\s*\)\s*\);/
+    );
+    assert.match(
+      composer,
+      /\{canJustUpdate && \(\s*<div className="flex-1 flex">\s*<Button[\s\S]*?resolve\('update'\);/
+    );
+  });
+
   it('in both drop modals, from the time the drop will send', () => {
     // Both offer it from the time the drop will send (dropAt), not the slot.
     assert.equal(

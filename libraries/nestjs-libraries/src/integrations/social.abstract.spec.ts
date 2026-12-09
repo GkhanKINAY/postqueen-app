@@ -31,6 +31,7 @@ import {
   platformMessage,
   RefreshToken,
   retryWait,
+  SERVER_ERROR_MAY_BE_LIVE,
   SocialAbstract,
   statusMessage,
 } from './social.abstract.ts';
@@ -433,6 +434,117 @@ describe('resending a failed request', () => {
       (err) => err instanceof BadBody
     );
     assert.equal(calls.count, 1);
+  });
+
+  // "Try again in a few minutes" on a write that may have gone through
+  // invited the person to post it twice.
+  it('says a write it did not resend may be live anyway', async () => {
+    const failed = async (
+      status: number,
+      init: RequestInit,
+      body = '{}',
+      headers: Record<string, string> = {}
+    ) => {
+      globalThis.fetch = (async () =>
+        new Response(body, { status, headers })) as typeof fetch;
+      let message = '';
+      await assert.rejects(
+        // the retries spent, so what is left is the message
+        new Network().fetch('https://api.network.test/post', init, 'network', 3),
+        (err) => {
+          assert.ok(err instanceof BadBody);
+          message = err.message;
+          return true;
+        }
+      );
+      return message;
+    };
+
+    for (const method of ['POST', 'PUT', 'PATCH']) {
+      for (const status of [500, 502, 503, 504]) {
+        assert.equal(
+          await failed(status, { method }),
+          SERVER_ERROR_MAY_BE_LIVE,
+          `${method} ${status}`
+        );
+      }
+    }
+    // A keyed write too: a 504 on it is never resent, and the first copy may
+    // still have gone through.
+    for (const status of [500, 504]) {
+      assert.equal(
+        await failed(status, {
+          method: 'POST',
+          headers: { 'Idempotency-Key': 'abc' },
+        }),
+        SERVER_ERROR_MAY_BE_LIVE,
+        `keyed ${status}`
+      );
+    }
+    // A read, a delete, a token request and a 503 that said it was not taken
+    // keep the old line, and the network's own reason wins either way.
+    assert.equal(await failed(500, {}), statusMessage(500));
+    assert.equal(await failed(500, { method: 'DELETE' }), statusMessage(500));
+    assert.equal(
+      await failed(500, {
+        method: 'POST',
+        body: 'grant_type=refresh_token&refresh_token=x',
+      }),
+      statusMessage(500)
+    );
+    assert.equal(
+      await failed(503, { method: 'POST' }, '{}', { 'retry-after': '2' }),
+      statusMessage(503)
+    );
+    assert.equal(
+      await failed(
+        500,
+        { method: 'POST' },
+        JSON.stringify({ message: 'The media could not be processed.' })
+      ),
+      'The media could not be processed.'
+    );
+
+    const provider = new Network();
+    await assert.rejects(
+      (provider as any).runStreamedUpload(
+        () =>
+          Promise.reject({
+            config: { method: 'post', headers: {} },
+            response: { status: 500, data: {}, headers: {} },
+          }),
+        'network',
+        3
+      ),
+      (err) => {
+        assert.ok(err instanceof BadBody);
+        assert.equal(err.message, SERVER_ERROR_MAY_BE_LIVE);
+        return true;
+      }
+    );
+  });
+
+  // The failure email and Create Post tell a "may be live" refusal by this
+  // sentence (the workflows hand them only the text): every provider line
+  // that says a post, a comment or a message may be out anyway carries it.
+  it('marks every "may be out anyway" line the way the notices read it', async () => {
+    const { readdirSync } = await import('node:fs');
+    const { NOT_SENT_AGAIN } = await import(
+      '../../../helpers/src/utils/post.error.message.ts'
+    );
+    assert.ok(SERVER_ERROR_MAY_BE_LIVE.includes(NOT_SENT_AGAIN));
+    const dir = new URL('./social/', import.meta.url);
+    let lines = 0;
+    for (const file of readdirSync(dir).filter((f) =>
+      f.endsWith('.provider.ts')
+    )) {
+      const code = readFileSync(new URL(file, dir), 'utf8');
+      for (const [text] of code.matchAll(/'[^'\n]*(?:may be live anyway|may have gone out anyway|may be saved anyway)[^'\n]*'/g)) {
+        lines++;
+        assert.ok(text.includes(NOT_SENT_AGAIN), `${file}: ${text}`);
+      }
+    }
+    assert.ok(lines >= 8, String(lines));
   });
 
   it('resends an unmapped 500 on a read', async (t) => {

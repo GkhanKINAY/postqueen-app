@@ -243,12 +243,23 @@ export class MediaRepository {
   ) {
     const pageNum = (page || 1) - 1;
     const trimmedSearch = search?.trim();
+    // The name the library shows (media.box.tsx): the uploaded file's own
+    // name, else the stored one, which is all a generated file (an AI image
+    // or video) has. Under AND, since the kind filter has an OR of its own.
+    const contains = {
+      contains: trimmedSearch,
+      mode: 'insensitive' as const,
+    };
     const searchFilter = trimmedSearch
       ? {
-          originalName: {
-            contains: trimmedSearch,
-            mode: 'insensitive' as const,
-          },
+          AND: [
+            {
+              OR: [
+                { originalName: contains },
+                { originalName: null, name: contains },
+              ],
+            },
+          ],
         }
       : {};
     const typeFilter = mediaTypeFilter(type);

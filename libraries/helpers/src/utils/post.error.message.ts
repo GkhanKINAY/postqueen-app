@@ -59,10 +59,25 @@ export const unconfirmedPostError = (
   `Your ${what} was sent to ${network}, ${NOT_CONFIRMED}. Please check your ${account} account before posting again to avoid duplicates.`;
 
 /**
+ * The sentence every refusal that may have gone out anyway carries: the
+ * network failed on its side after taking the request, and PostQueen did not
+ * send it again (the providers' mapped "may be live" refusals and
+ * SERVER_ERROR_MAY_BE_LIVE in social.abstract.ts). The post workflows hand the
+ * notice activity only the failure's text, so this sentence is the signal.
+ */
+export const NOT_SENT_AGAIN =
+  'PostQueen did not send it again, so it does not appear twice.';
+
+/**
  * Whether a failed post may be out already, from its error as stored or as
- * read: posting it again could post it twice.
+ * read: posting it again could post it twice. A post that was sent but never
+ * confirmed, or one the network failed while taking.
  */
 export const isUnconfirmedPostError = (error: any): boolean => {
   const text = postErrorText(error, '');
-  return UNCONFIRMED_POST_ERRORS.includes(text) || text.includes(NOT_CONFIRMED);
+  return (
+    UNCONFIRMED_POST_ERRORS.includes(text) ||
+    text.includes(NOT_CONFIRMED) ||
+    text.includes(NOT_SENT_AGAIN)
+  );
 };

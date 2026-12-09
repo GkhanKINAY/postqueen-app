@@ -4,7 +4,11 @@ import { afterEach, describe, it } from 'node:test';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { HashnodeProvider } from './hashnode.provider.ts';
-import { HashnodeSettingsDto } from '../../dtos/posts/providers-settings/hashnode.settings.dto.ts';
+import { readFileSync } from 'node:fs';
+import {
+  HASHNODE_MAX_TAGS,
+  HashnodeSettingsDto,
+} from '../../dtos/posts/providers-settings/hashnode.settings.dto.ts';
 
 /**
  * Hashnode moved its GraphQL API and put every call behind the Pro plan
@@ -307,7 +311,20 @@ describe('Hashnode tags', () => {
     ).flatMap((e) => Object.values(e.constraints || {}));
 
   it('takes up to the 15 tags publishPost allows', async () => {
+    assert.equal(HASHNODE_MAX_TAGS, 15);
     assert.deepEqual(await errorsFor(15), []);
     assert.deepEqual(await errorsFor(16), ['Hashnode takes at most 15 tags']);
+  });
+
+  // It stopped at 4, so a post could carry only a fourth of what it may.
+  it('are picked in the composer up to the same number', () => {
+    const picker = readFileSync(
+      new URL(
+        '../../../../../apps/frontend/src/components/new-launch/providers/hashnode/hashnode.tags.tsx',
+        import.meta.url
+      ),
+      'utf8'
+    );
+    assert.match(picker, /if \(tagValue\.length >= HASHNODE_MAX_TAGS\) \{/);
   });
 });
