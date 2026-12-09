@@ -14,6 +14,13 @@ export interface EmailExtras {
 export interface EmailInterface {
   name: string;
   validateEnvKeys: string[];
+  /**
+   * A refusal only PostQueen can fix, such as its own sending quota with the
+   * provider running out: the warning for the alerts channel in Slack, or
+   * nothing. Asked with the `error` of a send the provider refused; the same
+   * warning goes out at most once an hour.
+   */
+  ownerAlert?(error: { name?: string }): string | undefined;
   sendEmail(
     to: string,
     subject: string,

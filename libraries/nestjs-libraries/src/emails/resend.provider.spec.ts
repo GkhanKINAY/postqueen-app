@@ -117,6 +117,23 @@ describe('Resend email provider', () => {
     assert.equal(logged.mock.callCount(), 1);
   });
 
+  it('gives up on a used-up quota, although Resend answers it with a 429', async (t) => {
+    t.mock.method(console, 'error', () => undefined);
+    for (const name of ['daily_quota_exceeded', 'monthly_quota_exceeded']) {
+      answer(() => [429, { name, message: 'You have exceeded your quota.', statusCode: 429 }]);
+
+      const sends = await provider.sendEmail('a@example.com', 's', 'h', 'n', 'f@example.com');
+
+      assert.equal(sends.error?.name, name);
+      assert.match(provider.ownerAlert(sends.error!)!, /sending quota is used up/);
+    }
+  });
+
+  it('tells the owner about a quota only', () => {
+    assert.equal(provider.ownerAlert({ name: 'rate_limit_exceeded' }), undefined);
+    assert.equal(provider.ownerAlert({ name: 'validation_error' }), undefined);
+  });
+
   it('throws on what a retry can fix, so the caller tries again', async (t) => {
     const cases: [string, () => [number, unknown]][] = [
       ['rate limit', () => [429, { name: 'rate_limit_exceeded', message: 'slow down', statusCode: 429 }]],

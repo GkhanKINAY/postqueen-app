@@ -6,7 +6,7 @@ import { NodeMailerProvider } from '@gitroom/nestjs-libraries/emails/node.mailer
 import { SesProvider } from '@gitroom/nestjs-libraries/emails/ses.provider';
 import { TemporalService } from 'nestjs-temporal-core';
 import { timer } from '@gitroom/helpers/utils/timer';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { isBillingEnabled } from '@gitroom/helpers/utils/billing.enabled';
 import {
   EmailContent,
@@ -20,11 +20,15 @@ import {
   renderEmail,
   renderLegacyEmail,
 } from '@gitroom/nestjs-libraries/emails/email.layout';
+import { OpsAlertService } from '@gitroom/nestjs-libraries/track/ops.alert.service';
 
 @Injectable()
 export class EmailService {
   emailService: EmailInterface;
-  constructor(private _temporalService: TemporalService) {
+  constructor(
+    private _temporalService: TemporalService,
+    private _opsAlertService: OpsAlertService
+  ) {
     this.emailService = this.selectProvider(process.env.EMAIL_PROVIDER!);
     console.log('Email service provider:', this.emailService.name);
     for (const key of this.emailService.validateEnvKeys) {
@@ -216,6 +220,7 @@ export class EmailService {
         );
         console.log(sends);
         if (sends?.error) {
+          await this.alertOwner(sends.error);
           return { accepted: false, refused: true };
         }
         return { accepted: !(this.emailService instanceof EmptyProvider) };
@@ -228,5 +233,22 @@ export class EmailService {
       }
     }
     return { accepted: false, error: lastErr };
+  }
+
+  // A refusal only PostQueen can fix (the provider's ownerAlert, such as its
+  // sending quota running out): the alerts channel hears of it, the same
+  // warning at most once an hour. Never fails the send it reports.
+  private async alertOwner(error: { name?: string }) {
+    const alert = this.emailService.ownerAlert?.(error);
+    if (!alert) {
+      return;
+    }
+    await this._opsAlertService
+      .alertOnce(
+        `owner:email-${this.emailService.name}:${createHash('sha256').update(alert).digest('hex').slice(0, 16)}`,
+        60 * 60,
+        alert
+      )
+      .catch(() => false);
   }
 }
