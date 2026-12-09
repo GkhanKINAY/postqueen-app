@@ -228,6 +228,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
     internal,
     channelDates,
     setChannelDate,
+    stripLinks,
   } = useLaunchStore(
     useShallow((state) => ({
       hide: state.hide,
@@ -248,6 +249,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
       activateExitButton: state.activateExitButton,
       global: state.global,
       internal: state.internal,
+      stripLinks: state.stripLinks,
     }))
   );
 
@@ -1246,7 +1248,11 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
             messages: allValues
               // platforms that remove links won't keep shortlinks either
               .filter(
-                (p: any) => !integrationById(p.id)?.integration?.stripLinks
+                (p: any) =>
+                  !(
+                    stripLinks[p.id] ??
+                    integrationById(p.id)?.integration?.stripLinks
+                  )
               )
               .flatMap((p: any) => p.values.flatMap((a: any) => a.content)),
           }),
@@ -1510,6 +1516,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
       copilotThread,
       closeComposer,
       automations,
+      stripLinks,
     ]
   );
 

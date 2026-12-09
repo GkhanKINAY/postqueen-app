@@ -2174,7 +2174,7 @@ export class PostsService {
       const provider = this._integrationManager.getSocialIntegration(
         (post.settings as any)?.__type
       );
-      const removeLinks = !!provider?.stripLinks?.();
+      const removeLinks = !!provider?.stripLinks?.(post.settings);
 
       // A settings-only update promises the content stays as it is.
       if (body.type !== 'update') {
