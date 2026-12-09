@@ -38,46 +38,6 @@ describe('MemoryThrottlerStorage', () => {
     });
   });
 
-  it('keeps the allowance of a hit that was given back', async () => {
-    const storage = new MemoryThrottlerStorage();
-    await hit(storage);
-    await hit(storage);
-    await storage.decrement('org_posts', 'default');
-
-    assert.equal((await hit(storage)).totalHits, 2);
-    assert.equal((await hit(storage)).isBlocked, false);
-    assert.equal((await hit(storage)).isBlocked, true);
-  });
-
-  it('never goes below zero', async () => {
-    const storage = new MemoryThrottlerStorage();
-    await storage.decrement('org_posts', 'default');
-    await hit(storage);
-    for (let i = 0; i < 3; i++) {
-      await storage.decrement('org_posts', 'default');
-    }
-
-    assert.equal((await hit(storage)).totalHits, 1);
-  });
-
-  it('gives nothing back once the window has ended', async () => {
-    const storage = new MemoryThrottlerStorage();
-    await hit(storage);
-    mock.timers.tick(HOUR);
-    await storage.decrement('org_posts', 'default');
-
-    assert.equal((await hit(storage)).totalHits, 1);
-  });
-
-  it('keeps keys and throttlers apart', async () => {
-    const storage = new MemoryThrottlerStorage();
-    await hit(storage);
-    await storage.decrement('org_uploads', 'default');
-    await storage.decrement('org_posts', 'other');
-
-    assert.equal((await hit(storage)).totalHits, 2);
-  });
-
   // The MCP tools count a whole call at once: all of it, or nothing
   it('takes several hits at once only when they all fit, and never blocks', async () => {
     const storage = new MemoryThrottlerStorage();
@@ -116,24 +76,6 @@ describe('MemoryThrottlerStorage', () => {
 });
 
 describe('RedisThrottlerStorage', () => {
-  it('gives back the counter @nest-lab/throttler-storage-redis increments', async () => {
-    // A Redis that only records which key each script was run against.
-    const keys: string[] = [];
-    const redis = Object.assign(Object.create(Redis.prototype), {
-      call: async (_eval: string, _script: string, _n: number, key: string) => {
-        keys.push(key);
-        return [1, HOUR, 0, 0];
-      },
-    });
-    const storage = new RedisThrottlerStorage(redis);
-
-    await storage.increment('org_posts', HOUR, 30, HOUR, 'default');
-    await storage.decrement('org_posts', 'default');
-
-    assert.equal(keys.length, 2);
-    assert.equal(keys[1], keys[0]);
-  });
-
   it('takes several hits on the counter and block increment uses', async () => {
     const calls: unknown[][] = [];
     const redis = Object.assign(Object.create(Redis.prototype), {

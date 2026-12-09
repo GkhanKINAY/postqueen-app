@@ -15,15 +15,9 @@ import {
   AutomationActivationDto,
   AutomationDto,
 } from '@gitroom/nestjs-libraries/dtos/automations/automation.dto';
-import { CheckPolicies } from '@gitroom/backend/services/auth/permissions/permissions.ability';
-import {
-  AuthorizationActions,
-  Sections,
-} from '@gitroom/backend/services/auth/permissions/permission.exception.class';
 
-// Comment automations. Every member can see them; only an admin of the
-// workspace can create, change, switch or delete one, since an automation
-// answers in the workspace's name on its channels.
+// Comment automations. Every member can see, create, change, switch and
+// delete them, as upstream (owner, 2026-12-09).
 @ApiTags('Automations')
 @Controller('/automations')
 export class AutomationsController {
@@ -55,7 +49,6 @@ export class AutomationsController {
   }
 
   @Post('/')
-  @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
   createAutomation(
     @GetOrgFromRequest() org: Organization,
     @Body() body: AutomationDto,
@@ -64,7 +57,6 @@ export class AutomationsController {
   }
 
   @Put('/:id')
-  @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
   updateAutomation(
     @GetOrgFromRequest() org: Organization,
     @Param('id') id: string,
@@ -74,7 +66,6 @@ export class AutomationsController {
   }
 
   @Put('/:id/activate')
-  @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
   changeActivation(
     @GetOrgFromRequest() org: Organization,
     @Param('id') id: string,
@@ -84,7 +75,6 @@ export class AutomationsController {
   }
 
   @Delete('/:id')
-  @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
   deleteAutomation(
     @GetOrgFromRequest() org: Organization,
     @Param('id') id: string,

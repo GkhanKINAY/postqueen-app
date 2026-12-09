@@ -44,7 +44,9 @@ import {
 import { isBillingEnabled } from '@gitroom/helpers/utils/billing.enabled';
 import {
   extractPostErrorMessage,
+  INTERNAL_FAILURE_RETRYING,
   isUnconfirmedPostError,
+  UNCONFIRMED_POST_ERRORS,
 } from '@gitroom/helpers/utils/post.error.message';
 import { publishNoticeReleaseUrl } from '@gitroom/helpers/utils/post.publish.notice';
 import {
@@ -112,11 +114,10 @@ const NEVER_PUBLISHED = [
 const INTERNAL_FAILURE =
   'Something went wrong while sending this post, so it was not published. Try again in a few minutes, and contact support if it keeps happening.';
 // The same, while the run is still publishing again (see
-// ENDS_WITHOUT_ITS_OWN_NOTICE): the post shows as failed on the calendar
-// meanwhile, and "try again" would have its owner post it a second time
-// while the next attempt may already be putting it live.
-const INTERNAL_FAILURE_RETRYING =
-  'Something went wrong while sending this post, and we are trying again. Please do not post it again yourself.';
+// ENDS_WITHOUT_ITS_OWN_NOTICE), is INTERNAL_FAILURE_RETRYING: the post shows
+// as failed on the calendar meanwhile, and "try again" would have its owner
+// post it a second time while the next attempt may already be putting it
+// live. PostsService reads it too, to keep such a post where it is.
 const RAW_ERRORS = [
   'TypeError',
   'SyntaxError',
@@ -345,7 +346,28 @@ export class PostActivity {
       return false;
     }
 
-    return reanchorInterval(post);
+    return this.withPageSelection(reanchorInterval(post));
+  }
+
+  // A channel that never picked its page, as the Channels page decides it (a
+  // renewal can turn the flag off on one): handed to the workflow as in
+  // between steps, so its pre-flight check fails the post with the
+  // "unfinished" notice before anything is sent or charged
+  private withPageSelection<T extends { integration?: any }>(post: T): T {
+    const integration = post?.integration;
+    if (
+      !integration ||
+      integration.inBetweenSteps ||
+      !this._integrationService.needsPageSelection(
+        integration,
+        this._integrationManager.getSocialIntegration(
+          integration.providerIdentifier
+        )
+      )
+    ) {
+      return post;
+    }
+    return { ...post, integration: { ...integration, inBetweenSteps: true } };
   }
 
   @ActivityMethod()
@@ -371,7 +393,7 @@ export class PostActivity {
     // only the root drives the pre-publish sleep and the repeat schedule,
     // the rest are comments
     const [root, ...comments] = getPosts.map(slimPost);
-    return [reanchorInterval(root), ...comments];
+    return [this.withPageSelection(reanchorInterval(root)), ...comments];
   }
 
   @ActivityMethod()
@@ -458,7 +480,8 @@ export class PostActivity {
   // checkPostStatus first, where a provider that arms and confirms its create
   // finds its own confirmed attempt and stops with a "may have already
   // published" warning for a post that was never created. When the token
-  // cannot be refreshed the error goes to the workflow like before.
+  // cannot be refreshed the error goes to the workflow like before, unless
+  // the network did not answer the renewal (below).
   private async refreshAndRepeat<T>(
     integration: Integration,
     func: (integration: Integration) => Promise<T>
@@ -475,10 +498,33 @@ export class PostActivity {
       }
 
       setHeartbeatDetails(`${integration.providerIdentifier}: refresh token`);
+      // false when the renewal was refused or not answered, undefined when it
+      // threw
       const refresh = await this._refreshIntegrationService
         .refresh(integration, err.message || '')
-        .catch(() => false as const);
+        .catch(() => undefined);
       if (!refresh || !refresh.accessToken) {
+        // Not answered (RefreshUnavailable): the channel was not flagged, and
+        // the refusal proves the call created nothing. The post fails here
+        // with our own line, through the workflow's refusal branch (one
+        // ordinary notice, credits back). Handed over as a refresh_token, the
+        // workflow would renew again, then either end it as unconfirmed with
+        // a "reconnect" line or, when that renewal worked, go back to
+        // checkPostStatus, which finds the confirmed attempt and says "may
+        // have already published".
+        if (
+          refresh === false &&
+          !(await this._integrationService
+            .waitsForReconnect(integration.organizationId, integration.id)
+            .catch(() => true))
+        ) {
+          throw new BadBody(
+            integration.providerIdentifier,
+            JSON.stringify({}),
+            Buffer.from('{}'),
+            SIGN_IN_NOT_ANSWERED
+          );
+        }
         throw err;
       }
 
@@ -1030,6 +1076,17 @@ export class PostActivity {
         break;
       case 'unconfirmed':
       case 'unconfirmed_comment': {
+        // markUnconfirmed stores whatever ended the run, Temporal's own text
+        // among them. The row says it was never confirmed instead, which is
+        // what keeps it from being queued or drafted into a second publish
+        // (isUnconfirmedPostError); the Errors row keeps the raw text.
+        if (post?.state === 'ERROR' && !isUnconfirmedPostError(post.error)) {
+          await this._postService.changeState(
+            postId,
+            'ERROR',
+            UNCONFIRMED_POST_ERRORS[0]
+          );
+        }
         const what = notice === 'unconfirmed' ? 'post' : 'comment';
         n = {
           subject: `Check ${network} before you post again`,

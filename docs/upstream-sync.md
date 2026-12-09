@@ -1313,9 +1313,9 @@ Where ours now differs from upstream's, on purpose (keep these in later syncs):
   403 (`SubscriptionException`), where upstream answers 402 for every section,
   so the app no longer opens its Payment Required dialog for a role refusal.
   Changing a webhook needs `[Create, ADMIN]`, where upstream checks the
-  `WEBHOOKS` plan section, and so do adding and removing a third-party API
-  key, which upstream leaves to any member. API key rotation answers
-  `{ rotated: true }` instead of the organization row.
+  `WEBHOOKS` plan section. Adding and removing a third-party API key, and the
+  answer of API key rotation, are upstream's again (see "Back to upstream's
+  behaviour: API, MCP and teams").
 - **Session writes and invites (#467, #486).** `AuthMiddleware` refuses a
   change signed in by the session cookie unless its `Origin`, or its `Referer`
   when there is no `Origin`, is on `FRONTEND_URL` (`isSessionWriteAllowed` in
@@ -1329,9 +1329,10 @@ Where ours now differs from upstream's, on purpose (keep these in later syncs):
   translated toast. Upstream's route answers `{ id }` only.
 - **Public API, MCP and OAuth registration (#469, #472).** An untyped
   `POST /public/v1/posts` is a `schedule`, with every check a schedule gets
-  (upstream passes the missing type on). A `schedule` or `now` post to a
-  disabled, needs-reconnect or unfinished channel is refused through
-  `IntegrationService.publishRefusal`, shared with the MCP schedule tool.
+  (upstream passes the missing type on). A post to a disabled,
+  needs-reconnect or unfinished channel is saved again, as upstream saves it
+  (see "Back to upstream's behaviour: API, MCP and
+  teams").
   `POST /oauth/register` is throttled per address (`OAUTH_REGISTER_LIMIT`, 60
   an hour when unset) and caps `redirect_uris` and `client_name`; the MCP
   schedule tool has an hourly cap of its own (`MCP_POST_LIMIT`, 300 when
@@ -1565,6 +1566,55 @@ what stays ours is named.
   same newest 100 for the post numbers (`analyticsMaxPosts`), since the
   credits balance pays for every read. Credit prices did not change.
 
+## Back to upstream's behaviour: API, MCP and teams (parity batch A, 2026-12-09)
+
+The owner went through the divergences one by one on 2026-12-09 and moved
+these back to upstream's behaviour (Batch A, API, MCP and teams). Our
+security fixes stay: the team guards against removing yourself or the last
+Super Admin, the organization and channel filters on the webhook payload,
+the `@DashboardFunction` allow-list, and the snapshot-only rule for X.
+
+- **Roles.** Only the Super Admin changes a role, and the member is emailed
+  (`23f9c85fb`, with `e09a35a7b`'s `emailFailed`). An admin can remove
+  another admin, as upstream's `myLevel < userLevel` check allows.
+- **API key rotation** answers `{ id }`.
+- **Third-party API keys** (HeyGen, Reel.Farm) are added and removed by any
+  member.
+- **Posts to a channel that cannot publish** (switched off, waiting for a
+  reconnect, connected without its page) are saved by the public API, the
+  MCP schedule tool and `PUT /posts/:id/status`; the workflow fails them at
+  their time with its notice. `IntegrationService.publishRefusal` is gone.
+  MCP `integrationList` lists every channel with `disabled`,
+  `refreshNeeded` and `inBetweenSteps`.
+- **`postAnalyticsTool`** (`12911db24`) is taken: one post's metrics per
+  day, the same as `GET /public/v1/analytics/post/:id`
+  (`PostMetricsService.postAnalytics`). `analyticsPostTool` stays for the
+  stored totals. A provider with `analyticsManualOnly` (X) is never read
+  live for one post; its answer is the snapshots its Refresh button stored.
+  That rule is ours (2026-10-10).
+- **Invalid public API requests** (400, 422) count against `API_LIMIT`
+  again. `ThrottlerRefundInterceptor` and the storages' `decrement` are gone.
+- **The webhook payload** carries the newest post when a platform id
+  matches several (`take: 1`).
+- **A failed post** moves to drafts and is queued again through
+  `PUT /posts/:id/status`. Ours on top: not while its run is still sending
+  it (`post_<id>` running, or `INTERNAL_FAILURE_RETRYING`), and not into a
+  queue when it may be live already (its error says so, or it kept its
+  link). As a draft it keeps both, as upstream's plain state change does, so
+  `createPost` refuses to schedule that draft without `republish: true`, and
+  a calendar drag of such a failed post is refused too
+  (`PostsService.guardStillSending`, `guardMayBeLive`). Queueing a failed
+  post runs the checks a draft gets. The unconfirmed notice writes
+  "Could not confirm the post status" over whatever text ended the run, and
+  the post list hands a channel that never picked its page to the workflow
+  as in between steps, so it fails with the "unfinished" notice.
+- **Comment automations** are created, changed, switched and deleted by any
+  member. The scope refill of older Meta channels (`3349231e4`, `6b1c05cf6`)
+  is taken. Upstream keeps `fillMissingScopes` in `IntegrationService`; here
+  it sits in `AutomationService` beside `channelActions` and the
+  subscriptions, and writes through `IntegrationService.fillScopes`. Keep it
+  there when upstream changes it.
+
 ## Where the sync currently stands
 
 Watermark: `2a4f078e5` (upstream head 2026-12-08, merged with `-s ours` in #457).
@@ -1646,7 +1696,6 @@ Skipped, deliberately:
 | `fbd3c9ec0` `b2c656118` | Staff tools that grant and reset clipping minutes. They extend upstream's credit grant (`de62bd9d8`, declined by the owner) and superadmin reset (`4c5d42a92`, skipped), neither of which is here |
 | `02a41c24a` | A staff AI credit usage table in the impersonation menu, built on the same declined grant modal, with new `Credits.mediaId` and `Credits.source` columns; our credits v2 ledger keeps such details in `meta` |
 | `d0da916b3` `d3bbca92d` `06e64d391` | A loading fix and two restyles inside upstream's automations screens; ours are drawn in this fork's design (#451) |
-| `3349231e4` `6b1c05cf6` | Read the granted permissions of Meta channels connected before comment automations existed. No such token can hold the new permissions, so every Facebook and Instagram channel reconnects for automations anyway |
 | `343535ace` | A fix to upstream's rail item; this fork's rail is its own |
 | `c60708995` | Chooses which page gets the login's own row in upstream's row-copy picker. Ours gives the first page the login's row and checks the page cap first (#445) |
 | `7ca86653f` | Reports a multi-page save where every page failed. Ours saves every page or none, and shows the error before the picker |
@@ -1704,7 +1753,7 @@ Already here, or empty once picked (second sync):
 | `e28bac568` | `saveProviderPage` already refuses another provider's page with a 400, before any write (#419) |
 | `3b5c87b54` | `Window.fbq` is declared globally here instead of ignored |
 | `885053277` | Both LinkedIn providers already send `LinkedIn-Version: 202610` on every `/rest` call (`91bd55315`); upstream moved from 202601 to 202611. A bump can wait until LinkedIn retires 202610 |
-| `23f9c85fb` | Role changes already exist (`PATCH /settings/team/:id`, `changeTeamRole`, ownership transfer); only upstream's email to the member is not here |
+| `23f9c85fb` | Role changes already exist (`PATCH /settings/team/:id`, `changeTeamRole`, ownership transfer); its rules and the email to the member were taken with "Back to upstream's behaviour: API, MCP and teams" |
 | `e00e53770` | Every post create path already resolves its channels with `getIntegrationByIdNotDeleted` |
 
 Also left out of commits that were otherwise taken: `chatgpt-app-submission.json`
@@ -1713,8 +1762,8 @@ for their hosted service.
 
 In November, the same: `optionalOnSelfHosted` and the
 `chatgpt-app-submission.json` hunks of `df1eac308`, `4823080b4` and
-`12911db24`, and also `postAnalyticsTool` of `12911db24` (our
-`analyticsPostTool` covers it); the `main.ts` keep-alive and `headersTimeout`
+`12911db24` (its `postAnalyticsTool` came later, see "Back to upstream's
+behaviour: API, MCP and teams"); the `main.ts` keep-alive and `headersTimeout`
 hunk of `08ab8196c` (upstream's AWS load balancer); the drop of
 `Post_releaseURL_idx` in `9b3f11b05` (`getPublishedByReleaseUrl` reads it);
 the neutral analytics empty-state text of `85e941eba`; the discount-modal
@@ -1723,17 +1772,14 @@ strings of `337cff8b2`; the onboarding modal and launches menu hunks of
 frontend's PostCSS config uses it), of the `fast-xml-parser` override and of
 `@typescript-eslint/parser`.
 
-In December: Reddit's parts of `a82b172da` and its `analyticsDays()`; the
-`post.analytics.tool.ts` hunks of `a82b172da` and `7c96f7813` (our
-`analyticsPostTool` reads stored snapshots); of `7c96f7813`,
+In December: Reddit's parts of `a82b172da` and its `analyticsDays()`; of `7c96f7813`,
 `GET /analytics/:integration/posts`, `getChannelPostsAnalytics` and the UI
 files (redrawn in our design), and the
 UI hunks of `4d513f10f`; of `b643351d7`, its UI files and rail item, and the
 Sentry change of `67a464935`; of `aaf9f4f44`, everything but the Slider (#448)
 and the DTO's `activated` (#451); of `c86a5ecd5`, the `multiAdd` flag, the
 row copies and the per-page partial failure (ours saves every page or none),
-with the same parts of `1da137687` and `1d2c42e77`; of `e09a35a7b`, the
-role-change email (we send none); of `6e0a37db9`, `canSeeApiKey` (our debug
+with the same parts of `1da137687` and `1d2c42e77`; of `6e0a37db9`, `canSeeApiKey` (our debug
 API answers only for the calling organization), the agent-chat escape and
 the PoliciesGuard prefix (neither problem exists here), the
 `/third-party/function` tightening, the `sessionsValidAfter` column and the

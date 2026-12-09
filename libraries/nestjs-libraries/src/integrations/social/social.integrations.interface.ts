@@ -658,6 +658,7 @@ export interface SocialProvider
   ): Promise<string | boolean>; // GET: the challenge to answer or false, POST: whether the signature is valid
   automationEvents?(payload: any): AutomationEvent[]; // Every comment and message of one webhook delivery
   subscribeToAutomations?(integration: Integration): Promise<void>; // Without it the platform sends no webhook for this channel
+  grantedScopes?(integration: Integration): Promise<string[] | undefined>; // The permissions the channel's token has now, asked from the platform: fills them for channels connected before they were saved
   automationCommentExists?(
     integration: Integration,
     comment: AutomationComment

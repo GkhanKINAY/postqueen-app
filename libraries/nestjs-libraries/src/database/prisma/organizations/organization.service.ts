@@ -21,7 +21,7 @@ import { isBillingEnabled } from '@gitroom/helpers/utils/billing.enabled';
 import {
   canChangeRole,
   canLeaveWorkspace,
-  canMutateMember,
+  canRemoveMember,
   canTransferOwnership,
   isLastSuperAdmin,
 } from '@gitroom/nestjs-libraries/database/prisma/organizations/team-roles';
@@ -492,7 +492,7 @@ export class OrganizationService {
       throw new HttpException('Use leave workspace to remove yourself', 400);
     }
 
-    if (!canMutateMember(myRole, userRole)) {
+    if (!canRemoveMember(myRole, userRole)) {
       throw new HttpException(
         'You do not have permission to delete this user',
         403
@@ -534,16 +534,65 @@ export class OrganizationService {
       })
     ) {
       throw new HttpException(
-        'You do not have permission to change this role',
+        membership.role === 'SUPERADMIN'
+          ? 'The Super Admin role cannot be changed'
+          : 'Only the Super Admin can change team member roles',
         403
       );
     }
 
-    return this._organizationRepository.updateMemberRole(
+    if (membership.role === role) {
+      return { role };
+    }
+
+    await this._organizationRepository.updateMemberRole(
       org.id,
       userId,
       role as Role
     );
+
+    // The member is told, as upstream tells them. The role is changed
+    // whether or not the email goes out: a failure to queue it answers
+    // `emailFailed`, and the teams screen says so.
+    const label = role === 'ADMIN' ? 'Admin' : 'User';
+    const article = role === 'ADMIN' ? 'an' : 'a';
+    try {
+      await this._notificationsService.sendEmail(
+        membership.user.email,
+        `Your role in ${org.name} changed`,
+        emailContent({
+          stream: 'account',
+          category: 'Account',
+          preheader: `You are now ${article} ${label} of the ${org.name} workspace on PostQueen.`,
+          tone: 'brand',
+          icon: 'user-cog',
+          title: 'Your role changed',
+          lead: `The Super Admin of **${org.name}** made you ${article} **${label}** of the workspace.`,
+          blocks: [
+            {
+              type: 'details',
+              rows: [
+                ['Workspace', org.name],
+                ['New role', label],
+              ],
+            },
+            {
+              type: 'note',
+              text: 'Questions about the change? Ask the Super Admin of the workspace.',
+            },
+          ],
+          footer: 'security',
+        })
+      );
+    } catch (err) {
+      this._logger.error(
+        `Could not queue the role change email for workspace ${org.id}`,
+        err as Error
+      );
+      return { role, emailFailed: true };
+    }
+
+    return { role };
   }
 
   async transferOwnership(

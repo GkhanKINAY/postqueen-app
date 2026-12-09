@@ -167,6 +167,7 @@ describe('a provider function call on an expired token', { skip: !canLoad }, () 
 
 describe('the channel list', { skip: !canLoad }, () => {
   it('shows a channel as unfinished while it is flagged, or still holds the login id where a page is needed', async () => {
+    const filled: string[][] = [];
     const row = (id: string, provider: string, fields: Record<string, unknown>) => ({
       id,
       name: id,
@@ -195,7 +196,12 @@ describe('the channel list', { skip: !canLoad }, () => {
       {},
       {},
       {},
-      { channelActions: () => [] }
+      {
+        channelActions: () => [],
+        fillMissingScopes: async (_org: string, list: { id: string }[]) => {
+          filled.push(list.map((p) => p.id));
+        },
+      }
     );
 
     const { integrations } = await controller.getIntegrationList({
@@ -216,6 +222,9 @@ describe('the channel list', { skip: !canLoad }, () => {
         'yt-done': false,
       }
     );
+    // the permissions of older channels are read in the background, from
+    // the same list (upstream 3349231e4)
+    assert.deepEqual(filled, [['fb-renewed', 'fb-done', 'yt-flagged', 'yt-done']]);
   });
 });
 

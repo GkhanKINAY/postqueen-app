@@ -12,6 +12,8 @@ import { MediaDto } from '@gitroom/nestjs-libraries/dtos/media/media.dto';
 import dayjs from 'dayjs';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import {
+  INTERNAL_FAILURE_RETRYING,
+  isUnconfirmedPostError,
   UNCONFIRMED_POST_ERRORS,
   unconfirmedPostError,
 } from '@gitroom/helpers/utils/post.error.message';
@@ -503,7 +505,14 @@ export class PostsService {
       post.integration.providerIdentifier
     );
 
-    if (!integrationProvider.postAnalytics) {
+    // A provider that bills every read (analyticsManualOnly, X) is never
+    // read here: its numbers are the snapshots its Refresh button in
+    // Analytics stored (owner, 2026-10-10), which the callers fall back to
+    // (PostMetricsService.postAnalytics).
+    if (
+      !integrationProvider.postAnalytics ||
+      integrationProvider.analyticsManualOnly
+    ) {
       return [];
     }
 
@@ -1775,6 +1784,76 @@ export class PostsService {
     );
   }
 
+  // Whether the run of a post is still going: one that wrote ERROR and
+  // publishes again (workflows v1.0.8 and up) is mid-send. No run, or a
+  // Temporal out of reach, reads as not running.
+  private async isPublishRunning(postId: string) {
+    try {
+      const run = await this._temporalService.client.getWorkflowHandle(
+        `post_${postId}`
+      );
+      return (await run?.describe())?.status.name === 'RUNNING';
+    } catch (err) {
+      return false;
+    }
+  }
+
+  // A failed post that is still being sent: its run is publishing it again
+  // after a failure of our own. Moving or queueing it would end that run
+  // mid-send, and the next publish could post it twice.
+  private async guardStillSending(post: {
+    id: string;
+    state: State;
+    error?: string | null;
+  }) {
+    if (
+      post.state === 'ERROR' &&
+      (post.error === INTERNAL_FAILURE_RETRYING ||
+        (await this.isPublishRunning(post.id)))
+    ) {
+      throw new BadRequestException(
+        'This post is still being sent: PostQueen is trying again. Wait for it to finish before you change it.'
+      );
+    }
+  }
+
+  // A failed post that may be out already must not go out again unasked:
+  // the network failed while taking it or it was never confirmed (its error
+  // says so), or it went live with a problem and kept its link. A failed
+  // post moved to drafts keeps both, so such a draft is refused alike. The
+  // composer's banner says the same on the failed post itself.
+  private guardMayBeLive(
+    post: {
+      state: State;
+      error?: string | null;
+      releaseURL?: string | null;
+      integration?: { providerIdentifier: string; name: string } | null;
+    } | null,
+    // Only the public API (and the CLI on it) can pass `republish: true`
+    publicApi = false
+  ) {
+    if (
+      !post ||
+      (post.state !== 'ERROR' && post.state !== 'DRAFT') ||
+      !(post.releaseURL || isUnconfirmedPostError(post.error))
+    ) {
+      return;
+    }
+
+    const network = post.integration
+      ? this._integrationManager.getSocialIntegrationName(
+          post.integration.providerIdentifier
+        )
+      : 'the network';
+    throw new BadRequestException(
+      `This post may be live on ${network} already. Please check your ${
+        post.integration?.name || network
+      } account first, to avoid duplicates. If it is not there, duplicate the post and schedule the copy.${
+        publicApi ? ' To intentionally publish it again, pass republish: true.' : ''
+      }`
+    );
+  }
+
   // An update changes a post that exists, named by the first entry of its
   // thread. The rows are upserted by id, so an id that matched nothing created
   // a new main post instead: in QUEUE, because an update leaves the state
@@ -1888,15 +1967,25 @@ export class PostsService {
     // another, unless two channels name the same post, so the same requests
     // are refused, only before anything is saved.
     for (const post of body.posts) {
-      if (
-        this.queuesPost(body.type) &&
-        !body.republish &&
-        post.value?.[0]?.id
-      ) {
-        this.guardAgainstRepublish(
-          await this._postRepository.getPostById(post.value[0].id, orgId),
-          'createPost'
-        );
+      const existing =
+        this.queuesPost(body.type) && post.value?.[0]?.id
+          ? await this._postRepository.getPostById(post.value[0].id, orgId)
+          : null;
+      // Whatever it asks for, a save never ends the run still sending a
+      // failed post: the composer's own save would post it twice
+      if (existing) {
+        await this.guardStillSending(existing);
+      }
+      if (existing && !body.republish) {
+        this.guardAgainstRepublish(existing, 'createPost');
+        // A failed post itself is the composer's to decide, with its banner;
+        // a draft that came from one shows nothing and is refused here
+        if (existing.state === 'DRAFT') {
+          this.guardMayBeLive(
+            existing,
+            creationMethod === 'API' || creationMethod === 'CLI'
+          );
+        }
       }
 
       // Media entries carrying an id but no path are resolved from the database
@@ -2887,29 +2976,28 @@ export class PostsService {
       throw new BadRequestException('Post not found');
     }
 
-    if (getPostById.state === 'PUBLISHED' || getPostById.state === 'ERROR') {
-      throw new BadRequestException(
-        'Cannot change status of a published or errored post'
-      );
+    if (getPostById.state === 'PUBLISHED') {
+      throw new BadRequestException('Cannot change status of a published post');
     }
 
-    // Going out to a channel that cannot publish it (disabled, waiting for a
-    // reconnect, connected without its page) is refused as a new post to it
-    // is, rather than queued for the workflow to fail
-    const refusal =
+    // As upstream (owner, 2026-12-09): a channel that is switched off,
+    // waiting for a reconnect or connected without its page takes the post,
+    // and at its time the workflow fails it with the notice that says how to
+    // fix the channel. A failed post moves to drafts, and is queued again,
+    // unless it is still being sent, or, to be queued, may be out already.
+    await this.guardStillSending(getPostById);
+    if (status === 'schedule') {
+      this.guardMayBeLive(getPostById);
+    }
+
+    // A draft can be saved with settings the network would refuse, and a
+    // failed post may have failed on them. Queueing it is the point where
+    // POST /posts would have checked them, so the same rules run here,
+    // before a publishing workflow starts.
+    if (
       status === 'schedule' &&
-      getPostById.integration &&
-      this._integrationService.publishRefusal(getPostById.integration);
-    if (refusal) {
-      throw new BadRequestException(
-        `${getPostById.integration!.name}: ${refusal}`
-      );
-    }
-
-    // A draft can be saved with settings the network would refuse. Queueing
-    // it is the point where POST /posts would have checked them, so the same
-    // rules run here, before a publishing workflow starts.
-    if (status === 'schedule' && getPostById.state === 'DRAFT') {
+      (getPostById.state === 'DRAFT' || getPostById.state === 'ERROR')
+    ) {
       const post = await this.getPost(orgId, id);
       const [check] = await this.validatePosts(orgId, [
         {
@@ -2946,7 +3034,11 @@ export class PostsService {
       await this.assertSavedPublishCredits(orgId, id);
     }
 
-    if (status === 'draft') {
+    // A failed post keeps its link and its error as a draft, as upstream's
+    // plain state change keeps them: they say whether it may be live.
+    if (status === 'draft' && getPostById.state === 'ERROR') {
+      await this._postRepository.changeState(id, state);
+    } else if (status === 'draft') {
       await this._postRepository.setPostDraft(id);
     } else {
       await this._postRepository.changeState(id, state);
@@ -3010,6 +3102,15 @@ export class PostsService {
     // for the case where publishing again is the actual intent.
     if (action === 'schedule' && !republish) {
       this.guardAgainstRepublish(getPostById, 'changeDate');
+    }
+
+    // A failed post dragged to another slot is queued again: not while its
+    // run is still sending it, and not when it may be out already. The
+    // calendar sends `republish` with every `schedule`, so it opts out of
+    // neither.
+    if (action === 'schedule' && getPostById) {
+      await this.guardStillSending(getPostById);
+      this.guardMayBeLive(getPostById);
     }
 
     if (action === 'schedule') {

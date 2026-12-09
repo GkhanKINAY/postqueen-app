@@ -15,7 +15,7 @@ import {
 } from '../../../../../libraries/helpers/src/auth/account-security.ts';
 import {
   canChangeRole,
-  canMutateMember,
+  canRemoveMember,
   canTransferOwnership,
   isLastSuperAdmin,
 } from '../../../../../libraries/nestjs-libraries/src/database/prisma/organizations/team-roles.ts';
@@ -110,13 +110,25 @@ describe('identities', () => {
 });
 
 describe('team roles', () => {
-  it('ADMIN cannot act on ADMIN; SUPERADMIN can switch USER ↔ ADMIN', () => {
+  it('only SUPERADMIN changes roles; it can switch USER ↔ ADMIN', () => {
     assert.equal(
       status(
         canChangeRole({
           myRole: 'ADMIN',
           targetRole: 'ADMIN',
           nextRole: 'USER',
+        }),
+        200,
+        403
+      ),
+      403
+    );
+    assert.equal(
+      status(
+        canChangeRole({
+          myRole: 'ADMIN',
+          targetRole: 'USER',
+          nextRole: 'ADMIN',
         }),
         200,
         403
@@ -173,10 +185,11 @@ describe('team roles', () => {
     assert.equal(isLastSuperAdmin(2, 'SUPERADMIN'), false);
   });
 
-  it('equal-level delete → 403', () => {
-    assert.equal(status(canMutateMember('ADMIN', 'ADMIN'), 200, 403), 403);
-    assert.equal(status(canMutateMember('SUPERADMIN', 'SUPERADMIN'), 200, 403), 403);
-    assert.equal(status(canMutateMember('SUPERADMIN', 'ADMIN'), 200, 403), 200);
+  it('an admin removes an admin; a member and an admin over the owner → 403', () => {
+    assert.equal(status(canRemoveMember('ADMIN', 'ADMIN'), 200, 403), 200);
+    assert.equal(status(canRemoveMember('SUPERADMIN', 'ADMIN'), 200, 403), 200);
+    assert.equal(status(canRemoveMember('ADMIN', 'SUPERADMIN'), 200, 403), 403);
+    assert.equal(status(canRemoveMember('USER', 'USER'), 200, 403), 403);
   });
 
   it('invite of an email already in the org → 409', () => {

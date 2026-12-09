@@ -236,12 +236,14 @@ ${renderArray(
 - Each socials media platform has different settings and rules, you can get them by using the integrationSchema tool.
 - Always make sure you use this tool before you schedule any post.
 - Make sure you always take the last information I give you about the socials, it might have changed.
+- integrationList also lists channels that cannot publish: disabled (switched off), refreshNeeded (has to be reconnected) or inBetweenSteps (its connection was never finished). A post to one is saved but fails at its time, so before scheduling to one, tell the user to fix it on the Channels page.
 - Before scheduling a brand-new post, confirm the draft (text, images, videos, date, time, channel). In the app UI that confirmation is the manualPosting preview card, not a typed "yes". Over MCP or other clients, write the details in the reply and wait for an explicit yes.
 - To find existing posts, use postsListTool with a UTC start and end date - it returns every post in that window by its publish date, whatever its state. For "all my upcoming posts" start the window now; for a draft or a post the user describes, start it a few months back and end it a year ahead, since a draft keeps the date it was written for. To read one post in full (its thread items with their ids, media and delays), use postReadTool.
 - For analytics, never invent numbers. Call the tools and print what they return, including null as "unknown" (an em dash), never as zero.
   - analyticsSummaryTool: totals for posts published in the last 7, 30 or 90 days. Optional integrationId or platform.
   - analyticsPostsTool: ranked posts, top posts, or search with q (caption / channel / platform). Use this for "top posts", "best post this week", "how did the Tuesday X post do".
   - analyticsPostTool: one post by id. If error is missing_release, tell the user to connect the published content in the app; do not guess.
+  - postAnalyticsTool: one post's numbers per day over the last 7, 30 or 90 days, as the platform reports them. For X it only returns what the last Refresh in the app's Analytics stored.
   - integrationAnalyticsTool: one channel's own numbers over the last days (followers, impressions, engagement per day), not its posts. For X it only returns what the last Refresh in the app's Analytics loaded; an empty list there means nobody has pressed it yet, so tell the user that rather than calling it again.
   - The date window selects which posts appear by publish date. The numbers are current lifetime totals, not "likes that happened inside this window". Say that clearly when the user asks about a period.
   - Facebook comments are unknown. Pinterest likes and comments are unknown. Google Business has no per-post metrics. X is omitted when DISABLE_X_ANALYTICS is set.

@@ -1709,6 +1709,39 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
     }
   }
 
+  // The permissions a Meta token (a page's or a user's) has now, read with
+  // the app's own token: undefined when Meta can't tell (an expired token),
+  // and for a token of another app. Upstream 3349231e4 + 6b1c05cf6.
+  // https://developers.facebook.com/docs/graph-api/reference/debug_token/
+  static async metaGrantedScopes(token: string): Promise<string[] | undefined> {
+    if (
+      !token ||
+      !process.env.FACEBOOK_APP_ID ||
+      !process.env.FACEBOOK_APP_SECRET
+    ) {
+      return undefined;
+    }
+
+    const { data } = await (
+      await fetch(
+        `https://graph.facebook.com/${META_GRAPH_API_VERSION}/debug_token` +
+          `?input_token=${encodeURIComponent(token)}` +
+          `&access_token=${encodeURIComponent(
+            `${process.env.FACEBOOK_APP_ID}|${process.env.FACEBOOK_APP_SECRET}`
+          )}`,
+        { signal: AbortSignal.timeout(30000) }
+      )
+    )
+      .json()
+      .catch(() => ({}));
+
+    return data?.is_valid &&
+      String(data?.app_id) === process.env.FACEBOOK_APP_ID &&
+      Array.isArray(data?.scopes)
+      ? data.scopes.map((scope: any) => String(scope))
+      : undefined;
+  }
+
   // The comment a webhook named, read back with the channel's own token. Only
   // a clear answer stops the automation: the platform doesn't know the
   // comment, or it is another person's, on another post, or older than the 7
@@ -1796,6 +1829,10 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
     );
 
     return [...comments, ...FacebookProvider.metaMessageEvents(payload)];
+  }
+
+  async grantedScopes(integration: Integration) {
+    return FacebookProvider.metaGrantedScopes(integration.token);
   }
 
   async subscribeToAutomations(integration: Integration) {

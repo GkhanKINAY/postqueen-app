@@ -35,10 +35,10 @@ before(async () => {
 });
 
 describe('the MCP channel list', { skip: !canLoadService }, () => {
-  // The same rows as the channel list spec in integrations.controller.spec.ts:
-  // the agent is offered exactly the channels the Channels page shows as
-  // finished.
-  it('leaves out a channel while it is flagged, or still holds the login id where a page is needed', async () => {
+  // The same rows as the channel list spec in integrations.controller.spec.ts.
+  // As upstream every channel is listed (owner, 2026-12-09), with the flags
+  // the Channels page reads, so the agent can tell which ones need fixing.
+  it('lists every channel, with what keeps one from publishing', async () => {
     const row = (
       id: string,
       provider: string,
@@ -66,6 +66,8 @@ describe('the MCP channel list', { skip: !canLoadService }, () => {
           row('fb-done', 'facebook', { internalId: 'page-1' }),
           row('yt-flagged', 'youtube', { inBetweenSteps: true }),
           row('yt-done', 'youtube', {}),
+          row('yt-off', 'youtube', { disabled: true }),
+          row('yt-reconnect', 'youtube', { refreshNeeded: true }),
         ],
         needsPageSelection: IntegrationService.prototype.needsPageSelection,
       } as any,
@@ -84,8 +86,21 @@ describe('the MCP channel list', { skip: !canLoadService }, () => {
     const { output } = await (tool.run() as any).execute({}, context);
 
     assert.deepEqual(
-      output.map((p: { id: string }) => p.id),
-      ['fb-done', 'yt-done']
+      output.map((p: any) => [
+        p.id,
+        p.disabled,
+        p.refreshNeeded,
+        p.inBetweenSteps,
+      ]),
+      [
+        // a renewal wrote inBetweenSteps: false; its page was never picked
+        ['fb-renewed', false, false, true],
+        ['fb-done', false, false, false],
+        ['yt-flagged', false, false, true],
+        ['yt-done', false, false, false],
+        ['yt-off', true, false, false],
+        ['yt-reconnect', false, true, false],
+      ]
     );
   });
 });

@@ -6,22 +6,15 @@ import {
   Controller,
   ForbiddenException,
   INestApplication,
-  Logger,
   Module,
   Post,
-  Req,
   UnprocessableEntityException,
-  UseInterceptors,
 } from '@nestjs/common';
 import { APP_GUARD, NestFactory } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
-import { Request } from 'express';
-import { lastValueFrom, throwError } from 'rxjs';
 import {
-  spendThrottlerHits,
   ThrottlerBehindProxyGuard,
   ThrottlerRealIpGuard,
-  ThrottlerRefundInterceptor,
 } from './throttler.provider.ts';
 import * as throttlerProvider from './throttler.provider.ts';
 import { MemoryThrottlerStorage } from './throttler.storage.ts';
@@ -57,13 +50,12 @@ describe('ThrottlerRealIpGuard', () => {
   });
 });
 
-// The guard and the interceptor in a real Nest app, in front of a handler
-// that answers whatever the request asks for.
+// The guard in a real Nest app, in front of a handler that answers whatever
+// the request asks for.
 @Controller('/public/v1')
 class PostsController {
   @Post('/posts')
-  @UseInterceptors(ThrottlerRefundInterceptor)
-  createPost(@Body() body: { answer: string }, @Req() req: Request) {
+  createPost(@Body() body: { answer: string }) {
     if (body.answer === 'invalid') {
       throw new BadRequestException('invalid');
     }
@@ -73,15 +65,11 @@ class PostsController {
     if (body.answer === 'forbidden') {
       throw new ForbiddenException();
     }
-    spendThrottlerHits(req);
-    if (body.answer === 'saved-then-invalid') {
-      throw new BadRequestException('the second channel');
-    }
     return { ok: true };
   }
 }
 
-describe('ThrottlerRefundInterceptor', () => {
+describe('the POST /public/v1/posts allowance', () => {
   let app: INestApplication;
   let url: string;
 
@@ -117,59 +105,26 @@ describe('ThrottlerRefundInterceptor', () => {
     };
   };
 
-  it('does not spend the allowance on a 400 or a 422', async () => {
-    for (let i = 0; i < 5; i++) {
-      assert.equal((await post('invalid')).status, 400);
-      assert.equal((await post('unprocessable')).status, 422);
-    }
-
-    assert.deepEqual(await post('ok'), { status: 201, remaining: '2' });
-  });
-
-  it('spends it on a post that went through', async () => {
+  it('is spent by a post that went through', async () => {
     assert.deepEqual(await post('ok'), { status: 201, remaining: '2' });
     assert.deepEqual(await post('ok'), { status: 201, remaining: '1' });
     assert.deepEqual(await post('ok'), { status: 201, remaining: '0' });
     assert.equal((await post('ok')).status, 429);
-    // Refused by the limit itself, before the handler: nothing to give back.
-    assert.equal((await post('invalid')).status, 429);
   });
 
-  it('spends it on any other refusal', async () => {
+  // As upstream counts it: someone sending invalid requests on purpose
+  // cannot do it without limit (owner, 2026-12-09)
+  it('is spent by a 400 and a 422 as well', async () => {
+    assert.deepEqual(await post('invalid'), { status: 400, remaining: '2' });
+    assert.deepEqual(await post('ok'), { status: 201, remaining: '1' });
+    assert.equal((await post('unprocessable')).status, 422);
+    assert.equal((await post('invalid')).status, 429);
+    assert.equal((await post('ok')).status, 429);
+  });
+
+  it('is spent by any other refusal', async () => {
     assert.equal((await post('forbidden')).status, 403);
     assert.deepEqual(await post('ok'), { status: 201, remaining: '1' });
-  });
-
-  it('spends it once the handler has said so', async () => {
-    assert.equal((await post('saved-then-invalid')).status, 400);
-    assert.deepEqual(await post('ok'), { status: 201, remaining: '1' });
-  });
-
-  it("answers with the request's own error when the refund fails", async (t) => {
-    const warn = t.mock.method(Logger.prototype, 'warn', () => undefined);
-    const interceptor = new ThrottlerRefundInterceptor({
-      decrement: () => {
-        throw new Error('Redis is down');
-      },
-    } as any);
-    const context = {
-      switchToHttp: () => ({
-        getRequest: () => ({
-          throttlerHits: [{ key: 'org_posts', throttlerName: 'default' }],
-        }),
-      }),
-    } as any;
-    const refused = new BadRequestException('invalid');
-
-    await assert.rejects(
-      lastValueFrom(
-        interceptor.intercept(context, {
-          handle: () => throwError(() => refused),
-        })
-      ),
-      (err) => err === refused
-    );
-    assert.equal(warn.mock.callCount(), 1);
   });
 });
 

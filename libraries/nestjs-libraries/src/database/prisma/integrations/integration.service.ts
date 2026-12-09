@@ -780,6 +780,10 @@ export class IntegrationService implements OnModuleInit {
     );
   }
 
+  fillScopes(org: string, id: string, scopes: string[]) {
+    return this._integrationRepository.fillScopes(org, id, scopes);
+  }
+
   updateIntegrationGroup(org: string, id: string, group: string) {
     return this._integrationRepository.updateIntegrationGroup(org, id, group);
   }
@@ -827,47 +831,6 @@ export class IntegrationService implements OnModuleInit {
         integration.internalId === integration.rootInternalId &&
         !provider.isPageId?.(integration.internalId))
     );
-  }
-
-  // Why a channel cannot take a post that is going out, or nothing: it is
-  // switched off, waiting for a reconnect, or its connection never picked
-  // the page to post to. The MCP schedule tool and the public API refuse
-  // such a post before saving it, in the words the worker would fail it with.
-  publishRefusal(
-    integration: Pick<
-      Integration,
-      | 'disabled'
-      | 'refreshNeeded'
-      | 'inBetweenSteps'
-      | 'internalId'
-      | 'rootInternalId'
-      | 'providerIdentifier'
-    >
-  ) {
-    // Switched off by someone, or by a plan with fewer channels: it is
-    // switched back on, not reconnected
-    if (integration.disabled) {
-      return 'This channel is disabled. Enable it from Channels before you schedule posts to it.';
-    }
-
-    if (integration.refreshNeeded) {
-      return 'This channel needs to be reconnected before you can schedule posts. Please reconnect it from Channels.';
-    }
-
-    // Unfinished as the Channels page decides it: a renewal can turn the
-    // flag off on a channel that never picked its page.
-    if (
-      this.needsPageSelection(
-        integration,
-        this._integrationManager.getSocialIntegration(
-          integration.providerIdentifier
-        )
-      )
-    ) {
-      return 'The connection of this channel was not finished. Please finish connecting it from Channels and select the page or account to post to, then try again.';
-    }
-
-    return undefined;
   }
 
   getIntegrationForOrder(id: string, order: string, user: string, org: string) {
@@ -1464,7 +1427,7 @@ export class IntegrationService implements OnModuleInit {
   // After a renewal that failed: whether the channel now waits for its
   // person (flagged, between steps, or gone), as a refused renewal leaves it,
   // or not, as one the network did not answer (RefreshUnavailable) does.
-  private async waitsForReconnect(org: string, id: string) {
+  async waitsForReconnect(org: string, id: string) {
     const stored = await this._integrationRepository.getIntegrationById(
       org,
       id
