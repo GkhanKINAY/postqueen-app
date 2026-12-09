@@ -524,6 +524,29 @@ describe('resending a failed request', () => {
     );
   });
 
+  // The failure email and Create Post tell a "may be live" refusal by this
+  // sentence (the workflows hand them only the text): every provider line
+  // that says a post, a comment or a message may be out anyway carries it.
+  it('marks every "may be out anyway" line the way the notices read it', async () => {
+    const { readdirSync } = await import('node:fs');
+    const { NOT_SENT_AGAIN } = await import(
+      '../../../helpers/src/utils/post.error.message.ts'
+    );
+    assert.ok(SERVER_ERROR_MAY_BE_LIVE.includes(NOT_SENT_AGAIN));
+    const dir = new URL('./social/', import.meta.url);
+    let lines = 0;
+    for (const file of readdirSync(dir).filter((f) =>
+      f.endsWith('.provider.ts')
+    )) {
+      const code = readFileSync(new URL(file, dir), 'utf8');
+      for (const [text] of code.matchAll(/'[^'\n]*(?:may be live anyway|may have gone out anyway|may be saved anyway)[^'\n]*'/g)) {
+        lines++;
+        assert.ok(text.includes(NOT_SENT_AGAIN), `${file}: ${text}`);
+      }
+    }
+    assert.ok(lines >= 8, String(lines));
+  });
+
   it('resends an unmapped 500 on a read', async (t) => {
     const provider = new Network();
     const calls = answer('{}', 500);

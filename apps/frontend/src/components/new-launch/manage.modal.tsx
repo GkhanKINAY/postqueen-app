@@ -1687,8 +1687,9 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
                             })}{' '}
                           </span>
                         )}
-                        {/* A post that was sent but never confirmed may be
-                            live already: posting it again could post it twice. */}
+                        {/* A post that was sent but never confirmed, or that
+                            the network failed while taking, may be live
+                            already: posting it again could post it twice. */}
                         {isUnconfirmedPostError(existingData.posts[0].error)
                           ? t(
                               'post_unconfirmed_check_first',

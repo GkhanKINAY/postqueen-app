@@ -101,7 +101,7 @@ describe('Facebook error mapping', () => {
         {
           type: 'bad-body',
           value:
-            'Facebook had a temporary problem. Check your Page first, the post may already be live, then try again.',
+            'Facebook had a temporary problem while publishing, and the post may be live anyway. PostQueen did not send it again, so it does not appear twice. Check the Page before posting again.',
         }
       );
     }

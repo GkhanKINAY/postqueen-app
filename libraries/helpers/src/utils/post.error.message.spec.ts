@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   isUnconfirmedPostError,
+  NOT_SENT_AGAIN,
   UNCONFIRMED_POST_ERRORS,
   unconfirmedPostError,
 } from './post.error.message.ts';
@@ -30,6 +31,16 @@ describe('isUnconfirmedPostError', () => {
     assert.equal(isUnconfirmedPostError(post), true);
     assert.equal(
       isUnconfirmedPostError(unconfirmedPostError('comment', 'X', 'Acme')),
+      true
+    );
+  });
+
+  // The network failed while taking the post, and it was not sent again.
+  it('knows a refusal that may have gone out anyway', () => {
+    assert.equal(
+      isUnconfirmedPostError(
+        `LinkedIn was unavailable while creating the post, and it may be live anyway. ${NOT_SENT_AGAIN} Check the profile or Page before posting again.`
+      ),
       true
     );
   });

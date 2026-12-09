@@ -1,4 +1,5 @@
 import { timer } from '@gitroom/helpers/utils/timer';
+import { NOT_SENT_AGAIN } from '@gitroom/helpers/utils/post.error.message';
 import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import {
   AnalyticsBreakdown,
@@ -160,9 +161,9 @@ export const OWN_FAILURE_MESSAGES = [
 // A server error on a write that was not sent again (see
 // mayResendServerError): the platform may have acted on it before it failed,
 // and "try again" would post it twice. Worded like the mapped Facebook,
-// LinkedIn and Pinterest cases.
-export const SERVER_ERROR_MAY_BE_LIVE =
-  'The network had a problem on its side while the post was being sent, and it may be live anyway. PostQueen did not send it again, so it does not appear twice. Check the channel before posting again.';
+// LinkedIn and Pinterest cases, and carrying NOT_SENT_AGAIN, which the
+// failure email and Create Post read it by.
+export const SERVER_ERROR_MAY_BE_LIVE = `The network had a problem on its side while the post was being sent, and it may be live anyway. ${NOT_SENT_AGAIN} Check the channel before posting again.`;
 
 /** What the user is told when the platform gave no reason of its own. */
 export function statusMessage(status: number): string {
