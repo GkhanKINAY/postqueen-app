@@ -129,11 +129,27 @@ const bodyMetadata = (body: BillingSubscribeDto) =>
  * Written on a trialing subscription cancelled before anything was charged,
  * so `checkSubscription` can tell the checkout why it ended rather than
  * reporting a failed payment: the card already had a free trial on another
- * account, or it is a prepaid card, which gets no trial at all.
+ * account, it is a prepaid card, which gets no trial at all, or its bank
+ * declined the $1 check (`trialCardHoldDeclined`).
  */
 const TRIAL_CARD_REUSED = 'trial-card-reused';
 const TRIAL_CARD_PREPAID = 'trial-card-prepaid';
-const TRIAL_REFUSALS = [TRIAL_CARD_REUSED, TRIAL_CARD_PREPAID];
+const TRIAL_CARD_DECLINED = 'trial-card-declined';
+/**
+ * Answers to the $1 trial card check that do not refuse the card: the bank
+ * wants the customer to confirm, or asks to try again later.
+ */
+const SOFT_DECLINES = [
+  'authentication_required',
+  'processing_error',
+  'try_again_later',
+  'issuer_not_available',
+];
+const TRIAL_REFUSALS = [
+  TRIAL_CARD_REUSED,
+  TRIAL_CARD_PREPAID,
+  TRIAL_CARD_DECLINED,
+];
 
 /**
  * Written on a subscription cancelled because the customer already had one
@@ -511,6 +527,12 @@ export class StripeService extends PaymentProviderAbstract {
           return disputed;
         }
         case 'charge.refunded': {
+          // An authorization released before capture (the $1 trial card
+          // check, `trialCardHoldDeclined`) moved no money: no refund to act
+          // on or to post to the sales channel.
+          if (!event.data.object.captured) {
+            return { ok: true };
+          }
           const refunded = await this.chargeRefunded(event);
           await this.announceRefund(
             event.data.object,
@@ -1022,7 +1044,9 @@ export class StripeService extends PaymentProviderAbstract {
    * subscription whose card already started a trial on another organization,
    * or whose card is prepaid, is cancelled before anything is charged, and the
    * organization loses its trial, so the next checkout bills at once. Otherwise
-   * the card is recorded against this organization.
+   * the card is recorded against this organization, and its bank is asked to
+   * hold $1 (`trialCardHoldDeclined`): a card it declines is cancelled the
+   * same way, but the organization keeps its trial for another card.
    *
    * Cancelled rather than ended early (`trial_end: 'now'`): the customer agreed
    * to "7 days free" on the checkout, and charging them today would be a charge
@@ -1079,6 +1103,9 @@ export class StripeService extends PaymentProviderAbstract {
       ? TRIAL_CARD_PREPAID
       : (await this.trialCardUsedElsewhere(org.id, fingerprint!))
       ? TRIAL_CARD_REUSED
+      : !granted &&
+        (await this.trialCardHoldDeclined(subscription, paymentMethodId!))
+      ? TRIAL_CARD_DECLINED
       : null;
     if (!refusal || granted) {
       // The trial goes ahead, so the email is recorded with the card.
@@ -1104,13 +1131,20 @@ export class StripeService extends PaymentProviderAbstract {
         cancellation_details: { comment: refusal },
       });
     }
-    await this._organizationService.withdrawTrial(org.id);
+    const declinedRefusal = refusal === TRIAL_CARD_DECLINED;
+    // A declined card says nothing about the account: another card still gets
+    // the trial.
+    if (!declinedRefusal) {
+      await this._organizationService.withdrawTrial(org.id);
+    }
     const prepaidRefusal = refusal === TRIAL_CARD_PREPAID;
     await this._notificationService.inAppNotification(
       org.id,
       // No "free" in a subject line: spam filters weigh it.
       'Your trial didn’t start',
-      prepaidRefusal
+      declinedRefusal
+        ? 'Your bank declined the $1 check we run on a card before a trial starts, so we did not start your trial. Nothing was charged. You can start your trial with another card from Billing.'
+        : prepaidRefusal
         ? 'Free trials need a regular debit or credit card, and this one is prepaid. We did not start your trial and you were not charged. You can subscribe without a trial from Billing.'
         : 'This card has already been used for a free trial on another PostQueen account. We did not start your trial and you were not charged. You can subscribe without a trial from Billing.',
       true,
@@ -1120,19 +1154,25 @@ export class StripeService extends PaymentProviderAbstract {
       {
         stream: 'notifications',
         category: 'Billing',
-        preheader: prepaidRefusal
+        preheader: declinedRefusal
+          ? 'Your bank declined the card check. You weren’t charged.'
+          : prepaidRefusal
           ? 'Prepaid cards can’t start a trial. You weren’t charged.'
           : 'This card was already used for a trial. You weren’t charged.',
         tone: 'warn',
         icon: 'card',
         title: 'Your trial didn’t start',
-        lead: prepaidRefusal
+        lead: declinedRefusal
+          ? 'Before a trial starts we ask the bank to hold $1 on the card and release it right away. Your bank declined it, so we didn’t start your trial. Nothing was charged.'
+          : prepaidRefusal
           ? 'Free trials need a regular debit or credit card, and this one is prepaid. We didn’t start your trial and you weren’t charged.'
           : 'This card has already been used for a free trial on another PostQueen account. We didn’t start your trial and you weren’t charged.',
         blocks: [
           {
             type: 'callout',
-            text: 'You can still subscribe without a trial from Billing.',
+            text: declinedRefusal
+              ? 'Your trial is still waiting for you. Start it with another card from Billing.'
+              : 'You can still subscribe without a trial from Billing.',
           },
           { type: 'button', link: { label: 'Go to Billing', url: '/billing' } },
         ],
@@ -1143,14 +1183,100 @@ export class StripeService extends PaymentProviderAbstract {
   }
 
   /**
+   * Whether the bank declines a $1 hold on a trial's card. Checkout only checks
+   * that the card exists; this asks the bank whether it can be charged at all,
+   * as Postiz does, so a card that will never pay does not get seven days of
+   * the product first. The hold is released at once and nothing is captured.
+   *
+   * Only a decline counts. A bank that wants the customer to confirm
+   * (`authentication_required`, as the error's code or its decline code: what
+   * Smart-ID and bank apps answer) has not refused the card: Checkout already
+   * authenticated it, and if the bank asks again when the trial ends, the
+   * customer is sent to confirm that payment. Postiz cancels those too, which
+   * in 2026-08 took out good Estonian cards here. Nor do the bank's "try
+   * again" answers (`SOFT_DECLINES`). Any other error (Stripe down, a rate
+   * limit) lets the trial through: the check must never cost a good customer
+   * their trial.
+   *
+   * One idempotency key per subscription: `created` and `updated` arrive
+   * together, and the bank sees one hold, not two. While the first is still
+   * waiting for the bank, the second gets an idempotency error; that one is
+   * thrown, so the webhook fails and Stripe redelivers the event once the
+   * first answer is in, instead of letting the trial through beside a
+   * decline the other event acts on.
+   */
+  private async trialCardHoldDeclined(
+    subscription: Stripe.Subscription,
+    paymentMethodId: string
+  ) {
+    try {
+      const hold = await stripe.paymentIntents.create(
+        {
+          amount: 100,
+          currency: subscription.currency || 'usd',
+          customer: subscription.customer as string,
+          payment_method: paymentMethodId,
+          off_session: true,
+          confirm: true,
+          capture_method: 'manual',
+          description: 'Card check before a free trial (released at once)',
+          metadata: { trial_card_check: subscription.id },
+        },
+        { idempotencyKey: `trial-card-check:${subscription.id}` }
+      );
+      if (hold.status === 'requires_capture') {
+        await stripe.paymentIntents.cancel(hold.id).catch((err) => {
+          // The other event of the pair released it already.
+          if (
+            (err as Stripe.errors.StripeError)?.code !==
+            'payment_intent_unexpected_state'
+          ) {
+            Logger.warn(
+              `[stripe] trial card check ${hold.id} not released: ${
+                (err as Error)?.message || err
+              }`
+            );
+          }
+        });
+        return false;
+      }
+      return hold.status === 'requires_payment_method';
+    } catch (err) {
+      const error = err as Stripe.errors.StripeError;
+      if (
+        error?.type === 'StripeIdempotencyError' ||
+        error?.code === 'idempotency_key_in_use'
+      ) {
+        throw err;
+      }
+      if (
+        error?.type === 'StripeCardError' &&
+        !SOFT_DECLINES.includes(error.code || '') &&
+        !SOFT_DECLINES.includes(error.decline_code || '')
+      ) {
+        Logger.warn(
+          `[stripe] trial ${subscription.id}: card check declined (${
+            error.decline_code || error.code
+          })`
+        );
+        return true;
+      }
+      Logger.warn(
+        `[stripe] trial ${subscription.id}: card check not decided (${
+          error?.code || error?.message || err
+        }); the trial goes ahead`
+      );
+      return false;
+    }
+  }
+
+  /**
    * Whether Stripe has the money, or the card, for this subscription yet.
    * `incomplete` means it has neither and will send another event when it
    * does, so there is nothing to grant.
    *
-   * This used to also place a $1 off-session authorization on trial cards.
-   * Its result had long been ignored (a probe that cancelled on failure took
-   * out good 3DS cards), so all it still did was trigger 3DS prompts and issuer
-   * fraud flags. Checkout validates the card itself before this event exists.
+   * The $1 trial check that used to live here is `trialCardHoldDeclined`,
+   * run with the other trial card rules in `refuseTrialCard`.
    */
   async checkValidCard(
     event:
@@ -1746,8 +1872,12 @@ export class StripeService extends PaymentProviderAbstract {
     const previous = event.data.previous_attributes as
       | Partial<Stripe.Subscription>
       | undefined;
+    // A pending update that ended a trial ("End free trial", `finishTrial`)
+    // is not an upgrade: a trial cancelled before keeps its cancellation, and
+    // the month it paid for is its last.
     if (
       !previous?.pending_update ||
+      previous.status === 'trialing' ||
       subscription.pending_update ||
       !subscription.cancel_at_period_end ||
       subscription.metadata?.service !== SUBSCRIPTION_SERVICE_TAG
@@ -2947,9 +3077,11 @@ export class StripeService extends PaymentProviderAbstract {
       ],
     });
 
-    // Return auto-apply promo code for frontend to apply
+    // Return auto-apply promo code for frontend to apply. `trial` tells the
+    // paywall when `trialStillAllowed` withdrew the trial it was showing.
     return {
       client_secret,
+      trial: allowTrial,
       ...(autoApplyPromoCode ? { auto_apply_coupon: autoApplyPromoCode } : {}),
     };
   }
@@ -3257,19 +3389,22 @@ export class StripeService extends PaymentProviderAbstract {
    * whatever the bank answers, so the first invoice is read back
    * (`getRequiredActionFromSubscription`). A bank that asks for 3D Secure
    * leaves the payment waiting: `requiresAction` with its client secret, which
-   * the browser completes. A declined card is `declined`, never `ended`: the
-   * trial is over in Stripe and its first charge failed, which the
-   * subscription webhook treats like any failed first payment. It used to
-   * answer `ended: true` either way, and the dialog said the card had been
-   * charged before the account landed on the paywall.
+   * the browser completes. A declined card is `declined`, never `ended`.
    *
-   * Asked again after that (a second click before the webhook has locked the
-   * account, or a reload of `?finishTrial`), there is no trial left, but the
-   * answer must not become "no trial": the route would clear the trial flag
-   * itself and the dialog would thank for a charge that never happened. So a
-   * past-due subscription that has never been paid, a trial whose first
-   * payment is still open, gets the same answer as the first time. Nothing
-   * is charged from here: the open invoice is reported, never paid.
+   * The change is applied only once its invoice is paid
+   * (`pending_if_incomplete`), so a declined card leaves the trial running
+   * (`trialKept`) and the open invoice takes another card. It used to end the
+   * trial first: a decline then locked the account with trial days left, and
+   * somebody who had asked to pay early lost their trial for it.
+   *
+   * Asked again after a decline (a second click, or a reload of
+   * `?finishTrial`), the change waiting on that invoice (`pending_update`) is
+   * reported as it stands rather than made a second time. A subscription that
+   * ended its trial the old way is past due and has never been paid: it gets
+   * the same answer as the first time, not "no trial", or the route would
+   * clear the trial flag itself and the dialog would thank for a charge that
+   * never happened. Nothing is charged from here: the open invoice is
+   * reported, never paid.
    */
   async finishTrial(organization: Organization) {
     if (!organization?.paymentId) {
@@ -3292,6 +3427,7 @@ export class StripeService extends PaymentProviderAbstract {
         if (open.declined) {
           return { ended: false, declined: true, invoiceUrl: open.invoiceUrl };
         }
+        // Not `trialKept`: this trial already ended the old way.
         if (open.requiresAction) {
           return {
             ended: true,
@@ -3304,18 +3440,31 @@ export class StripeService extends PaymentProviderAbstract {
       return { ended: false };
     }
 
-    await stripe.subscriptions.update(list[0].id, {
-      trial_end: 'now',
-    });
+    if (!list[0].pending_update) {
+      await stripe.subscriptions.update(list[0].id, {
+        trial_end: 'now',
+        // Checked in test mode, 2026-12-09: a declined card leaves the
+        // subscription trialing with this change waiting on its invoice, and
+        // paying that invoice ends the trial.
+        payment_behavior: 'pending_if_incomplete',
+        proration_behavior: 'none',
+      });
+    }
 
     const payment = await this.getRequiredActionFromSubscription(list[0].id);
     if (payment.declined) {
-      return { ended: false, declined: true, invoiceUrl: payment.invoiceUrl };
+      return {
+        ended: false,
+        declined: true,
+        trialKept: true,
+        invoiceUrl: payment.invoiceUrl,
+      };
     }
     if (payment.requiresAction) {
       return {
         ended: true,
         requiresAction: true,
+        trialKept: true,
         clientSecret: payment.clientSecret,
         invoiceUrl: payment.invoiceUrl,
       };
@@ -3558,7 +3707,9 @@ export class StripeService extends PaymentProviderAbstract {
       (await this.subscriptionOfCheckout(organizationId, subscriptionId));
     if (subscription?.canceled_at) {
       // 3 and 4: stopped because the card already had a free trial elsewhere,
-      // or because it is prepaid, not because a payment failed.
+      // or because it is prepaid, not because a payment failed. A card whose
+      // bank declined the $1 check is 1, Postiz's "could not validate your
+      // payment method, please try again": the trial waits for another card.
       const comment = subscription.cancellation_details?.comment;
       // The customer already had a subscription, and has its plan.
       if (comment === DUPLICATE_SUBSCRIPTION) {
@@ -4557,11 +4708,18 @@ export class StripeService extends PaymentProviderAbstract {
         ? subscription.customer
         : subscription.customer?.id;
     const endsAt = (subscription.trial_end || 0) * 1000;
+    // Stripe sends this three days before the trial ends, and also when "End
+    // free trial" asks to end it now and the bank declines (checked in test
+    // mode, 2026-12-09): then the trial goes on, still days away from that,
+    // and the reminder comes again three days before it ends.
+    const sentEarly = endsAt > (event.created + 4 * 24 * 60 * 60) * 1000;
     if (
       !customer ||
       subscription.status !== 'trialing' ||
       subscription.cancel_at_period_end ||
       subscription.cancel_at ||
+      subscription.pending_update ||
+      sentEarly ||
       endsAt < Date.now() + 60 * 60 * 1000
     ) {
       return { ok: true, notified: false };
@@ -4708,25 +4866,73 @@ export class StripeService extends PaymentProviderAbstract {
     // A declined upgrade changes nothing: the plan stays as it was until the
     // change is paid (`pending_if_incomplete`), Stripe does not retry it, and
     // the customer was told on the screen where they asked for it. "Nothing is
-    // cancelled yet, we'll try again" would describe a renewal. A first charge
-    // billed as an update ("Finish trial") is still told.
-    if (invoice.billing_reason === 'subscription_update' && !firstCharge) {
-      return { ok: true };
+    // cancelled yet, we'll try again" would describe a renewal. Ending a trial
+    // early ("Finish trial") is made the same way, so its decline leaves the
+    // trial running, which "PostQueen is paused" would contradict: only one
+    // that ended its trial before that (past due, no change waiting) is told.
+    if (invoice.billing_reason === 'subscription_update') {
+      if (!firstCharge) {
+        return { ok: true };
+      }
+      const live = await this.retrieveSubscription(
+        typeof subscriptionId === 'string' ? subscriptionId : subscriptionId!.id
+      );
+      if (live?.status === 'trialing' && live.pending_update) {
+        return { ok: true };
+      }
     }
+
+    // A bank that asks the customer to confirm the charge (3-D Secure, what
+    // Smart-ID or a bank app answers) has not declined the card, and Stripe
+    // does not try it again: only the customer can confirm it, on the invoice
+    // Billing opens. "Update your card" and "we'll try again" would both be
+    // wrong (checked in test mode, 2026-12-09).
+    const confirm = (
+      invoice.id ? await this.getInvoicePaymentIntents(invoice.id) : []
+    ).some((paymentIntent) => paymentIntent.status === 'requires_action');
 
     await this._notificationService.inAppNotification(
       org.id,
-      firstCharge
+      confirm
+        ? 'Your bank asks you to confirm your PostQueen payment'
+        : firstCharge
         ? 'PostQueen is paused until your first payment goes through'
         : 'We couldn’t charge your card',
-      firstCharge
+      confirm
+        ? firstCharge
+          ? 'Your bank asked you to confirm the first payment for your PostQueen subscription, so PostQueen is paused until it is confirmed. Open Billing to confirm it; your channels and posts are kept.'
+          : 'Your bank asked you to confirm the payment for your PostQueen subscription. Open Billing to confirm it; nothing is cancelled yet.'
+        : firstCharge
         ? "We couldn't take the first payment for your PostQueen subscription, so PostQueen is paused until it goes through. Update your card from Billing to continue; your channels and posts are kept."
         : "We could not charge your card for PostQueen. Update your payment method from Billing and we'll try again — nothing is cancelled yet.",
       true,
       false,
       'info',
       '/billing',
-      firstCharge
+      confirm
+        ? {
+            stream: 'notifications',
+            category: 'Billing',
+            preheader: 'Confirm it with your bank to continue.',
+            tone: firstCharge ? 'danger' : 'warn',
+            icon: 'card',
+            title: 'Confirm your payment',
+            lead: firstCharge
+              ? 'Your bank asked you to confirm the first payment for your PostQueen subscription. PostQueen is paused until it is confirmed.'
+              : 'Your bank asked you to confirm the payment for your PostQueen subscription. Nothing is cancelled yet.',
+            blocks: [
+              {
+                type: 'callout',
+                text: 'Your card was not declined. Your bank only needs you to approve this payment, in your banking app or with Smart-ID for example. The charge is not tried again until you do.',
+              },
+              {
+                type: 'button',
+                link: { label: 'Confirm the payment', url: '/billing' },
+              },
+            ],
+            footer: 'billing',
+          }
+        : firstCharge
         ? {
             stream: 'notifications',
             category: 'Billing',

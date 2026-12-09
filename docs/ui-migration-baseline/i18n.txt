@@ -275,6 +275,7 @@ billing_admin_only_title
 billing_admin_required_description
 billing_admin_required_title
 billing_and_invoices
+billing_and_start_posting
 billing_applied
 billing_apply
 billing_applying
@@ -309,6 +310,7 @@ billing_due_today_lower
 billing_ending
 billing_enter_coupon_code
 billing_error_removing_coupon
+billing_first_purchase_hero_sub
 billing_founding_bar_sub
 billing_founding_bar_sub_trial
 billing_founding_member
@@ -363,6 +365,7 @@ billing_per_month_short
 billing_per_year
 billing_per_year_short
 billing_pick_up
+billing_pick_your_plan
 billing_plan_change_scheduled
 billing_popular
 billing_portal_failed
@@ -1877,9 +1880,11 @@ ft_body_charged
 ft_body_founding
 ft_charged_today
 ft_declined_body
+ft_declined_trial_kept_body
 ft_failed_body
 ft_failed_title
 ft_next_renewal
+ft_pay_with_another_card
 ft_renewal_active
 ft_stalled_body
 ft_stalled_title

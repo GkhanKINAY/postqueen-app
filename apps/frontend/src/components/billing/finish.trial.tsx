@@ -103,9 +103,11 @@ const refusedForMember = (response: Response) =>
  * payment-failed strip tone + portal CTA — never a false thank-you.
  *
  * A bank that asks for 3D Secure gets its challenge here (`action`), before
- * the poll. A declined card, or a challenge that failed, is `declined`: the
- * trial is over in Stripe and its first invoice is open, so the way on is
- * paying that invoice, not a trial that is still running.
+ * the poll. A declined card, or a challenge that failed, is `declined`. The
+ * server applies the early end only once it is paid, so the trial is still
+ * running (`trialKept`) and its open invoice takes another card. Without
+ * `trialKept` the trial had already ended the old way, and paying that invoice
+ * is the only way on.
  */
 export const FinishTrial: FC<{
   close: () => void;
@@ -117,6 +119,7 @@ export const FinishTrial: FC<{
   // The open invoice of a declined first payment, and Stripe's own reason.
   const [invoiceUrl, setInvoiceUrl] = useState<string | null>(null);
   const [declineReason, setDeclineReason] = useState<string | null>(null);
+  const [trialKept, setTrialKept] = useState(false);
   const paymentAction = usePaymentAction();
   const fetch = useFetch();
   const user = useUser();
@@ -240,11 +243,13 @@ export const FinishTrial: FC<{
     }
     if (body?.declined) {
       setInvoiceUrl(body.invoiceUrl || null);
+      setTrialKept(!!body.trialKept);
       setPhase('declined');
       return;
     }
     if (body?.requiresAction && body?.clientSecret) {
       setInvoiceUrl(body.invoiceUrl || null);
+      setTrialKept(!!body.trialKept);
       setPhase('action');
       const { failed, message } = await paymentAction(body.clientSecret);
       if (failed) {
@@ -459,7 +464,12 @@ export const FinishTrial: FC<{
                 )}
               </h3>
               <div className="text-[13.5px] leading-[1.6] text-pqMuted">
-                {declined
+                {declined && trialKept
+                  ? t(
+                      'ft_declined_trial_kept_body',
+                      'Nothing has changed: your free trial continues as before. Pay with another card to end it now, or keep using your trial.'
+                    )
+                  : declined
                   ? t(
                       'ft_declined_body',
                       'Your trial has ended, but its first payment did not go through. Pay the open invoice with a working card to keep using PostQueen.'
@@ -481,7 +491,9 @@ export const FinishTrial: FC<{
                 onClick={declined ? payInvoice : openPortal}
                 className="h-[42px] flex-1 rounded-[10px] bg-pqDanger text-[13.5px] font-[600] text-pqOnBrand transition-[filter] hover:brightness-110"
               >
-                {declined
+                {declined && trialKept
+                  ? t('ft_pay_with_another_card', 'Pay with another card')
+                  : declined
                   ? t('billing_pending_payment_cta', 'Update card and pay')
                   : t('update_payment_method', 'Update payment method')}
               </button>
