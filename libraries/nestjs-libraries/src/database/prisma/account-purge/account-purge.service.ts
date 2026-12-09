@@ -11,6 +11,11 @@ import {
 } from '@gitroom/helpers/utils/account.purge.mode';
 import { chunk } from 'lodash';
 import {
+  hasSearchAttribute,
+  organizationId,
+  postId as postIdSearchParam,
+} from '@gitroom/nestjs-libraries/temporal/temporal.search.attribute';
+import {
   AccountPurgeKind,
   AccountPurgeTarget,
   DRY_RUN_BUDGET_MS,
@@ -178,11 +183,12 @@ export class AccountPurgeService {
       `streak_${orgId}`,
       ...owners.media.map((id) => `media_${id}`),
       ...owners.clippings.map((id) => `clipping_${id}`),
-      ...(await this.runningWorkflowIds(`organizationId="${orgId}"`)),
+      ...(await this.runningWorkflowIds(organizationId, orgId)),
     ]);
     for (const postId of owners.repeatPosts) {
       for (const workflowId of await this.runningWorkflowIds(
-        `postId="${postId}"`
+        postIdSearchParam,
+        postId
       )) {
         workflowIds.add(workflowId);
       }
@@ -221,18 +227,27 @@ export class AccountPurgeService {
     return { done: true };
   }
 
-  // Same visibility search deletePost uses.
-  private async runningWorkflowIds(query: string) {
+  // Same visibility search deletePost uses. The search is full-text on
+  // Elasticsearch, so only runs whose attribute is exactly this value are kept
+  // (hasSearchAttribute): a run of another organization must never be ended.
+  private async runningWorkflowIds(
+    key: typeof organizationId,
+    value: string
+  ) {
     const ids: string[] = [];
     try {
       const workflows = this._temporalService.client
         .getRawClient()
-        ?.workflow.list({ query: `${query} AND ExecutionStatus="Running"` });
+        ?.workflow.list({
+          query: `${key.name}="${value}" AND ExecutionStatus="Running"`,
+        });
       if (!workflows) {
         return ids;
       }
       for await (const executionInfo of workflows) {
-        ids.push(executionInfo.workflowId);
+        if (hasSearchAttribute(executionInfo, key, value)) {
+          ids.push(executionInfo.workflowId);
+        }
       }
     } catch (err) {}
     return ids;

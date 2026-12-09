@@ -51,6 +51,7 @@ import * as Sentry from '@sentry/nestjs';
 import { TemporalService } from 'nestjs-temporal-core';
 import { TypedSearchAttributes } from '@temporalio/common';
 import {
+  hasSearchAttribute,
   organizationId,
   postId as postIdSearchParam,
 } from '@gitroom/nestjs-libraries/temporal/temporal.search.attribute';
@@ -1247,6 +1248,10 @@ export class PostsService {
         });
 
       for await (const executionInfo of workflows) {
+        // Full-text search: keep only this post's own runs.
+        if (!hasSearchAttribute(executionInfo, postIdSearchParam, postId)) {
+          continue;
+        }
         try {
           const workflow = await this._temporalService.client.getWorkflowHandle(
             executionInfo.workflowId
