@@ -14,7 +14,10 @@ import { Request, Response } from 'express';
 import crypto from 'crypto';
 import path from 'path';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
-import { r2Endpoint } from '@gitroom/nestjs-libraries/upload/r2.endpoint';
+import {
+  R2_WRITER_TIMEOUTS,
+  r2Endpoint,
+} from '@gitroom/nestjs-libraries/upload/r2.endpoint';
 import { fileTypeFromBuffer } from 'file-type';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 
@@ -67,6 +70,7 @@ const R2 = new S3Client({
   // the logs points at the cause: every request the app itself makes returns
   // 200. cloudflare.storage.ts carries the same guard for its direct uploads.
   requestChecksumCalculation: 'WHEN_REQUIRED',
+  requestHandler: R2_WRITER_TIMEOUTS,
 });
 
 // Function to generate a random string

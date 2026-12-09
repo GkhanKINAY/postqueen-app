@@ -54,40 +54,4 @@ export class Dub implements ShortLinking {
 
     return body.shortLink;
   }
-
-  async convertShortLinkToLink(shortLink: string) {
-    return await (
-      await (
-        await fetch(
-          `${DUB_API_ENDPOINT}/links/info?domain=${shortLink}`,
-          getOptions()
-        )
-      ).json()
-    ).url;
-  }
-
-  // recursive functions that gets maximum 100 links per request if there are less than 100 links stop the recursion
-  async getAllLinksStatistics(
-    id: string,
-    page = 1
-  ): Promise<{ short: string; original: string; clicks: string }[]> {
-    const response = await (
-      await fetch(
-        `${DUB_API_ENDPOINT}/links?tenantId=${id}&page=${page}&pageSize=100`,
-        getOptions()
-      )
-    ).json();
-
-    const mapLinks = response.links.map((link: any) => ({
-      short: link,
-      original: response.url,
-      clicks: response.clicks,
-    }));
-
-    if (mapLinks.length < 100) {
-      return mapLinks;
-    }
-
-    return [...mapLinks, ...(await this.getAllLinksStatistics(id, page + 1))];
-  }
 }

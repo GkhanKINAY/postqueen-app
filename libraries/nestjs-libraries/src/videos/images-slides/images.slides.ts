@@ -11,7 +11,8 @@ import { parseBuffer } from 'music-metadata';
 
 import pLimit from 'p-limit';
 import { FalService } from '@gitroom/nestjs-libraries/openai/fal.service';
-import { IsString } from 'class-validator';
+import { AiVendorError } from '@gitroom/nestjs-libraries/openai/generation.error';
+import { IsString, Matches, MaxLength } from 'class-validator';
 import { JSONSchema } from 'class-validator-jsonschema';
 import {
   FfmpegService,
@@ -38,7 +39,12 @@ async function elevenLabsError(response: Response) {
     typeof detail === 'string'
       ? detail
       : detail?.message || detail?.status || response.statusText;
-  return `ElevenLabs ${response.status}: ${reason}`;
+  return new AiVendorError(
+    'ElevenLabs',
+    response.status,
+    `ElevenLabs ${response.status}: ${reason}`,
+    typeof detail === 'object' ? detail?.status : undefined
+  );
 }
 
 async function getAudioDuration(buffer: Buffer): Promise<number> {
@@ -52,6 +58,23 @@ const SLIDE_TAIL_SECONDS = 1;
 const MAX_SLIDES = 5;
 /** A generated slide image is small; anything larger is not the image we asked for. */
 const MAX_SLIDE_IMAGE_BYTES = 32 * 1024 * 1024;
+/**
+ * The most narration one slide gets, about forty seconds of speech. The price
+ * is flat and ElevenLabs bills every character it reads
+ * (https://elevenlabs.io/docs/models), so a model that writes a page for one
+ * slide is cut at the last word that fits; the subtitles show what is read.
+ */
+const MAX_VOICE_TEXT = 600;
+
+export const slideNarration = (text: string) => {
+  const characters = Array.from(text || '');
+  if (characters.length <= MAX_VOICE_TEXT) {
+    return text || '';
+  }
+  const cut = characters.slice(0, MAX_VOICE_TEXT).join('');
+  const space = cut.lastIndexOf(' ');
+  return (space > MAX_VOICE_TEXT / 2 ? cut.slice(0, space) : cut).trim();
+};
 
 class ImagesSlidesParams {
   @JSONSchema({
@@ -59,6 +82,12 @@ class ImagesSlidesParams {
       'An ElevenLabs voice id from the loadVoices helper (videoFunctionTool). Required.',
   })
   @IsString()
+  // ElevenLabs voice ids are letters and digits; the id goes into the
+  // request's path
+  // (https://elevenlabs.io/docs/api-reference/text-to-speech/convert).
+  @Matches(/^[A-Za-z0-9]{1,64}$/, {
+    message: 'voice must be an ElevenLabs voice id',
+  })
   voice: string;
 
   @JSONSchema({
@@ -66,6 +95,9 @@ class ImagesSlidesParams {
       'What the video should say and show, as plain text: the narration is written from it and each sentence becomes a slide with a generated image. Not JSON.',
   })
   @IsString()
+  // As the AI post generator takes (GeneratorDto.research): the model reads
+  // all of it under one flat price.
+  @MaxLength(5000)
   prompt: string;
 }
 
@@ -106,13 +138,24 @@ export class ImagesSlides extends VideoAbstract<ImagesSlidesParams> {
 
   async process(
     output: 'vertical' | 'horizontal',
-    customParams: ImagesSlidesParams
+    customParams: ImagesSlidesParams,
+    creditPricing: CreditPricing,
+    organizationId?: string
   ): Promise<VideoOutput> {
     // The price is flat while every slide costs an image and a narration, so
-    // a model that ignores the schema's 3-5 bound is held to five here.
+    // a model that ignores the schema's 3-5 bound is held to five here, and
+    // each narration to MAX_VOICE_TEXT.
     const list = (
-      await this._openaiService.generateSlidesFromText(customParams.prompt)
-    ).slice(0, MAX_SLIDES);
+      await this._openaiService.generateSlidesFromText(
+        customParams.prompt,
+        organizationId
+      )
+    )
+      .slice(0, MAX_SLIDES)
+      .map((slide) => ({
+        ...slide,
+        voiceText: slideNarration(slide.voiceText),
+      }));
 
     if (!list.length) {
       throw new Error('No slides could be generated from the prompt');
@@ -142,7 +185,9 @@ export class ImagesSlides extends VideoAbstract<ImagesSlidesParams> {
             (async () => {
               const response = await limit(() =>
                 fetch(
-                  `https://api.elevenlabs.io/v1/text-to-speech/${customParams.voice}?output_format=mp3_44100_128`,
+                  `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(
+                    customParams.voice
+                  )}?output_format=mp3_44100_128`,
                   {
                     method: 'POST',
                     headers: {
@@ -159,7 +204,7 @@ export class ImagesSlides extends VideoAbstract<ImagesSlidesParams> {
               );
 
               if (!response.ok) {
-                throw new Error(await elevenLabsError(response));
+                throw await elevenLabsError(response);
               }
 
               const buffer = Buffer.from(await response.arrayBuffer());
@@ -220,7 +265,7 @@ export class ImagesSlides extends VideoAbstract<ImagesSlidesParams> {
     );
 
     if (!response.ok) {
-      throw new Error(await elevenLabsError(response));
+      throw await elevenLabsError(response);
     }
 
     const { voices } = await response.json();

@@ -374,3 +374,62 @@ describe('IntegrationService.createOrUpdateIntegration picture', { skip: !canLoa
     ]);
   });
 });
+
+describe('IntegrationService.validateChannelSessions', { skip: !canLoadService }, () => {
+  it("checks the unexpired tokens of a provider that asks for it, and refreshes the ones it refuses", async () => {
+    const asked: string[] = [];
+    const refreshed: string[] = [];
+    const listed: string[] = [];
+    const channels = [
+      { id: 'valid', token: 'valid-token' },
+      { id: 'revoked', token: 'revoked-token' },
+      { id: 'expired', token: 'expired-token' },
+      { id: 'unreachable', token: 'unreachable-token' },
+    ];
+    const service = new IntegrationService(
+      {
+        listProfileRefreshCandidates: async (identifier: string) => {
+          listed.push(identifier);
+          return channels;
+        },
+      },
+      {},
+      {
+        getAllowedSocialsIntegrations: () => ['twitch', 'x'],
+        getSocialIntegration: (id: string) =>
+          id === 'twitch'
+            ? {
+                validateSession: async (token: string, channel: { id: string }) => {
+                  asked.push(`${channel.id}:${token}`);
+                  if (channel.id === 'unreachable') {
+                    throw new Error('timeout');
+                  }
+                  return channel.id !== 'revoked';
+                },
+              }
+            : {},
+      },
+      {},
+      {
+        isExpired: (channel: { id: string }) => channel.id === 'expired',
+        refresh: async (channel: { id: string }) => {
+          refreshed.push(channel.id);
+          return false;
+        },
+      },
+      {},
+      {},
+    );
+
+    await service.validateChannelSessions();
+
+    // A provider without the hook lists nothing
+    assert.deepEqual(listed, ['twitch']);
+    assert.deepEqual(asked, [
+      'valid:valid-token',
+      'revoked:revoked-token',
+      'unreachable:unreachable-token',
+    ]);
+    assert.deepEqual(refreshed, ['revoked']);
+  });
+});

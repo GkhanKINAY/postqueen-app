@@ -10,7 +10,13 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-type Call = { url: string; method: string; body?: any; key?: string };
+type Call = {
+  url: string;
+  method: string;
+  body?: any;
+  key?: string;
+  idempotencyKey?: string;
+};
 
 // Answers each request by its path, and records what was asked.
 const heygen = (routes: Record<string, (url: URL) => [number, unknown]>) => {
@@ -22,6 +28,9 @@ const heygen = (routes: Record<string, (url: URL) => [number, unknown]>) => {
       method: init.method || 'GET',
       body: init.body ? JSON.parse(String(init.body)) : undefined,
       key: (init.headers as Record<string, string>)?.['x-api-key'],
+      idempotencyKey: (init.headers as Record<string, string>)?.[
+        'Idempotency-Key'
+      ],
     });
     const route = Object.keys(routes).find((path) =>
       url.pathname.startsWith(path)
@@ -164,7 +173,89 @@ describe('HeyGen v3', () => {
     assert.equal(new URL(calls[0].url).searchParams.get('ownership'), 'private');
   });
 
-  it('makes the video on /v3/videos and waits for it on /v3/videos/{id}', async () => {
+  const form = (overrides: Record<string, string> = {}) => ({
+    voice: 'Hello from the avatar.',
+    avatar: 'twin-look',
+    aspect_ratio: 'story',
+    captions: 'no',
+    selectedVoice: 'voice-1',
+    type: 'avatar' as const,
+    ...overrides,
+  });
+
+  it('starts the video on /v3/videos with Avatar III and the key, and answers at once', async () => {
+    const calls = heygen({
+      '/v3/avatars/looks/photo-look': () => [
+        200,
+        { data: { id: 'photo-look', supported_api_engines: ['avatar_iv', 'avatar_iii'] } },
+      ],
+      '/v3/videos': () => [200, { data: { video_id: 'vid-1', status: 'waiting' } }],
+    });
+
+    const job = await provider().sendData(
+      'key',
+      form({ avatar: 'photo-look', captions: 'yes', type: 'talking_photo' }),
+      'retry-key-1'
+    );
+
+    assert.deepEqual(job, { jobId: 'vid-1:captioned' });
+    assert.equal(calls[0].url, 'https://api.heygen.com/v3/avatars/looks/photo-look');
+    const create = calls.find((call) => call.method === 'POST')!;
+    assert.equal(create.url, 'https://api.heygen.com/v3/videos');
+    assert.equal(create.idempotencyKey, 'retry-key-1');
+    assert.deepEqual(create.body, {
+      type: 'avatar',
+      avatar_id: 'photo-look',
+      engine: { type: 'avatar_iii' },
+      script: 'Hello from the avatar.',
+      voice_id: 'voice-1',
+      voice_settings: { engine_settings: { engine_type: 'heygen_voice' } },
+      aspect_ratio: '9:16',
+      resolution: '720p',
+      caption: { style: 'default' },
+    });
+    // nothing waits for the render
+    assert.ok(!calls.some((call) => call.url.includes('/v3/videos/')));
+  });
+
+  it("keeps HeyGen's default engine for a look without Avatar III, and sends no malformed key", async () => {
+    const calls = heygen({
+      '/v3/avatars/looks/twin-look': () => [
+        200,
+        { data: { id: 'twin-look', supported_api_engines: ['avatar_v'] } },
+      ],
+      '/v3/videos': () => [200, { data: { video_id: 'vid-2' } }],
+    });
+    assert.deepEqual(
+      await provider().sendData('key', form({ aspect_ratio: 'landscape' }), 'not a key!'),
+      { jobId: 'vid-2' }
+    );
+    const create = calls.find((call) => call.method === 'POST')!;
+    assert.equal(create.body.engine, undefined);
+    assert.equal(create.body.caption, undefined);
+    assert.equal(create.body.aspect_ratio, '16:9');
+    assert.equal(create.idempotencyKey, undefined);
+  });
+
+  it("keeps HeyGen's default engine when the look cannot be read", async () => {
+    const calls = heygen({
+      '/v3/videos': () => [200, { data: { video_id: 'vid-3' } }],
+    });
+    await provider().sendData('key', form());
+    assert.equal(calls.find((call) => call.method === 'POST')!.body.engine, undefined);
+  });
+
+  it("says HeyGen's reason when it refuses the video", async () => {
+    heygen({
+      '/v3/videos': () => [
+        402,
+        { error: { code: 'insufficient_credit', message: 'Not enough credits.' } },
+      ],
+    });
+    await assert.rejects(provider().sendData('key', form()), /Not enough credits\./);
+  });
+
+  it('reads a job on /v3/videos/{id}: nothing while it renders, then the file asked for', async () => {
     let reads = 0;
     const calls = heygen({
       '/v3/videos/vid-1': () => [
@@ -180,96 +271,38 @@ describe('HeyGen v3', () => {
               },
             },
       ],
-      '/v3/videos': () => [200, { data: { video_id: 'vid-1', status: 'waiting' } }],
     });
-
-    const url = await provider().sendData('key', {
-      voice: 'Hello from the avatar.',
-      avatar: 'photo-look',
-      aspect_ratio: 'story',
-      captions: 'yes',
-      selectedVoice: 'voice-1',
-      type: 'talking_photo',
-    });
-
-    assert.equal(url, 'https://cdn.test/captioned.mp4');
-    assert.equal(calls[0].method, 'POST');
-    assert.equal(calls[0].url, 'https://api.heygen.com/v3/videos');
-    assert.deepEqual(calls[0].body, {
-      type: 'avatar',
-      avatar_id: 'photo-look',
-      script: 'Hello from the avatar.',
-      voice_id: 'voice-1',
-      voice_settings: { engine_settings: { engine_type: 'heygen_voice' } },
-      aspect_ratio: '9:16',
-      resolution: '720p',
-      caption: { style: 'default' },
+    assert.deepEqual(await provider().checkData('key', 'vid-1:captioned'), {});
+    assert.deepEqual(await provider().checkData('key', 'vid-1:captioned'), {
+      url: 'https://cdn.test/captioned.mp4',
     });
     assert.equal(calls.at(-1)!.url, 'https://api.heygen.com/v3/videos/vid-1');
+    assert.deepEqual(await provider().checkData('key', 'vid-1'), {
+      url: 'https://cdn.test/plain.mp4',
+    });
   });
 
-  it('asks for no captions and takes the plain file when none were wanted', async () => {
-    const calls = heygen({
-      '/v3/videos/vid-2': () => [
-        200,
-        {
-          data: {
-            status: 'completed',
-            video_url: 'https://cdn.test/plain.mp4',
-          },
-        },
-      ],
-      '/v3/videos': () => [200, { data: { video_id: 'vid-2' } }],
-    });
-    const url = await provider().sendData('key', {
-      voice: 'Hello from the avatar.',
-      avatar: 'twin-look',
-      aspect_ratio: 'landscape',
-      captions: 'no',
-      selectedVoice: 'voice-1',
-      type: 'avatar',
-    });
-    assert.equal(url, 'https://cdn.test/plain.mp4');
-    assert.equal(calls[0].body.caption, undefined);
-    assert.equal(calls[0].body.aspect_ratio, '16:9');
-  });
-
-  it("says HeyGen's reason when it refuses the video or fails it", async () => {
-    heygen({
-      '/v3/videos': () => [
-        402,
-        { error: { code: 'insufficient_credit', message: 'Not enough credits.' } },
-      ],
-    });
-    await assert.rejects(
-      provider().sendData('key', {
-        voice: 'Hello from the avatar.',
-        avatar: 'twin-look',
-        aspect_ratio: 'story',
-        captions: 'no',
-        selectedVoice: 'voice-1',
-        type: 'avatar',
-      }),
-      /Not enough credits\./
-    );
-
+  it("answers HeyGen's reason for a failed video, and nothing for a read that failed", async () => {
     heygen({
       '/v3/videos/vid-3': () => [
         200,
         { data: { status: 'failed', failure_message: 'Face not found.' } },
       ],
-      '/v3/videos': () => [200, { data: { video_id: 'vid-3' } }],
+      '/v3/videos/vid-4': () => [500, {}],
     });
-    await assert.rejects(
-      provider().sendData('key', {
-        voice: 'Hello from the avatar.',
-        avatar: 'twin-look',
-        aspect_ratio: 'story',
-        captions: 'no',
-        selectedVoice: 'voice-1',
-        type: 'avatar',
-      }),
-      /Face not found\./
-    );
+    assert.deepEqual(await provider().checkData('key', 'vid-3'), {
+      error: 'Video generation failed: Face not found.',
+    });
+    assert.deepEqual(await provider().checkData('key', 'vid-4'), {});
+  });
+
+  it('fails a job that asking again cannot finish: unknown video, refused key, finished without a file', async () => {
+    heygen({
+      '/v3/videos/vid-5': () => [401, {}],
+      '/v3/videos/vid-6': () => [200, { data: { status: 'completed' } }],
+    });
+    assert.match(String((await provider().checkData('key', 'vid-404')).error), /no longer has this video/);
+    assert.match(String((await provider().checkData('key', 'vid-5')).error), /refused the API key/);
+    assert.match(String((await provider().checkData('key', 'vid-6')).error), /sent no file/);
   });
 });

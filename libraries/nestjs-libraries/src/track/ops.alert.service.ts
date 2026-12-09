@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
+import { aiVendorOutage } from '@gitroom/nestjs-libraries/openai/generation.error';
 
 /**
  * Posts an operations warning to PostQueen's alerts channel in Slack, the one
@@ -61,5 +62,18 @@ export class OpsAlertService {
       return false;
     }
     return this.alert(text);
+  }
+
+  /**
+   * A generation that failed because an AI vendor refused PostQueen's own
+   * account (`aiVendorOutage`): the warning at most once an hour per vendor
+   * and reason. Anything else says nothing. Never holds up or fails the
+   * answer it is called from.
+   */
+  alertAiVendorOutage(err: unknown) {
+    const outage = aiVendorOutage(err);
+    if (outage) {
+      this.alertOnce(outage.key, 60 * 60, outage.text).catch(() => false);
+    }
   }
 }

@@ -5,7 +5,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { LemmyProvider } from './lemmy.provider.ts';
-import { BadBody, PublishedWithError } from '../social.abstract.ts';
+import { BadBody, PublishedWithError, RefreshToken } from '../social.abstract.ts';
 import { LemmySettingsDto } from '../../dtos/posts/providers-settings/lemmy.dto.ts';
 
 describe('Lemmy cover image', () => {
@@ -21,6 +21,41 @@ describe('Lemmy cover image', () => {
 
   it('still refuses a video as the cover', async () => {
     assert.equal(await cover('mp4'), 'Lemmy uses the first picture as the post thumbnail, so it must be a PNG, JPG, GIF or WEBP.');
+  });
+
+  it('refuses a second picture, which Lemmy would never get', async () => {
+    assert.match(
+      String(
+        await provider.checkValidity([
+          [{ path: 'https://cdn.test/a.png' }, { path: 'https://cdn.test/b.png' }],
+        ])
+      ),
+      /one picture/
+    );
+  });
+
+  it('refuses media in a comment, which takes text only', async () => {
+    assert.match(
+      String(
+        await provider.checkValidity([[], [{ path: 'https://cdn.test/a.png' }]])
+      ),
+      /comments are text only/
+    );
+  });
+});
+
+describe('Lemmy lengths', () => {
+  const provider = new LemmyProvider();
+
+  it('takes a 50,000 character post', () => {
+    assert.equal(provider.maxLength(), 50000);
+  });
+
+  it('holds a comment to 10,000', async () => {
+    const check = (comment: string) =>
+      provider.checkValidity([[], []], {}, [], ['a'.repeat(50000), comment]);
+    assert.equal(await check('a'.repeat(10000)), true);
+    assert.match(String(await check('a'.repeat(10001))), /10,000 characters/);
   });
 });
 
@@ -194,6 +229,145 @@ describe('Lemmy in several communities', () => {
     await assert.rejects(
       new LemmyProvider().post('me', '', post([2, 1]), integration()),
       (err: unknown) => err instanceof BadBody
+    );
+  });
+
+  it('keeps the comments that landed when a later community refuses one', async () => {
+    globalThis.fetch = (async (url: string, init: any) => {
+      const { post_id } = JSON.parse(init.body);
+      if (post_id === 102) {
+        return new Response(JSON.stringify({ error: 'locked' }), { status: 400 });
+      }
+      return new Response(
+        JSON.stringify({ comment_view: { comment: { id: post_id + 1000 } } })
+      );
+    }) as typeof fetch;
+    await assert.rejects(
+      new LemmyProvider().comment('me', '101,102,103', undefined, 'jwt', post([1]), integration()),
+      (err: unknown) => {
+        assert.ok(err instanceof PublishedWithError);
+        assert.equal(err.releaseURL, 'https://lemmy.test/comment/1101');
+        assert.match(err.message, /comment in 1 of 3 communities/);
+        return true;
+      }
+    );
+  });
+});
+
+describe('Lemmy session', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  const integration = (service = 'https://lemmy.test/') => {
+    process.env.JWT_SECRET ||= 'test-secret';
+    return {
+      customInstanceDetails: AuthService.fixedEncryption(
+        JSON.stringify({ service, identifier: 'me', password: 'p' })
+      ),
+    } as any;
+  };
+  const post = [
+    {
+      id: 'p1',
+      message: 'Hello',
+      media: [],
+      settings: {
+        subreddit: [{ value: { id: '1', title: 'A title', subreddit: 'c1' } }],
+      },
+    },
+  ] as any;
+  // Records each call; `saved` is the only session Lemmy still accepts
+  // before a login.
+  const lemmy = (accepted: string[]) => {
+    const calls: { url: string; auth?: string }[] = [];
+    globalThis.fetch = (async (url: string, init: any = {}) => {
+      calls.push({ url: String(url), auth: init.headers?.Authorization });
+      if (String(url).endsWith('/user/login')) {
+        return new Response(JSON.stringify({ jwt: 'fresh' }));
+      }
+      if (String(url).includes('/search')) {
+        return new Response(JSON.stringify({ communities: [] }));
+      }
+      if (!accepted.includes(init.headers?.Authorization)) {
+        return new Response(JSON.stringify({ error: 'not_logged_in' }), { status: 400 });
+      }
+      return new Response(JSON.stringify({ post_view: { post: { id: 7 } } }));
+    }) as typeof fetch;
+    return calls;
+  };
+
+  it('posts with the session saved at connect, without a login', async () => {
+    const calls = lemmy(['Bearer saved']);
+    const [result] = await new LemmyProvider().post('me', 'saved', post, integration());
+    assert.equal(result.releaseURL, 'https://lemmy.test/post/7');
+    assert.deepEqual(
+      calls.map((c) => c.url),
+      ['https://lemmy.test/api/v3/post']
+    );
+  });
+
+  it('logs in once when Lemmy refuses the saved session, then posts', async () => {
+    const calls = lemmy(['Bearer fresh']);
+    const [result] = await new LemmyProvider().post('me', 'stale', post, integration());
+    assert.equal(result.postId, '7');
+    assert.deepEqual(
+      calls.map((c) => c.url.replace('https://lemmy.test', '')),
+      ['/api/v3/post', '/api/v3/user/login', '/api/v3/post']
+    );
+    assert.equal(calls[2].auth, 'Bearer fresh');
+  });
+
+  it('never logs in twice in one run', async () => {
+    const calls = lemmy([]);
+    await assert.rejects(
+      new LemmyProvider().post('me', 'stale', post, integration()),
+      (err: unknown) => err instanceof RefreshToken
+    );
+    assert.equal(calls.filter((c) => c.url.endsWith('/user/login')).length, 1);
+  });
+
+  it('searches without a login, with the word encoded', async () => {
+    const calls = lemmy([]);
+    await new LemmyProvider().subreddits('saved', { word: 'a&b c' }, 'me', integration());
+    assert.deepEqual(
+      calls.map((c) => c.url),
+      ['https://lemmy.test/api/v3/search?type_=Communities&sort=Active&q=a%26b%20c']
+    );
+  });
+});
+
+describe('Lemmy connect', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+  const code = Buffer.from(
+    JSON.stringify({ service: 'https://lemmy.test/', identifier: 'me', password: 'p' })
+  ).toString('base64');
+
+  it('refuses an account Lemmy gave no session, before any lookup', async () => {
+    const urls: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      urls.push(String(url));
+      return new Response(
+        JSON.stringify({ registration_created: false, verify_email_sent: true })
+      );
+    }) as typeof fetch;
+    const result = await new LemmyProvider().authenticate({ code, codeVerifier: '' });
+    assert.match(String(result), /did not sign this account in yet/);
+    assert.deepEqual(urls, ['https://lemmy.test/api/v3/user/login']);
+  });
+
+  it('still answers a wrong password as invalid credentials', async () => {
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ error: 'incorrect_login' }), {
+        status: 400,
+      })) as typeof fetch;
+    assert.equal(
+      await new LemmyProvider().authenticate({ code, codeVerifier: '' }),
+      'Invalid credentials'
     );
   });
 });

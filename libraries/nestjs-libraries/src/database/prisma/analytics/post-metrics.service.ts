@@ -85,8 +85,9 @@ export class PostMetricsService {
     // platforms' storage limits: it drops the snapshots a platform does not
     // let us keep, reads due channel profiles again, erases what a network
     // gave PostQueen about channels removed or waiting for a reconnect too
-    // long, and clears removed channels' expired profiles. None of them
-    // failing ever stops the sync.
+    // long, clears removed channels' expired profiles, and checks the tokens
+    // of the platforms that ask for an hourly check. None of them failing
+    // ever stops the sync.
     if (!organizationId) {
       await this.quietly('prune expired post metric snapshots', () =>
         this.pruneExpiredSnapshots()
@@ -99,6 +100,9 @@ export class PostMetricsService {
       );
       await this.quietly('clear expired channel profiles', () =>
         this._integrationService.clearExpiredProfiles()
+      );
+      await this.quietly('validate channel sessions', () =>
+        this._integrationService.validateChannelSessions()
       );
     }
 

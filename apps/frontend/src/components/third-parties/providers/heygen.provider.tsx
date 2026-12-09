@@ -2,6 +2,7 @@ import { thirdPartyWrapper } from '@gitroom/frontend/components/third-parties/th
 import {
   useThirdPartyFunction,
   useThirdPartyFunctionSWR,
+  useThirdPartyJob,
   useThirdPartySubmit,
 } from '@gitroom/frontend/components/third-parties/third-party.function';
 import { useThirdParty } from '@gitroom/frontend/components/third-parties/third-party.media';
@@ -13,7 +14,7 @@ import {
 } from 'react-hook-form';
 import { Textarea } from '@gitroom/react/form/textarea';
 import { Button } from '@gitroom/react/form/button';
-import { FC, useCallback, useState } from 'react';
+import { FC, useCallback, useEffect, useRef, useState } from 'react';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import clsx from 'clsx';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -108,6 +109,11 @@ type HeygenForm = {
   type: string;
 };
 
+// Longer than HeyGen takes for any video the form asks for. A job still
+// pending then is given up on here; a video HeyGen finishes later stays in
+// the HeyGen account.
+const JOB_DEADLINE_MS = 20 * 60 * 1000;
+
 const HeygenProviderComponent = () => {
   const t = useT();
   const toaster = useToaster();
@@ -197,17 +203,82 @@ const HeygenProviderComponent = () => {
     setHideVoiceGenerator(true);
   }, [thirdParty, form, load, t, toaster]);
 
+  // The video renders for minutes as a job, followed until it is saved or
+  // HeyGen says why it failed. A press after a request that never got an
+  // answer asks HeyGen for the video it already started, not a second one
+  // (useThirdPartySubmit).
+  const [jobId, setJobId] = useState<string>();
+  const { data: job } = useThirdPartyJob(jobId);
+
+  const failed = useCallback(
+    (error?: string) =>
+      toaster.show(
+        error ||
+          t(
+            'ai_generation_failed',
+            'AI generation failed, please try again later.'
+          ),
+        'warning'
+      ),
+    [toaster, t]
+  );
+
+  // Each job settles once, whatever re-renders after.
+  const settledFor = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (
+      !jobId ||
+      settledFor.current === jobId ||
+      !job ||
+      job.status === 'pending'
+    ) {
+      return;
+    }
+    settledFor.current = jobId;
+    if (job.status === 'completed') {
+      thirdParty.onChange(job.media);
+      thirdParty.close();
+      return;
+    }
+    failed(job.error);
+  }, [jobId, job, thirdParty, failed]);
+
+  useEffect(() => {
+    if (!jobId) {
+      return;
+    }
+    const deadline = setTimeout(() => {
+      if (settledFor.current === jobId) {
+        return;
+      }
+      settledFor.current = jobId;
+      setJobId(undefined);
+      failed();
+    }, JOB_DEADLINE_MS);
+    return () => clearTimeout(deadline);
+  }, [jobId, failed]);
+
   const submit: SubmitHandler<HeygenForm> = useCallback(
     async (params) => {
-      thirdParty.onChange(await send(params));
+      const result = await send(params);
+      if (result?.jobId) {
+        setJobId(result.jobId);
+        return;
+      }
+      if (!result?.media) {
+        failed(result?.error);
+        return;
+      }
+      thirdParty.onChange(result.media);
       thirdParty.close();
     },
-    [send, thirdParty]
+    [send, thirdParty, failed]
   );
 
   return (
     <div className="flex flex-col gap-[4px]">
-      {form.formState.isSubmitting && (
+      {(form.formState.isSubmitting ||
+        (!!jobId && job?.status !== 'failed')) && (
         <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-[16px] bg-pqBg/95 px-[24px] text-center">
           <LoadingComponent width={120} height={120} />
           <div className="max-w-[420px] text-[16px] font-[600] leading-[1.45] text-pqText">
@@ -222,6 +293,11 @@ const HeygenProviderComponent = () => {
               'You can also track progress in the HeyGen dashboard. Do not close this window.'
             )}
           </div>
+          {!!jobId && (
+            <Button variant="outline" onClick={() => setJobId(undefined)}>
+              {t('cancel', 'Cancel')}
+            </Button>
+          )}
         </div>
       )}
 

@@ -389,3 +389,56 @@ describe('Media our generators made', { skip: !canLoadService }, () => {
     assert.equal(saved[0][6], undefined);
   });
 });
+
+// A vendor that refuses PostQueen's own account fails every generation on it,
+// and the person only reads "try again later", so the alerts channel hears.
+describe('AI vendor outages', { skip: !canLoadService }, () => {
+  let OpsAlertService: any;
+  before(async () => {
+    ({ OpsAlertService } = await import('../../../track/ops.alert.service.ts'));
+  });
+  const failingVideo = (err: Error) => {
+    const instance = service();
+    const alerts: unknown[][] = [];
+    instance._opsAlertService = Object.assign(new OpsAlertService(), {
+      alertOnce: async (...args: unknown[]) => {
+        alerts.push(args);
+        return true;
+      },
+    });
+    instance._videoManager = {
+      getVideoByName: () => ({
+        trial: true,
+        instance: {
+          processAndValidate: async () => undefined,
+          cost: () => 2000,
+          process: async () => {
+            throw err;
+          },
+        },
+      }),
+    };
+    return { instance, alerts };
+  };
+
+  it('tells the alerts channel once an hour when a vendor refuses our balance', async () => {
+    const { AiVendorError } = await import('../../../openai/generation.error.ts');
+    const { instance, alerts } = failingVideo(
+      new AiVendorError('EvoLink', 402, 'insufficient balance')
+    );
+    await assert.rejects(
+      instance.generateVideo(org, body, 'job-1'),
+      (err: unknown) =>
+        err instanceof HttpException && err.getStatus() === 500
+    );
+    assert.equal(alerts.length, 1);
+    assert.equal(alerts[0][0], 'ai-vendor:evolink:insufficient_balance');
+    assert.equal(alerts[0][1], 3600);
+  });
+
+  it('says nothing for a video the vendor refused for its own reasons', async () => {
+    const { instance, alerts } = failingVideo(new Error('content rejected'));
+    await assert.rejects(instance.generateVideo(org, body, 'job-1'));
+    assert.deepEqual(alerts, []);
+  });
+});

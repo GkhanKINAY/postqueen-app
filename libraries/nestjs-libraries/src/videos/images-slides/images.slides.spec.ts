@@ -165,3 +165,101 @@ describe('Image Text Slides: how many slides a video gets', { skip: !canLoadServ
     assert.deepEqual(readdirSync(spool), []);
   });
 });
+
+// The price is flat, so what the person and the model send is bounded before
+// anything is paid for, and the voice id the request path carries is an id.
+describe('Image Text Slides: what it sends on', { skip: !canLoadService }, () => {
+  let ImagesSlides: any;
+  let slideNarration: (text: string) => string;
+  const realFetch = globalThis.fetch;
+  const realTmp = process.env.UPLOAD_TMP_DIR;
+  let spool: string;
+  before(async () => {
+    ({ ImagesSlides, slideNarration } = await import('./images.slides.ts'));
+    spool = mkdtempSync(join(tmpdir(), 'pq-slides-spec-'));
+    process.env.UPLOAD_TMP_DIR = spool;
+  });
+  after(() => {
+    rmSync(spool, { recursive: true, force: true });
+    if (realTmp === undefined) {
+      delete process.env.UPLOAD_TMP_DIR;
+    } else {
+      process.env.UPLOAD_TMP_DIR = realTmp;
+    }
+  });
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  const errorsFor = async (params: Record<string, unknown>) => {
+    const { plainToInstance } = await import('class-transformer');
+    const { validate } = await import('class-validator');
+    const slides = new ImagesSlides({} as any, {} as any, {} as any);
+    return (await validate(plainToInstance(slides.dto, params) as object)).map(
+      (e) => e.property
+    );
+  };
+
+  it('takes a prompt of up to 5,000 characters', async () => {
+    assert.deepEqual(await errorsFor({ voice: 'abc123', prompt: 'a'.repeat(5000) }), []);
+    assert.deepEqual(
+      await errorsFor({ voice: 'abc123', prompt: 'a'.repeat(5001) }),
+      ['prompt']
+    );
+  });
+
+  it('takes only a voice id made of letters and digits', async () => {
+    assert.deepEqual(
+      await errorsFor({ voice: '21m00Tcm4TlvDq8ikWAM', prompt: 'Tides' }),
+      []
+    );
+    assert.deepEqual(
+      await errorsFor({ voice: '../v1/user', prompt: 'Tides' }),
+      ['voice']
+    );
+  });
+
+  it('cuts a long narration at the last word inside 600 characters', () => {
+    assert.equal(slideNarration('Short line.'), 'Short line.');
+    const long = 'word '.repeat(200);
+    const cut = slideNarration(long);
+    assert.ok(cut.length <= 600);
+    assert.ok(cut.endsWith('word'));
+  });
+
+  it('asks the model for the organization and ElevenLabs for the capped text', async () => {
+    const asked: unknown[][] = [];
+    const sent: { url: string; text: string }[] = [];
+    globalThis.fetch = (async (url: string, init: any) => {
+      sent.push({ url: String(url), text: JSON.parse(init.body).text });
+      throw new Error('stop');
+    }) as any;
+    const slides = new ImagesSlides(
+      {
+        generateSlidesFromText: async (...args: unknown[]) => {
+          asked.push(args);
+          return [{ imagePrompt: 'tide', voiceText: 'word '.repeat(200) }];
+        },
+      } as any,
+      {
+        generateImageFromText: async () => new Promise(() => undefined),
+      } as any,
+      {} as any
+    );
+    await assert.rejects(
+      slides.process(
+        'vertical',
+        { prompt: 'Tides', voice: 'abc123' },
+        'legacy',
+        'org-1'
+      ),
+      /stop/
+    );
+    assert.deepEqual(asked, [['Tides', 'org-1']]);
+    assert.equal(
+      sent[0].url,
+      'https://api.elevenlabs.io/v1/text-to-speech/abc123?output_format=mp3_44100_128'
+    );
+    assert.ok(sent[0].text.length <= 600);
+  });
+});

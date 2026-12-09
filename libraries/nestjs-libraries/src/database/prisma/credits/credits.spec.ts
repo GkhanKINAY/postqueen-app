@@ -693,7 +693,7 @@ describe('Fixed-price model calls', () => {
   it('run at low reasoning effort', () => {
     const openai = read('../../../openai/openai.service.ts');
     const parses = openai.split('openai.chat.completions.parse(').slice(1);
-    assert.equal(parses.length, 6);
+    assert.equal(parses.length, 7);
     for (const call of parses) {
       const body = call.slice(0, call.indexOf('messages:'));
       assert.match(body, /model: 'gpt-6\.2-sol',/);
@@ -701,15 +701,17 @@ describe('Fixed-price model calls', () => {
     }
     const chatModel = (text: string) =>
       between(text, 'new ChatOpenAI({', '});');
+    // The generator and autopost also name the organization in their
+    // kwargs (safety_identifier), so the effort is matched as one entry.
     assert.match(
       chatModel(read('../../../agent/agent.graph.service.ts')),
-      /useResponsesApi: true,[\s\S]*modelKwargs: \{ reasoning: \{ effort: 'low' \} \},/
+      /useResponsesApi: true,[\s\S]*modelKwargs: \{\s*reasoning: \{ effort: 'low' \},/
     );
     for (const rel of [
       '../../../agent/agent.graph.insert.service.ts',
       '../autopost/autopost.service.ts',
     ]) {
-      assert.match(chatModel(read(rel)), /modelKwargs: \{ reasoning_effort: 'low' \},/, rel);
+      assert.match(chatModel(read(rel)), /modelKwargs: \{\s*reasoning_effort: 'low',?/, rel);
     }
   });
 });

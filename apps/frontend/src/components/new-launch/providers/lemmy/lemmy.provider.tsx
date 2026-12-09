@@ -87,5 +87,5 @@ export default withProvider({
   SettingsComponent: LemmySettings,
   CustomPreviewComponent: undefined,
   dto: LemmySettingsDto,
-  maximumCharacters: 10000,
+  maximumCharacters: 50000,
 });

@@ -102,40 +102,6 @@ export class ShortLinkService {
     );
   }
 
-  async convertShortLinksToLinks(messages: string[]) {
-    if (ShortLinkService.provider.shortLinkDomain === 'empty') {
-      return messages;
-    }
-
-    const urlRegex = /https?:\/\/[^\s/$.?#].[^\s]*/g;
-    return Promise.all(
-      messages.map(async (text) => {
-        const urls = text.match(urlRegex);
-        if (!urls) {
-          // No URLs found, return the original text
-          return text;
-        }
-
-        const replacementMap: Record<string, string> = {};
-
-        // Process each URL asynchronously
-        await Promise.all(
-          urls.map(async (url) => {
-            if (url.indexOf(ShortLinkService.provider.shortLinkDomain) > -1) {
-              replacementMap[url] =
-                await ShortLinkService.provider.convertShortLinkToLink(url);
-            } else {
-              replacementMap[url] = url; // Keep the original URL if it matches the prefix
-            }
-          })
-        );
-
-        // Replace the URLs in the text with their replacements
-        return text.replace(urlRegex, (url) => replacementMap[url]);
-      })
-    );
-  }
-
   async getStatistics(messages: string[]) {
     if (ShortLinkService.provider.shortLinkDomain === 'empty') {
       return [];
@@ -156,13 +122,5 @@ export class ShortLinkService {
     }
 
     return ShortLinkService.provider.linksStatistics(urls);
-  }
-
-  async getAllLinks(id: string) {
-    if (ShortLinkService.provider.shortLinkDomain === 'empty') {
-      return [];
-    }
-
-    return ShortLinkService.provider.getAllLinksStatistics(id, 1);
   }
 }

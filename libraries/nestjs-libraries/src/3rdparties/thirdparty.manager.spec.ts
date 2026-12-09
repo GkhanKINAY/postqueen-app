@@ -98,6 +98,8 @@ describe('the third-party methods the dashboard may run', () => {
       for (const name of [
         'checkConnection',
         'sendData',
+        'checkData',
+        'engine',
         'importMedia',
         'constructor',
         'toString',
@@ -180,5 +182,94 @@ describe('the text a method is sent', () => {
     const errors = await check({ text: 'x'.repeat(5001) });
     assert.equal(errors.length, 1);
     assert.equal(errors[0].property, 'text');
+  });
+});
+
+// A video a provider renders for minutes is a job: the browser asks about it
+// until it is done, and the first read that sees it finished saves it, once.
+describe('a third-party job', () => {
+  let store: Map<string, string>;
+  let saved: string[];
+  let redis: any;
+  before(async () => {
+    ({ ioRedis: redis } = (await import('../redis/redis.service.ts')) as any);
+    redis.get = async (key: string) => store.get(key) ?? null;
+    redis.set = async (key: string, value: string, ...args: unknown[]) => {
+      if (args.includes('NX') && store.has(key)) {
+        return null;
+      }
+      store.set(key, value);
+      return 'OK';
+    };
+    redis.del = async (key: string) => (store.delete(key) ? 1 : 0);
+  });
+  beforeEach(() => {
+    store = new Map();
+    saved = [];
+  });
+  const jobs = () =>
+    new ThirdPartyManager({}, {}, {}, {
+      saveGeneratedFromUrl: async (org: string, url: string) => {
+        saved.push(url);
+        return { id: 'media-1', path: url, aiGenerated: true };
+      },
+    });
+  const provider = (answer: { url?: string; error?: string }) => ({
+    sendData: async () => ({ jobId: 'video-1' }),
+    checkData: async () => answer,
+  });
+
+  it('answers the job a provider started, and saves nothing yet', async () => {
+    assert.deepEqual(
+      await jobs().submit('org-1', provider({}), 'key', {}, ' k-1 '),
+      { jobId: 'video-1' }
+    );
+    assert.deepEqual(saved, []);
+  });
+
+  it("answers a provider's refusal with its reason, as a 400", async () => {
+    await assert.rejects(
+      jobs().submit(
+        'org-1',
+        {
+          sendData: async () => {
+            throw new Error('Not enough HeyGen credits');
+          },
+        },
+        'key',
+        {}
+      ),
+      (err: any) =>
+        err.getStatus() === 400 && err.message === 'Not enough HeyGen credits'
+    );
+  });
+
+  it('saves a finished video once, whoever asks after', async () => {
+    const m = jobs();
+    const done = provider({ url: 'https://heygen.test/v.mp4' });
+    const first = await m.jobStatus('org-1', 'tp-1', done, 'key', 'video-1');
+    const second = await m.jobStatus('org-1', 'tp-1', done, 'key', 'video-1');
+    assert.equal(first.status, 'completed');
+    assert.deepEqual(second, first);
+    assert.deepEqual(saved, ['https://heygen.test/v.mp4']);
+  });
+
+  it('says pending while it renders and failed with the reason', async () => {
+    const m = jobs();
+    assert.deepEqual(
+      await m.jobStatus('org-1', 'tp-1', provider({}), 'key', 'video-1'),
+      { status: 'pending' }
+    );
+    assert.deepEqual(
+      await m.jobStatus('org-1', 'tp-1', provider({ error: 'Avatar not found' }), 'key', 'video-1'),
+      { status: 'failed', error: 'Avatar not found' }
+    );
+  });
+
+  it('refuses a job id that is not one', async () => {
+    await assert.rejects(
+      jobs().jobStatus('org-1', 'tp-1', provider({}), 'key', '../x'),
+      (err: any) => err.getStatus() === 404
+    );
   });
 });

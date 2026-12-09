@@ -35,11 +35,14 @@ export abstract class VideoAbstract<T> {
   /**
    * Makes the video. `creditPricing` is the list it is charged on, so a
    * request that leaves a setting out gets the default it was priced at.
+   * `organizationId` is who it is made for, for a vendor that asks to be
+   * told (OpenAI's safety identifier).
    */
   abstract process(
     output: 'vertical' | 'horizontal',
     customParams: T | undefined,
-    creditPricing: CreditPricing
+    creditPricing: CreditPricing,
+    organizationId?: string
   ): Promise<VideoOutput>;
 
   /**

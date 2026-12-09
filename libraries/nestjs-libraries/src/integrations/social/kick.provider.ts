@@ -15,6 +15,16 @@ import dayjs from 'dayjs';
 import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import { createHash, randomBytes } from 'crypto';
 
+// A chat message takes 500 characters, counted as graphemes, and the schema's
+// maxLength counts code points (https://docs.kick.com/apis/chat). Longer text
+// is cut after 500 code points, which are never more than 500 graphemes,
+// and never inside a surrogate pair: a lone half of an emoji is not valid
+// text. Kept outside the class: /integrations/function can call any provider
+// method by name.
+const KICK_MAX_CHARACTERS = 500;
+const kickContent = (text: string) =>
+  Array.from(text).slice(0, KICK_MAX_CHARACTERS).join('');
+
 export class KickProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 3;
   identifier = 'kick';
@@ -36,7 +46,7 @@ export class KickProvider extends SocialAbstract implements SocialProvider {
   }
 
   maxLength() {
-    return 500; // Kick chat message max length
+    return KICK_MAX_CHARACTERS;
   }
 
   private generatePKCE() {
@@ -199,7 +209,7 @@ export class KickProvider extends SocialAbstract implements SocialProvider {
       },
       body: JSON.stringify({
         type: 'user',
-        content: firstPost.message.substring(0, 500), // Ensure max length
+        content: kickContent(firstPost.message),
         broadcaster_user_id: parseInt(id, 10),
       }),
     });
@@ -236,7 +246,7 @@ export class KickProvider extends SocialAbstract implements SocialProvider {
       },
       body: JSON.stringify({
         type: 'user',
-        content: commentPost.message.substring(0, 500),
+        content: kickContent(commentPost.message),
         broadcaster_user_id: parseInt(id, 10),
         reply_to_message_id: lastCommentId || postId,
       }),

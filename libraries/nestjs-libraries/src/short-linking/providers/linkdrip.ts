@@ -42,15 +42,4 @@ export class LinkDrip implements ShortLinking {
       throw new Error(`Failed to create LinkDrip short link: ${error}`);
     }
   }
-
-  async convertShortLinkToLink(shortLink: string) {
-    return '';
-  }
-
-  getAllLinksStatistics(
-    id: string,
-    page: number
-  ): Promise<{ short: string; original: string; clicks: string }[]> {
-    return Promise.resolve([]);
-  }
 }
