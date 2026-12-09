@@ -3869,6 +3869,43 @@ describe('the next charge', () => {
       });
       assert.equal(called('invoices.createPreview').length, 1);
     });
+
+    it('is the plan Stripe bills, when the metadata still names the one before', async () => {
+      // As listed, the product is an id. An upgrade to Pro paid after 3D
+      // Secure left `billing: GROWTH` in the metadata.
+      fake(probe.products, {
+        retrieve: record('products.retrieve', (id) =>
+          id === 'prod_pro' ? { id, name: 'PRO' } : refuse(),
+        ),
+      });
+      subs = [
+        sub('sub_upgraded', 100, {
+          metadata: { uniqueId: 'u-sub_upgraded', billing: 'GROWTH' },
+          items: {
+            data: [
+              {
+                price: {
+                  id: 'price_pro_month',
+                  product: 'prod_pro',
+                  recurring: { interval: 'month' },
+                  unit_amount: 4_900,
+                },
+                quantity: 1,
+                current_period_end: 5_000,
+              },
+            ],
+          } as any,
+        }),
+      ];
+
+      try {
+        const renewal = await service().getRenewalDate('org1');
+        assert.equal(renewal.tier, 'PRO');
+        assert.equal(renewal.period, 'MONTHLY');
+      } finally {
+        fake(probe.products, { retrieve: refuse });
+      }
+    });
   });
 });
 
