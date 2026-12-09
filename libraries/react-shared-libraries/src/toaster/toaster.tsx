@@ -129,6 +129,17 @@ export const Toaster = () => {
             {...(toasterNavigate
               ? {
                   onClick: (event: MouseEvent<HTMLAnchorElement>) => {
+                    // A new tab or window on purpose (Cmd, Ctrl, Shift, Alt,
+                    // another button) goes the browser's way.
+                    if (
+                      event.metaKey ||
+                      event.ctrlKey ||
+                      event.shiftKey ||
+                      event.altKey ||
+                      event.button !== 0
+                    ) {
+                      return;
+                    }
                     event.preventDefault();
                     toasterNavigate.go(toasterHref);
                     setShowToaster(false);

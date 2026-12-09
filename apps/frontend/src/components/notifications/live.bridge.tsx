@@ -16,6 +16,12 @@ export type LiveNotification = {
   createdAt: string;
   content: string;
   link?: string | null;
+  /**
+   * The server handed it over minutes after it was made (its Redis was away):
+   * the dot, but no toast. The server decides, so a browser clock that is off
+   * changes nothing.
+   */
+  late?: boolean;
 };
 
 /** First wait before connecting again after the stream fails; doubled on each failure. */
@@ -34,10 +40,11 @@ const HIDDEN_KEEP_MS = 60_000;
  */
 const SILENT_MS = 60_000;
 /**
- * A notice older than this when it arrives (held up while Redis was away)
- * lights the dot but pops no toast: news from minutes ago is no news.
+ * A stream reopened this soon after the server's `bye` missed nothing worth a
+ * re-read of the dot: only a reopen after an error, a back-off or a hidden
+ * tab asks for one.
  */
-const STALE_MS = 2 * 60_000;
+const QUIET_REOPEN_MS = 2_000;
 
 const liveEmitter = new EventEmitter();
 
@@ -96,6 +103,9 @@ export const NotificationsLiveBridge = (): null => {
     let failures = 0;
     let openedAt = 0;
     let heardAt = 0;
+    // When the last stream ended with the server's `bye`; 0 when it ended any
+    // other way.
+    let byeAt = 0;
     let connectedOnce = false;
     // A tab left in the background past HIDDEN_KEEP_MS: no stream, and no
     // retry opens one, until it is seen again.
@@ -120,8 +130,7 @@ export const NotificationsLiveBridge = (): null => {
       toasted.add(notification.id);
       liveEmitter.emit('notification', notification);
 
-      const age = Date.now() - new Date(notification.createdAt).getTime();
-      if (document.visibilityState !== 'visible' || age > STALE_MS) {
+      if (document.visibilityState !== 'visible' || notification.late) {
         return;
       }
       // The stored content as it is, as the bell reads it: a link inside its
@@ -187,12 +196,15 @@ export const NotificationsLiveBridge = (): null => {
         }
         close();
         failures = 0;
+        byeAt = Date.now();
         retry(Math.random() * 500);
       });
       opened.onopen = () => {
         heard();
         openedAt = Date.now();
-        if (connectedOnce) {
+        const quietReopen = !!byeAt && openedAt - byeAt < QUIET_REOPEN_MS;
+        byeAt = 0;
+        if (connectedOnce && !quietReopen) {
           liveEmitter.emit('resync');
         }
         connectedOnce = true;
@@ -204,6 +216,7 @@ export const NotificationsLiveBridge = (): null => {
           return;
         }
         close();
+        byeAt = 0;
         // A stream that stayed up a while starts the waits again; one that
         // drops as soon as it opens keeps backing off.
         if (openedAt && Date.now() - openedAt > RETRY_MAX_MS) {
@@ -236,6 +249,7 @@ export const NotificationsLiveBridge = (): null => {
       clearTimeout(hiddenTimer);
       hiddenTimer = setTimeout(() => {
         backgrounded = true;
+        byeAt = 0;
         clearTimeout(retryTimer);
         close();
       }, HIDDEN_KEEP_MS);

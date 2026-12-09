@@ -41,8 +41,17 @@ describe('Toaster success chrome', () => {
     assert.match(toaster, /navigate\?: \(href: string\) => void;/);
     assert.match(
       toaster,
-      /toasterNavigate\s*\?\s*\{\s*onClick: \(event: MouseEvent<HTMLAnchorElement>\) => \{\s*event\.preventDefault\(\);\s*toasterNavigate\.go\(toasterHref\);/
+      /toasterNavigate\s*\?\s*\{\s*onClick: \(event: MouseEvent<HTMLAnchorElement>\) => \{[\s\S]*?event\.preventDefault\(\);\s*toasterNavigate\.go\(toasterHref\);/
     );
     assert.match(toaster, /: \{ target: '_blank', rel: 'noreferrer' \}\)/);
+  });
+
+  // Cmd/Ctrl/Shift/Alt-click or another button asks for a new tab or window:
+  // the browser does that, the toast does not navigate in place.
+  it('leaves a modifier click to the browser', () => {
+    assert.match(
+      toaster,
+      /if \(\s*event\.metaKey \|\|\s*event\.ctrlKey \|\|\s*event\.shiftKey \|\|\s*event\.altKey \|\|\s*event\.button !== 0\s*\) \{\s*return;\s*\}\s*event\.preventDefault\(\);/
+    );
   });
 });

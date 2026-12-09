@@ -20,6 +20,8 @@ before(async () => {
 });
 
 let created = 0;
+// The rows are made now: a pushed notice is on time.
+const createdAt = () => new Date();
 const service = () =>
   new NotificationService(
     {
@@ -29,7 +31,7 @@ const service = () =>
         link?: string | null
       ) => ({
         id: `n${++created}`,
-        createdAt: new Date('2026-12-09T10:00:00Z'),
+        createdAt: createdAt(),
         content,
         link: link || null,
       }),
@@ -92,6 +94,26 @@ describe('GET /notifications/stream', () => {
     }
   });
 
+  /** A response the stream can write to, without a server. */
+  const fakeResponse = () => {
+    const written: string[] = [];
+    const state = { ended: 0 };
+    const res: any = Object.assign(new EventEmitter(), {
+      destroyed: false,
+      writableEnded: false,
+      status: () => res,
+      setHeader: () => res,
+      flushHeaders: () => undefined,
+      write: (chunk: string) => written.push(chunk),
+      end: () => {
+        state.ended++;
+        res.writableEnded = true;
+        res.emit('close');
+      },
+    });
+    return { res, written, state };
+  };
+
   it('answers with an unbuffered event stream that opens at once', async () => {
     const served = track(await serve(service(), 'org-a'));
     const stream = await open(served.url);
@@ -131,16 +153,48 @@ describe('GET /notifications/stream', () => {
     assert.ok(event, mine.text());
     const [eventLine, dataLine] = event.split('\n');
     assert.equal(eventLine, 'event: notification');
-    assert.deepEqual(JSON.parse(dataLine.replace(/^data: /, '')), {
-      id: `n${created}`,
-      createdAt: '2026-12-09T10:00:00.000Z',
-      content: 'Your post went live',
-      link: 'https://example.com/p/1',
-    });
+    const sent = JSON.parse(dataLine.replace(/^data: /, ''));
+    assert.deepEqual(
+      { ...sent, createdAt: typeof sent.createdAt },
+      {
+        id: `n${created}`,
+        createdAt: 'string',
+        content: 'Your post went live',
+        link: 'https://example.com/p/1',
+        late: false,
+      }
+    );
     assert.doesNotMatch(theirs.text(), /event: notification/);
 
     mine.close();
     theirs.close();
+  });
+
+  // Held up on the way (Redis was away): the server's clock says so, so a
+  // browser clock that is off cannot hide every toast.
+  it('marks a notice handed over more than two minutes after it was made as late', () => {
+    const { res, written } = fakeResponse();
+    let deliver: any;
+    new NotificationsController({
+      subscribeLive: (_org: string, _user: string, listener: any) => {
+        deliver = listener.deliver;
+        return () => {};
+      },
+    }).stream({ id: 'org-late' }, { id: 'user-late' }, res);
+    const now = Date.now();
+    deliver({ id: 'fresh', createdAt: new Date(now - 5_000).toISOString(), content: 'x', link: null });
+    deliver({ id: 'held', createdAt: new Date(now - 3 * 60_000).toISOString(), content: 'x', link: null });
+    const sent = written
+      .filter((w) => w.startsWith('event: notification'))
+      .map((w) => JSON.parse(w.split('\n')[1].replace(/^data: /, '')));
+    assert.deepEqual(
+      sent.map((n) => [n.id, n.late]),
+      [
+        ['fresh', false],
+        ['held', true],
+      ]
+    );
+    res.end();
   });
 
   it('lets go of the subscription when the tab goes away', async () => {
@@ -165,26 +219,6 @@ describe('GET /notifications/stream', () => {
     );
     await notifications.inAppNotification('org-a', 'Subject', 'Message');
   });
-
-  /** A response the stream can write to, without a server. */
-  const fakeResponse = () => {
-    const written: string[] = [];
-    const state = { ended: 0 };
-    const res: any = Object.assign(new EventEmitter(), {
-      destroyed: false,
-      writableEnded: false,
-      status: () => res,
-      setHeader: () => res,
-      flushHeaders: () => undefined,
-      write: (chunk: string) => written.push(chunk),
-      end: () => {
-        state.ended++;
-        res.writableEnded = true;
-        res.emit('close');
-      },
-    });
-    return { res, written, state };
-  };
 
   it('pings every 25 s, and says bye after about a minute so the tab signs in again', () => {
     mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });

@@ -23,6 +23,12 @@ const HEARTBEAT_MS = 25_000;
  * ended, stops getting the workspace's notices within about a minute.
  */
 const LIFETIME_MS = 60_000;
+/**
+ * A notice handed over this long after it was made was held up on the way
+ * (Redis was away): it still lights the dot, but pops no toast. Measured here,
+ * on one clock, never against the browser's, which can be minutes off.
+ */
+const LATE_MS = 2 * 60_000;
 
 @ApiTags('Notifications')
 @Controller('/notifications')
@@ -87,7 +93,13 @@ export class NotificationsController {
       organization.id,
       user.id,
       {
-        deliver: (notification) => send('notification', notification),
+        deliver: (notification) =>
+          send('notification', {
+            ...notification,
+            late:
+              Date.now() - new Date(notification.createdAt).getTime() >
+              LATE_MS,
+          }),
         resync: () => send('resync', {}),
         close: () => res.end(),
       }
