@@ -1,15 +1,8 @@
 'use client';
 
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
-import useSWR from 'swr';
-import {
-  FC,
-  forwardRef,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
+import useSWR, { mutate as globalMutate } from 'swr';
+import { FC, forwardRef, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import clsx from 'clsx';
 import { useClickAway } from '@uidotdev/usehooks';
@@ -19,13 +12,14 @@ import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useAnchoredPopover } from '@gitroom/frontend/components/layout/use.anchored.popover';
 import { useDateFormat } from '@gitroom/frontend/components/launches/helpers/date.format';
 import {
-  NotificationAction,
+  actionLabel,
   NotificationKind,
   splitNotificationContent,
 } from '@gitroom/frontend/components/notifications/notification.look';
 import { useViewport } from '@gitroom/frontend/components/layout/use.viewport';
 import { MobileSheet } from '@gitroom/frontend/components/layout/mobile-sheet';
 import { newDayjs } from '@gitroom/frontend/components/layout/set.timezone';
+import { useLiveNotificationListener } from '@gitroom/frontend/components/notifications/live.bridge';
 
 const NotificationKindIcon: FC<{ kind: NotificationKind; unread: boolean }> = ({
   kind,
@@ -100,34 +94,6 @@ const NotificationKindIcon: FC<{ kind: NotificationKind; unread: boolean }> = ({
     />
   );
 };
-
-function actionLabel(
-  action: NotificationAction,
-  t: ReturnType<typeof useT>
-): string | null {
-  if (action === 'view_post') {
-    return t('view_post', 'View post');
-  }
-  if (action === 'reconnect') {
-    return t('reconnect', 'Reconnect');
-  }
-  if (action === 'open_channel') {
-    return t('open_channel', 'Open channel');
-  }
-  if (action === 'open_billing') {
-    return t('go_to_billing', 'Go to billing');
-  }
-  if (action === 'open_calendar') {
-    return t('open_calendar', 'Open calendar');
-  }
-  if (action === 'open_link') {
-    return t('open_link', 'Open link');
-  }
-  if (action === 'open_preview') {
-    return t('open_preview', 'Open preview');
-  }
-  return null;
-}
 
 export const ShowNotification: FC<{
   notification: {
@@ -212,6 +178,31 @@ export const ShowNotification: FC<{
   );
 };
 
+// Every call marks the notifications read, as in Postiz, so it runs once each
+// time the bell opens (a new session each open) and never on focus or
+// reconnect. The answer carries the cutoff from before, which paints the
+// unread rows.
+const useNotificationsList = (listSession: number) => {
+  const fetch = useFetch();
+  return useSWR(
+    ['notifications', listSession],
+    async () => (await fetch('/notifications/list')).json(),
+    {
+      revalidateOnFocus: false,
+      revalidateOnReconnect: false,
+      dedupingInterval: 0,
+    }
+  );
+};
+
+/** How many arrived since the bell was last opened: the dot. */
+const useNotificationsCount = () => {
+  const fetch = useFetch();
+  return useSWR('notifications-list', async () =>
+    (await fetch('/notifications')).json()
+  );
+};
+
 export const NotificationOpenComponent = forwardRef<
   HTMLDivElement,
   {
@@ -236,17 +227,8 @@ export const NotificationOpenComponent = forwardRef<
   },
   ref
 ) {
-  const fetch = useFetch();
-  const loadNotifications = useCallback(async () => {
-    return await (await fetch('/notifications/list')).json();
-  }, [fetch]);
   const t = useT();
-  const badgeCleared = useRef(false);
-
-  const { data, isLoading } = useSWR(
-    ['notifications', listSession],
-    loadNotifications
-  );
+  const { data, isLoading } = useNotificationsList(listSession);
 
   // Freeze the pre-read cutoff from the first list payload this open.
   useEffect(() => {
@@ -257,16 +239,6 @@ export const NotificationOpenComponent = forwardRef<
       data.lastReadNotifications ?? new Date(0).toISOString()
     );
   }, [data, unreadCutoff, onUnreadCutoff]);
-
-  // Clear server unread (badge) after we have captured the cutoff for styling.
-  // Matches prior WORK (open cleared lastRead) without wiping unread LOOK.
-  useEffect(() => {
-    if (!data || unreadCutoff === null || badgeCleared.current) {
-      return;
-    }
-    badgeCleared.current = true;
-    void fetch('/notifications/read', { method: 'POST' });
-  }, [data, unreadCutoff, fetch]);
 
   const hasUnread =
     !markedAllRead &&
@@ -361,7 +333,6 @@ export const NotificationOpenComponent = forwardRef<
 });
 
 const NotificationComponent = () => {
-  const fetch = useFetch();
   const t = useT();
   const toaster = useToaster();
   const { touch } = useViewport();
@@ -369,10 +340,7 @@ const NotificationComponent = () => {
   const [markedAllRead, setMarkedAllRead] = useState(false);
   const [unreadCutoff, setUnreadCutoff] = useState<string | null>(null);
   const [listSession, setListSession] = useState(0);
-  const loadNotifications = useCallback(async () => {
-    return await (await fetch('/notifications')).json();
-  }, [fetch]);
-  const { data, mutate } = useSWR('notifications-list', loadNotifications);
+  const { data, mutate } = useNotificationsCount();
   const changeShow = useCallback(() => {
     mutate(
       {
@@ -387,17 +355,17 @@ const NotificationComponent = () => {
       if (open) {
         return false;
       }
-      // Fresh open: new list session + capture unread LOOK before POST /read.
+      // Fresh open: a new list session, which reads the list (and so marks
+      // it read) and captures the unread look from before.
       setMarkedAllRead(false);
       setUnreadCutoff(null);
       setListSession((n) => n + 1);
       return true;
     });
   }, [data, mutate]);
+  // Opening the list already marked everything read on the server; this
+  // clears the unread look of the rows on screen.
   const markAllRead = useCallback(() => {
-    // Open already POSTs /notifications/read for the badge; call again so an
-    // explicit Mark all read still persists if that request failed.
-    void fetch('/notifications/read', { method: 'POST' });
     setMarkedAllRead(true);
     mutate({ ...data, total: 0 }, { revalidate: false });
     toaster.show(
@@ -406,7 +374,32 @@ const NotificationComponent = () => {
         'All notifications marked as read'
       )
     );
-  }, [data, fetch, mutate, t, toaster]);
+  }, [data, mutate, t, toaster]);
+  // A notification pushed while the list is open is read the moment it shows,
+  // so the open list is read again; otherwise it lights the dot.
+  const onLiveNotification = useCallback(() => {
+    if (show) {
+      void globalMutate(['notifications', listSession]);
+      return;
+    }
+    void mutate(
+      (current: { total?: number } | undefined) => ({
+        ...current,
+        total: (current?.total || 0) + 1,
+      }),
+      { revalidate: false }
+    );
+  }, [show, listSession, mutate]);
+  // The stream was down for a while: count again rather than guess.
+  const onLiveResync = useCallback(() => {
+    if (!show) {
+      void mutate();
+    }
+  }, [show, mutate]);
+  useLiveNotificationListener({
+    onNotification: onLiveNotification,
+    onResync: onLiveResync,
+  });
   const onUnreadCutoff = useCallback((cutoff: string) => {
     setUnreadCutoff(cutoff);
   }, []);

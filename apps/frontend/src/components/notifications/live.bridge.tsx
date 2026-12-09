@@ -1,125 +1,196 @@
 'use client';
 
-import { useCallback, useEffect, useRef } from 'react';
-import useSWR, { mutate as globalMutate } from 'swr';
-import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
-import { useToaster } from '@gitroom/react/toaster/toaster';
-import { splitNotificationContent } from '@gitroom/frontend/components/notifications/notification.look';
+import EventEmitter from 'events';
+import { useEffect, useRef } from 'react';
+import { useVariables } from '@gitroom/react/helpers/variable.context';
+import { showToast } from '@gitroom/react/toaster/toaster';
+import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import {
+  actionLabel,
+  splitNotificationContent,
+} from '@gitroom/frontend/components/notifications/notification.look';
 
-const POLL_MS = 20_000;
-
-type NotificationRow = {
+export type LiveNotification = {
   id: string;
   createdAt: string;
   content: string;
+  link?: string | null;
 };
 
-type ListPayload = {
-  notifications?: NotificationRow[];
-  lastReadNotifications?: string;
+/** First wait before connecting again after the stream fails; doubled on each failure. */
+const RETRY_FIRST_MS = 1_000;
+const RETRY_MAX_MS = 60_000;
+/**
+ * How long a hidden tab keeps its stream. A quick switch away and back keeps
+ * it; a tab left in the background lets it go, so a browser's many tabs do not
+ * each hold a connection (over HTTP/1.1 a browser opens six to one server,
+ * and every other request to it would wait).
+ */
+const HIDDEN_KEEP_MS = 60_000;
+
+const liveEmitter = new EventEmitter();
+
+/**
+ * The bell listens here: `notification` for each one pushed, `resync` when the
+ * stream connects again after a gap, in which anything may have been missed.
+ */
+export const useLiveNotificationListener = (listener: {
+  onNotification: (notification: LiveNotification) => void;
+  onResync: () => void;
+}) => {
+  const { onNotification, onResync } = listener;
+  useEffect(() => {
+    liveEmitter.on('notification', onNotification);
+    liveEmitter.on('resync', onResync);
+    return () => {
+      liveEmitter.off('notification', onNotification);
+      liveEmitter.off('resync', onResync);
+    };
+  }, [onNotification, onResync]);
 };
 
 /**
- * While the tab is focused, new server notifications (Temporal publish, Stripe,
- * channel refresh, …) surface as bottom-end toasts and are marked read so the
- * bell badge does not light up for those. Rows that already existed before this
- * session started stay unread for the bell until the user opens it.
+ * Each notification the moment the server creates it (a post published by
+ * the orchestrator, a payment, a channel that needs a reconnect): a toast at
+ * the bottom end, and the bell's dot. Server-sent events from
+ * `GET /notifications/stream`, one stream per tab while it is visible. Opening
+ * the bell is what marks them read.
  *
- * Note: `POST /notifications/read` advances a single org cutoff. If the user
- * already had older unread and a live toast fires, that read clears the cutoff
- * for everything — same as opening the bell. Offline-only → badge until open.
+ * When the stream cannot be had (no EventSource, the backend down, a proxy
+ * that drops it), nothing breaks: it tries again, waiting longer each time,
+ * and the bell still loads the list when it opens.
  */
 export const NotificationsLiveBridge = (): null => {
-  const fetch = useFetch();
-  const toaster = useToaster();
-  const lastSeenAt = useRef(new Date().toISOString());
-  const toastedIds = useRef(new Set<string>());
-  const marking = useRef(false);
-
-  const loadList = useCallback(async (): Promise<ListPayload> => {
-    return await (await fetch('/notifications/list')).json();
-  }, [fetch]);
-
-  const { data, mutate } = useSWR('notifications-live-bridge', loadList, {
-    refreshInterval: () =>
-      typeof document !== 'undefined' &&
-      document.visibilityState === 'visible'
-        ? POLL_MS
-        : 0,
-    revalidateOnFocus: true,
-    revalidateOnReconnect: true,
-  });
+  const { backendUrl } = useVariables();
+  // Read when a toast shows: a language change must not reconnect the stream.
+  const t = useT();
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
 
   useEffect(() => {
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        void mutate();
-      }
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [mutate]);
-
-  useEffect(() => {
-    if (!data?.notifications?.length) return;
-    if (
-      typeof document !== 'undefined' &&
-      document.visibilityState !== 'visible'
-    ) {
+    if (typeof window === 'undefined' || !('EventSource' in window)) {
       return;
     }
+    let source: EventSource | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let hiddenTimer: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
+    let openedAt = 0;
+    let connectedOnce = false;
+    // A tab left in the background past HIDDEN_KEEP_MS: no stream, and no
+    // retry opens one, until it is seen again.
+    let backgrounded = false;
+    let stopped = false;
+    const toasted = new Set<string>();
 
-    const cutoff = new Date(lastSeenAt.current).getTime();
-    const fresh = data.notifications.filter((n) => {
-      if (toastedIds.current.has(n.id)) return false;
-      return new Date(n.createdAt).getTime() > cutoff;
-    });
+    const onNotification = (event: MessageEvent) => {
+      let notification: LiveNotification;
+      try {
+        notification = JSON.parse(event.data);
+      } catch (err) {
+        return;
+      }
+      if (!notification?.id || toasted.has(notification.id)) {
+        return;
+      }
+      if (toasted.size > 500) {
+        toasted.clear();
+      }
+      toasted.add(notification.id);
+      liveEmitter.emit('notification', notification);
 
-    if (!fresh.length) return;
-
-    const toShow = fresh.slice(0, 3);
-    for (const n of toShow) {
-      toastedIds.current.add(n.id);
-      const stripped = n.content.replace(/<[^>]+>/g, '').trim();
-      if (!stripped) continue;
-      const split = splitNotificationContent(stripped);
-      toaster.show(split.text, {
+      const stripped = String(notification.content || '')
+        .replace(/<[^>]+>/g, '')
+        .trim();
+      if (!stripped || document.visibilityState !== 'visible') {
+        return;
+      }
+      const split = splitNotificationContent(stripped, notification.link);
+      showToast(split.text, {
         kind:
-          split.kind === 'fail'
+          split.kind === 'fail' || split.kind === 'warning'
             ? 'warning'
             : split.kind === 'success'
-              ? 'success'
-              : 'info',
+            ? 'success'
+            : 'info',
         href: split.url || undefined,
-        action: split.url
-          ? split.kind === 'success'
-            ? 'View post'
-            : 'Open'
-          : undefined,
+        action: (split.url && actionLabel(split.action, tRef.current)) || undefined,
       });
-    }
+    };
 
-    const newest = fresh.reduce((a, b) =>
-      new Date(a.createdAt) > new Date(b.createdAt) ? a : b
-    );
-    lastSeenAt.current = newest.createdAt;
+    const close = () => {
+      source?.close();
+      source = null;
+    };
 
-    if (marking.current) return;
-    marking.current = true;
-    void (async () => {
-      try {
-        await fetch('/notifications/read', { method: 'POST' });
-        await mutate();
-        await globalMutate(
-          'notifications-list',
-          { total: 0 },
-          { revalidate: true }
-        );
-      } finally {
-        marking.current = false;
+    const connect = () => {
+      clearTimeout(retryTimer);
+      if (stopped || backgrounded || source) {
+        return;
       }
-    })();
-  }, [data, fetch, mutate, toaster]);
+      const opened = new EventSource(`${backendUrl}/notifications/stream`, {
+        withCredentials: true,
+      });
+      source = opened;
+      opened.addEventListener('notification', onNotification as EventListener);
+      opened.onopen = () => {
+        openedAt = Date.now();
+        if (connectedOnce) {
+          liveEmitter.emit('resync');
+        }
+        connectedOnce = true;
+      };
+      // The browser's own retry has no back-off and gives up for good on an
+      // error status, so the stream is closed and opened again from here.
+      opened.onerror = () => {
+        if (source !== opened) {
+          return;
+        }
+        close();
+        // A stream that stayed up a while starts the waits again; one that
+        // drops as soon as it opens keeps backing off.
+        if (openedAt && Date.now() - openedAt > RETRY_MAX_MS) {
+          failures = 0;
+        }
+        openedAt = 0;
+        const wait = Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** failures);
+        failures += 1;
+        retryTimer = setTimeout(connect, wait / 2 + Math.random() * (wait / 2));
+      };
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        clearTimeout(hiddenTimer);
+        if (backgrounded) {
+          backgrounded = false;
+          failures = 0;
+          connect();
+        }
+        return;
+      }
+      clearTimeout(hiddenTimer);
+      hiddenTimer = setTimeout(() => {
+        backgrounded = true;
+        clearTimeout(retryTimer);
+        close();
+      }, HIDDEN_KEEP_MS);
+    };
+
+    // A tab opened in the background connects when it is first seen.
+    backgrounded = document.visibilityState !== 'visible';
+    connect();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      stopped = true;
+      clearTimeout(retryTimer);
+      clearTimeout(hiddenTimer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      close();
+    };
+  }, [backendUrl]);
 
   return null;
 };

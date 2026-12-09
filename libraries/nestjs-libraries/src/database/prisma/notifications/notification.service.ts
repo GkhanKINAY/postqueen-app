@@ -12,8 +12,27 @@ import {
   emailContent,
   noticeEmail,
 } from '@gitroom/nestjs-libraries/emails/email.content';
+import { LiveChannel } from '@gitroom/nestjs-libraries/redis/live.channel';
 
 export type NotificationType = 'success' | 'fail' | 'info';
+
+/** What a browser's notification stream gets the moment a row is created. */
+export type LiveNotification = {
+  id: string;
+  createdAt: Date | string;
+  content: string;
+  link: string | null;
+};
+
+/**
+ * Every new notification, pushed to the open tabs of its organization. One for
+ * the process: the backend's streams listen on it, and the orchestrator (where
+ * most notifications are made) only publishes. `main.ts` ends its streams on
+ * shutdown.
+ */
+export const liveNotifications = new LiveChannel<LiveNotification>(
+  'pq:notifications'
+);
 
 @Injectable()
 export class NotificationService {
@@ -45,8 +64,17 @@ export class NotificationService {
     );
   }
 
-  markAllAsRead(userId: string) {
-    return this._notificationRepository.markAllAsRead(userId);
+  /**
+   * Hands each notification created for the organization from now on to
+   * `deliver`. The returned function stops it; `close` is called if the
+   * process shuts down first.
+   */
+  subscribeLive(
+    organizationId: string,
+    deliver: (notification: LiveNotification) => void,
+    close: () => void
+  ) {
+    return liveNotifications.subscribe(organizationId, deliver, close);
   }
 
   hasNotificationSince(
@@ -80,7 +108,16 @@ export class NotificationService {
     email?: EmailContent,
     row?: EmailRow,
   ) {
-    await this._notificationRepository.createNotification(orgId, message, link);
+    const created = await this._notificationRepository.createNotification(
+      orgId,
+      message,
+      link
+    );
+    // Never throws: the row is saved, and a tab that missed the push still
+    // finds it in the bell.
+    if (created) {
+      await liveNotifications.publish(orgId, created);
+    }
     if (!sendEmail) {
       return;
     }

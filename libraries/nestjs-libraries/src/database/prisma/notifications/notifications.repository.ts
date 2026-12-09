@@ -36,16 +36,22 @@ export class NotificationsRepository {
     };
   }
 
-  async createNotification(
+  createNotification(
     organizationId: string,
     content: string,
     link?: string | null
   ) {
-    await this._notifications.model.notifications.create({
+    return this._notifications.model.notifications.create({
       data: {
         organizationId,
         content,
         ...(link ? { link } : {}),
+      },
+      select: {
+        id: true,
+        createdAt: true,
+        content: true,
+        link: true,
       },
     });
   }
@@ -123,9 +129,19 @@ export class NotificationsRepository {
       userId
     ))!;
 
-    // Do not advance lastRead here — listing used to mark everything read before
-    // the UI could paint unread styles (and any SWR revalidate/mutate of this
-    // endpoint had the same side effect). Mark via markAllAsRead instead.
+    // Opening the list is reading it, as in Postiz: the badge count starts
+    // again from now. The cutoff from before is what the panel paints the
+    // unread rows from, so it goes back with the list. The panel asks for the
+    // list only when it opens.
+    await this._user.model.user.update({
+      where: {
+        id: userId,
+      },
+      data: {
+        lastReadNotifications: new Date(),
+      },
+    });
+
     return {
       lastReadNotifications,
       notifications: await this._notifications.model.notifications.findMany({
@@ -144,17 +160,5 @@ export class NotificationsRepository {
         },
       }),
     };
-  }
-
-  async markAllAsRead(userId: string) {
-    await this._user.model.user.update({
-      where: {
-        id: userId,
-      },
-      data: {
-        lastReadNotifications: new Date(),
-      },
-    });
-    return { ok: true };
   }
 }
