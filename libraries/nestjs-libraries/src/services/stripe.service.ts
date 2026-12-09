@@ -46,6 +46,7 @@ import {
 } from '@gitroom/nestjs-libraries/services/payment/payment.provider.interface';
 
 import { STRIPE_PROVIDER } from '@gitroom/nestjs-libraries/services/payment/payment.providers';
+import { NewsletterService } from '@gitroom/nestjs-libraries/newsletter/newsletter.service';
 
 dayjs.extend(utc);
 
@@ -4112,8 +4113,42 @@ export class StripeService extends PaymentProviderAbstract {
 
     await this.resubscribeOnLatePayment(event.data.object, subscription);
     await this.useCardThatPaid(event.data.object, subscription);
+    await this.joinProductNews(event.data.object, subscription);
 
     return { ok: true };
+  }
+
+  /**
+   * Product news goes to customers, the soft opt-in the sign-up form tells
+   * them about, so the person who bought the plan joins the list when one of
+   * its charges is paid (`NewsletterService.registerAtSignup` no longer adds
+   * a sign-up alone). Joining again changes nothing, an unsubscribe included.
+   * Never throws: the payment is recorded either way.
+   */
+  private async joinProductNews(
+    invoice: Stripe.Invoice,
+    subscription: Stripe.Subscription
+  ) {
+    const userId = subscription.metadata?.userId;
+    if (
+      invoice.amount_paid <= 0 ||
+      subscription.metadata?.service !== SUBSCRIPTION_SERVICE_TAG ||
+      !userId
+    ) {
+      return;
+    }
+    try {
+      const user = await this._userService.getUserById(userId);
+      if (user?.email) {
+        await NewsletterService.register(user.email);
+      }
+    } catch (err) {
+      Logger.warn(
+        `[stripe] buyer of invoice ${invoice.id} not added to product news: ${
+          (err as Error)?.message || err
+        }`
+      );
+    }
   }
 
   /**

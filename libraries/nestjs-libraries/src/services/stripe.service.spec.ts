@@ -4545,3 +4545,35 @@ describe('the card that pays a charge Stripe was retrying', () => {
     assert.equal(called('subscriptions.update').length, 0);
   });
 });
+
+describe('product news', () => {
+  // Loaded like the service, after the environment above turns billing on.
+  let NewsletterService: typeof import('../newsletter/newsletter.service.ts').NewsletterService;
+  before(async () => {
+    ({ NewsletterService } = await import('../newsletter/newsletter.service.ts'));
+  });
+
+  it('does not take a sign-up alone where accounts pay', async (t) => {
+    const joined = t.mock.method(NewsletterService, 'register', async () => {});
+    await NewsletterService.registerAtSignup('new@b.co');
+    assert.equal(joined.mock.callCount(), 0);
+  });
+
+  it('takes the buyer when a charge of the plan is paid, and nobody for a $0 one', async (t) => {
+    const joined = t.mock.method(NewsletterService, 'register', async () => {});
+    const buyer = { metadata: { service: 'postqueen', userId: 'user1' } };
+    const paying = service() as any;
+
+    await paying.joinProductNews({ id: 'in_trial', amount_paid: 0 }, buyer);
+    await paying.joinProductNews({ id: 'in_other', amount_paid: 4900 }, {
+      metadata: { userId: 'user1' },
+    });
+    assert.equal(joined.mock.callCount(), 0);
+
+    await paying.joinProductNews({ id: 'in_first', amount_paid: 4900 }, buyer);
+    assert.deepEqual(
+      joined.mock.calls.map((c) => c.arguments),
+      [['a@b.co']],
+    );
+  });
+});

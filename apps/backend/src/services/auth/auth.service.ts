@@ -229,7 +229,7 @@ export class AuthService {
       user = create.users[0].user as User;
       isNew = true;
       this._track('register', email, '').catch(() => {});
-      await NewsletterService.register(email);
+      await NewsletterService.registerAtSignup(email);
       await this.sendWelcome(email);
     }
 
@@ -240,7 +240,7 @@ export class AuthService {
       // An account made earlier that never followed its activation link is
       // ready from here; a new one had its welcome above.
       if (!isNew) {
-        await NewsletterService.register(email);
+        await NewsletterService.registerAtSignup(email);
         await this.sendWelcome(email);
       }
     }
@@ -321,7 +321,7 @@ export class AuthService {
           );
         } else {
           // Ready to use now; with activation, the welcome waits for it.
-          await NewsletterService.register(body.email);
+          await NewsletterService.registerAtSignup(body.email);
           await this.sendWelcome(body.email);
         }
         return obj;
@@ -538,7 +538,7 @@ export class AuthService {
 
     this.trackRegistration(create.users[0].user, ip, userAgent, pixel);
 
-    await NewsletterService.register(providerUser.email);
+    await NewsletterService.registerAtSignup(providerUser.email);
     await this.sendWelcome(providerUser.email);
 
     try {
@@ -777,7 +777,7 @@ export class AuthService {
     await this._userService.activateUser(user.id);
     user.activated = true;
     this._track('register', user.email, tracking).catch((err) => {});
-    await NewsletterService.register(user.email);
+    await NewsletterService.registerAtSignup(user.email);
     await this.sendWelcome(user.email);
     // Signed from the row, not from the link, so none of the link's claims
     // end up in the session.
@@ -1000,7 +1000,7 @@ export class AuthService {
       );
 
       this._track('register', identity.email, '').catch(() => {});
-      await NewsletterService.register(identity.email);
+      await NewsletterService.registerAtSignup(identity.email);
       await this.sendWelcome(identity.email);
 
       const addedOrg = await this.joinInvitedOrg(
