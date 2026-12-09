@@ -54,6 +54,23 @@ describe('aiVendorOutage', () => {
     assert.equal(aiVendorOutage(rethrown)?.key, 'ai-vendor:openai:401');
   });
 
+  it("never reads LangChain's own failures as a vendor's answer", () => {
+    // Its message carries the model's output, which may say anything.
+    const parsing = Object.assign(
+      new Error('Failed to parse: "Payment required for insufficient_quota"'),
+      { lc_error_code: 'OUTPUT_PARSING_FAILURE' }
+    );
+    assert.equal(aiVendorOutage(parsing), undefined);
+    assert.equal(
+      aiVendorOutage(
+        Object.assign(new Error('insufficient_quota'), {
+          lc_error_code: 'MODEL_RATE_LIMIT',
+        })
+      ),
+      undefined
+    );
+  });
+
   it('leaves a rate limit, a safety refusal and a bad request alone', () => {
     assert.equal(
       aiVendorOutage(

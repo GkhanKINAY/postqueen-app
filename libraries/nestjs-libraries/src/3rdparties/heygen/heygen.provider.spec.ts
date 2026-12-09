@@ -237,15 +237,12 @@ describe('HeyGen v3', () => {
     assert.equal(create.idempotencyKey, undefined);
   });
 
-  it('asks for Avatar III when the look cannot be read', async () => {
+  it("keeps HeyGen's default engine when the look cannot be read", async () => {
     const calls = heygen({
       '/v3/videos': () => [200, { data: { video_id: 'vid-3' } }],
     });
     await provider().sendData('key', form());
-    assert.deepEqual(
-      calls.find((call) => call.method === 'POST')!.body.engine,
-      { type: 'avatar_iii' }
-    );
+    assert.equal(calls.find((call) => call.method === 'POST')!.body.engine, undefined);
   });
 
   it("says HeyGen's reason when it refuses the video", async () => {
@@ -297,5 +294,15 @@ describe('HeyGen v3', () => {
       error: 'Video generation failed: Face not found.',
     });
     assert.deepEqual(await provider().checkData('key', 'vid-4'), {});
+  });
+
+  it('fails a job that asking again cannot finish: unknown video, refused key, finished without a file', async () => {
+    heygen({
+      '/v3/videos/vid-5': () => [401, {}],
+      '/v3/videos/vid-6': () => [200, { data: { status: 'completed' } }],
+    });
+    assert.match(String((await provider().checkData('key', 'vid-404')).error), /no longer has this video/);
+    assert.match(String((await provider().checkData('key', 'vid-5')).error), /refused the API key/);
+    assert.match(String((await provider().checkData('key', 'vid-6')).error), /sent no file/);
   });
 });

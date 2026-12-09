@@ -77,4 +77,14 @@ describe('Reel.Farm media library', () => {
         /45 seconds/.test(err.message)
     );
   });
+
+  it('imports each video as made with AI, without its signed query', async () => {
+    assert.deepEqual(
+      await new ReelFarmProvider().importMedia('rf_key', [
+        { url: 'https://cdn.reel.test/a.mp4?sig=1', name: 'A' },
+        { url: '', name: 'empty' },
+      ]),
+      [{ url: 'https://cdn.reel.test/a.mp4', name: 'A', aiGenerated: true }]
+    );
+  });
 });

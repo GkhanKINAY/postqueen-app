@@ -157,7 +157,8 @@ export class HeygenProvider extends ThirdPartyAbstract<{
   // The engine a look renders with. v2 rendered a video avatar as a Digital
   // Twin and a photo as a Photo Avatar, which v3 calls Avatar III; left out,
   // v3 picks Avatar IV, so the same form made a different video. A look
-  // whose engines leave Avatar III out keeps HeyGen's default
+  // whose engines leave Avatar III out, or whose engines could not be read,
+  // keeps HeyGen's default rather than an engine it may refuse
   // (https://developers.heygen.com/docs/reference/create-video.md, `engine`;
   // a look's engines: https://developers.heygen.com/docs/reference/get-avatar-look.md).
   private async engine(apiKey: string, lookId: string) {
@@ -167,9 +168,9 @@ export class HeygenProvider extends ThirdPartyAbstract<{
     )
       .then((body) => body?.data?.supported_api_engines)
       .catch((): undefined => undefined);
-    return Array.isArray(engines) && !engines.includes('avatar_iii')
-      ? {}
-      : { engine: { type: 'avatar_iii' } };
+    return Array.isArray(engines) && engines.includes('avatar_iii')
+      ? { engine: { type: 'avatar_iii' } }
+      : {};
   }
 
   // Starts the video and answers its id: a render takes minutes, so the
@@ -234,7 +235,10 @@ export class HeygenProvider extends ThirdPartyAbstract<{
 
   // One read of a video sendData started: its file once HeyGen has finished
   // it, its reason when HeyGen failed it, and nothing while it is still being
-  // made or when the read itself failed, so the browser asks again
+  // made or when the read itself failed (a network error, a 5xx), so the
+  // browser asks again. A video HeyGen does not know (404), a key it no
+  // longer takes (401) or a finished video without a file will not get
+  // better by asking again, so those are failures
   // (https://developers.heygen.com/docs/reference/get-video.md).
   async checkData(
     apiKey: string,
@@ -246,11 +250,23 @@ export class HeygenProvider extends ThirdPartyAbstract<{
       `${HEYGEN_API}/v3/videos/${encodeURIComponent(videoId)}`,
       { headers: heygenHeaders(apiKey) }
     ).catch((): undefined => undefined);
+    if (res?.status === 404) {
+      return { error: 'HeyGen no longer has this video.' };
+    }
+    if (res?.status === 401) {
+      return {
+        error:
+          'HeyGen refused the API key. Connect HeyGen again with a current key.',
+      };
+    }
     const body = res?.ok ? await res.json().catch(() => ({})) : {};
     const video = body?.data || {};
 
     if (video.status === 'completed') {
-      return { url: (captions && video.captioned_video_url) || video.video_url };
+      const url = (captions && video.captioned_video_url) || video.video_url;
+      return url
+        ? { url }
+        : { error: 'HeyGen finished the video but sent no file for it.' };
     }
     if (video.status === 'failed') {
       return {

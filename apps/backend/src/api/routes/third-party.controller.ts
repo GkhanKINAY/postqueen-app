@@ -232,11 +232,14 @@ export class ThirdPartyController {
     const results = [];
     for (const item of downloadUrls) {
       const file = await this.storage.uploadSimple(item.url);
+      // A provider says which of its files its AI made.
       const saved = await this._mediaService.saveUploadedFile(
         organization.id,
         file.split('/').pop(),
         file,
-        item.name || undefined
+        item.name || undefined,
+        undefined,
+        item.aiGenerated === true
       );
       results.push(saved);
     }

@@ -85,10 +85,15 @@ const vendorRefusal = (
     return { vendor: err.vendor, status: err.status, code: err.code };
   }
   // The OpenAI SDK's errors, and the ones @langchain/openai rethrows from its
-  // own copy of the SDK, which it marks with lc_error_code.
+  // own copy of the SDK, which it marks with lc_error_code and which keep the
+  // HTTP status. LangChain marks its own failures too, with no status:
+  // OUTPUT_PARSING_FAILURE carries the model's words in its message, which
+  // may say anything, so it is never read as a vendor's answer.
   if (
     err instanceof OpenAI.APIError ||
-    typeof err?.lc_error_code === 'string'
+    (typeof err?.lc_error_code === 'string' &&
+      err.lc_error_code !== 'OUTPUT_PARSING_FAILURE' &&
+      typeof err.status === 'number')
   ) {
     return {
       vendor: 'OpenAI',

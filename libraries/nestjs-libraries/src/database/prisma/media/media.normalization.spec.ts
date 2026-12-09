@@ -74,6 +74,8 @@ describe('Uploaded video normalization', () => {
     // A .mov is waited on: a post takes no .mov, so "attach it now" would be a lie.
     assert.match(uploadTool, /if \(saved\.status !== 'processing' \|\| \/\\\.mp4\$\/i\.test\(saved\.name\)\) \{\n\s+return saved;/);
     assert.match(thirdParty, /file\.split\('\/'\)\.pop\(\),\n\s+file,\n\s+item\.name \|\| undefined/);
+    // An import keeps the provider's word on whether its AI made the file.
+    assert.match(thirdParty, /item\.name \|\| undefined,\n\s+undefined,\n\s+item\.aiGenerated === true\n/);
   });
 
   it('normalizes idempotently, to a new key, and removes the original afterwards', () => {
@@ -113,7 +115,7 @@ describe('Uploaded video normalization', () => {
     assert.doesNotMatch(cloudflare, /\bACL: '/);
     assert.doesNotMatch(cloudflare, /ChecksumMode: '/);
     // Silence, not the whole upload, ends a write: a large video takes as long as it takes
-    assert.match(r2Endpoint, /export const R2_WRITER_TIMEOUTS = \{\n\s+connectionTimeout: 5000,\n\s+socketTimeout: 60 \* 1000,\n\};/);
+    assert.match(r2Endpoint, /export const R2_WRITER_TIMEOUTS = \{\n\s+connectionTimeout: 20 \* 1000,\n\s+socketTimeout: 60 \* 1000,\n\};/);
     assert.doesNotMatch(r2Endpoint, /requestTimeout:/);
     for (const writer of [cloudflare, r2Uploader]) {
       assert.match(writer, /requestHandler: R2_WRITER_TIMEOUTS,/);

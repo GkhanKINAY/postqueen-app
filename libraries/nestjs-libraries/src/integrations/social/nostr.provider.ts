@@ -158,7 +158,8 @@ export class NostrProvider extends SocialAbstract implements SocialProvider {
     const refusals: string[] = [];
     for (const relay of list) {
       try {
-        // Relay.connect takes no timeout, connect() does.
+        // Made first and connected inside the try, so a relay whose
+        // connection times out is closed as well.
         const relayInstance = new Relay(relay);
         try {
           await relayInstance.connect({ timeout: RELAY_CONNECT_TIMEOUT_MS });

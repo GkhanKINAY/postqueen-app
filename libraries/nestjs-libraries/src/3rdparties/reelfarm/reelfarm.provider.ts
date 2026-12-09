@@ -113,15 +113,20 @@ export class ReelFarmProvider extends ThirdPartyAbstract {
     };
   }
 
+  // Every video listMedia offers is a UGC or greenscreen video, which
+  // Reel.Farm's AI makes (https://reel.farm/api-docs, `video_type`), so each
+  // one is saved as made with AI and a post it goes on can carry the
+  // platform's label.
   async importMedia(
     apiKey: string,
     items: { url: string; name: string }[]
-  ): Promise<{ url: string; name: string }[]> {
+  ): Promise<{ url: string; name: string; aiGenerated: boolean }[]> {
     return items
       .filter((item) => item.url)
       .map((item) => ({
         url: item.url.split('#')[0].split('?')[0],
         name: item.name || 'reelfarm-video',
+        aiGenerated: true,
       }));
   }
 

@@ -109,6 +109,11 @@ type HeygenForm = {
   type: string;
 };
 
+// Longer than HeyGen takes for any video the form asks for. A job still
+// pending then is given up on here; a video HeyGen finishes later stays in
+// the HeyGen account.
+const JOB_DEADLINE_MS = 20 * 60 * 1000;
+
 const HeygenProviderComponent = () => {
   const t = useT();
   const toaster = useToaster();
@@ -238,6 +243,21 @@ const HeygenProviderComponent = () => {
     failed(job.error);
   }, [jobId, job, thirdParty, failed]);
 
+  useEffect(() => {
+    if (!jobId) {
+      return;
+    }
+    const deadline = setTimeout(() => {
+      if (settledFor.current === jobId) {
+        return;
+      }
+      settledFor.current = jobId;
+      setJobId(undefined);
+      failed();
+    }, JOB_DEADLINE_MS);
+    return () => clearTimeout(deadline);
+  }, [jobId, failed]);
+
   const submit: SubmitHandler<HeygenForm> = useCallback(
     async (params) => {
       const result = await send(params);
@@ -273,6 +293,11 @@ const HeygenProviderComponent = () => {
               'You can also track progress in the HeyGen dashboard. Do not close this window.'
             )}
           </div>
+          {!!jobId && (
+            <Button variant="outline" onClick={() => setJobId(undefined)}>
+              {t('cancel', 'Cancel')}
+            </Button>
+          )}
         </div>
       )}
 
