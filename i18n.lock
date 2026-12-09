@@ -814,6 +814,7 @@ checksums:
     youtube_description_is_post_text: 0948f6da11be24f138ed3f3d8c97e16d
     label_made_with_ai: 2802faf2fece45bea413db4008f61bb1
     facebook_made_with_ai: ec14128e3b4ab3994911459d13af5488
+    facebook_embedded_url: 35fa97fcebab244f6e444f9f4cbf1bf2
     youtube_made_with_ai: c855dc83c510abfb1f773a0ee7c4d15e
     youtube_paid_promotion: b8449e68c2177b2f818fcbdea4d39673
     youtube_made_for_kids_default: 23b00f76cc6e9c42b497da423f4a8e47

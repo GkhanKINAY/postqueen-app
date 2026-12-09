@@ -1506,7 +1506,9 @@ what stays ours is named.
 - **Instagram stories** carry `is_ai_generated` on each story container,
   with either login, and the composer shows Made with AI on a story.
 - **Facebook** sends the embedded `link` with photo posts too (the background
-  preset stays text-only).
+  preset stays text-only). Its field is labelled Embedded URL
+  (`facebook_embedded_url`), where upstream's label still says text posts
+  only.
 - **Google Business Profile:** an event without dates is dated on the day it
   is published (`formatDate`); only its title is required. Ours ends an
   event that has only a start date on that date, where upstream ends it on

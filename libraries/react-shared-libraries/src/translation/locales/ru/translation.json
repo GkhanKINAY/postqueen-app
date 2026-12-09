@@ -882,6 +882,7 @@
   "rename_group_hint": "Переименовывает {{name}} для всех каналов в ней",
   "bot_name_renamed_hint": "Это название на платформе. В PostQueen канал отображается как {{name}}.",
   "facebook_video_title": "Название видео (только для видеопостов)",
+  "facebook_embedded_url": "Встроенная ссылка",
   "channel_time_for": "Время для {{name}}",
   "post_date_passed_post_now_warning": "Дата этого поста уже прошла, поэтому он будет опубликован сейчас.",
   "delete_post_choose_channels": "Выберите каналы, из которых хотите удалить.",

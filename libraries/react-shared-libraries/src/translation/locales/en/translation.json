@@ -1353,6 +1353,7 @@
   "rename_group_hint": "Renames {{name}} for every channel in it",
   "bot_name_renamed_hint": "This is the name on the platform. PostQueen shows the channel as {{name}}.",
   "facebook_video_title": "Video title (only for video posts)",
+  "facebook_embedded_url": "Embedded URL",
   "channel_time_for": "Time for {{name}}",
   "post_date_passed_post_now_warning": "The date of this post already passed, so it will be posted now.",
   "delete_post_choose_channels": "Choose the channels to delete it from.",

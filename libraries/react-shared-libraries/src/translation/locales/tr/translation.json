@@ -900,6 +900,7 @@
   "rename_group_hint": "{{name}} grubunu içindeki tüm kanallar için yeniden adlandırır",
   "bot_name_renamed_hint": "Bu, platformdaki ad. PostQueen kanalı {{name}} olarak gösterir.",
   "facebook_video_title": "Video başlığı (yalnızca video gönderileri için)",
+  "facebook_embedded_url": "Gömülü URL",
   "channel_time_for": "{{name}} için saat",
   "post_date_passed_post_now_warning": "Bu gönderinin tarihi geçtiği için şimdi paylaşılacaktır.",
   "delete_post_choose_channels": "Silmek için kanalları seçin.",

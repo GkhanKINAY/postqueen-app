@@ -1828,6 +1828,7 @@ extension_not_available_title
 extension_not_installed
 facebook_background_none
 facebook_background_note
+facebook_embedded_url
 facebook_video_title
 failed_to_resend
 failed_to_revoke

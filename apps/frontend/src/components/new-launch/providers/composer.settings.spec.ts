@@ -52,6 +52,14 @@ describe('composer channel settings controls', () => {
     );
   });
 
+  // The link goes out with photo posts too (owner, 2026-12-09), so the
+  // label no longer says it is for text posts only.
+  it('labels the Facebook link without a text-post limit', () => {
+    const facebook = read('./facebook/facebook.provider.tsx');
+    assert.match(facebook, /label=\{t\('facebook_embedded_url', 'Embedded URL'\)\}/);
+    assert.doesNotMatch(facebook, /only for text Post/);
+  });
+
   it('keeps long catalogs as native selects', () => {
     const facebook = read('./facebook/facebook.provider.tsx');
     const tiktok = read('./tiktok/tiktok.provider.tsx');

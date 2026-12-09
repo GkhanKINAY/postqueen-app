@@ -78,8 +78,10 @@ export const FacebookSettings = () => {
 
       {postCurrentType !== 'story' && (
         <>
+          {/* Sent with text and photo posts (as upstream sends it), so the
+              label no longer says text posts only. */}
           <Input
-            label={'Embedded URL (only for text Post)'}
+            label={t('facebook_embedded_url', 'Embedded URL')}
             {...register('url')}
           />
           <Input

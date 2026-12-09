@@ -882,6 +882,7 @@
   "rename_group_hint": "Rinomina {{name}} per tutti i canali che contiene",
   "bot_name_renamed_hint": "Questo è il nome sulla piattaforma. PostQueen mostra il canale come {{name}}.",
   "facebook_video_title": "Titolo del video (solo per i post video)",
+  "facebook_embedded_url": "URL incorporato",
   "channel_time_for": "Orario per {{name}}",
   "post_date_passed_post_now_warning": "La data di questo post è già passata, quindi verrà pubblicato ora.",
   "delete_post_choose_channels": "Scegli i canali da cui eliminarlo.",

@@ -882,6 +882,7 @@
   "rename_group_hint": "Đổi tên {{name}} cho mọi kênh trong nhóm",
   "bot_name_renamed_hint": "Đây là tên trên nền tảng. PostQueen hiển thị kênh với tên {{name}}.",
   "facebook_video_title": "Tiêu đề video (chỉ dành cho bài đăng video)",
+  "facebook_embedded_url": "URL nhúng",
   "channel_time_for": "Giờ cho {{name}}",
   "post_date_passed_post_now_warning": "Ngày đăng bài này đã qua, vì vậy nó sẽ được đăng ngay bây giờ.",
   "delete_post_choose_channels": "Chọn các kênh để xóa bài.",
