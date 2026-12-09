@@ -179,6 +179,17 @@ export interface IAuthenticator {
    * the platform has no such cap.
    */
   dailyPostingAccountCap?: number;
+  /**
+   * How many posts the platform lets PostQueen's app publish in a day, for a
+   * platform that caps the app as a whole rather than each account. Every
+   * publish is counted against the platform's day, which starts at midnight
+   * in `dailyPublishCapTimezone` (UTC when omitted), and the alerts channel
+   * in Slack is warned when the count reaches half of it and again at 80%,
+   * while there is still time to ask for more. Omit it when the platform has
+   * no such cap.
+   */
+  dailyPublishCap?: number;
+  dailyPublishCapTimezone?: string;
   changeNickname?(
     id: string,
     accessToken: string,
@@ -345,6 +356,13 @@ export type FetchPageInformationResult = {
   access_token: string;
   picture: string;
   username: string;
+  /**
+   * What the platform says about the page that the composer reads, kept as
+   * the channel's additionalSettings when the page is picked, as
+   * `authenticate`'s are when a channel connects. Omit it to keep what the
+   * channel has.
+   */
+  additionalSettings?: AuthTokenDetails['additionalSettings'];
 };
 
 /**
@@ -384,6 +402,14 @@ export interface SocialProvider
   convertToJPEG?: boolean;
   stripLinks?: () => boolean;
   /**
+   * For a platform whose rules forbid the same text on more than one of its
+   * accounts: the text a post carries there, from `message` as the publish
+   * activity hands it over. A request that would put the same text on two
+   * channels of this provider is refused before anything is saved, and this
+   * is what is compared. Omit it where the platform has no such rule.
+   */
+  uniqueTextPerAccount?(message: string, settings?: any): string;
+  /**
    * What an action costs from the credits balance, in hundredths
    * (`CREDIT_UNIT`), for a network that bills PostQueen per call. Nothing, or
    * 0, is free. The generic code asks and charges; what the price depends on
@@ -421,6 +447,13 @@ export interface SocialProvider
   // A message for the person whose channel could not be refreshed, when the
   // provider recognises why (e.g. a policy on their side they can change).
   refreshErrorMessage?(err: any): string | undefined;
+  /**
+   * A refusal only PostQueen can fix, such as its own balance with the
+   * platform running out: the warning for the alerts channel in Slack, or
+   * nothing. Asked with the platform's answer when a publish fails; the same
+   * warning goes out at most once an hour.
+   */
+  ownerAlert?(body: string): string | undefined;
   dto?: any;
   maxLength: (additionalSettings?: any, settings?: any) => number;
   /**

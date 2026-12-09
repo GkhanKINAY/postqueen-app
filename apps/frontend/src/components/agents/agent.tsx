@@ -547,7 +547,10 @@ export type ThreadCardOutcomes = Record<string, Record<string, unknown>>;
 /** Per card, per group: the attachments put on it after it was drawn. */
 export type ThreadCardMedia = Record<
   string,
-  Record<string, { id: string; path: string; thumbnail?: string }[]>
+  Record<
+    string,
+    { id: string; path: string; thumbnail?: string; aiGenerated?: boolean }[]
+  >
 >;
 
 /**
@@ -628,7 +631,7 @@ export const PropertiesContext = createContext<{
   setCardMedia: (
     cardId: string,
     groupKey: string,
-    attachments: { id: string; path: string }[]
+    attachments: { id: string; path: string; aiGenerated?: boolean }[]
   ) => void;
 }>({
   properties: [],
@@ -707,7 +710,7 @@ const useThreadSync = (
     save
   );
   const { value: media, set: setCardMedia } = useThreadCardMap<
-    { id: string; path: string }[]
+    { id: string; path: string; aiGenerated?: boolean }[]
   >(routeId, state?.media as ThreadCardMedia | undefined, 'media', save);
 
   // The title arriving is the one moment a write may have been lost.

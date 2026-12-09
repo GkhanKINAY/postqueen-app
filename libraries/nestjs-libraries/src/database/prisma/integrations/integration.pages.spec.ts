@@ -155,6 +155,30 @@ describe('IntegrationService.saveProviderPage', { skip: !canLoadService }, () =>
     assert.equal(saved[0].params.refreshToken, '');
   });
 
+  // YouTube's "made for kids" answer for the channel, which Create Post
+  // starts a video with.
+  it('keeps what the platform says about the page, and nothing when it says nothing', async () => {
+    const kids = [
+      { title: 'Made for kids', description: '', type: 'checkbox', value: true },
+    ];
+    const told = serviceSaving(freshLogin(), { id: 'kept' }, null, {
+      fetchPageInformation: async () => ({
+        id: 'page-1',
+        name: 'Kids TV',
+        picture: '',
+        access_token: 'page-token',
+        username: 'kids',
+        additionalSettings: kids,
+      }),
+    });
+    await told.service.saveProviderPage('org', 'fresh', { page: 'page-1' });
+    assert.equal(told.saved[0].params.additionalSettings, JSON.stringify(kids));
+
+    const silent = serviceSaving(freshLogin());
+    await silent.service.saveProviderPage('org', 'fresh', { page: 'page-1' });
+    assert.equal('additionalSettings' in silent.saved[0].params, false);
+  });
+
   it('saves the page only on the channel as it was read', async () => {
     const { service, saved } = serviceSaving(freshLogin());
 
@@ -986,5 +1010,29 @@ describe('IntegrationRepository.createExtraProviderPage', { skip: !canLoadServic
 
     assert.equal(writes[0].kind, 'create');
     assert.equal(writes[0].data.rootInternalId, 'login-b');
+  });
+
+  it("keeps what the platform says about the page, or else the login's settings on a new row", async () => {
+    const kids = [
+      { title: 'Made for kids', description: '', type: 'checkbox' as const, value: false },
+    ];
+    for (const existing of [null, { id: 'old-row', deletedAt: null }]) {
+      const { repository, writes } = repositoryWith(existing);
+      await repository.createExtraProviderPage(freshLogin(), {
+        ...page,
+        additionalSettings: kids,
+      });
+      assert.equal(writes[0].data.additionalSettings, JSON.stringify(kids));
+    }
+
+    const created = repositoryWith(null);
+    await created.repository.createExtraProviderPage(
+      freshLogin({ additionalSettings: '[]' }),
+      page
+    );
+    assert.equal(created.writes[0].data.additionalSettings, '[]');
+    const updated = repositoryWith({ id: 'old-row', deletedAt: null });
+    await updated.repository.createExtraProviderPage(freshLogin(), page);
+    assert.equal('additionalSettings' in updated.writes[0].data, false);
   });
 });

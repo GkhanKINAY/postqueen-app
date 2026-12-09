@@ -13,6 +13,8 @@ let short: boolean;
 // what changeState wrote: the error for the Errors row, the line for the user
 let stored: { err?: unknown; reason?: string };
 let notified: number;
+// the refusals handed to the alerts channel check, by network
+let alerted: [string, string][];
 
 const commentingProvider = {
   editor: 'html',
@@ -62,7 +64,12 @@ const activity = (provider: Record<string, unknown> = commentingProvider) =>
       getSocialIntegration: () => provider,
       getSocialIntegrationName: () => 'X',
     },
-    {},
+    {
+      countDailyPublish: async (identifier: string) =>
+        calls.push(['count', identifier]),
+      alertOwner: async (identifier: string, body: string) =>
+        alerted.push([identifier, body]),
+    },
     {},
     {},
     {
@@ -81,6 +88,7 @@ beforeEach(() => {
   short = false;
   stored = {};
   notified = 0;
+  alerted = [];
 });
 
 // What a failed activity looks like once the workflow hands it to
@@ -291,7 +299,11 @@ describe('A post to a channel that never picked its page', () => {
       channel({ internalId: 'page-1', rootInternalId: 'user-1' }),
       post
     );
-    assert.deepEqual(calls, [['pay', 'facebook', 'p1'], ['post']]);
+    assert.deepEqual(calls, [
+      ['pay', 'facebook', 'p1'],
+      ['count', 'facebook'],
+      ['post'],
+    ]);
   });
 
   it('lets a finished channel whose root is its page id through, when the provider knows its page ids', async () => {
@@ -305,7 +317,11 @@ describe('A post to a channel that never picked its page', () => {
       }),
       post
     );
-    assert.deepEqual(calls, [['pay', 'linkedin-page', 'p1'], ['post']]);
+    assert.deepEqual(calls, [
+      ['pay', 'linkedin-page', 'p1'],
+      ['count', 'linkedin-page'],
+      ['post'],
+    ]);
   });
 
   it('leaves alone a provider that posts with the login itself, and a channel without a root', async () => {
@@ -317,14 +333,57 @@ describe('A post to a channel that never picked its page', () => {
       }),
       post
     );
-    assert.deepEqual(calls, [['pay', 'youtube', 'p1'], ['post']]);
+    assert.deepEqual(calls, [
+      ['pay', 'youtube', 'p1'],
+      ['count', 'youtube'],
+      ['post'],
+    ]);
 
     calls = [];
     await activity(pageProvider()).postSocial(
       channel({ internalId: 'page-1', rootInternalId: null }),
       post
     );
-    assert.deepEqual(calls, [['pay', 'facebook', 'p1'], ['post']]);
+    assert.deepEqual(calls, [
+      ['pay', 'facebook', 'p1'],
+      ['count', 'facebook'],
+      ['post'],
+    ]);
+  });
+});
+
+describe('A refusal only PostQueen can fix', () => {
+  const post = [{ id: 'p1', content: '<p>hello</p>', settings: '{}', image: '[]' }];
+  const channel = {
+    organizationId: 'org-1',
+    providerIdentifier: 'x',
+    internalId: '42',
+    token: 't',
+  };
+  const depleted = JSON.stringify({
+    type: 'https://api.x.com/2/problems/credits-depleted',
+  });
+
+  it("hands the network's answer to the alerts channel check, and still fails the post", async () => {
+    const provider = {
+      editor: 'normal',
+      post: async () => {
+        throw new BadBody('x', depleted, '{}', 'The X API balance ran out');
+      },
+    };
+    await assert.rejects(activity(provider).postSocial(channel, post), BadBody);
+    assert.deepEqual(alerted, [['x', depleted]]);
+  });
+
+  it('leaves a publish that went out alone', async () => {
+    const provider = {
+      editor: 'normal',
+      post: async () => [
+        { id: 'p1', postId: 'x-1', releaseURL: '', status: 'posted' },
+      ],
+    };
+    await activity(provider).postSocial(channel, post);
+    assert.deepEqual(alerted, []);
   });
 });
 

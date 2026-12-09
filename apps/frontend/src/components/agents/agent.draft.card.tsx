@@ -35,16 +35,27 @@ export type AgentDraftItem = {
   existing?: string;
   posts: {
     content: string;
-    attachments?: { id: string; path: string; thumbnail?: string }[];
+    attachments?: AgentDraftMedia[];
     /** Minutes after the previous item; the first item never waits. */
     delay?: number;
   }[];
 };
 
+/**
+ * A media library item on a card. `thumbnail` is a video's poster, which the
+ * calendar draws; `aiGenerated` marks media our generators made, which ticks
+ * the platform's "Made with AI" label when the card opens in Create Post.
+ */
+export type AgentDraftMedia = {
+  id: string;
+  path: string;
+  thumbnail?: string;
+  aiGenerated?: boolean;
+};
+
 export type AgentDraftPost = {
   content: string;
-  /** `thumbnail` is a video's poster; the calendar draws it. */
-  attachments: { id: string; path: string; thumbnail?: string }[];
+  attachments: AgentDraftMedia[];
   delay: number;
 };
 

@@ -610,8 +610,20 @@ export class AutopostService {
         ).flat();
     const publishable = new Set(verdicts.filter(passes).map((v) => v.id));
 
+    // The same text goes to every channel, which a network that forbids the
+    // same text on two of its accounts (X) refuses: the first of them still
+    // publishes, the others are saved as drafts to rewrite by hand.
+    const passing = posts.filter((p) => publishable.has(p.integration.id));
+    const repeated = this._postsService.repeatedTextChannels(
+      passing.map((p) => ({
+        id: p.integration.id,
+        identifier: p.settings.__type,
+        settings: p.settings,
+        value: p.value,
+      }))
+    );
     const toPublish = autoPublish
-      ? posts.filter((p) => publishable.has(p.integration.id))
+      ? passing.filter((p) => !repeated.has(p.integration.id))
       : [];
     const toDraft = posts.filter((p) => !toPublish.includes(p));
 
@@ -692,6 +704,7 @@ export class AutopostService {
           // `errors` is `true` when validity passed — interpolating it reads
           // as "Name (true)". Only a string is a reason.
           const why =
+            repeated.get(i.id) ||
             verdict.settingsError ||
             (typeof verdict.errors === 'string' ? verdict.errors : '') ||
             (verdict.tooLong ? 'content too long' : '') ||

@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 import { OpsAlertService } from './ops.alert.service.ts';
+import { ioRedis } from '../redis/redis.service.ts';
 
 describe('OpsAlertService', () => {
   const realFetch = globalThis.fetch;
@@ -41,5 +42,48 @@ describe('OpsAlertService', () => {
       throw new Error('ECONNRESET');
     }) as any;
     assert.equal(await new OpsAlertService().alert('x'), false);
+  });
+});
+
+describe('OpsAlertService.alertOnce', () => {
+  const realFetch = globalThis.fetch;
+  const realSet = ioRedis.set;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    (ioRedis as any).set = realSet;
+    delete process.env.SLACK_ALERT_WEBHOOK_URL;
+  });
+
+  it('sends a warning once while its key is held, across instances', async () => {
+    process.env.SLACK_ALERT_WEBHOOK_URL = 'https://hooks.slack.invalid/x';
+    const held = new Map<string, unknown[]>();
+    (ioRedis as any).set = async (key: string, _value: string, ...args: unknown[]) => {
+      if (args.includes('NX') && held.has(key)) {
+        return null;
+      }
+      held.set(key, args);
+      return 'OK';
+    };
+    let sent = 0;
+    globalThis.fetch = (async () => {
+      sent++;
+      return new Response('ok');
+    }) as any;
+
+    assert.equal(await new OpsAlertService().alertOnce('x-balance', 3600, 'X: empty'), true);
+    assert.equal(await new OpsAlertService().alertOnce('x-balance', 3600, 'X: empty'), false);
+    assert.equal(sent, 1);
+    assert.deepEqual(held.get('ops-alert:x-balance'), ['EX', 3600, 'NX']);
+  });
+
+  it('sends it anyway when Redis cannot answer, and claims nothing without a webhook', async () => {
+    (ioRedis as any).set = async () => {
+      throw new Error('Redis is down');
+    };
+    assert.equal(await new OpsAlertService().alertOnce('k', 60, 'x'), false);
+
+    process.env.SLACK_ALERT_WEBHOOK_URL = 'https://hooks.slack.invalid/x';
+    globalThis.fetch = (async () => new Response('ok')) as any;
+    assert.equal(await new OpsAlertService().alertOnce('k', 60, 'x'), true);
   });
 });

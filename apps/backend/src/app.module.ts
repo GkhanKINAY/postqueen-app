@@ -41,7 +41,8 @@ import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
       throttlers: [
         {
           ttl: 3600000,
-          limit: process.env.API_LIMIT ? Number(process.env.API_LIMIT) : 90,
+          // 30 unless set, as .env.example and the compose file have it
+          limit: process.env.API_LIMIT ? Number(process.env.API_LIMIT) : 30,
         },
       ],
       // Redis only when there is a real one. Without REDIS_URL, `ioRedis` is

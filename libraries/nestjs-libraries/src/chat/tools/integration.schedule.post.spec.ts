@@ -131,6 +131,7 @@ describe('MCP post content', () => {
         },
         assertPostsQuota: async () => undefined,
         assertPublishCredits: async () => undefined,
+        repeatedTextChannels: () => new Map(),
         createPost: async (_org: string, request: any) => {
           created.push(request);
           return [{ postId: 'post-1', integration: 'int-1' }];
@@ -174,6 +175,7 @@ describe('MCP scheduling to an unfinished channel', { skip: !canLoadService }, (
         },
         assertPostsQuota: async () => undefined,
         assertPublishCredits: async () => undefined,
+        repeatedTextChannels: () => new Map(),
         createPost: async (_org: string, request: any) => {
           created.push(request);
           return [{ postId: 'post-1', integration: 'int-1' }];
@@ -269,6 +271,7 @@ describe('MCP scheduling and its hourly allowance', () => {
         validatePosts: async () => [{ valid: true, errors: true }],
         assertPostsQuota: async () => undefined,
         assertPublishCredits: async () => undefined,
+        repeatedTextChannels: () => new Map(),
         createPost: async (_org: string, request: any) => {
           created.push(request);
           return [{ postId: `post-${created.length}`, integration: 'int-1' }];
@@ -319,5 +322,62 @@ describe('MCP scheduling and its hourly allowance', () => {
     const { created, taken } = await schedule('used up', 'true');
     assert.deepEqual(taken, []);
     assert.equal(created.length, 2);
+  });
+});
+
+// Each channel is its own createPost, so the same text on two accounts of a
+// network that forbids it is looked for across the whole call first.
+describe('MCP scheduling the same text on two accounts', () => {
+  it('creates nothing and says which channel and why, looking at the posts that go out', async () => {
+    const created: any[] = [];
+    const compared: any[] = [];
+    const tool = new IntegrationSchedulePostTool(
+      {
+        validatePosts: async () => [{ valid: true, errors: true }],
+        assertPostsQuota: async () => undefined,
+        assertPublishCredits: async () => undefined,
+        repeatedTextChannels: (posts: any[]) => {
+          compared.push(...posts);
+          return new Map([
+            ['int-2', 'X does not allow the same text on more than one account.'],
+          ]);
+        },
+        createPost: async (_org: string, request: any) => {
+          created.push(request);
+          return [{ postId: 'post-1', integration: 'int-1' }];
+        },
+      } as any,
+      {
+        getIntegrationByIdNotDeleted: async (_org: string, id: string) => ({
+          id,
+          name: id === 'int-2' ? 'Founder on X' : 'Brand on X',
+          providerIdentifier: 'x',
+        }),
+        publishRefusal: () => undefined,
+      } as any,
+      { take: async () => undefined } as any
+    );
+    const input = withAttachment(video);
+    input.socialPost[0].type = 'schedule';
+    input.socialPost.push(
+      { ...input.socialPost[0], integrationId: 'int-2' },
+      { ...input.socialPost[0], integrationId: 'int-3', type: 'draft' }
+    );
+    const result = await (tool.run() as any).execute(input, contextFor('org-1'));
+
+    assert.match(
+      result.output.errors,
+      /^Founder on X: X does not allow the same text on more than one account\. Nothing was created/
+    );
+    assert.deepEqual(created, []);
+    // a draft goes out nowhere, so it is not compared
+    assert.deepEqual(
+      compared.map((p) => [p.id, p.identifier]),
+      [
+        ['int-1', 'x'],
+        ['int-2', 'x'],
+      ]
+    );
+    assert.equal(compared[0].value[0].content, '<p>Hi</p>');
   });
 });

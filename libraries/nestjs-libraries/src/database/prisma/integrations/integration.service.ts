@@ -671,6 +671,76 @@ export class IntegrationService implements OnModuleInit {
     return usage;
   }
 
+  // A publish the platform refused for a reason only PostQueen can fix (the
+  // provider's ownerAlert, such as its own API balance running out): the
+  // alerts channel hears of it, the same warning at most once an hour.
+  // Never fails what asked.
+  async alertOwner(identifier: string, body: string) {
+    const alert = this._integrationManager
+      .getSocialIntegration(identifier)
+      ?.ownerAlert?.(body);
+    if (!alert) {
+      return;
+    }
+    await this._opsAlertService
+      .alertOnce(
+        `owner:${identifier}:${createHash('sha256').update(alert).digest('hex').slice(0, 16)}`,
+        60 * 60,
+        alert
+      )
+      .catch(() => false);
+  }
+
+  // A provider with dailyPublishCap lets PostQueen's app publish only that
+  // many posts in the platform's day. Each publish is counted as it starts,
+  // and a retried one again: a warning that errs high is the safe side. The
+  // alerts channel hears once at half the cap and once at 80%, the moment
+  // the count reaches each. Never fails the publish it counts.
+  async countDailyPublish(identifier: string) {
+    const provider = this._integrationManager.getSocialIntegration(identifier);
+    const cap = provider?.dailyPublishCap;
+    if (!cap) {
+      return;
+    }
+
+    try {
+      const timeZone = provider.dailyPublishCapTimezone || 'UTC';
+      // en-CA writes the date as YYYY-MM-DD
+      const day = new Intl.DateTimeFormat('en-CA', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+      const key = `publish-cap:${identifier}:${day}`;
+      const used = await ioRedis.incr(key);
+      if (used === 1) {
+        await ioRedis.expire(key, 2 * 24 * 60 * 60);
+      }
+
+      const percent = [50, 80].find(
+        (share) => used === Math.ceil((cap * share) / 100)
+      );
+      if (!percent) {
+        return;
+      }
+
+      Logger.log(
+        `[publish-cap] provider=${identifier} day=${day} publishes=${used} cap=${cap}`
+      );
+      const name = this._integrationManager.getSocialIntegrationName(identifier);
+      await this._opsAlertService.alert(
+        `${name}: PostQueen published ${used} posts on ${name} today, ${percent}% of the ${cap} a day ${name} allows its app. The count starts again at midnight ${timeZone} time. Ask ${name} for a higher limit before it fills up.`
+      );
+    } catch (err) {
+      Logger.warn(
+        `[publish-cap] provider=${identifier} not counted: ${
+          (err as Error)?.message || err
+        }`
+      );
+    }
+  }
+
   // Gives up PostQueen's access at the platform, for a provider that can,
   // unless another live channel may sign in through the same person. Waits
   // at most 10 seconds and never fails what asked for it: a failure or a
@@ -1558,6 +1628,10 @@ export class IntegrationService implements OnModuleInit {
             ...(getIntegration.scopes
               ? { scopes: getIntegration.scopes }
               : {}),
+            // what the platform says about the page, as a connect keeps it
+            ...(page.additionalSettings
+              ? { additionalSettings: JSON.stringify(page.additionalSettings) }
+              : {}),
           },
           getIntegration,
           mayEnable
@@ -1578,6 +1652,7 @@ export class IntegrationService implements OnModuleInit {
           internalId: String(page.id),
           token: page.access_token,
           username: page.username,
+          additionalSettings: page.additionalSettings,
         },
         mayEnable
       );

@@ -15,6 +15,7 @@ import {
 import {
   getYoutubeTagsLength,
   YoutubeSettingsDto,
+  YOUTUBE_CHANNEL_MADE_FOR_KIDS,
   YOUTUBE_TAGS_TOO_LONG,
 } from '../../dtos/posts/providers-settings/youtube.settings.dto.ts';
 
@@ -89,54 +90,65 @@ describe('YoutubeSettingsDto title', () => {
   });
 });
 
+// What a video's upload session is started with: its address and body.
+const uploadSession = async (settings: Record<string, unknown>) => {
+  const youtube = new YoutubeProvider();
+  let body: any;
+  let url = '';
+  (youtube as any).mediaSize = async () => 1000;
+  (youtube as any).fetch = async (address: string, init: RequestInit) => {
+    url = address;
+    body = JSON.parse(String(init.body));
+    return new Response('', {
+      headers: { location: 'https://upload.test/session' },
+    });
+  };
+  await youtube.postPending(
+    'channel',
+    'token',
+    [
+      {
+        id: 'p',
+        message: 'Video description',
+        settings: { title: 'A video', type: 'public', ...settings },
+        media: [{ path: 'https://cdn.test/clip.mp4' }],
+      },
+    ] as any,
+    {} as any
+  );
+  return { url, body };
+};
+
 describe('YouTube altered or synthetic content', () => {
   // The status a video's upload session is started with.
-  const uploadStatus = async (settings: Record<string, unknown>) => {
-    const youtube = new YoutubeProvider();
-    let body: any;
-    (youtube as any).mediaSize = async () => 1000;
-    (youtube as any).fetch = async (_url: string, init: RequestInit) => {
-      body = JSON.parse(String(init.body));
-      return new Response('', {
-        headers: { location: 'https://upload.test/session' },
-      });
-    };
-    await youtube.postPending(
-      'channel',
-      'token',
-      [
-        {
-          id: 'p',
-          message: 'Video description',
-          settings: { title: 'A video', type: 'public', ...settings },
-          media: [{ path: 'https://cdn.test/clip.mp4' }],
-        },
-      ] as any,
-      {} as any
-    );
-    return body.status;
-  };
+  const uploadStatus = async (settings: Record<string, unknown>) =>
+    (await uploadSession(settings)).body.status;
 
   it('leaves a video without the setting exactly as before', async () => {
     const before = {
       privacyStatus: 'public',
       selfDeclaredMadeForKids: false,
     };
-    assert.deepEqual(await uploadStatus({}), before);
-    assert.deepEqual(await uploadStatus({ made_with_ai: false }), before);
     assert.deepEqual(
-      await uploadStatus({ selfDeclaredMadeForKids: 'yes' }),
-      { privacyStatus: 'public', selfDeclaredMadeForKids: true }
+      await uploadStatus({ selfDeclaredMadeForKids: 'no' }),
+      before
+    );
+    assert.deepEqual(
+      await uploadStatus({ selfDeclaredMadeForKids: 'no', made_with_ai: false }),
+      before
     );
   });
 
   it('discloses it when the box is ticked', async () => {
     for (const made_with_ai of [true, 'true']) {
-      assert.deepEqual(await uploadStatus({ made_with_ai }), {
-        privacyStatus: 'public',
-        selfDeclaredMadeForKids: false,
-        containsSyntheticMedia: true,
-      });
+      assert.deepEqual(
+        await uploadStatus({ selfDeclaredMadeForKids: 'no', made_with_ai }),
+        {
+          privacyStatus: 'public',
+          selfDeclaredMadeForKids: false,
+          containsSyntheticMedia: true,
+        }
+      );
     }
   });
 
@@ -873,5 +885,169 @@ describe('YouTube post statistics', () => {
     } finally {
       (google as any).youtube = real;
     }
+  });
+});
+
+describe('YouTube made for kids', () => {
+  it("sends the person's answer, and leaves it out otherwise so the channel's own setting applies", async () => {
+    const status = async (selfDeclaredMadeForKids?: string) =>
+      (
+        await uploadSession(
+          selfDeclaredMadeForKids === undefined ? {} : { selfDeclaredMadeForKids }
+        )
+      ).body.status;
+    assert.equal((await status('yes')).selfDeclaredMadeForKids, true);
+    assert.equal((await status('no')).selfDeclaredMadeForKids, false);
+    for (const unanswered of [undefined, '']) {
+      assert.equal(
+        'selfDeclaredMadeForKids' in (await status(unanswered)),
+        false,
+        String(unanswered)
+      );
+    }
+  });
+
+  it('takes it as optional, and refuses an answer nobody chose', async () => {
+    const errors = async (settings: Record<string, unknown>) =>
+      (
+        await validate(
+          plainToInstance(YoutubeSettingsDto, {
+            title: 'A video',
+            type: 'public',
+            ...settings,
+          }) as object,
+          { skipMissingProperties: false }
+        )
+      ).flatMap((error) => Object.values(error.constraints || {}));
+    assert.deepEqual(await errors({}), []);
+    assert.deepEqual(await errors({ selfDeclaredMadeForKids: 'no' }), []);
+    assert.deepEqual(await errors({ selfDeclaredMadeForKids: '' }), [
+      'Choose whether this video is made for kids',
+    ]);
+  });
+
+  it("keeps the channel's own answer when its page is picked, and nothing when YouTube says none", async () => {
+    const parts: string[][] = [];
+    const real = google.youtube;
+    const channel = (status?: Record<string, unknown>) => ({
+      channels: {
+        list: async ({ part, id }: { part: string[]; id: string[] }) => {
+          parts.push(part);
+          return {
+            data: {
+              items: [
+                { id: id[0], snippet: { title: 'Kids TV', thumbnails: {} }, status },
+              ],
+            },
+          };
+        },
+      },
+    });
+    try {
+      (google as any).youtube = () => channel({ madeForKids: true });
+      const kids = await provider.fetchPageInformation('token', { id: 'UC-1' });
+      assert.deepEqual(
+        kids.additionalSettings?.map(({ title, type, value }) => ({
+          title,
+          type,
+          value,
+        })),
+        [{ title: YOUTUBE_CHANNEL_MADE_FOR_KIDS, type: 'checkbox', value: true }]
+      );
+
+      (google as any).youtube = () => channel({ madeForKids: false });
+      const grownUps = await provider.fetchPageInformation('token', { id: 'UC-2' });
+      assert.equal(grownUps.additionalSettings?.[0]?.value, false);
+
+      (google as any).youtube = () => channel(undefined);
+      const unknown = await provider.fetchPageInformation('token', { id: 'UC-3' });
+      assert.equal(unknown.additionalSettings, undefined);
+
+      // the same one read, with the status part in it
+      assert.ok(parts.every((part) => part.includes('status')));
+    } finally {
+      (google as any).youtube = real;
+    }
+  });
+});
+
+describe('YouTube paid promotion', () => {
+  it('declares it on every upload, false unless the box is ticked', async () => {
+    for (const [settings, declared] of [
+      [{}, false],
+      [{ paid_product_placement: false }, false],
+      [{ paid_product_placement: true }, true],
+      [{ paid_product_placement: 'true' }, true],
+    ] as const) {
+      const { url, body } = await uploadSession(settings);
+      assert.deepEqual(body.paidProductPlacementDetails, {
+        hasPaidProductPlacement: declared,
+      });
+      assert.match(
+        new URL(url).searchParams.get('part') || '',
+        /(^|,)paidProductPlacementDetails(,|$)/
+      );
+    }
+  });
+
+  it('takes the setting as an optional boolean', async () => {
+    const count = async (settings: Record<string, unknown>) =>
+      (
+        await validate(
+          plainToInstance(YoutubeSettingsDto, {
+            title: 'A video',
+            type: 'public',
+            ...settings,
+          }) as object
+        )
+      ).length;
+    assert.equal(await count({ paid_product_placement: true }), 0);
+    assert.equal(await count({ paid_product_placement: 'yes' }), 1);
+  });
+});
+
+describe('YouTube quota', () => {
+  it('reads the hourly statistics with videos.batchGetStats, 50 videos a call', async () => {
+    const asked: string[][] = [];
+    const real = google.youtube;
+    (google as any).youtube = () => ({
+      videos: {
+        list: async () => {
+          throw new Error('videos.list spends the shared quota');
+        },
+        batchGetStats: async ({ id, part }: { id: string[]; part: string[] }) => {
+          asked.push(id);
+          assert.deepEqual(part, ['statistics']);
+          return {
+            data: {
+              items: id.map((videoId) => ({
+                id: videoId,
+                statistics: { viewCount: '10', likeCount: '2', commentCount: '1' },
+              })),
+            },
+          };
+        },
+      },
+    });
+    try {
+      const ids = Array.from({ length: 120 }, (_, i) => `video-${i}`);
+      const rows = await provider.postsAnalytics('me', 'token', ids);
+      assert.deepEqual(
+        asked.map((batch) => batch.length),
+        [50, 50, 20]
+      );
+      assert.equal(rows.length, 120);
+      assert.deepEqual(
+        [rows[0].impressions, rows[0].reactions, rows[0].comments],
+        [10, 2, 1]
+      );
+    } finally {
+      (google as any).youtube = real;
+    }
+  });
+
+  it("counts uploads against the project's 100 a day, which start again at midnight Pacific time", () => {
+    assert.equal(provider.dailyPublishCap, 100);
+    assert.equal(provider.dailyPublishCapTimezone, 'America/Los_Angeles');
   });
 });

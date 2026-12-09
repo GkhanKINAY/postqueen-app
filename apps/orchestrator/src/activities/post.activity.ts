@@ -543,6 +543,15 @@ export class PostActivity {
         );
       }
 
+      // A refusal only PostQueen can fix (its own balance with the network
+      // ran out) tells the alerts channel, at most once an hour.
+      if (err instanceof BadBody) {
+        await this._integrationService.alertOwner(
+          integration.providerIdentifier,
+          String((err.details?.[0] as { json?: string } | undefined)?.json || '')
+        );
+      }
+
       throw err;
     }
   }
@@ -643,6 +652,11 @@ export class PostActivity {
     }
 
     await this.payForPublish(integration, posts);
+
+    // Against the network's daily cap on PostQueen's app, if it has one
+    await this._integrationService.countDailyPublish(
+      integration.providerIdentifier
+    );
 
     setHeartbeatDetails('update tags');
     const newPosts = await this._postService.updateTags(

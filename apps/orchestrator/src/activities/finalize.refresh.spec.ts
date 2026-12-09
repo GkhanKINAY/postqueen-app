@@ -33,7 +33,7 @@ const activity = (
     {},
     {},
     { getSocialIntegration: () => provider },
-    {},
+    { alertOwner: async () => undefined },
     {
       refresh: async (row: unknown, cause: string) => {
         calls.push(['refresh', (row as any).token, cause]);

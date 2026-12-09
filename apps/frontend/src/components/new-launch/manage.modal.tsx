@@ -1102,12 +1102,22 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
             delay: value.delay || 0,
             image:
               (value?.media || []).map(
-                ({ id, path, alt, thumbnail, thumbnailTimestamp }: any) => ({
+                ({
                   id,
                   path,
                   alt,
                   thumbnail,
                   thumbnailTimestamp,
+                  aiGenerated,
+                }: any) => ({
+                  id,
+                  path,
+                  alt,
+                  thumbnail,
+                  thumbnailTimestamp,
+                  // A set brings its media back into Create Post, where
+                  // this ticks the "Made with AI" label again.
+                  ...(addEditSets && aiGenerated ? { aiGenerated: true } : {}),
                 })
               ) || [],
           })),

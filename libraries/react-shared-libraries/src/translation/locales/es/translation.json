@@ -989,6 +989,7 @@
   "label_made_with_ai": "Hecho con IA",
   "facebook_made_with_ai": "Hecho con IA (solo para publicaciones de texto y fotos)",
   "youtube_made_with_ai": "Hecho con IA (contenido alterado o sintético realista)",
+  "youtube_paid_promotion": "Incluye promoción pagada",
   "post_unconfirmed_check_first": "Comprueba primero la red. Si la publicación no está allí, prográmala de nuevo o publícala ahora.",
   "oauth_consent_workspace": "Se concederá acceso a este espacio de trabajo",
   "oauth_consent_workspace_switch": "Para conectar otro espacio de trabajo, cámbiate a él en PostQueen y vuelve a abrir esta página.",

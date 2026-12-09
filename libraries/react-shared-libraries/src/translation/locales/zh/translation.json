@@ -989,6 +989,7 @@
   "label_made_with_ai": "由AI制作",
   "facebook_made_with_ai": "由AI制作（仅适用于文字和图片帖子）",
   "youtube_made_with_ai": "由AI制作（逼真的修改或合成内容）",
+  "youtube_paid_promotion": "包含付费宣传",
   "post_unconfirmed_check_first": "请先在该平台上查看。如果帖子不在那里，请重新安排或立即发布。",
   "oauth_consent_workspace": "将授予对此工作区的访问权限",
   "oauth_consent_workspace_switch": "要连接其他工作区，请先在 PostQueen 中切换到该工作区，然后重新打开此页面。",

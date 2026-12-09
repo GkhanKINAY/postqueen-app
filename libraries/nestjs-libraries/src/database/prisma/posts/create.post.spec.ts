@@ -725,6 +725,31 @@ describe(
       assert.equal(writes[0].settings.made_with_ai, undefined);
     });
 
+    // updatePostAttachments replaces a post's media with an update.
+    it('ticks it on an update that leaves it out, and keeps one the update sets', async () => {
+      const update = (settings: Record<string, unknown>) => {
+        const instance = labelled(['media-ai']);
+        instance._postRepository.getPostById = async (id: string) => ({
+          id,
+          deletedAt: null,
+          parentPostId: null,
+        });
+        const body = withMedia(settings);
+        body.posts[0].value[0].id = 'post-1';
+        return instance.createPost(
+          'org-1',
+          { ...body, type: 'update' },
+          'MCP',
+          true
+        );
+      };
+      await update({});
+      assert.equal(writes[0].settings.made_with_ai, true);
+      writes = [];
+      await update({ made_with_ai: false });
+      assert.equal(writes[0].settings.made_with_ai, false);
+    });
+
     it('leaves media that was uploaded and a platform with no label alone', async () => {
       await labelled(['media-ai']).createPost(
         'org-1',
@@ -780,3 +805,100 @@ describe('providers that set the Made with AI label on the server', () => {
     }
   });
 });
+
+// X's developer policy forbids the same text on several accounts; a provider
+// says so with uniqueTextPerAccount, which gives the text it would publish.
+describe(
+  'the same text on two accounts of a network that forbids it',
+  {
+    skip: !canLoadService,
+  },
+  () => {
+    const forbids = {
+      name: 'X',
+      editor: 'normal',
+      uniqueTextPerAccount: (message: string) => message,
+    };
+    const withRule = () => {
+      const instance = service();
+      instance._integrationManager = {
+        getSocialIntegration: (type: string) => (type === 'x' ? forbids : {}),
+      };
+      return instance;
+    };
+    const on = (type: string, id: string, ...parts: string[]) => ({
+      ...channel(
+        id,
+        parts.map((content) => ({ content, image: [] }))
+      ),
+      settings: { __type: type },
+    });
+
+    it('is refused before anything is saved, naming the way out', async () => {
+      await assert.rejects(
+        withRule().createPost(
+          'org-1',
+          request({
+            posts: [
+              on('x', 'brand', '<p>Launch day</p>'),
+              on('x', 'founder', '<p>Launch  day </p>'),
+            ],
+          }),
+          'API'
+        ),
+        (err: unknown) =>
+          err instanceof BadRequestException &&
+          /X does not allow the same text on more than one account/.test(
+            err.message
+          ) &&
+          /Write a separate version/.test(err.message)
+      );
+      await settle();
+      assert.deepEqual(writes, []);
+      assert.deepEqual(started, []);
+    });
+
+    it('saves a draft, a text of its own on each account, and other networks', async () => {
+      await withRule().createPost(
+        'org-1',
+        request({
+          type: 'draft',
+          posts: [
+            on('x', 'brand', '<p>Launch day</p>'),
+            on('x', 'founder', '<p>Launch day</p>'),
+          ],
+        }),
+        'API'
+      );
+      assert.equal(writes.length, 2);
+      writes = [];
+      await withRule().createPost(
+        'org-1',
+        request({
+          posts: [
+            on('x', 'brand', '<p>Launch day</p>'),
+            on('x', 'founder', '<p>We launched today</p>'),
+            on('bluesky', 'sky', '<p>Launch day</p>'),
+            on('bluesky', 'sky-2', '<p>Launch day</p>'),
+          ],
+        }),
+        'API'
+      );
+      assert.equal(writes.length, 4);
+    });
+
+    it('names each later channel with a text an earlier one has, thread replies included', () => {
+      const repeated = withRule().repeatedTextChannels([
+        { id: 'brand', identifier: 'x', value: [{ content: 'Hello' }, { content: 'More' }] },
+        { id: 'founder', identifier: 'x', value: [{ content: 'Hi' }, { content: 'More' }] },
+        { id: 'team', identifier: 'x', value: [{ content: 'Hello' }] },
+        // the same channel twice is not two accounts, an empty part is no text
+        { id: 'brand', identifier: 'x', value: [{ content: 'Hello' }] },
+        { id: 'pictures', identifier: 'x', value: [{ content: '' }] },
+        { id: 'pictures-2', identifier: 'x', value: [{ content: '' }] },
+        { id: 'sky', identifier: 'bluesky', value: [{ content: 'Hello' }] },
+      ]);
+      assert.deepEqual([...repeated.keys()], ['founder', 'team']);
+    });
+  }
+);

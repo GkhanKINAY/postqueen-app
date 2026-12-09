@@ -53,6 +53,7 @@ import {
   AgentDraftCardState,
   AgentDraftGroup,
   AgentDraftItem,
+  AgentDraftMedia,
   AgentDraftOutcome,
   AgentExistingPost,
   groupDraftItems,
@@ -947,6 +948,13 @@ export const Hooks: FC<{ children?: ReactNode }> = ({ children }) => {
                     type: 'string',
                     description: 'url of the attachment',
                   },
+                  {
+                    name: 'aiGenerated',
+                    type: 'boolean',
+                    description:
+                      'true for media PostQueen generated: an image from generateImageTool, a video from generateVideoTool, or an item mediaListTool marks aiGenerated',
+                    required: false,
+                  },
                 ],
               },
               {
@@ -1192,7 +1200,7 @@ export const Hooks: FC<{ children?: ReactNode }> = ({ children }) => {
     (
       cardId: string | undefined,
       groupIndex: number | undefined,
-      attachments: { id: string; path: string; thumbnail?: string }[],
+      attachments: AgentDraftMedia[],
       replace: boolean
     ): { status: 'attached'; cardId: string; count: number } | { status: 'error'; error: string } => {
       const id =
@@ -1228,7 +1236,7 @@ export const Hooks: FC<{ children?: ReactNode }> = ({ children }) => {
         name: 'attachments',
         type: 'string',
         description:
-          'ONE JSON array string of {id, path} media library items, e.g. [{"id":"...","path":"https://..."}]',
+          'ONE JSON array string of {id, path, aiGenerated?} media library items, e.g. [{"id":"...","path":"https://..."}]; aiGenerated is true for media PostQueen generated (generateImageTool, generateVideoTool, or aiGenerated in mediaListTool)',
       },
       {
         name: 'cardId',
@@ -1250,7 +1258,7 @@ export const Hooks: FC<{ children?: ReactNode }> = ({ children }) => {
       },
     ],
     handler: async ({ attachments, cardId, groupIndex, replace }) => {
-      let list: { id: string; path: string }[] = [];
+      let list: AgentDraftMedia[] = [];
       try {
         const parsed = JSON.parse(String(attachments || '[]'));
         list = (Array.isArray(parsed) ? parsed : []).filter(
@@ -1333,18 +1341,24 @@ const AgentImageCard: FC<{
   args?: { prompt?: string; style?: string; orientation?: string };
   status: string;
   result?: unknown;
-  onAdd: (media: { id: string; path: string }) => { status: string; error?: string };
+  onAdd: (media: AgentDraftMedia) => { status: string; error?: string };
 }> = ({ args, status, result, onAdd }) => {
   const t = useT();
   const generateImage = useGenerateImage();
   const failureCopy = useGenerateImageFailureCopy();
   const toaster = useToaster();
   const parsed = status === 'complete' ? parseResult(result) : null;
-  const fromTool =
+  // generateImageTool's picture is ours, so it ticks "Made with AI" when
+  // the card opens in Create Post.
+  const fromTool: AgentDraftMedia | null =
     parsed && typeof parsed === 'object' && 'path' in parsed && (parsed as any).path
-      ? { id: String((parsed as any).id || ''), path: String((parsed as any).path) }
+      ? {
+          id: String((parsed as any).id || ''),
+          path: String((parsed as any).path),
+          aiGenerated: true,
+        }
       : null;
-  const [media, setMedia] = useState<{ id: string; path: string } | null>(null);
+  const [media, setMedia] = useState<AgentDraftMedia | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [added, setAdded] = useState(false);

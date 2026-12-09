@@ -15,6 +15,7 @@ import { google } from 'googleapis';
 import { OAuth2Client } from 'google-auth-library/build/src/auth/oauth2client';
 import {
   YoutubeSettingsDto,
+  YOUTUBE_CHANNEL_MADE_FOR_KIDS,
   YOUTUBE_TAGS_TOO_LONG,
 } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/youtube.settings.dto';
 import {
@@ -74,6 +75,8 @@ const clientAndYoutube = () => {
   [
     'YouTube must have on video attachment, it cannot be empty.',
     'If the video was made or altered with AI, ask the user if they want to mark it as AI, and set made_with_ai to true only when they say yes. When made_with_ai is left out, PostQueen sets it to true for media its own generators made (aiGenerated in mediaListTool); send false only when the user wants that post unlabeled. YouTube asks for it only when the content looks realistic, not for animation or clearly unrealistic content.',
+    "Leave selfDeclaredMadeForKids out unless the user said whether the video is made for kids: the channel's own setting then applies.",
+    'Set paid_product_placement to true when the video includes paid promotion (a paid product placement, sponsorship or endorsement); it is sent as false otherwise.',
   ].join(' ')
 )
 export class YoutubeProvider extends SocialAbstract implements SocialProvider {
@@ -109,6 +112,12 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
     'https://www.googleapis.com/auth/youtube.upload',
     'https://www.googleapis.com/auth/yt-analytics.readonly',
   ];
+
+  // videos.insert has a quota of its own since 2026-06-01: 100 uploads a
+  // day for the whole project, reset at midnight Pacific time (YouTube Data
+  // API revision history, June 1, 2026). Warned about from half of it.
+  dailyPublishCap = 100;
+  dailyPublishCapTimezone = 'America/Los_Angeles';
 
   editor = 'normal' as const;
   aiLabelSetting = 'made_with_ai';
@@ -501,8 +510,10 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
     const youtubeClient = youtube(client);
 
     try {
+      // `status` costs nothing more: channels.list is 1 unit whatever parts
+      // it returns.
       const response = await youtubeClient.channels.list({
-        part: ['snippet', 'contentDetails', 'statistics'],
+        part: ['snippet', 'contentDetails', 'statistics', 'status'],
         id: [id],
       });
 
@@ -512,12 +523,30 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
         throw new Error('YouTube could not find that channel. Select it again and save.');
       }
 
+      // The channel's own "made for kids" designation, its videos' default
+      // (https://developers.google.com/youtube/v3/docs/channels#status.madeForKids).
+      // Create Post starts a video with it; kept only when YouTube says.
+      const madeForKids = channel.status?.madeForKids;
+
       return {
         id: channel.id!,
         name: channel.snippet?.title || 'Unnamed Channel',
         access_token: accessToken,
         picture: youtubeChannelPictureUrl(channel.snippet?.thumbnails),
         username: channel.snippet?.customUrl || '',
+        ...(typeof madeForKids === 'boolean'
+          ? {
+              additionalSettings: [
+                {
+                  title: YOUTUBE_CHANNEL_MADE_FOR_KIDS,
+                  description:
+                    'Is this channel made for kids? Create Post starts each video with this answer.',
+                  type: 'checkbox' as const,
+                  value: madeForKids,
+                },
+              ],
+            }
+          : {}),
       };
     } catch (error) {
       console.error('Failed to fetch YouTube channel information:', error);
@@ -778,7 +807,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
     // the final byte is received, so nothing here is irreversible yet - the
     // bytes themselves are streamed by finalizePost, outside this activity.
     const session = await this.fetch(
-      'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=id,snippet,status&notifySubscribers=true',
+      'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=id,snippet,status,paidProductPlacementDetails&notifySubscribers=true',
       {
         method: 'POST',
         headers: {
@@ -797,10 +826,26 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
           },
           status: {
             privacyStatus: settings.type,
-            selfDeclaredMadeForKids: settings.selfDeclaredMadeForKids === 'yes',
+            // Only an answer the person gave: left out, the channel's own
+            // "made for kids" setting applies, where false used to override it
+            // (https://developers.google.com/youtube/v3/docs/videos#status.selfDeclaredMadeForKids).
+            ...(['yes', 'no'].includes(settings.selfDeclaredMadeForKids)
+              ? {
+                  selfDeclaredMadeForKids:
+                    settings.selfDeclaredMadeForKids === 'yes',
+                }
+              : {}),
             ...(this.assetBoolean(settings.made_with_ai)
               ? { containsSyntheticMedia: true }
               : {}),
+          },
+          // Always sent: since 2026-11-16 a video that leaves it out is not
+          // declared free of paid product placement (YouTube Data API
+          // revision history, November 16, 2026).
+          paidProductPlacementDetails: {
+            hasPaidProductPlacement: this.assetBoolean(
+              settings.paid_product_placement
+            ),
           },
         }),
       }
@@ -1426,9 +1471,13 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
     const youtubeClient = youtube(client);
     const rows: NormalizedPostMetrics[] = [];
 
+    // videos.batchGetStats: 50 videos a call, 1 unit from a quota of its
+    // own, so the hourly read no longer spends the 10,000 units uploads,
+    // thumbnails and comments share. youtube.readonly is enough
+    // (https://developers.google.com/youtube/data/reference/rest/v3/videos/batchGetStats).
     for (const batch of chunk(platformPostIds, 50)) {
       try {
-        const response = await youtubeClient.videos.list({
+        const response = await youtubeClient.videos.batchGetStats({
           part: ['statistics'],
           id: batch,
         });

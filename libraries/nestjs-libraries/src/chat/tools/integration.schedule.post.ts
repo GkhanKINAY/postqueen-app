@@ -294,6 +294,38 @@ If validation fails, the result contains output.errors describing what to fix; t
           }
         }
 
+        // Each channel is created by a request of its own below, so the
+        // same text going out on two accounts of a network that forbids it
+        // is looked for across all of them here, before any is created.
+        const repeated = this._postsService.repeatedTextChannels(
+          inputData.socialPost
+            .filter((platform) => platform.type !== 'draft')
+            .map((platform) => ({
+              id: platform.integrationId,
+              identifier:
+                integrations[platform.integrationId].providerIdentifier,
+              settings: platform.settings.reduce(
+                (acc: AllProvidersSettings, s: { key: string; value: any }) => ({
+                  ...acc,
+                  [s.key]: s.value,
+                }),
+                {} as AllProvidersSettings
+              ),
+              value: platform.postsAndComments.map((p: any) => ({
+                content: sanitizePostContent(p.content),
+              })),
+            }))
+        );
+        const [repeat] = repeated;
+        if (repeat) {
+          const [integrationId, refusal] = repeat;
+          return {
+            output: {
+              errors: `${integrations[integrationId].name}: ${refusal} Nothing was created; pass a different text for each of these channels and try integrationSchedulePostTool again.`,
+            },
+          };
+        }
+
         // The dashboard's POST /posts is behind the posts policy; this path
         // creates rows directly, so it asks the same question first, once,
         // before any row exists. SubscriptionException (402) says only

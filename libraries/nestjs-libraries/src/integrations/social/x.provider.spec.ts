@@ -1,8 +1,11 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { describe, it, type TestContext } from 'node:test';
+import { randomBytes } from 'node:crypto';
+import sharp from 'sharp';
 import { TwitterApi } from 'twitter-api-v2';
 import { X_ANALYTICS_MAX_PAGES, XProvider } from './x.provider.ts';
+import { BadBody } from '../social.abstract.ts';
 
 // TwitterApi refuses to build a client without consumer keys.
 process.env.X_API_KEY = process.env.X_API_KEY || 'x-spec-key';
@@ -260,12 +263,13 @@ describe('What X bills, from the credits balance, on the list sold before v2', (
       provider.creditCost({ type: 'plug-check', plug: 'autoRepostPost' }, 'legacy'),
       13
     );
-    for (const plug of ['autoRepostPost', 'repostPostUsers']) {
-      assert.equal(
-        provider.creditCost({ type: 'plug-trigger', plug, fields: {} }, 'legacy'),
-        40
-      );
-    }
+    assert.equal(
+      provider.creditCost(
+        { type: 'plug-trigger', plug: 'autoRepostPost', fields: {} },
+        'legacy'
+      ),
+      40
+    );
     const reply = (text: string) =>
       provider.creditCost(
         {
@@ -364,25 +368,13 @@ describe('X plugs read the like count from the post', () => {
     assert.deepEqual(calls, ['read 7 public_metrics']);
   });
 
-  it('reposts from a re-poster channel by its own id, without asking X who it is', async (t) => {
-    const calls: string[] = [];
-    t.mock.getter(TwitterApi.prototype, 'v2', () => client(0, calls));
+  // X's developer policy forbids identical content across accounts, so no
+  // other account reposts a post; the auto repost of its own stays.
+  it('has no plug for other accounts to repost the post', () => {
+    assert.equal((provider as any).repostPostUsers, undefined);
     assert.equal(
-      await provider.repostPostUsers(integration, integration, '7', {}),
-      true
-    );
-    assert.deepEqual(calls, ['repost 7 as 42']);
-  });
-
-  it('answers false for a repost X refuses, so its charge goes back', async (t) => {
-    t.mock.getter(TwitterApi.prototype, 'v2', () => ({
-      retweet: async () => {
-        throw new Error('You have already retweeted this Tweet.');
-      },
-    }));
-    assert.equal(
-      await provider.repostPostUsers(integration, integration, '7', {}),
-      false
+      Reflect.getMetadata('custom:internal_plug', XProvider.prototype),
+      undefined
     );
   });
 });
@@ -632,5 +624,262 @@ describe('X soft line breaks', () => {
       blocks.map((b: any) => b.text),
       ['one', 'two'],
     );
+  });
+});
+
+describe('X prices a link the way X finds one', () => {
+  const publish = (message: string) =>
+    provider.creditCost(
+      { type: 'publish', message, settings: post, index: 0 },
+      'legacy'
+    );
+
+  it('counts a bare domain on any top-level domain X links', (t) => {
+    t.mock.method(provider, 'stripLinks', () => false);
+    for (const domain of [
+      'example.com.tr',
+      'trip.travel',
+      'my.studio',
+      'golf.club',
+      'law.pro',
+      'news.media',
+    ]) {
+      assert.equal(publish(`<p>See ${domain}</p>`), 500, domain);
+    }
+    // a version number or a file name is not a link to X
+    assert.equal(publish('<p>Version 1.2.3 of notes.txt</p>'), 40);
+  });
+});
+
+describe('X refuses the same text on two accounts', () => {
+  it('compares a post by the text it carries on X', () => {
+    assert.equal(
+      provider.uniqueTextPerAccount('<p>Tom &amp; <strong>Jerry</strong></p>'),
+      'Tom & 𝗝𝗲𝗿𝗿𝘆'
+    );
+    assert.equal(
+      provider.uniqueTextPerAccount('<h1>Notes</h1><p>plain</p>', {
+        post_type: 'article',
+      }),
+      '<h1>Notes</h1><p>plain</p>'
+    );
+  });
+});
+
+describe('X unavailable while publishing', () => {
+  const unavailable = JSON.stringify({
+    title: 'Service Unavailable',
+    detail: 'Service Unavailable',
+    type: 'about:blank',
+    status: 503,
+  });
+
+  it('fails for good on creating a post, an article draft or its publish, and asks again elsewhere', () => {
+    for (const url of [
+      'https://api.x.com/2/tweets',
+      'https://api.x.com/2/articles/draft',
+      'https://api.x.com/2/articles/1234/publish',
+    ]) {
+      const handled = provider.handleErrors(unavailable, 503, {
+        url,
+        method: 'POST',
+      });
+      assert.equal(handled?.type, 'bad-body', url);
+      assert.match(handled!.value, /may be (live|saved) anyway/, url);
+    }
+    for (const request of [
+      { url: 'https://api.x.com/2/media/upload/initialize', method: 'POST' },
+      { url: 'https://api.x.com/2/tweets', method: 'GET' },
+      undefined,
+    ]) {
+      assert.equal(
+        provider.handleErrors(unavailable, 503, request)?.type,
+        'retry'
+      );
+    }
+  });
+
+  it('sends a post once when X answers 503', async (t) => {
+    let sent = 0;
+    t.mock.method(globalThis, 'fetch', async () => {
+      sent++;
+      return new Response(unavailable, { status: 503 });
+    });
+    await assert.rejects(
+      provider.fetch('https://api.x.com/2/tweets', {
+        method: 'POST',
+        body: '{"text":"Launch day"}',
+      }),
+      (err: unknown) =>
+        err instanceof BadBody && /may be live anyway/.test(err.message)
+    );
+    assert.equal(sent, 1);
+  });
+});
+
+describe("X refuses a post when PostQueen's balance with it ran out", () => {
+  const depleted = JSON.stringify({
+    title: 'Payment Required',
+    detail: 'Your credit balance is depleted.',
+    type: 'https://api.x.com/2/problems/credits-depleted',
+    billing_url: 'https://console.x.com',
+    status: 402,
+  });
+
+  it('fails the post once with what happened, and tells the owner', async (t) => {
+    let sent = 0;
+    t.mock.method(globalThis, 'fetch', async () => {
+      sent++;
+      return new Response(depleted, { status: 402 });
+    });
+    await assert.rejects(
+      provider.fetch('https://api.x.com/2/tweets', {
+        method: 'POST',
+        body: '{"text":"Launch day"}',
+      }),
+      (err: unknown) =>
+        err instanceof BadBody && /X API balance ran out/.test(err.message)
+    );
+    assert.equal(sent, 1);
+    assert.match(provider.ownerAlert(depleted)!, /credit balance is empty/);
+  });
+
+  it('tells the owner about a reached usage cap too, and about nothing else', () => {
+    assert.match(
+      provider.ownerAlert(
+        JSON.stringify({ type: 'https://api.x.com/2/problems/usage-capped' })
+      )!,
+      /usage cap/
+    );
+    assert.equal(
+      provider.ownerAlert(JSON.stringify({ title: 'Too Many Requests' })),
+      undefined
+    );
+  });
+});
+
+describe('X pictures keep their format', () => {
+  const tweetImage = (input: Buffer) => (provider as any).tweetImage(input);
+  const plain = (width: number, height: number, alpha = false) =>
+    sharp({
+      create: {
+        width,
+        height,
+        channels: alpha ? 4 : 3,
+        background: alpha
+          ? { r: 124, g: 58, b: 237, alpha: 0.5 }
+          : { r: 124, g: 58, b: 237 },
+      },
+    });
+
+  it('sends a JPG, PNG or WEBP that fits as it is', async () => {
+    for (const format of ['jpeg', 'png', 'webp'] as const) {
+      const input = await plain(1200, 800).toFormat(format).toBuffer();
+      const image = await tweetImage(input);
+      assert.equal(image.mediaType, `image/${format}`);
+      assert.ok(image.buffer.equals(input), format);
+    }
+  });
+
+  it('makes a wider picture 2048 wide in its own format, never a smaller one wider', async () => {
+    const image = await tweetImage(await plain(3000, 1500).png().toBuffer());
+    assert.equal(image.mediaType, 'image/png');
+    const { width, height, format } = await sharp(image.buffer).metadata();
+    assert.deepEqual([width, height, format], [2048, 1024, 'png']);
+  });
+
+  it('sends a GIF as a GIF, never wider than it was', async () => {
+    const image = await tweetImage(await plain(300, 200).gif().toBuffer());
+    assert.equal(image.mediaType, 'image/gif');
+    const { width, format } = await sharp(image.buffer).metadata();
+    assert.deepEqual([width, format], [300, 'gif']);
+  });
+
+  it('turns a format X does not take into a JPG, or a PNG when it has transparency', async () => {
+    const opaque = await tweetImage(await plain(400, 300).tiff().toBuffer());
+    assert.equal(opaque.mediaType, 'image/jpeg');
+    assert.equal((await sharp(opaque.buffer).metadata()).format, 'jpeg');
+    const clear = await tweetImage(
+      await plain(400, 300, true).avif().toBuffer()
+    );
+    assert.equal(clear.mediaType, 'image/png');
+    assert.equal((await sharp(clear.buffer).metadata()).format, 'png');
+  });
+
+  it('compresses a picture over 5 MB until it fits, keeping the type right', async () => {
+    const [width, height] = [2048, 1400];
+    const noise = await sharp(randomBytes(width * height * 3), {
+      raw: { width, height, channels: 3 },
+    })
+      .png()
+      .toBuffer();
+    assert.ok(noise.length > 5 * 1000 * 1000);
+    const image = await tweetImage(noise);
+    assert.ok(
+      image.buffer.length <= 5 * 1000 * 1000,
+      String(image.buffer.length)
+    );
+    assert.equal(image.mediaType, 'image/jpeg');
+    assert.equal((await sharp(image.buffer).metadata()).format, 'jpeg');
+  });
+});
+
+describe('X alt text', () => {
+  const upload = async (
+    t: TestContext,
+    alt: string | undefined,
+    createMediaMetadata: (id: string, metadata: any) => Promise<unknown>
+  ) => {
+    const png = await sharp({
+      create: { width: 40, height: 40, channels: 3, background: '#7c3aed' },
+    })
+      .png()
+      .toBuffer();
+    t.mock.method(provider as any, 'readOrFetch', async () => png);
+    const client = {
+      v2: {
+        uploadMedia: async () => 'media-1',
+        createMediaMetadata,
+      },
+    };
+    return (provider as any).uploadMediaEntries(client, [
+      {
+        id: 'post-1',
+        message: '',
+        settings: {},
+        media: [{ type: 'image', path: 'https://cdn.test/a.png', alt }],
+      },
+    ]);
+  };
+
+  it("sets the person's alt text on the picture after its upload", async (t) => {
+    const sent: unknown[] = [];
+    const { media } = await upload(
+      t,
+      ' A purple square ',
+      async (id, metadata) => {
+        sent.push([id, metadata]);
+      }
+    );
+    assert.deepEqual(media, { 'post-1': ['media-1'] });
+    assert.deepEqual(sent, [
+      ['media-1', { alt_text: { text: 'A purple square' } }],
+    ]);
+  });
+
+  it('asks nothing without alt text, and posts the picture when X refuses it', async (t) => {
+    const sent: unknown[] = [];
+    await upload(t, '', async (id) => {
+      sent.push(id);
+    });
+    assert.deepEqual(sent, []);
+
+    const { media } = await upload(t, 'A purple square', async () => {
+      throw Object.assign(new Error('Request failed with code 400'), {
+        code: 400,
+        data: { title: 'Invalid Request', detail: 'alt_text is too long' },
+      });
+    });
+    assert.deepEqual(media, { 'post-1': ['media-1'] });
   });
 });
