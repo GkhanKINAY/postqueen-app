@@ -2384,18 +2384,6 @@ export class StripeService extends PaymentProviderAbstract {
     );
   }
 
-  async syncCustomerName(organization: { paymentId?: string | null; name: string }) {
-    if (
-      !process.env.STRIPE_PUBLISHABLE_KEY ||
-      !organization.paymentId?.startsWith('cus_')
-    ) {
-      return;
-    }
-    await stripe.customers.update(organization.paymentId, {
-      name: organization.name,
-    });
-  }
-
   /**
    * The organization's Stripe customer, created on first use.
    *
@@ -3087,8 +3075,9 @@ export class StripeService extends PaymentProviderAbstract {
             },
           }
         : {}),
-      // Yearly and monthly both accept promotion codes (checkout fidelity).
-      allow_promotion_codes: true,
+      // Promotion codes on monthly plans only, as in Postiz (owner,
+      // 2026-12-09): yearly already has its months free.
+      allow_promotion_codes: body.period === 'MONTHLY',
       line_items: [
         {
           price,
@@ -3168,7 +3157,8 @@ export class StripeService extends PaymentProviderAbstract {
           credit_pricing: CURRENT_CREDIT_PRICING,
         },
       },
-      allow_promotion_codes: true,
+      // As in `createEmbeddedCheckout`.
+      allow_promotion_codes: body.period === 'MONTHLY',
       line_items: [
         {
           price,
@@ -3642,8 +3632,18 @@ export class StripeService extends PaymentProviderAbstract {
       return false;
     }
 
-    // Monthly active|trialing only — no prior-charge gate so normal trials can
-    // see the 50%×3 retention offer (trials usually have no paid charge yet).
+    // Only for somebody who has paid: the customer's latest charge is over
+    // $10, as in Postiz (owner, 2026-12-09). A trial that never paid gets no
+    // half price, and neither does a card that only had the $1 trial check.
+    const charges = await stripe.charges.list({
+      customer,
+      limit: 1,
+    });
+    if (!charges.data.filter((f) => f.amount > 1000).length) {
+      return false;
+    }
+
+    // Monthly, active or trialing, with no discount on it now.
     const currentUserSubscription = (
       await stripe.subscriptions.list({
         customer,

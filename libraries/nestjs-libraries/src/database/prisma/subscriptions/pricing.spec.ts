@@ -80,20 +80,23 @@ describe('effectiveIsTrailing', () => {
     );
   });
 
-  it('follows the Stripe trial past the signup window, up to twice the trial', () => {
+  it('follows the Stripe trial’s own flag, however long after signup it started', () => {
     const subscription = { isLifetime: false };
+    for (const days of [TRIAL_DAYS + 3, TRIAL_DAYS * 2 + 1, 60]) {
+      assert.equal(
+        effectiveIsTrailing({
+          isTrailing: true,
+          createdAt: daysAgo(days),
+          subscription,
+        }),
+        true
+      );
+    }
+    // The webhook clears it when the trial converts.
     assert.equal(
       effectiveIsTrailing({
-        isTrailing: true,
+        isTrailing: false,
         createdAt: daysAgo(TRIAL_DAYS + 3),
-        subscription,
-      }),
-      true
-    );
-    assert.equal(
-      effectiveIsTrailing({
-        isTrailing: true,
-        createdAt: daysAgo(TRIAL_DAYS * 2 + 1),
         subscription,
       }),
       false

@@ -22,7 +22,6 @@ import { ChangeTeamRoleDto } from '@gitroom/nestjs-libraries/dtos/settings/chang
 import { TransferOwnershipDto } from '@gitroom/nestjs-libraries/dtos/settings/transfer.ownership.dto';
 import { UpdateOrganizationDto } from '@gitroom/nestjs-libraries/dtos/settings/update.organization.dto';
 import { SameOriginGuard } from '@gitroom/backend/services/auth/same-origin.guard';
-import { StripeService } from '@gitroom/nestjs-libraries/services/stripe.service';
 import { PaymentService } from '@gitroom/nestjs-libraries/services/payment/payment.service';
 import { ApiTags } from '@nestjs/swagger';
 import { AuthorizationActions, Sections } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
@@ -34,7 +33,6 @@ export class SettingsController {
 
   constructor(
     private _organizationService: OrganizationService,
-    private _stripeService: StripeService,
     private _paymentService: PaymentService
   ) {}
 
@@ -151,18 +149,13 @@ export class SettingsController {
     @GetOrgFromRequest() org: Organization,
     @Body() body: UpdateOrganizationDto
   ) {
+    // Only the workspace's name. The Stripe customer keeps the name given at
+    // checkout, which is the one invoices carry, as in Postiz (owner,
+    // 2026-12-09).
     const updated = await this._organizationService.updateOrganizationName(
       org,
       body.name
     );
-    try {
-      await this._stripeService.syncCustomerName(updated);
-    } catch (err) {
-      this._logger.error(
-        `Failed to sync Stripe customer name for org ${org.id}`,
-        err as Error
-      );
-    }
     return { name: updated.name };
   }
 
