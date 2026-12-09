@@ -62,6 +62,11 @@ export class NotificationsController {
     @GetOrgFromRequest() organization: Organization,
     @Res() res: Response
   ) {
+    // A tab that went away while the auth middleware ran already fired
+    // 'close', so nothing below would ever be let go (as start.mcp.ts).
+    if (res.destroyed) {
+      return;
+    }
     res.status(200);
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');

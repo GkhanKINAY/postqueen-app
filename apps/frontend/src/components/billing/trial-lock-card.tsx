@@ -12,6 +12,21 @@ import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { trialWindow } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 import { newDayjs } from '@gitroom/frontend/components/layout/set.timezone';
 import { useRenewal } from '@gitroom/frontend/components/billing/use.renewal';
+import { useVariables } from '@gitroom/react/helpers/variable.context';
+
+/**
+ * Whether the trial holds a lockable feature (X, AI Copilot) back for this
+ * workspace: only with TRIAL_FEATURE_LOCKS on (`trialFeatureLocks`), the
+ * switch the backend's gates read too. A founding fee still owed after its
+ * trial locks it either way.
+ */
+export const useTrialFeatureLocked = () => {
+  const user = useUser();
+  const { trialFeatureLocks } = useVariables();
+  return (
+    (trialFeatureLocks && !!user?.isTrailing) || !!user?.lifetimePaymentPending
+  );
+};
 
 export type TrialLockCardProps = {
   /** Short name for titles/CTAs — e.g. "X", "AI Copilot". */
@@ -56,9 +71,9 @@ export const TrialLockCard: FC<TrialLockCardProps> = ({
   // never checked out) runs on the window from signup.
   const stripePlan =
     !!user?.tier && user.tier.current !== 'FREE' && !user.isLifetime;
-  const admin = user?.role === 'ADMIN' || user?.role === 'SUPERADMIN';
+  const isAdmin = ['ADMIN', 'SUPERADMIN'].includes(user?.role!);
   const { data: renewal } = useRenewal(
-    stripePlan && admin && (unlocksOn === undefined || unlocksOn === null)
+    stripePlan && isAdmin && (unlocksOn === undefined || unlocksOn === null)
   );
   const stripeTrialEnd =
     renewal?.trialing && renewal.renewsAt

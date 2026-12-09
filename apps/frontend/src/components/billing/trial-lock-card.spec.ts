@@ -29,22 +29,22 @@ describe('the trial lock cards follow TRIAL_FEATURE_LOCKS', () => {
     }
   });
 
+  it('decide the lock in one place: the switch and the trial, or a founding fee still owed', () => {
+    assert.match(
+      card,
+      /export const useTrialFeatureLocked = \(\) => \{\s*const user = useUser\(\);\s*const \{ trialFeatureLocks \} = useVariables\(\);\s*return \(\s*\(trialFeatureLocks && !!user\?\.isTrailing\) \|\| !!user\?\.lifetimePaymentPending\s*\);/
+    );
+  });
+
   it('lock AI Copilot, page and composer, only with the switch on', () => {
     for (const source of [agent, composer]) {
-      assert.match(source, /const \{ trialFeatureLocks \} = useVariables\(\);/);
-      assert.match(
-        source,
-        /const trialLocked =\s*\(trialFeatureLocks && !!user\?\.isTrailing\) \|\|\s*!!user\?\.lifetimePaymentPending;/
-      );
+      assert.match(source, /const trialLocked = useTrialFeatureLocked\(\);/);
       assert.match(source, /\{trialLocked && \(\s*<TrialLockCard/);
     }
   });
 
   it('lock a trialLocked provider in Add Channel only with the switch on', () => {
-    assert.match(
-      addChannel,
-      /const lockedForTrial =\s*\(trialFeatureLocks && !!user\?\.isTrailing\) \|\|\s*!!user\?\.lifetimePaymentPending;/
-    );
+    assert.match(addChannel, /const lockedForTrial = useTrialFeatureLocked\(\);/);
     assert.match(addChannel, /locked=\{!!step\.trialLocked && lockedForTrial\}/);
     assert.match(addChannel, /item\.trialLocked && lockedForTrial/);
   });
@@ -57,7 +57,7 @@ describe('the date a lock card gives', () => {
       card,
       /const stripePlan =\s*!!user\?\.tier && user\.tier\.current !== 'FREE' && !user\.isLifetime;/
     );
-    assert.match(card, /useRenewal\(\s*stripePlan && admin/);
+    assert.match(card, /useRenewal\(\s*stripePlan && isAdmin/);
     assert.match(card, /renewal\?\.trialing && renewal\.renewsAt/);
     assert.match(card, /new Date\(renewal\.renewsAt \* 1000\)/);
   });

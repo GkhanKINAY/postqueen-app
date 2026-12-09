@@ -38,6 +38,7 @@ export class LiveChannel<T> {
   private readonly listeners = new Map<string, Set<LiveListener<T>>>();
   private subscriber?: ReturnType<LiveChannelRedis['subscriber']>;
   private loggedError = false;
+  private closed = false;
 
   constructor(
     private readonly name: string,
@@ -71,6 +72,12 @@ export class LiveChannel<T> {
     deliver: (payload: T) => void,
     close: () => void
   ): () => void {
+    // Shutting down: a stream opened during the drain ends at once rather than
+    // open a new Redis connection and hold the server's close.
+    if (this.closed) {
+      close();
+      return () => {};
+    }
     this.listen();
     const listener: LiveListener<T> = { deliver, close };
     const forKey = this.listeners.get(key) || new Set<LiveListener<T>>();
@@ -99,6 +106,7 @@ export class LiveChannel<T> {
    * to whichever process is up.
    */
   closeAll() {
+    this.closed = true;
     const all = [...this.listeners.values()].flatMap((forKey) => [...forKey]);
     this.listeners.clear();
     for (const listener of all) {

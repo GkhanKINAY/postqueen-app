@@ -178,29 +178,49 @@ export const ShowNotification: FC<{
   );
 };
 
+type NotificationRow = {
+  id: string;
+  createdAt: string;
+  content: string;
+  link?: string | null;
+};
+
 // Every call marks the notifications read, as in Postiz, so it runs once each
 // time the bell opens (a new session each open) and never on focus or
 // reconnect. The answer carries the cutoff from before, which paints the
 // unread rows.
 const useNotificationsList = (listSession: number) => {
   const fetch = useFetch();
-  return useSWR(
-    ['notifications', listSession],
-    async () => (await fetch('/notifications/list')).json(),
-    {
-      revalidateOnFocus: false,
-      revalidateOnReconnect: false,
-      dedupingInterval: 0,
+  const load = useCallback(async (): Promise<{
+    lastReadNotifications: string;
+    notifications: NotificationRow[];
+  }> => {
+    // customFetch resolves a 4xx/5xx: an error body must not read as an
+    // empty list.
+    const response = await fetch('/notifications/list');
+    if (!response.ok) {
+      throw new Error('Could not load the notifications');
     }
-  );
+    return response.json();
+  }, [fetch]);
+  return useSWR(['notifications', listSession], load, {
+    revalidateOnFocus: false,
+    revalidateOnReconnect: false,
+    dedupingInterval: 0,
+  });
 };
 
 /** How many arrived since the bell was last opened: the dot. */
 const useNotificationsCount = () => {
   const fetch = useFetch();
-  return useSWR('notifications-list', async () =>
-    (await fetch('/notifications')).json()
-  );
+  const load = useCallback(async (): Promise<{ total: number }> => {
+    const response = await fetch('/notifications');
+    if (!response.ok) {
+      throw new Error('Could not count the notifications');
+    }
+    return response.json();
+  }, [fetch]);
+  return useSWR('notifications-list', load);
 };
 
 export const NotificationOpenComponent = forwardRef<
@@ -228,7 +248,7 @@ export const NotificationOpenComponent = forwardRef<
   ref
 ) {
   const t = useT();
-  const { data, isLoading } = useNotificationsList(listSession);
+  const { data, error, isLoading } = useNotificationsList(listSession);
 
   // Freeze the pre-read cutoff from the first list payload this open.
   useEffect(() => {
@@ -244,8 +264,7 @@ export const NotificationOpenComponent = forwardRef<
     !markedAllRead &&
     unreadCutoff !== null &&
     !!data?.notifications?.some(
-      (n: { createdAt: string }) =>
-        new Date(n.createdAt) > new Date(unreadCutoff)
+      (n) => new Date(n.createdAt) > new Date(unreadCutoff)
     );
 
   return (
@@ -292,7 +311,12 @@ export const NotificationOpenComponent = forwardRef<
             <ReactLoading width={36} height={36} />
           </div>
         )}
-        {!isLoading && !data?.notifications?.length && (
+        {!isLoading && !!error && (
+          <div className="mt-[20px] flex flex-1 items-center justify-center p-[24px] text-center text-[13.5px] text-pqMuted">
+            {t('something_went_wrong', 'Something went wrong')}
+          </div>
+        )}
+        {!isLoading && !error && !data?.notifications?.length && (
           <div className="mt-[20px] flex flex-1 flex-col items-center justify-center gap-[6px] p-[24px] text-center text-pqSoft">
             <span className="text-[13.5px] font-[600] text-pqMuted">
               {t('no_notifications', 'No notifications')}
@@ -311,22 +335,15 @@ export const NotificationOpenComponent = forwardRef<
             guard and `.map` threw. */}
         {!isLoading &&
           unreadCutoff !== null &&
-          data?.notifications?.map(
-            (notification: {
-              id: string;
-              createdAt: string;
-              content: string;
-              link?: string | null;
-            }) => (
-              <ShowNotification
-                notification={notification}
-                unreadCutoff={unreadCutoff}
-                forceRead={markedAllRead}
-                onNavigate={onNavigate}
-                key={notification.id}
-              />
-            )
-          )}
+          data?.notifications?.map((notification) => (
+            <ShowNotification
+              notification={notification}
+              unreadCutoff={unreadCutoff}
+              forceRead={markedAllRead}
+              onNavigate={onNavigate}
+              key={notification.id}
+            />
+          ))}
       </div>
     </div>
   );
@@ -383,19 +400,22 @@ const NotificationComponent = () => {
       return;
     }
     void mutate(
-      (current: { total?: number } | undefined) => ({
+      (current) => ({
         ...current,
         total: (current?.total || 0) + 1,
       }),
       { revalidate: false }
     );
   }, [show, listSession, mutate]);
-  // The stream was down for a while: count again rather than guess.
+  // The stream was down for a while: read again rather than guess, the open
+  // list if it is open, the count if not.
   const onLiveResync = useCallback(() => {
-    if (!show) {
-      void mutate();
+    if (show) {
+      void globalMutate(['notifications', listSession]);
+      return;
     }
-  }, [show, mutate]);
+    void mutate();
+  }, [show, listSession, mutate]);
   useLiveNotificationListener({
     onNotification: onLiveNotification,
     onResync: onLiveResync,

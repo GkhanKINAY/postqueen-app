@@ -30,8 +30,10 @@ import {
 } from '@gitroom/frontend/components/launches/provider.guides';
 import clsx from 'clsx';
 import copy from 'copy-to-clipboard';
-import { useUser } from '@gitroom/frontend/components/layout/user.context';
-import { TrialLockCard } from '@gitroom/frontend/components/billing/trial-lock-card';
+import {
+  TrialLockCard,
+  useTrialFeatureLocked,
+} from '@gitroom/frontend/components/billing/trial-lock-card';
 // Lives in helpers/ so the chrome can open this dialog without pulling this
 // module into every route's bundle. Only the dynamic edge points back here.
 import { useAddProvider } from '@gitroom/frontend/components/launches/helpers/use.add.provider';
@@ -1163,16 +1165,10 @@ export const AddProviderComponent: FC<{
   );
 
   const t = useT();
-  // Whether *this* organization is trialing. The provider only says whether it
-  // is lockable at all; the two together decide the tile.
-  const user = useUser();
-  // The trial holds such a provider back only with TRIAL_FEATURE_LOCKS on,
-  // the switch the backend's gate reads too. A founding fee still owed after
-  // the trial locks it either way.
-  const { trialFeatureLocks } = useVariables();
-  const lockedForTrial =
-    (trialFeatureLocks && !!user?.isTrailing) ||
-    !!user?.lifetimePaymentPending;
+  // Whether the trial holds a lockable provider back for *this* organization.
+  // The provider only says whether it is lockable at all; the two together
+  // decide the tile.
+  const lockedForTrial = useTrialFeatureLocked();
 
   // The design sorts this grid into five groups. The category comes from the
   // provider itself (`social.integrations.interface.ts`), not from a list kept

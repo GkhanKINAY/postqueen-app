@@ -153,18 +153,6 @@ describe('GET /notifications/stream', () => {
     assert.equal(liveNotifications.size(), before);
   });
 
-  it('ends every stream on shutdown, so the server can close', async () => {
-    const served = track(await serve(service(), 'org-shutdown'));
-    const stream = await open(served.url);
-    await wait(20);
-    const ended = new Promise((resolve) => stream.res.on('end', resolve));
-
-    liveNotifications.closeAll();
-
-    await ended;
-    assert.equal(liveNotifications.size(), 0);
-  });
-
   it('never fails the notification when the push cannot be made', async () => {
     const notifications = new NotificationService(
       { createNotification: async () => undefined } as any,
@@ -208,5 +196,30 @@ describe('GET /notifications/stream', () => {
     } finally {
       mock.timers.reset();
     }
+  });
+
+  it('subscribes nothing for a tab that went away while it was signed in', () => {
+    const before = liveNotifications.size();
+    const res = Object.assign(new EventEmitter(), {
+      destroyed: true,
+      status: () => {
+        throw new Error('nothing is written to a closed response');
+      },
+    });
+    new NotificationsController(service()).stream({ id: 'org-gone' }, res);
+    assert.equal(liveNotifications.size(), before);
+  });
+
+  // Last: the channel stays closed afterwards, as the process exits.
+  it('ends every stream on shutdown, so the server can close', async () => {
+    const served = track(await serve(service(), 'org-shutdown'));
+    const stream = await open(served.url);
+    await wait(20);
+    const ended = new Promise((resolve) => stream.res.on('end', resolve));
+
+    liveNotifications.closeAll();
+
+    await ended;
+    assert.equal(liveNotifications.size(), 0);
   });
 });

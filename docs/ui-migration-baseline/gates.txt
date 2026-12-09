@@ -1,6 +1,6 @@
 allowTrial 45
 billingEnabled 64
-isTrailing 22
+isTrailing 18
 tier.ai 8
 tier.autoPost 2
 tier.automation_runs 1
@@ -10,5 +10,5 @@ tier.month_price 3
 tier.team_members 2
 tier.webhooks 3
 tier.year_price 3
-trialLocked 13
+trialLocked 14
 user.isLifetime 27

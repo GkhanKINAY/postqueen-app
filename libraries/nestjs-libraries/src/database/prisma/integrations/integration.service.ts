@@ -1576,9 +1576,9 @@ export class IntegrationService implements OnModuleInit {
    * already publishes through would punish the wrong person.
    *
    * 406 is the status the rest of the app already uses for "this is blocked
-   * *because* you are on trial" — `media.service.ts:99` throws it for
+   * *because* you are on trial" — `media.service.ts` throws it for
    * trial-locked video. The frontend has a handler for exactly that code
-   * (`layout.context.tsx:91`): it opens a dialog offering to finish the trial
+   * (`layout.context.tsx`, its 406 branch): it opens a dialog offering to finish the trial
    * and charge now, which is the way out this lock is supposed to point at.
    * Thrown as a plain Error it became a 500 and the message never arrived.
    */

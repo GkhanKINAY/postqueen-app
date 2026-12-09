@@ -134,5 +134,12 @@ describe('LiveChannel', () => {
     assert.equal(closed, 3);
     assert.equal(channel.size(), 0);
     assert.deepEqual(redis.subscribers[0].channels, []);
+
+    // one opened during the drain is ended at once, with no new connection
+    let late = 0;
+    channel.subscribe('c', () => {}, () => late++);
+    assert.equal(late, 1);
+    assert.equal(channel.size(), 0);
+    assert.equal(redis.subscribers.length, 1);
   });
 });

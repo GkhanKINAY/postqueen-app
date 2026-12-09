@@ -27,7 +27,10 @@ import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useViewport } from '@gitroom/frontend/components/layout/use.viewport';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
-import { TrialLockCard } from '@gitroom/frontend/components/billing/trial-lock-card';
+import {
+  TrialLockCard,
+  useTrialFeatureLocked,
+} from '@gitroom/frontend/components/billing/trial-lock-card';
 import { useOpenReconnectInChannels } from '@gitroom/frontend/components/launches/use.open.reconnect';
 import { ChannelsListEmpty } from '@gitroom/frontend/components/ui/no-channels-art';
 import { Skeleton } from '@gitroom/react/ui/skeleton';
@@ -43,7 +46,6 @@ import { newDayjs } from '@gitroom/frontend/components/layout/set.timezone';
 import { CopilotCreditsChip } from '@gitroom/frontend/components/agents/agent.credits';
 import { useCreditPricing } from '@gitroom/frontend/components/billing/use.credits.balance';
 import { monthlyCredits } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
-import { useVariables } from '@gitroom/react/helpers/variable.context';
 
 const needsAttention = (integration: {
   refreshNeeded?: boolean;
@@ -829,13 +831,9 @@ export const Agent: FC<{ children: ReactNode }> = ({ children }) => {
   const [drawerTop, setDrawerTop] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [composerSeed, setComposerSeed] = useState({ text: '', n: 0 });
-  // Copilot waits until the trial ends (or the person ends it early) only
+  // Copilot waits for the trial to end (or the person to end it early) only
   // with TRIAL_FEATURE_LOCKS on; off, the trial spends its credits on it.
-  // Lock-until-paid also blocks when the deferred founding fee is still owed.
-  const { trialFeatureLocks } = useVariables();
-  const trialLocked =
-    (trialFeatureLocks && !!user?.isTrailing) ||
-    !!user?.lifetimePaymentPending;
+  const trialLocked = useTrialFeatureLocked();
 
   // A channel that was deleted, or now needs a reconnect, leaves the
   // selection the moment the live list says so, whether or not the picker

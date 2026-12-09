@@ -31,7 +31,7 @@ export type LiveNotification = {
  * shutdown.
  */
 export const liveNotifications = new LiveChannel<LiveNotification>(
-  'pq:notifications'
+  'notifications:live'
 );
 
 @Injectable()

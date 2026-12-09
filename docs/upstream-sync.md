@@ -1497,11 +1497,13 @@ Owner decisions from the same audit.
   highlight. Keep upstream's side here on a later sync.
 - **Ours on top: notices are pushed.** No polling. Every notification
   `NotificationService.inAppNotification` saves is published on the Redis
-  channel `pq:notifications` (`LiveChannel` in
+  channel `notifications:live` (`LiveChannel` in
   `libraries/nestjs-libraries/src/redis/live.channel.ts`); each backend
   process subscribes once and writes it to the open
   `GET /notifications/stream` responses of that organization (server-sent
-  events, a comment every 25 s, `X-Accel-Buffering: no`). The browser shows
+  events, a comment every 25 s, `X-Accel-Buffering: no`, ended after about
+  ten minutes so the tab signs in again). The publish is never awaited, so
+  an unreachable Redis cannot hold an activity. The browser shows
   a toast and lights the dot (`live.bridge.tsx`), keeps one stream per
   visible tab, drops it a minute after the tab is hidden, and reconnects
   with a growing wait. `main.ts` ends the streams on SIGTERM. Without
