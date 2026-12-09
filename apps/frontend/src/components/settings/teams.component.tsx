@@ -280,6 +280,20 @@ export const TeamsComponent: FC = () => {
         );
         return;
       }
+      // The member is emailed about the change; the role is changed even
+      // when that email could not be queued.
+      const { emailFailed } = await res
+        .json()
+        .catch(() => ({ emailFailed: false }));
+      if (emailFailed) {
+        toast.show(
+          t(
+            'role_updated_email_failed',
+            'Role updated, but the notification email could not be sent'
+          ),
+          'warning'
+        );
+      }
       await mutate();
     },
     [fetch, mutate, t, toast]
@@ -386,8 +400,13 @@ export const TeamsComponent: FC = () => {
           const displayName =
             p.user.name?.trim() ||
             capitalize(p.user.email.split('@')[0]).split('.')[0];
-          const canManage = +myLevel > +getLevel(p.role);
           const isSelf = p.user.id === user?.id;
+          // An admin can remove another admin; only the Super Admin changes
+          // roles (settings.controller.ts, team-roles.ts).
+          const canRemove =
+            !isSelf && +myLevel > 0 && +myLevel >= +getLevel(p.role);
+          const canChangeRole =
+            user?.role === 'SUPERADMIN' && p.role !== 'SUPERADMIN';
           const canLeave =
             isSelf && !(p.role === 'SUPERADMIN' && superAdminCount <= 1);
           const canTransfer =
@@ -413,7 +432,7 @@ export const TeamsComponent: FC = () => {
                 </div>
               </div>
               <div className="w-[104px] shrink-0">
-                {canManage && p.role !== 'SUPERADMIN' ? (
+                {canChangeRole ? (
                   <select
                     aria-label={t('role', 'Role')}
                     value={p.role}
@@ -454,7 +473,7 @@ export const TeamsComponent: FC = () => {
                     {t('leave', 'Leave')}
                   </button>
                 ) : null}
-                {canManage ? (
+                {canRemove ? (
                   <button
                     type="button"
                     onClick={remove(p)}

@@ -214,7 +214,7 @@ const service = () =>
     organizationService as any,
     { getUserById: async () => ({ email: 'a@b.co' }) } as any,
     {} as any,
-    { inAppNotification: async () => ({}) } as any,
+    { inAppNotification: record('inAppNotification', () => ({})) } as any,
     { announce: async () => false } as any,
   );
 
@@ -2699,6 +2699,36 @@ describe('a plan change', () => {
     expectOurs(session.subscription_data.metadata);
     assert.equal(session.subscription_data.metadata.organizationId, 'org1');
   });
+
+  it('takes promotion codes on a monthly checkout only, as Postiz does', async () => {
+    subs = [];
+    localPlan = null;
+    const checkout = Object.getPrototypeOf(probe.checkout.sessions).create;
+    fake(probe.checkout.sessions, {
+      create: record('checkout.sessions.create', () => ({
+        url: 'https://checkout.stripe.test/c',
+      })),
+    });
+    try {
+      for (const period of ['MONTHLY', 'YEARLY']) {
+        await service().subscribe(
+          'unique',
+          'org1',
+          'user1',
+          { billing: 'PRO', period } as any,
+          false,
+        );
+      }
+    } finally {
+      fake(probe.checkout.sessions, { create: checkout });
+    }
+    assert.deepEqual(
+      called('checkout.sessions.create').map(
+        ([session]: any[]) => session.allow_promotion_codes,
+      ),
+      [true, false],
+    );
+  });
 });
 
 describe('the sales card for a paid invoice', () => {
@@ -2971,6 +3001,10 @@ describe('a full refund', () => {
     ]);
     assert.equal(called('revokeLocalSubscription').length, 1);
     assert.equal(result.revoked, true);
+    // Told in the app; Stripe emails the refund receipt.
+    const [told] = called('inAppNotification');
+    assert.equal(told[1], 'Your PostQueen payment was refunded');
+    assert.equal(told[3], false);
   });
 
   it('ends a plan whose trial was ended early from Billing', async () => {
@@ -4360,16 +4394,23 @@ describe('a subscription made for a renewal paid late', () => {
     assert.equal(called('deleteSubscription').length, 1);
   });
 
-  it('tells the customer a renewal failed, not that PostQueen is paused', async () => {
+  it('tells the customer a renewal failed, not that PostQueen is paused, in the app only', async () => {
     const said: string[] = [];
+    const emailed: boolean[] = [];
     const notifying = new StripeService(
       subscriptionService as any,
       organizationService as any,
       { getUserById: async () => ({ email: 'a@b.co' }) } as any,
       {} as any,
       {
-        inAppNotification: async (_org: string, subject: string) => {
+        inAppNotification: async (
+          _org: string,
+          subject: string,
+          _message: string,
+          sendEmail?: boolean,
+        ) => {
           said.push(subject);
+          emailed.push(!!sendEmail);
         },
       } as any,
       { announce: async () => false } as any,
@@ -4392,6 +4433,8 @@ describe('a subscription made for a renewal paid late', () => {
       'We couldn’t charge your card',
       'PostQueen is paused until your first payment goes through',
     ]);
+    // Stripe emails the decline ("Send emails when card payments fail").
+    assert.deepEqual(emailed, [false, false]);
   });
 
   it('writes at the first failure, not at every retry, nor for a declined upgrade', async () => {
@@ -4500,14 +4543,21 @@ describe('a subscription made for a renewal paid late', () => {
 
   it('asks to confirm with the bank, not to update the card, when the bank wants a check', async () => {
     const said: string[] = [];
+    const emailed: boolean[] = [];
     const notifying = new StripeService(
       subscriptionService as any,
       organizationService as any,
       { getUserById: async () => ({ email: 'a@b.co' }) } as any,
       {} as any,
       {
-        inAppNotification: async (_org: string, subject: string, message: string) => {
+        inAppNotification: async (
+          _org: string,
+          subject: string,
+          message: string,
+          sendEmail?: boolean,
+        ) => {
           said.push(`${subject}: ${message}`);
+          emailed.push(!!sendEmail);
         },
       } as any,
       { announce: async () => false } as any,
@@ -4550,18 +4600,27 @@ describe('a subscription made for a renewal paid late', () => {
     );
     assert.ok(said[0].includes('nothing is cancelled yet'));
     assert.ok(said[1].includes('PostQueen is paused until it is confirmed'));
+    // Stripe emails its own confirmation link.
+    assert.deepEqual(emailed, [false, false]);
   });
 
-  it('says the subscription is cancelled when Stripe ends it for a payment, and only then', async () => {
+  it('says the subscription is cancelled when Stripe ends it for a payment, and only then, in the app', async () => {
     const said: string[] = [];
+    const emailed: boolean[] = [];
     const notifying = new StripeService(
       subscriptionService as any,
       organizationService as any,
       { getUserById: async () => ({ email: 'a@b.co' }) } as any,
       {} as any,
       {
-        inAppNotification: async (_org: string, subject: string, message: string) => {
+        inAppNotification: async (
+          _org: string,
+          subject: string,
+          message: string,
+          sendEmail?: boolean,
+        ) => {
           said.push(`${subject}: ${message}`);
+          emailed.push(!!sendEmail);
         },
       } as any,
       { announce: async () => false } as any,
@@ -4593,6 +4652,7 @@ describe('a subscription made for a renewal paid late', () => {
     subscriptionInvoices = [{ id: 'in_paid', total: 4_900, status: 'paid' }];
     await ended('payment_failed');
     assert.match(said[0], /: We could not take the payment for your PostQueen subscription/);
+    assert.ok(emailed.every((e) => e === false));
   });
 });
 
@@ -5100,5 +5160,63 @@ describe('product news', () => {
       joined.mock.calls.map((c) => c.arguments),
       [['a@b.co'], ['a@b.co']],
     );
+  });
+});
+
+describe('the retention offer', () => {
+  // Half off for three months, for a monthly plan, once, and since Postiz's
+  // rule: only for somebody whose latest charge is over $10.
+  const offering = () =>
+    new StripeService(
+      { ...subscriptionService, getCode: async () => null } as any,
+      organizationService as any,
+      { getUserById: async () => ({ email: 'a@b.co' }) } as any,
+      {} as any,
+      { inAppNotification: async () => ({}) } as any,
+      { announce: async () => false } as any,
+    );
+  const offered = async (
+    t: { mock: { method: (...args: any[]) => unknown } },
+    charges: { amount: number }[],
+    interval: 'month' | 'year' = 'month',
+  ) => {
+    t.mock.method(Object.getPrototypeOf(probe.coupons), 'retrieve', async () => ({
+      id: 'PQ_RETENTION_50',
+      valid: true,
+    }));
+    t.mock.method(Object.getPrototypeOf(probe.charges), 'list', async () => ({
+      data: charges,
+    }));
+    t.mock.method(Object.getPrototypeOf(probe.subscriptions), 'list', async () => ({
+      data: [
+        {
+          id: 'sub_1',
+          status: 'active',
+          discounts: [],
+          items: { data: [{ price: { recurring: { interval } } }] },
+        },
+      ],
+    }));
+    return offering().checkDiscount({ id: 'org1', paymentId: 'cus_1' } as any);
+  };
+  before(() => {
+    process.env.STRIPE_DISCOUNT_ID = 'PQ_RETENTION_50';
+  });
+  after(() => {
+    delete process.env.STRIPE_DISCOUNT_ID;
+  });
+
+  it('is offered to a monthly plan whose latest charge is over $10', async (t) => {
+    assert.equal(await offered(t, [{ amount: 4900 }]), true);
+  });
+
+  it('is not offered to a trial that has paid nothing, or only the $1 check', async (t) => {
+    assert.equal(await offered(t, []), false);
+    assert.equal(await offered(t, [{ amount: 100 }]), false);
+    assert.equal(await offered(t, [{ amount: 1000 }]), false);
+  });
+
+  it('is still not offered on a yearly plan', async (t) => {
+    assert.equal(await offered(t, [{ amount: 39600 }], 'year'), false);
   });
 });

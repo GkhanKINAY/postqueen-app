@@ -96,7 +96,7 @@ describe('MCP tool lists', () => {
   // off in production, and the counts below are without them
   it('leaves out only the clipping tools when clipping is off', () => {
     const tools = listedTools();
-    assert.equal(tools.length, 30);
+    assert.equal(tools.length, 31);
     assert.deepEqual(
       tools.filter((t) => t.optional).map((t) => t.name),
       ['clippingTool', 'clippingStatusTool', 'clippingWidgetTicketTool'],
@@ -105,7 +105,7 @@ describe('MCP tool lists', () => {
 
   // The app, the docs and the site publish these counts, so a tool added or
   // dropped breaks this test until they are updated with it
-  it('serves 28 tools with a key, 27 with sign-in and 22 to the Claude directory', () => {
+  it('serves 29 tools with a key, 28 with sign-in and 23 to the Claude directory', () => {
     const tools = listedTools()
       .filter((t) => !t.optional)
       .map((t) => t.name);
@@ -114,9 +114,9 @@ describe('MCP tool lists', () => {
         /'(\w+)'/g,
       ),
     ].map((m) => m[1]);
-    // and ask_postqueen on top with a key: 28
-    assert.equal(tools.length, 27);
-    assert.equal(tools.filter((name) => !hidden.includes(name)).length, 22);
+    // and ask_postqueen on top with a key: 29
+    assert.equal(tools.length, 28);
+    assert.equal(tools.filter((name) => !hidden.includes(name)).length, 23);
   });
 
   // MCPServer's own `agents` option answered every question with the whole

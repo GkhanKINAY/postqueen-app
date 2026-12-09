@@ -259,3 +259,50 @@ describe('Post analytics answered within the hour', { skip: !canLoadService }, (
     assert.deepEqual(others, ['refresh']);
   });
 });
+
+// X bills every post read: its numbers come only from the Refresh button in
+// Analytics (owner, 2026-10-10), so neither the post Statistics, the public
+// API nor the agent reads it live.
+describe('Post analytics of a provider that bills every read', { skip: !canLoadService }, () => {
+  it('never reads the platform, nor refreshes the token, nor looks in the cache', async () => {
+    const calls: string[] = [];
+    const svc = new PostsService(
+      { getPostById: async () => post({ integration: { id: 'ch-1', providerIdentifier: 'x', deletedAt: null } }) },
+      {
+        getSocialIntegration: () => ({
+          analyticsManualOnly: true,
+          postAnalytics: async () => {
+            calls.push('read');
+            return [{ label: 'Impressions', percentageChange: 0, data: [] }];
+          },
+        }),
+      },
+      Object.create(IntegrationService.prototype),
+      {},
+      {},
+      {},
+      {},
+      {
+        isExpired: () => true,
+        refresh: async () => {
+          calls.push('refresh');
+          return false;
+        },
+      },
+      {},
+      {},
+      {}
+    );
+    const get = ioRedis.get;
+    ioRedis.get = async () => {
+      calls.push('cache');
+      return null;
+    };
+    try {
+      assert.deepEqual(await svc.checkPostAnalytics('org-1', 'post-1', 7), []);
+    } finally {
+      ioRedis.get = get;
+    }
+    assert.deepEqual(calls, []);
+  });
+});

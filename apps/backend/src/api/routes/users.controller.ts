@@ -513,11 +513,10 @@ export class UsersController {
   @Post('/api-key/rotate')
   @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
   async rotateApiKey(@GetOrgFromRequest() organization: Organization) {
-    // The screen reads the new key back from /user/self, which shows it to
-    // admins only. This used to answer with the whole updated row: the key,
-    // the Stripe customer id and everything else the organization holds.
-    await this._orgService.updateApiKey(organization.id);
-    return { rotated: true };
+    // `{ id }`, as upstream answers: the screen reads the new key back from
+    // /user/self, which shows it to admins only. The repository selects the
+    // id alone, never the key or the rest of the organization row.
+    return this._orgService.updateApiKey(organization.id);
   }
 
   @Get('/subscription')

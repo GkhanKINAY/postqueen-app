@@ -43,9 +43,9 @@ describe('Facebook embedded URL', () => {
     assert.equal(body.attached_media, undefined);
   });
 
-  it('stays off a post with photos, as the composer says', async () => {
+  it('goes out with a post with photos too, as upstream sends it', async () => {
     const body = await feedBody(['https://cdn.test/a.jpg']);
-    assert.equal(body.link, undefined);
+    assert.equal(body.link, 'https://postqueen.ai');
     assert.deepEqual(body.attached_media, [{ media_fbid: 'photo' }]);
   });
 });
@@ -584,5 +584,60 @@ describe('Facebook errors on the calls that publish', () => {
       false
     );
     assert.equal(provider.resendsServerError(`${graph}/feed?access_token=t`, 'POST'), false);
+  });
+});
+
+// The permissions of a channel connected before they were saved, read with
+// debug_token (upstream 3349231e4 + 6b1c05cf6)
+describe('Facebook granted permissions', () => {
+  const realFetch = globalThis.fetch;
+  const env = {
+    id: process.env.FACEBOOK_APP_ID,
+    secret: process.env.FACEBOOK_APP_SECRET,
+  };
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    process.env.FACEBOOK_APP_ID = env.id;
+    process.env.FACEBOOK_APP_SECRET = env.secret;
+    if (env.id === undefined) delete process.env.FACEBOOK_APP_ID;
+    if (env.secret === undefined) delete process.env.FACEBOOK_APP_SECRET;
+  });
+
+  const answer = (data: unknown) => {
+    const urls: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      urls.push(url);
+      return { json: async () => ({ data }) };
+    }) as typeof fetch;
+    return urls;
+  };
+
+  it('reads the scopes of a valid token of our own app', async () => {
+    process.env.FACEBOOK_APP_ID = '123';
+    process.env.FACEBOOK_APP_SECRET = 'secret';
+    const urls = answer({
+      is_valid: true,
+      app_id: '123',
+      scopes: ['pages_manage_engagement', 'pages_manage_metadata'],
+    });
+    assert.deepEqual(
+      await new FacebookProvider().grantedScopes({ token: 'page token' } as any),
+      ['pages_manage_engagement', 'pages_manage_metadata']
+    );
+    assert.match(urls[0], /\/debug_token\?input_token=page%20token&access_token=123%7Csecret$/);
+  });
+
+  it('trusts no token of another app, an invalid one, or a missing app secret', async () => {
+    process.env.FACEBOOK_APP_ID = '123';
+    process.env.FACEBOOK_APP_SECRET = 'secret';
+    answer({ is_valid: true, app_id: '999', scopes: ['pages_messaging'] });
+    assert.equal(await FacebookProvider.metaGrantedScopes('t'), undefined);
+    answer({ is_valid: false, app_id: '123', scopes: ['pages_messaging'] });
+    assert.equal(await FacebookProvider.metaGrantedScopes('t'), undefined);
+
+    delete process.env.FACEBOOK_APP_SECRET;
+    const urls = answer({ is_valid: true, app_id: '123', scopes: ['x'] });
+    assert.equal(await FacebookProvider.metaGrantedScopes('t'), undefined);
+    assert.deepEqual(urls, []);
   });
 });

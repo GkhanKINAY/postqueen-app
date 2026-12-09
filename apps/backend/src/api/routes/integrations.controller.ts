@@ -155,11 +155,15 @@ export class IntegrationsController {
 
   @Get('/list')
   async getIntegrationList(@GetOrgFromRequest() org: Organization) {
+    const list = await this._integrationService.getIntegrationsList(org.id);
+
+    // The permissions of channels connected before they were saved, read in
+    // the background: the next load has them
+    this._automationService.fillMissingScopes(org.id, list).catch(() => {});
+
     return {
       integrations: await Promise.all(
-        (
-          await this._integrationService.getIntegrationsList(org.id)
-        ).map(async (p) => {
+        list.map(async (p) => {
           const findIntegration = this._integrationManager.getSocialIntegration(
             p.providerIdentifier
           );

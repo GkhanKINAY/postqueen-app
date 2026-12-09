@@ -103,7 +103,7 @@ export const FACEBOOK_PRESETS: FacebookPreset[] = [
 export class FacebookDto {
   @JSONSchema({
     description:
-      'Link to attach as a preview card (image, title, domain), used only for text posts without media. A URL inside the content alone shows as plain text with no card',
+      'Link to attach as a preview card (image, title, domain). Sent with text and photo posts, not with video posts or stories. A URL inside the content alone shows as plain text with no card',
   })
   @IsOptional()
   @ValidateIf(p => p.url)

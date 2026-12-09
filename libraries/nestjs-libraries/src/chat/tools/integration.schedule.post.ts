@@ -209,23 +209,15 @@ If validation fails, the result contains output.errors describing what to fix; t
 
           // Wrapped in `output` as every other refusal here: the output
           // schema has no top-level `errors`, so a bare one reached the agent
-          // as a failed output validation instead of the message.
+          // as a failed output validation instead of the message. A channel
+          // that is switched off, waiting for a reconnect or connected without
+          // its page takes the post, as upstream: at its time the workflow
+          // fails it with the notice that says how to fix the channel
+          // (integrationList flags such channels).
           if (!integration) {
             return {
               output: {
                 errors: 'Integration not found',
-              },
-            };
-          }
-
-          // Switched off, waiting for a reconnect, or connected without its
-          // page: the check the public API makes for a post going out, here
-          // for drafts as well
-          const refusal = this._integrationService.publishRefusal(integration);
-          if (refusal) {
-            return {
-              output: {
-                errors: `${integration.name}: ${refusal}`,
               },
             };
           }

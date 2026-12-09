@@ -48,6 +48,14 @@ export const UNCONFIRMED_POST_ERRORS = [
 const NOT_CONFIRMED = "but we couldn't confirm it was published";
 
 /**
+ * What a post shows while its run publishes it again after a failure of our
+ * own (post.activity changeState, workflows v1.0.8 and up): it is not done,
+ * and the next attempt may already be putting it live.
+ */
+export const INTERNAL_FAILURE_RETRYING =
+  'Something went wrong while sending this post, and we are trying again. Please do not post it again yourself.';
+
+/**
  * How the lists, the composer and the API read one of those: the notice the
  * person was sent about it, naming the network and the channel.
  */

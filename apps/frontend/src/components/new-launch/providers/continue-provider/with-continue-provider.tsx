@@ -51,7 +51,8 @@ export interface ContinueProviderProps {
   // How many pages that are not channels yet one save takes, as the server
   // counts the plan; no cap when undefined (billing off).
   maxNew?: number;
-  // One page only: a connect link made without allowMultiple.
+  // One page only: a connect link made without allowMultiple. A provider
+  // without `multiple` picks one page anyway.
   single?: boolean;
 }
 
@@ -79,6 +80,9 @@ export interface ContinueProviderConfig<TItem, TSelection> {
   renderItem: (item: TItem, isSelected: boolean) => ReactNode;
   isSelected: (item: TItem, selection: TSelection | null) => boolean;
   getItemId: (item: TItem) => string;
+  // Several pages in one save, on the providers whose server side takes
+  // them (multiAdd), as upstream's picker offers it. Without it one page.
+  multiple?: boolean;
 }
 
 function SelectedMark({ className }: { className?: string }) {
@@ -149,7 +153,7 @@ const confirmAvatarBoxClass =
 
 export function withContinueProvider<TItem, TSelection>(
   config: ContinueProviderConfig<TItem, TSelection>
-): FC<ContinueProviderProps> {
+): FC<ContinueProviderProps> & { multiple: boolean } {
   const {
     endpoint,
     swrKey,
@@ -162,9 +166,10 @@ export function withContinueProvider<TItem, TSelection>(
     renderItem,
     isSelected,
     getItemId,
+    multiple,
   } = config;
 
-  return function ContinueProviderComponent(props: ContinueProviderProps) {
+  const ContinueProviderComponent = (props: ContinueProviderProps) => {
     const {
       onSave,
       existingId,
@@ -233,7 +238,7 @@ export function withContinueProvider<TItem, TSelection>(
     );
 
     const density = continuePickerDensity(filteredData.length);
-    const multi = density !== 'confirm' && !single;
+    const multi = density !== 'confirm' && !single && !!multiple;
 
     const visibleData = useMemo(() => {
       if (density !== 'list') {
@@ -818,4 +823,7 @@ export function withContinueProvider<TItem, TSelection>(
       </div>
     );
   };
+
+  // The connect page reads it for its heading
+  return Object.assign(ContinueProviderComponent, { multiple: !!multiple });
 }

@@ -1016,7 +1016,7 @@ describe('Instagram (Facebook login) token choice', () => {
 
 // The container calls a post makes, with every Graph call answered here.
 // Meta documents `is_ai_generated` on a media container for both logins,
-// never on carousel children, and says nothing of stories:
+// never on carousel children; a story carries it as upstream sends it:
 // https://developers.facebook.com/documentation/instagram-platform/content-publishing
 describe('Instagram Made with AI', () => {
   const containers = async (
@@ -1072,18 +1072,27 @@ describe('Instagram Made with AI', () => {
     }
   });
 
-  it('sends nothing for a story, one or several', async () => {
-    for (const media of [images(1), images(2), images(1, 'mp4')]) {
-      const { urls, response } = await containers(
-        { made_with_ai: true, post_type: 'story' },
-        media
-      );
-      assert.equal(urls.length, media.length);
-      for (const url of urls) {
-        assert.match(url, /media_type=STORIES/);
-        assert.doesNotMatch(url, /is_ai_generated/);
+  it('labels each story, one or several, with either login', async () => {
+    for (const host of ['graph.facebook.com', 'graph.instagram.com']) {
+      for (const media of [images(1), images(2), images(1, 'mp4')]) {
+        const { urls } = await containers(
+          { made_with_ai: true, post_type: 'story' },
+          media,
+          host
+        );
+        assert.equal(urls.length, media.length);
+        for (const url of urls) {
+          assert.match(url, /media_type=STORIES/);
+          assert.match(url, /is_ai_generated=true/);
+        }
       }
-      assert.equal('madeWithAi' in (response.pendingData || {}), false);
+    }
+  });
+
+  it('leaves a story without the setting unlabeled', async () => {
+    const { urls } = await containers({ post_type: 'story' }, images(2));
+    for (const url of urls) {
+      assert.doesNotMatch(url, /is_ai_generated/);
     }
   });
 
@@ -1169,9 +1178,20 @@ describe('Instagram Trial Reels', () => {
     });
   }
 
-  // A single video sent as a post goes out as a Reel, so the composer opens
-  // it as one instead of clearing the Reel-only settings it carries.
-  it('opens a single video sent as a post with Reel settings as a Reel', () => {
+  // A single video sent as a post goes out as a Reel, so a Trial Reel is a
+  // post with one video, as the composer offers it now.
+  it('takes a Trial Reel sent as a post with one video', async () => {
+    for (const [, provider] of tiles) {
+      assert.equal(
+        await provider.checkValidity([video], { post_type: 'post', is_trial_reel: true }, []),
+        true
+      );
+    }
+  });
+
+  // The composer offers Post / Reel and Story, as upstream does, and never
+  // picks the type on its own; a post saved as a Reel opens as a post.
+  it('offers Post / Reel and Story in the composer, and opens a saved Reel as a post', () => {
     const component = readFileSync(
       fileURLToPath(
         new URL(
@@ -1181,13 +1201,50 @@ describe('Instagram Trial Reels', () => {
       ),
       'utf8'
     );
-    assert.match(component, /setValue\('post_type', 'reel', \{ shouldDirty: false \}\)/);
-    // once per channel form, when its media is first a single video:
-    // afterwards Post stays the person's choice, remounts included
+    assert.doesNotMatch(component, /value: 'reel'/);
+    assert.doesNotMatch(component, /setValue\('post_type', 'reel'/);
     assert.match(
       component,
-      /if \(singleVideo && !reelDefaultSettled\.has\(control\)\) \{\s*reelDefaultSettled\.add\(control\);\s*if \(\s*existingData\.integration &&\s*postCurrentType === 'post' &&/
+      /if \(postCurrentType === 'reel'\) \{\s*setValue\('post_type', 'post', \{ shouldDirty: false \}\);/
     );
+  });
+});
+
+describe('Instagram post saved as a Reel', () => {
+  // Saved by the composer before it offered Post / Reel and Story only: it
+  // still validates and publishes as a post with one video does.
+  it('still validates, and publishes as a post does', async () => {
+    const [error] = await validate(
+      plainToInstance(InstagramDto, { post_type: 'reel' }) as object
+    );
+    assert.equal(error, undefined);
+
+    const created = async (post_type: string) => {
+      const provider = new InstagramProvider();
+      const urls: string[] = [];
+      (provider as any).fetch = async (url: string) => {
+        urls.push(url);
+        return new Response(JSON.stringify({ id: 'c-1' }));
+      };
+      await provider.postPending(
+        'ig-1',
+        'token',
+        [
+          {
+            id: 'p',
+            message: 'hello',
+            settings: { post_type },
+            media: images(1, 'mp4'),
+          },
+        ] as any,
+        { internalId: 'ig-1', profile: 'creator' } as any
+      );
+      return urls;
+    };
+    const [reel] = await created('reel');
+    const [post] = await created('post');
+    assert.match(reel, /media_type=REELS/);
+    assert.equal(reel, post);
   });
 });
 
@@ -1201,5 +1258,48 @@ describe('Instagram and Threads writes resent after a 500', () => {
     assert.equal(threads.resendsServerError('https://graph.threads.net/v1.0/1/threads?media_type=TEXT', 'POST'), true);
     assert.equal(threads.resendsServerError('https://graph.threads.net/v1.0/me/threads', 'POST'), true);
     assert.equal(threads.resendsServerError('https://graph.threads.net/v1.0/1/threads_publish?creation_id=2', 'POST'), false);
+  });
+});
+
+// The permissions of a channel connected before they were saved: read for
+// the page token of a Facebook Login channel; Instagram Login has no such
+// read (upstream 3349231e4)
+describe('Instagram granted permissions', () => {
+  const realFetch = globalThis.fetch;
+  const env = {
+    id: process.env.FACEBOOK_APP_ID,
+    secret: process.env.FACEBOOK_APP_SECRET,
+  };
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    process.env.FACEBOOK_APP_ID = env.id;
+    process.env.FACEBOOK_APP_SECRET = env.secret;
+    if (env.id === undefined) delete process.env.FACEBOOK_APP_ID;
+    if (env.secret === undefined) delete process.env.FACEBOOK_APP_SECRET;
+  });
+
+  it('asks Meta about the page token only', async () => {
+    process.env.FACEBOOK_APP_ID = '123';
+    process.env.FACEBOOK_APP_SECRET = 'secret';
+    const urls: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      urls.push(url);
+      return {
+        json: async () => ({
+          data: { is_valid: true, app_id: '123', scopes: ['instagram_manage_comments'] },
+        }),
+      };
+    }) as typeof fetch;
+    assert.deepEqual(
+      await new InstagramProvider().grantedScopes({
+        token: 'page___user',
+      } as any),
+      ['instagram_manage_comments']
+    );
+    assert.match(urls[0], /input_token=page&/);
+    assert.equal(
+      (new InstagramStandaloneProvider() as any).grantedScopes,
+      undefined
+    );
   });
 });

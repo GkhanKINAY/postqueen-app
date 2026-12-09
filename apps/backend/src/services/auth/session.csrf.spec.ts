@@ -1,6 +1,8 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import * as nodeModule from 'node:module';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { request as httpRequest } from 'node:http';
 import { after, before, beforeEach, describe, it } from 'node:test';
 
@@ -105,9 +107,10 @@ before(async () => {
   const services = {
     // OrganizationService
     getOrgsByUserId: async () => [org],
+    // As OrganizationRepository.updateApiKey selects it: the id alone
     updateApiKey: async () => {
       calls.push('updateApiKey');
-      return { ...org, apiKey: 'new-encrypted-api-key' };
+      return { id: org.id };
     },
     // UsersService
     getUserById: async () => ({ ...user }),
@@ -353,7 +356,7 @@ describe('a change made with the session cookie', { skip: !canLoad }, () => {
     assert.deepEqual(calls, ['webhook:stripe']);
   });
 
-  it('hands back nothing of the organization row when the key is rotated', async () => {
+  it('answers only the organization id when the key is rotated', async () => {
     const res = await send(
       'POST',
       '/user/api-key/rotate',
@@ -361,7 +364,22 @@ describe('a change made with the session cookie', { skip: !canLoad }, () => {
       '{}'
     );
     assert.equal(res.status, 201);
-    assert.ok(!res.body.includes('encrypted-api-key'));
-    assert.ok(!res.body.includes('cus_spec'));
+    assert.deepEqual(JSON.parse(res.body), { id: 'org-1' });
+
+    // The answer is the repository's own: it selects the id and nothing else
+    const repository = readFileSync(
+      fileURLToPath(
+        new URL(
+          '../../../../../libraries/nestjs-libraries/src/database/prisma/organizations/organization.repository.ts',
+          import.meta.url
+        )
+      ),
+      'utf8'
+    );
+    const update = repository.slice(
+      repository.indexOf('updateApiKey(orgId: string)'),
+      repository.indexOf('async getOrgsByUserId(')
+    );
+    assert.match(update, /select: \{ id: true \}/);
   });
 });

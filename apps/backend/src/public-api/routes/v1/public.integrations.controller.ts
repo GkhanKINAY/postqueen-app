@@ -10,7 +10,6 @@ import {
   Post,
   Put,
   Query,
-  Req,
   UploadedFile,
   UseGuards,
   UseInterceptors,
@@ -67,12 +66,7 @@ import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/o
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
 import { SuperAdminGuard } from '@gitroom/backend/services/auth/super.admin.guard';
 import { GetOrgActivityDto } from '@gitroom/nestjs-libraries/dtos/analytics/get.org.activity.dto';
-import {
-  spendThrottlerHits,
-  ThrottlerRefundInterceptor,
-} from '@gitroom/nestjs-libraries/throttler/throttler.provider';
 import dayjs from 'dayjs';
-import { Request } from 'express';
 
 @ApiTags('Public API')
 @Controller('/public/v1')
@@ -197,11 +191,9 @@ export class PublicIntegrationsController {
 
   @Post('/posts')
   @CheckPolicies([AuthorizationActions.Create, Sections.POSTS_PER_MONTH])
-  @UseInterceptors(ThrottlerRefundInterceptor)
   async createPost(
     @GetOrgFromRequest() org: Organization,
-    @Body() rawBody: any,
-    @Req() req: Request
+    @Body() rawBody: any
   ) {
     Sentry.metrics.count('public_api-request', 1);
 
@@ -294,29 +286,6 @@ export class PublicIntegrationsController {
       }
     }
 
-    // A post going out to a channel that cannot publish it (switched off,
-    // waiting for a reconnect, or connected without its page) is refused
-    // here, as the MCP schedule tool refuses it, rather than saved for the
-    // workflow to fail. A draft or an update starts no workflow.
-    if (body.type === 'schedule' || body.type === 'now') {
-      for (const post of body.posts) {
-        const integration =
-          await this._integrationService.getIntegrationByIdNotDeleted(
-            org.id,
-            post.integration.id
-          );
-        const refusal =
-          integration && this._integrationService.publishRefusal(integration);
-        if (refusal) {
-          throw new PostValidationException({
-            provider: integration.providerIdentifier,
-            name: integration.name,
-            error: refusal,
-          });
-        }
-      }
-    }
-
     const allowedCreationMethods = ['CLI', 'API'] as const;
     const creationMethod = allowedCreationMethods.includes(
       rawBody.creationMethod
@@ -324,11 +293,10 @@ export class PublicIntegrationsController {
       ? (rawBody.creationMethod as 'CLI' | 'API')
       : 'API';
 
-    // A 400 up to here gives the hourly allowance back. createPost saves one
-    // channel at a time, and can still refuse a later one (media that is not
-    // this organization's, a post already published) after an earlier one is
-    // saved, so from here the request has spent it.
-    spendThrottlerHits(req);
+    // A post to a channel that is switched off, waiting for a reconnect or
+    // connected without its page is saved, as upstream saves it: at its time
+    // the workflow fails it and sends the notice that says how to fix the
+    // channel (owner, 2026-12-09).
     return this._postsService.createPost(org.id, body, creationMethod);
   }
 
@@ -866,7 +834,8 @@ export class PublicIntegrationsController {
     @Query('date') date: string
   ) {
     Sentry.metrics.count('public_api-request', 1);
-    return this._postsService.checkPostAnalytics(org.id, postId, +date);
+    // X from the snapshots its Refresh button stored, never a live read
+    return this._postMetricsService.postAnalytics(org.id, postId, +date);
   }
 
   @Get('/analytics/:integration')

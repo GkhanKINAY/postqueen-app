@@ -2010,31 +2010,12 @@ export class StripeService extends PaymentProviderAbstract {
       org.id,
       'Your PostQueen subscription has been cancelled',
       `${lead} Your channels and posts are kept. Choose a plan from Billing to continue.`,
-      true,
+      // In the app only, like the failed payments before it (`paymentFailed`):
+      // Stripe's emails told the customer about each of them.
+      false,
       false,
       'info',
-      '/billing',
-      {
-        stream: 'notifications',
-        category: 'Billing',
-        preheader:
-          'Your channels and posts are kept. Choose a plan from Billing to continue.',
-        tone: 'danger',
-        icon: 'card',
-        title: 'Your subscription has been cancelled',
-        lead,
-        blocks: [
-          {
-            type: 'callout',
-            text: 'Your channels and posts are kept. Posts are not sent until you choose a plan again.',
-          },
-          {
-            type: 'button',
-            link: { label: 'Choose a plan', url: '/billing' },
-          },
-        ],
-        footer: 'billing',
-      }
+      '/billing'
     );
   }
 
@@ -2401,18 +2382,6 @@ export class StripeService extends PaymentProviderAbstract {
           )
       )
     );
-  }
-
-  async syncCustomerName(organization: { paymentId?: string | null; name: string }) {
-    if (
-      !process.env.STRIPE_PUBLISHABLE_KEY ||
-      !organization.paymentId?.startsWith('cus_')
-    ) {
-      return;
-    }
-    await stripe.customers.update(organization.paymentId, {
-      name: organization.name,
-    });
   }
 
   /**
@@ -3106,8 +3075,9 @@ export class StripeService extends PaymentProviderAbstract {
             },
           }
         : {}),
-      // Yearly and monthly both accept promotion codes (checkout fidelity).
-      allow_promotion_codes: true,
+      // Promotion codes on monthly plans only, as in Postiz (owner,
+      // 2026-12-09): yearly already has its months free.
+      allow_promotion_codes: body.period === 'MONTHLY',
       line_items: [
         {
           price,
@@ -3187,7 +3157,8 @@ export class StripeService extends PaymentProviderAbstract {
           credit_pricing: CURRENT_CREDIT_PRICING,
         },
       },
-      allow_promotion_codes: true,
+      // As in `createEmbeddedCheckout`.
+      allow_promotion_codes: body.period === 'MONTHLY',
       line_items: [
         {
           price,
@@ -3661,8 +3632,18 @@ export class StripeService extends PaymentProviderAbstract {
       return false;
     }
 
-    // Monthly active|trialing only — no prior-charge gate so normal trials can
-    // see the 50%×3 retention offer (trials usually have no paid charge yet).
+    // Only for somebody who has paid: the customer's latest charge is over
+    // $10, as in Postiz (owner, 2026-12-09). A trial that never paid gets no
+    // half price, and neither does a card that only had the $1 trial check.
+    const charges = await stripe.charges.list({
+      customer,
+      limit: 1,
+    });
+    if (!charges.data.filter((f) => f.amount > 1000).length) {
+      return false;
+    }
+
+    // Monthly, active or trialing, with no discount on it now.
     const currentUserSubscription = (
       await stripe.subscriptions.list({
         customer,
@@ -4957,76 +4938,15 @@ export class StripeService extends PaymentProviderAbstract {
         : firstCharge
         ? "We couldn't take the first payment for your PostQueen subscription, so PostQueen is paused until it goes through. Update your card from Billing to continue; your channels and posts are kept."
         : "We could not charge your card for PostQueen. Update your payment method from Billing and we'll try again — nothing is cancelled yet.",
-      true,
+      // In the app only. The email is Stripe's: "Send emails when card
+      // payments fail" and, for a bank that asks for confirmation, its
+      // hosted confirmation link, both on in the Dashboard, as Postiz does
+      // (owner, 2026-12-09). Two emails for one decline was one too many,
+      // and PostQueen's own sending reputation carries only its own mail.
+      false,
       false,
       'info',
-      '/billing',
-      confirm
-        ? {
-            stream: 'notifications',
-            category: 'Billing',
-            preheader: 'Confirm it with your bank to continue.',
-            tone: firstCharge ? 'danger' : 'warn',
-            icon: 'card',
-            title: 'Confirm your payment',
-            lead: firstCharge
-              ? 'Your bank asked you to confirm the first payment for your PostQueen subscription. PostQueen is paused until it is confirmed.'
-              : 'Your bank asked you to confirm the payment for your PostQueen subscription. Nothing is cancelled yet.',
-            blocks: [
-              {
-                type: 'callout',
-                text: 'Your card was not declined. Your bank only needs you to approve this payment, in your banking app or with Smart-ID for example. The charge is not tried again until you do.',
-              },
-              {
-                type: 'button',
-                link: { label: 'Confirm the payment', url: '/billing' },
-              },
-            ],
-            footer: 'billing',
-          }
-        : firstCharge
-        ? {
-            stream: 'notifications',
-            category: 'Billing',
-            preheader:
-              'Update your card to continue. Your channels and posts are kept.',
-            tone: 'danger',
-            icon: 'card',
-            title: 'PostQueen is paused',
-            lead: 'We couldn’t take the first payment for your subscription, so PostQueen is paused until it goes through.',
-            blocks: [
-              {
-                type: 'callout',
-                // Not "they go out again": a post that comes due during the
-                // lock fails with "Subscription required" (post.activity.ts)
-                // and is not queued again.
-                text: 'Your channels and posts are kept. Posts that come due while PostQueen is paused are not sent, so schedule them again once the payment goes through.',
-              },
-              {
-                type: 'button',
-                link: { label: 'Update my card', url: '/billing' },
-              },
-            ],
-            footer: 'billing',
-          }
-        : {
-            stream: 'notifications',
-            category: 'Billing',
-            preheader:
-              'Update your payment method and we’ll try again. Nothing is cancelled yet.',
-            tone: 'danger',
-            icon: 'card',
-            title: 'Your payment didn’t go through',
-            lead: 'We couldn’t charge your card for your PostQueen subscription. Update your payment method from Billing and we’ll try again.',
-            blocks: [
-              { type: 'callout', text: 'Nothing is cancelled yet.' },
-              {
-                type: 'button',
-                link: { label: 'Update payment method', url: '/billing' },
-              },
-            ],
-            footer: 'billing',
-          }
+      '/billing'
     );
 
     return { ok: true };
@@ -5335,24 +5255,12 @@ export class StripeService extends PaymentProviderAbstract {
       org.id,
       'Your PostQueen payment was refunded',
       'Your PostQueen payment was refunded, so the plan it paid for has ended. Subscribe again any time from Billing.',
-      true,
+      // In the app only: Stripe emails the refund receipt ("Refunds" in the
+      // Dashboard's customer emails), and a refund is given on request.
+      false,
       false,
       'info',
-      '/billing',
-      {
-        stream: 'notifications',
-        category: 'Billing',
-        preheader:
-          'The plan it paid for has ended. You can subscribe again any time.',
-        tone: 'brand',
-        icon: 'undo',
-        title: 'Your payment was refunded',
-        lead: 'Your PostQueen payment was refunded, so the plan it paid for has ended. You can subscribe again any time from Billing.',
-        blocks: [
-          { type: 'button', link: { label: 'Go to Billing', url: '/billing' } },
-        ],
-        footer: 'billing',
-      }
+      '/billing'
     );
     return { ok: true, revoked: true };
   }

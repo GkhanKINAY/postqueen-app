@@ -211,6 +211,103 @@ describe('Comment automations: channel permissions', () => {
   });
 });
 
+// Upstream 3349231e4 + 6b1c05cf6: a channel connected before its permissions
+// were saved has them read from the platform, in the background and once a
+// day, and written only while it still has none.
+describe('Comment automations: permissions of older channels', () => {
+  beforeEach(() => {
+    process.env.AUTOMATIONS_VERIFY_TOKEN = 'verify';
+    stubRedis();
+  });
+  afterEach(() => {
+    restore();
+    mock.restoreAll();
+  });
+
+  const channel = (fields: Record<string, unknown> = {}) => ({
+    id: 'fb-1',
+    providerIdentifier: 'facebook',
+    scopes: null,
+    disabled: false,
+    refreshNeeded: false,
+    deletedAt: null,
+    token: 'page-token',
+    ...fields,
+  });
+
+  const backfill = (granted: () => Promise<string[] | undefined>) => {
+    const asked: string[] = [];
+    const filled: unknown[][] = [];
+    const automations = service({
+      manager: {
+        getAllAutomations: () => [facebookType],
+        getSocialIntegration: (identifier: string) =>
+          identifier === 'facebook'
+            ? {
+                grantedScopes: async (integration: any) => {
+                  asked.push(integration.token);
+                  return granted();
+                },
+              }
+            : {},
+      },
+      integrations: {
+        getIntegrationById: async (_: string, id: string) =>
+          channel({ id }),
+        fillScopes: async (...args: unknown[]) => {
+          filled.push(args);
+        },
+      },
+    });
+    return { automations, asked, filled };
+  };
+
+  it('reads and saves them once a day for a channel that has none', async () => {
+    const { automations, asked, filled } = backfill(async () => [
+      'pages_manage_engagement',
+      'pages_manage_metadata',
+    ]);
+    await automations.fillMissingScopes('org-1', [channel()] as any);
+    await automations.fillMissingScopes('org-1', [channel()] as any);
+    assert.deepEqual(asked, ['page-token']);
+    assert.deepEqual(filled, [
+      ['org-1', 'fb-1', ['pages_manage_engagement', 'pages_manage_metadata']],
+    ]);
+  });
+
+  it('asks nothing for a channel that has them, is off, needs a reconnect or cannot be read', async () => {
+    const { automations, asked } = backfill(async () => ['x']);
+    await automations.fillMissingScopes('org-1', [
+      channel({ id: 'a', scopes: '["pages_show_list"]' }),
+      channel({ id: 'b', disabled: true }),
+      channel({ id: 'c', refreshNeeded: true }),
+      channel({ id: 'd', providerIdentifier: 'instagram-standalone' }),
+    ] as any);
+    assert.deepEqual(asked, []);
+  });
+
+  it('saves nothing when the platform cannot tell, and never throws', async () => {
+    const empty = backfill(async () => undefined);
+    await empty.automations.fillMissingScopes('org-1', [channel()] as any);
+    assert.deepEqual(empty.filled, []);
+
+    mock.restoreAll();
+    stubRedis();
+    const failing = backfill(async () => {
+      throw new Error('Meta is down');
+    });
+    await failing.automations.fillMissingScopes('org-1', [channel()] as any);
+    assert.deepEqual(failing.filled, []);
+  });
+
+  it('does nothing while automations are off', async () => {
+    delete process.env.AUTOMATIONS_VERIFY_TOKEN;
+    const { automations, asked } = backfill(async () => ['x']);
+    await automations.fillMissingScopes('org-1', [channel()] as any);
+    assert.deepEqual(asked, []);
+  });
+});
+
 describe('Comment automations: plan and monthly runs', () => {
   beforeEach(() => {
     process.env.AUTOMATIONS_VERIFY_TOKEN = 'verify';

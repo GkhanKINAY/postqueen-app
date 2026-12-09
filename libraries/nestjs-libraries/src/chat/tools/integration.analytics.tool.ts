@@ -4,6 +4,109 @@ import { z } from 'zod';
 import { Injectable } from '@nestjs/common';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
+import { AnalyticsData } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
+
+// The metrics as the agent reads them: of one channel here, of one post in
+// postAnalyticsTool (post.analytics.tool.ts).
+export const agentAnalyticsSchema = z.array(
+  z.object({
+    label: z.string().describe('The metric name'),
+    percentageChange: z.number(),
+    total: z
+      .string()
+      .optional()
+      .describe('The metric value for the whole period'),
+    average: z
+      .boolean()
+      .optional()
+      .describe(
+        'A daily rate or a daily unique count: the period value is the average of the points, not their sum'
+      ),
+    unit: z
+      .enum(['percent', 'seconds', 'count'])
+      .optional()
+      .describe('How to read an average: a percentage, seconds or a count'),
+    aggregation: z
+      .enum(['latest'])
+      .optional()
+      .describe(
+        'A level read now (followers, lifetime counts): the period value is the latest point'
+      ),
+    notDaily: z
+      .boolean()
+      .optional()
+      .describe(
+        'The data points are not one per day (a start and an end value): use the total'
+      ),
+    previous: z
+      .object({
+        total: z.string(),
+        from: z.string(),
+        to: z.string(),
+      })
+      .optional()
+      .describe(
+        'The same metric over the previous period of the same length, when the platform can load it'
+      ),
+    breakdowns: z
+      .array(
+        z.object({
+          label: z
+            .string()
+            .describe('What the metric is split by, for example Content type'),
+          values: z.array(
+            z.object({
+              label: z.string(),
+              total: z.string(),
+            })
+          ),
+        })
+      )
+      .optional()
+      .describe('The metric total split by a dimension'),
+    data: z.array(
+      z.object({
+        total: z.string(),
+        date: z.string(),
+      })
+    ),
+  })
+);
+
+export const toAgentAnalytics = (analytics: AnalyticsData[]) =>
+  analytics.map((p) => ({
+    label: p.label || '',
+    percentageChange: p.percentageChange || 0,
+    ...(p.total !== undefined ? { total: String(p.total) } : {}),
+    ...(p.average ? { average: true } : {}),
+    ...(p.unit ? { unit: p.unit } : {}),
+    ...(p.aggregation === 'latest' ? { aggregation: 'latest' as const } : {}),
+    ...(p.notDaily ? { notDaily: true } : {}),
+    ...(p.previous
+      ? {
+          previous: {
+            total: String(p.previous.total),
+            from: String(p.previous.from),
+            to: String(p.previous.to),
+          },
+        }
+      : {}),
+    ...(p.breakdowns?.length
+      ? {
+          breakdowns: p.breakdowns.map((b) => ({
+            label: String(b.label),
+            values: (b.values || []).map((v) => ({
+              label: String(v.label),
+              total: String(v.total ?? ''),
+            })),
+          })),
+        }
+      : {}),
+    data: (p.data || []).map((d) => ({
+      total: String(d.total ?? ''),
+      date: String(d.date),
+    })),
+  }));
 
 @Injectable()
 export class IntegrationAnalyticsTool implements AgentToolInterface {
@@ -50,72 +153,7 @@ If the channel is not found or has to be reconnected, the result contains output
       outputSchema: z.object({
         output: z
           .object({
-            analytics: z.array(
-              z.object({
-                label: z.string().describe('The metric name'),
-                percentageChange: z.number(),
-                total: z
-                  .string()
-                  .optional()
-                  .describe('The metric value for the whole period'),
-                average: z
-                  .boolean()
-                  .optional()
-                  .describe(
-                    'A daily rate or a daily unique count: the period value is the average of the points, not their sum'
-                  ),
-                unit: z
-                  .enum(['percent', 'seconds', 'count'])
-                  .optional()
-                  .describe('How to read an average: a percentage, seconds or a count'),
-                aggregation: z
-                  .enum(['latest'])
-                  .optional()
-                  .describe(
-                    'A level read now (followers, lifetime counts): the period value is the latest point'
-                  ),
-                notDaily: z
-                  .boolean()
-                  .optional()
-                  .describe(
-                    'The data points are not one per day (a start and an end value): use the total'
-                  ),
-                previous: z
-                  .object({
-                    total: z.string(),
-                    from: z.string(),
-                    to: z.string(),
-                  })
-                  .optional()
-                  .describe(
-                    'The same metric over the previous period of the same length, when the platform can load it'
-                  ),
-                breakdowns: z
-                  .array(
-                    z.object({
-                      label: z
-                        .string()
-                        .describe(
-                          'What the metric is split by, for example Content type'
-                        ),
-                      values: z.array(
-                        z.object({
-                          label: z.string(),
-                          total: z.string(),
-                        })
-                      ),
-                    })
-                  )
-                  .optional()
-                  .describe('The metric total split by a dimension'),
-                data: z.array(
-                  z.object({
-                    total: z.string(),
-                    date: z.string(),
-                  })
-                ),
-              })
-            ),
+            analytics: agentAnalyticsSchema,
           })
           .or(z.object({ errors: z.string() })),
       }),
@@ -136,41 +174,7 @@ If the channel is not found or has to be reconnected, the result contains output
 
           return {
             output: {
-              analytics: (analytics || []).map((p) => ({
-                label: p.label || '',
-                percentageChange: p.percentageChange || 0,
-                ...(p.total !== undefined ? { total: String(p.total) } : {}),
-                ...(p.average ? { average: true } : {}),
-                ...(p.unit ? { unit: p.unit } : {}),
-                ...(p.aggregation === 'latest'
-                  ? { aggregation: 'latest' as const }
-                  : {}),
-                ...(p.notDaily ? { notDaily: true } : {}),
-                ...(p.previous
-                  ? {
-                      previous: {
-                        total: String(p.previous.total),
-                        from: String(p.previous.from),
-                        to: String(p.previous.to),
-                      },
-                    }
-                  : {}),
-                ...(p.breakdowns?.length
-                  ? {
-                      breakdowns: p.breakdowns.map((b) => ({
-                        label: String(b.label),
-                        values: (b.values || []).map((v) => ({
-                          label: String(v.label),
-                          total: String(v.total ?? ''),
-                        })),
-                      })),
-                    }
-                  : {}),
-                data: (p.data || []).map((d) => ({
-                  total: String(d.total ?? ''),
-                  date: String(d.date),
-                })),
-              })),
+              analytics: toAgentAnalytics(analytics || []),
             },
           };
         } catch (err: any) {

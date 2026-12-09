@@ -145,6 +145,13 @@ export interface IAuthenticator {
    */
   analyticsLookbackDays?: number;
   /**
+   * The most posts one read of this provider's numbers asks about, the
+   * newest first: the post numbers the snapshot sync reads and, in the
+   * provider, its channel overview. Omit it for no cap. A platform that
+   * bills every read keeps it small.
+   */
+  analyticsMaxPosts?: number;
+  /**
    * When true, nothing reads this provider's analytics on its own: no hourly
    * or stale post sync, and a page view or the public API gets the channel
    * overview last stored instead of asking the platform. Its numbers move
@@ -593,6 +600,12 @@ export interface SocialProvider
   oneTimeToken?: boolean;
   isBetweenSteps: boolean;
   /**
+   * Whether the page picker after the login takes several pages at once,
+   * each saved as a channel, as upstream's multiAdd. Without it one page is
+   * picked per save.
+   */
+  multiAdd?: boolean;
+  /**
    * Whether a channel of this provider can publish only once a page (or
    * account) was picked after the login. A channel that still holds the
    * login's id is then listed as unfinished, and its posts are stopped before
@@ -645,6 +658,7 @@ export interface SocialProvider
   ): Promise<string | boolean>; // GET: the challenge to answer or false, POST: whether the signature is valid
   automationEvents?(payload: any): AutomationEvent[]; // Every comment and message of one webhook delivery
   subscribeToAutomations?(integration: Integration): Promise<void>; // Without it the platform sends no webhook for this channel
+  grantedScopes?(integration: Integration): Promise<string[] | undefined>; // The permissions the channel's token has now, asked from the platform: fills them for channels connected before they were saved
   automationCommentExists?(
     integration: Integration,
     comment: AutomationComment

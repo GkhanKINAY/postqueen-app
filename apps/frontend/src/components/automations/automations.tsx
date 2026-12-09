@@ -35,13 +35,6 @@ import {
   useAutomationTypes,
 } from '@gitroom/frontend/components/automations/use.automations';
 
-// Creating, changing and deleting a comment automation needs a workspace
-// admin (the API refuses the rest); everyone else sees them read-only.
-export const useCanManageAutomations = () => {
-  const user = useUser();
-  return ['ADMIN', 'SUPERADMIN'].includes(user?.role!);
-};
-
 // One line about what a comment automation does: its trigger, what it sends
 // and where it runs.
 export const useAutomationSummary = () => {
@@ -142,11 +135,10 @@ const IconButton: FC<{
 
 const AutomationRow: FC<{
   automation: AutomationInterface;
-  manage: boolean;
   edit: () => void;
   duplicate: () => void;
   reload: () => void;
-}> = ({ automation, manage, edit, duplicate, reload }) => {
+}> = ({ automation, edit, duplicate, reload }) => {
   const t = useT();
   const fetch = useFetch();
   const toaster = useToaster();
@@ -221,28 +213,20 @@ const AutomationRow: FC<{
   return (
     <div className="flex flex-col gap-[8px] border-b border-pqLine px-[15px] py-[14px] last:border-b-0">
       <div className="flex items-center gap-[11px]">
-        {manage ? (
-          <button
-            type="button"
-            onClick={edit}
-            className="min-w-0 flex-1 truncate text-start text-[13.5px] font-[600] text-pqText hover:underline"
-          >
-            {automation.name}
-          </button>
-        ) : (
-          <span className="min-w-0 flex-1 truncate text-[13.5px] font-[600] text-pqText">
-            {automation.name}
-          </span>
-        )}
+        <button
+          type="button"
+          onClick={edit}
+          className="min-w-0 flex-1 truncate text-start text-[13.5px] font-[600] text-pqText hover:underline"
+        >
+          {automation.name}
+        </button>
         <StatusChip live={activated} />
-        {manage && (
-          <Slider
-            value={activated ? 'on' : 'off'}
-            onChange={changeActivation}
-            fill={true}
-            label={automation.name}
-          />
-        )}
+        <Slider
+          value={activated ? 'on' : 'off'}
+          onChange={changeActivation}
+          fill={true}
+          label={automation.name}
+        />
       </div>
       <div className="text-[12.5px] leading-[1.55] text-pqMuted">
         {summary(automation)}
@@ -267,26 +251,24 @@ const AutomationRow: FC<{
             </span>
           </span>
         </div>
-        {manage && (
-          <div className="flex shrink-0 items-center gap-[2px]">
-            <IconButton
-              label={t('edit', 'Edit')}
-              onClick={edit}
-              d="M4 20h4L19 9l-4-4L4 16v4ZM13.5 6.5l4 4"
-            />
-            <IconButton
-              label={t('comment_automation_duplicate', 'Duplicate')}
-              onClick={duplicate}
-              d="M9 9h10v10H9V9ZM5 15V5h10"
-            />
-            <IconButton
-              label={t('delete', 'Delete')}
-              onClick={remove}
-              danger={true}
-              d="M5 7h14M10 11v6M14 11v6M6 7l1 12h10l1-12M9 7V4h6v3"
-            />
-          </div>
-        )}
+        <div className="flex shrink-0 items-center gap-[2px]">
+          <IconButton
+            label={t('edit', 'Edit')}
+            onClick={edit}
+            d="M4 20h4L19 9l-4-4L4 16v4ZM13.5 6.5l4 4"
+          />
+          <IconButton
+            label={t('comment_automation_duplicate', 'Duplicate')}
+            onClick={duplicate}
+            d="M9 9h10v10H9V9ZM5 15V5h10"
+          />
+          <IconButton
+            label={t('delete', 'Delete')}
+            onClick={remove}
+            danger={true}
+            d="M5 7h14M10 11v6M14 11v6M6 7l1 12h10l1-12M9 7V4h6v3"
+          />
+        </div>
       </div>
     </div>
   );
@@ -302,7 +284,6 @@ const AutomationsList: FC<{
 }> = ({ type, automations, channels, reload }) => {
   const t = useT();
   const modals = useModals();
-  const manage = useCanManageAutomations();
   const openReconnect = useOpenReconnectInChannels();
   const [status, setStatus] = useState<Status>('all');
 
@@ -369,15 +350,13 @@ const AutomationsList: FC<{
             )}
           </div>
         </div>
-        {manage && (
-          <button
-            type="button"
-            onClick={() => open()}
-            className="h-[34px] shrink-0 rounded-pqSm bg-pqBrand px-[14px] text-[13px] font-[600] text-pqOnBrand transition-colors hover:bg-pqBrandHover"
-          >
-            {t('comment_automation_new', 'New comment automation')}
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => open()}
+          className="h-[34px] shrink-0 rounded-pqSm bg-pqBrand px-[14px] text-[13px] font-[600] text-pqOnBrand transition-colors hover:bg-pqBrandHover"
+        >
+          {t('comment_automation_new', 'New comment automation')}
+        </button>
       </div>
 
       {!!needsReconnect.length && (
@@ -416,15 +395,10 @@ const AutomationsList: FC<{
             {t('comment_automations_empty_title', 'No comment automations yet')}
           </div>
           <div className="max-w-[420px] text-[12.5px] leading-[1.55] text-pqMuted">
-            {manage
-              ? t(
-                  'comment_automations_empty_description',
-                  'Someone comments a keyword on your post, PostQueen replies under the comment and sends them your link in a private message.',
-                )
-              : t(
-                  'comment_automations_ask_admin',
-                  'Ask an admin of this workspace to create one.',
-                )}
+            {t(
+              'comment_automations_empty_description',
+              'Someone comments a keyword on your post, PostQueen replies under the comment and sends them your link in a private message.',
+            )}
           </div>
         </div>
       ) : (
@@ -477,7 +451,6 @@ const AutomationsList: FC<{
                 <AutomationRow
                   key={automation.id}
                   automation={automation}
-                  manage={manage}
                   edit={() => open(automation)}
                   duplicate={() => duplicate(automation)}
                   reload={reload}

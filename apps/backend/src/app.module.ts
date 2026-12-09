@@ -50,7 +50,7 @@ import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
       // upload and every public-API post answered 500 on an install that had
       // not set one. The memory storage counts per process: right for a single
       // node, and the same trade AbuseGuardService already makes for the same
-      // reason. Both can give a hit back (ThrottlerRefundInterceptor).
+      // reason. Both can count a whole MCP call at once (McpAllowance).
       storage: process.env.REDIS_URL
         ? new RedisThrottlerStorage(ioRedis)
         : new MemoryThrottlerStorage(),

@@ -34,6 +34,7 @@ const providers: Record<string, any> = {
       }));
     },
     analyticsLookbackDays: 7,
+    analyticsMaxPosts: 100,
     analyticsManualOnly: true,
     // Billed per post read and for the overview on v2, free before.
     creditCost: (op: any, creditPricing: string) =>
@@ -58,6 +59,7 @@ const integrations: Record<string, any> = {
 
 let reads: string[];
 let lookbacks: Record<string, number>;
+let maxPosts: Array<[string, number | undefined]>;
 let lastSnapshot: Record<string, Date | undefined>;
 let enqueued: number;
 let overviews: string[];
@@ -100,8 +102,13 @@ const service = () =>
         refreshNeeded: false,
         inBetweenSteps: false,
       }),
-      listPublishedPostsForSync: async (id: string, days: number) => {
+      listPublishedPostsForSync: async (
+        id: string,
+        days: number,
+        max?: number,
+      ) => {
         lookbacks[id] = days;
+        maxPosts.push([id, max]);
         return [
           {
             id: `post-${id}`,
@@ -220,6 +227,7 @@ beforeEach(() => {
   process.env.STRIPE_SECRET_KEY = 'spec';
   reads = [];
   lookbacks = {};
+  maxPosts = [];
   lastSnapshot = {};
   enqueued = 0;
   overviews = [];
@@ -243,6 +251,22 @@ describe('post metrics lookback', () => {
     await service().syncIntegration('org-1', 'int-li');
     assert.equal(lookbacks['int-x'], 7);
     assert.equal(lookbacks['int-li'], 90);
+  });
+
+  // X reads at most its newest 100 posts a Refresh, and quotes the same
+  // posts it reads (owner, 2026-12-09); other providers read every post.
+  it("keeps the read and the quote to the provider's newest posts", async () => {
+    creditPricing = 'v2';
+    balance = 1000;
+    await service().syncIntegration('org-1', 'int-li');
+    await service().manualRefreshStatus('org-1');
+    await service().manualRefresh('org-1');
+    const asked = (id: string) =>
+      maxPosts.filter(([channel]) => channel === id).map(([, max]) => max);
+    assert.deepEqual(asked('int-li'), [undefined]);
+    // the quote and the read alike
+    assert.ok(asked('int-x').length >= 2);
+    assert.ok(asked('int-x').every((max) => max === 100));
   });
 });
 
@@ -474,6 +498,81 @@ describe('post metrics retention', () => {
     assert.deepEqual(
       targets.map((target: { integrationId: string }) => target.integrationId),
       ['int-li'],
+    );
+  });
+});
+
+// GET /public/v1/analytics/post/:id and the agent's postAnalyticsTool: what
+// the platform answers, as upstream; X (manual-only, billed per read) from
+// the snapshots its Refresh button stored, never a live read.
+describe('one post statistics for the public API and the agent', () => {
+  const statistics = (provider: string, live: unknown) => {
+    const asked: unknown[][] = [];
+    const instance = service();
+    instance._postsService = {
+      checkPostAnalytics: async (...args: unknown[]) => {
+        asked.push(args);
+        return live;
+      },
+    };
+    instance._repository.getPostForAnalytics = async () => ({
+      id: 'post-1',
+      integration: { providerIdentifier: provider },
+    });
+    instance._repository.listSnapshotsForPost = async () => [
+      {
+        capturedDay: new Date(Date.now() - 86400000),
+        impressions: 10,
+        reactions: 1,
+        comments: null,
+        shares: null,
+      },
+      {
+        capturedDay: new Date(),
+        impressions: 25,
+        reactions: 3,
+        comments: null,
+        shares: null,
+      },
+    ];
+    instance._integrationService.analyticsDays = (
+      _: unknown,
+      days: number,
+    ) => (days > 7 ? 30 : 7);
+    return { instance, asked };
+  };
+
+  it('answers what the platform reads for any other provider', async () => {
+    const live = [{ label: 'Views', percentageChange: 0, data: [] }];
+    const { instance, asked } = statistics('linkedin', live);
+    assert.deepEqual(await instance.postAnalytics('org-1', 'post-1', 30), live);
+    assert.deepEqual(asked, [['org-1', 'post-1', 30]]);
+  });
+
+  it('answers X from its stored snapshots', async () => {
+    const { instance } = statistics('x', []);
+    const answer = await instance.postAnalytics('org-1', 'post-1', 7);
+    assert.deepEqual(
+      answer.map((series: { label: string }) => series.label),
+      ['Impressions', 'Reactions'],
+    );
+    // daily gains of the lifetime counts, the last day's being 25 - 10
+    const impressions = answer[0].data;
+    assert.equal(impressions[impressions.length - 1].total, '15');
+  });
+
+  it('keeps an empty answer for another provider, and a post not linked yet', async () => {
+    assert.deepEqual(
+      await statistics('linkedin', []).instance.postAnalytics('org-1', 'post-1', 7),
+      [],
+    );
+    assert.deepEqual(
+      await statistics('x', { missing: true }).instance.postAnalytics(
+        'org-1',
+        'post-1',
+        7,
+      ),
+      { missing: true },
     );
   });
 });

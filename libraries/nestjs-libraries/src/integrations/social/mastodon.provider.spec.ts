@@ -150,7 +150,7 @@ describe('Mastodon writes resent after a 500', () => {
 });
 
 describe('Mastodon visibility', () => {
-  it("sends none for a post or a reply, so the account's default applies", async () => {
+  it("sends public for a post and a reply, whatever the account's default", async () => {
     const forms: FormData[] = [];
     globalThis.fetch = (async (url: string, init: any = {}) => {
       if (init.body instanceof FormData) {
@@ -176,7 +176,7 @@ describe('Mastodon visibility', () => {
 
     assert.equal(forms.length, 2);
     for (const form of forms) {
-      assert.equal(form.has('visibility'), false);
+      assert.equal(form.get('visibility'), 'public');
     }
     assert.equal(forms[0].get('status'), 'Hello');
     assert.equal(forms[1].get('in_reply_to_id'), '111');

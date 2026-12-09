@@ -2,12 +2,11 @@ import { ThrottlerStorage } from '@nestjs/throttler';
 import { ThrottlerStorageRedisService } from '@nest-lab/throttler-storage-redis';
 
 /**
- * A throttler storage that can give a hit back (ThrottlerRefundInterceptor).
- * Both below keep one fixed window per key, so giving a hit back is taking
- * one off the window it was counted in, never below zero.
+ * A throttler storage that can count several hits at once, for the MCP
+ * tools' hourly allowances (McpAllowance). Both below keep one fixed window
+ * per key.
  */
-export interface RefundableThrottlerStorage extends ThrottlerStorage {
-  decrement(key: string, throttlerName: string): Promise<void>;
+export interface TakeHitsThrottlerStorage extends ThrottlerStorage {
   takeHits(
     key: string,
     ttl: number,
@@ -29,17 +28,6 @@ export type TakenHits = {
   timeToExpire: number;
   isBlocked: boolean;
 };
-
-// Leaves the counter alone when it is gone (its window has ended, and the hit
-// went with it) or at zero. DECR on a missing key would create it at -1 with
-// no expiry, a counter that never resets. DECR keeps the expiry, so the window
-// still ends when it would have.
-const DECREMENT = `
-  local hits = tonumber(redis.call('GET', KEYS[1]))
-  if hits and hits > 0 then
-    redis.call('DECR', KEYS[1])
-  end
-`;
 
 // takeHits in one step, on the keys increment() uses: a block the REST API
 // set is kept, and a counter with no expiry gets the window's.
@@ -65,7 +53,7 @@ const TAKE_HITS = `
 
 export class RedisThrottlerStorage
   extends ThrottlerStorageRedisService
-  implements RefundableThrottlerStorage
+  implements TakeHitsThrottlerStorage
 {
   async takeHits(
     key: string,
@@ -92,16 +80,6 @@ export class RedisThrottlerStorage
     };
   }
 
-  async decrement(key: string, throttlerName: string) {
-    // The counter's name as increment() in @nest-lab/throttler-storage-redis
-    // builds it. throttler.storage.spec.ts fails if an upgrade changes it.
-    await this.redis.call(
-      'eval',
-      DECREMENT,
-      1,
-      `{${key}:${throttlerName}}:hits`
-    );
-  }
 }
 
 /**
@@ -109,12 +87,11 @@ export class RedisThrottlerStorage
  *
  * It replaces @nestjs/throttler's own in-memory store, which gives every hit
  * a timer that takes it off again an hour later and keeps those timers per
- * throttler name rather than per key. A hit given back there would be taken
- * off a second time when its timer fired, and there is no finding the right
- * timer to cancel. This keeps the Redis script's fixed window instead, so
- * both storages count, block and give back the same way.
+ * throttler name rather than per key, so several hits taken at once have no
+ * window of their own there. This keeps the Redis script's fixed window
+ * instead, so both storages count, block and take hits the same way.
  */
-export class MemoryThrottlerStorage implements RefundableThrottlerStorage {
+export class MemoryThrottlerStorage implements TakeHitsThrottlerStorage {
   private readonly _windows = new Map<
     string,
     { hits: number; endsAt: number; blockedUntil: number }
@@ -198,12 +175,5 @@ export class MemoryThrottlerStorage implements RefundableThrottlerStorage {
       timeToExpire: Math.ceil((endsAt - now) / 1000),
       isBlocked: false,
     };
-  }
-
-  async decrement(key: string, throttlerName: string) {
-    const window = this._windows.get(`${key}:${throttlerName}`);
-    if (window && window.endsAt > Date.now() && window.hits > 0) {
-      window.hits -= 1;
-    }
   }
 }

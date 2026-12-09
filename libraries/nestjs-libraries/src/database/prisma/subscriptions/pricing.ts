@@ -508,18 +508,14 @@ export const effectiveIsTrailing = (
 ) =>
   isBillingEnabled() &&
   !!org?.isTrailing &&
-  // A Stripe trial starts at checkout, not at signup: somebody who checks out
-  // on day 6 is trialing until day 13, and a window counted from signup lifted
-  // the trial locks on day 7 for six days of the paid plan's locked features,
-  // free for anyone who then cancels. With a Stripe plan the flag, which the
-  // webhook clears on conversion, decides, capped at twice the trial so a
-  // missed webhook cannot keep the locks on for good.
-  trialWindow(
-    org.createdAt,
-    org.subscription && !org.subscription.isLifetime
-      ? TRIAL_DAYS * 2
-      : TRIAL_DAYS
-  ).open;
+  // A Stripe trial starts at checkout, not at signup, and the webhook clears
+  // the flag when it converts, so with a Stripe plan the flag alone decides,
+  // as in Postiz (owner, 2026-12-09). The window counted from signup is only
+  // for an organization no webhook will ever clear: a founding member, or
+  // one that never checked out.
+  (org.subscription && !org.subscription.isLifetime
+    ? true
+    : trialWindow(org.createdAt).open);
 
 /**
  * Credit amounts are stored and passed around as whole hundredths of a credit,
@@ -937,7 +933,11 @@ export const PUBLISH_CREDITS_SINCE = new Date('2026-09-28T00:00:00Z');
  *   subscription), $0.010.
  * - `interaction`: a repost, $0.015.
  * - `metricsPostRead`, `metricsAccount`: a manual analytics Refresh, per post
- *   X bills that day ($0.005) and once a day for the account's overview.
+ *   X bills that day ($0.005) and once a day for the account's overview. A
+ *   Refresh reads at most the newest 100 posts of the last 7 days
+ *   (X_ANALYTICS_MAX_POSTS): their numbers, and one timeline page of 100 for
+ *   the overview, so the overview's own reads cost X at most $0.50, mostly
+ *   the same posts already paid for one by one.
  *
  * `legacy` is X's price times 25, rounded up, with analytics free; `v2` is
  * about four times X's price or more.

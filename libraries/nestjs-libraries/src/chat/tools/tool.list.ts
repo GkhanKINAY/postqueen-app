@@ -23,6 +23,7 @@ import { PostReadTool } from '@gitroom/nestjs-libraries/chat/tools/post.read.too
 import { AnalyticsSummaryTool } from '@gitroom/nestjs-libraries/chat/tools/analytics.summary.tool';
 import { AnalyticsPostsTool } from '@gitroom/nestjs-libraries/chat/tools/analytics.posts.tool';
 import { AnalyticsPostTool } from '@gitroom/nestjs-libraries/chat/tools/analytics.post.tool';
+import { PostAnalyticsTool } from '@gitroom/nestjs-libraries/chat/tools/post.analytics.tool';
 import { IntegrationAnalyticsTool } from '@gitroom/nestjs-libraries/chat/tools/integration.analytics.tool';
 import { UploadWidgetTool } from '@gitroom/nestjs-libraries/chat/tools/upload.widget.tool';
 import { UploadWidgetTicketTool } from '@gitroom/nestjs-libraries/chat/tools/upload.widget.ticket.tool';
@@ -44,6 +45,7 @@ export const toolList = [
   AnalyticsSummaryTool,
   AnalyticsPostsTool,
   AnalyticsPostTool,
+  PostAnalyticsTool,
   IntegrationAnalyticsTool,
   GenerateVideoOptionsTool,
   VideoFunctionTool,

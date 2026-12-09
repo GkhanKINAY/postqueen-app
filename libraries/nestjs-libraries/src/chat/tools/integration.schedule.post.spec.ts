@@ -143,7 +143,6 @@ describe('MCP post content', () => {
           name: 'Channel',
           providerIdentifier: 'bluesky',
         }),
-        publishRefusal: () => undefined,
       } as any,
       { take: async () => undefined } as any
     );
@@ -159,7 +158,7 @@ describe('MCP post content', () => {
   });
 });
 
-describe('MCP scheduling to an unfinished channel', { skip: !canLoadService }, () => {
+describe('MCP scheduling to a channel that cannot publish', { skip: !canLoadService }, () => {
   const providers: Record<string, Record<string, unknown>> = {
     facebook: { pageRequiredToPost: true },
     youtube: {},
@@ -193,8 +192,6 @@ describe('MCP scheduling to an unfinished channel', { skip: !canLoadService }, (
             inBetweenSteps: false,
             ...row,
           },
-        // The service's own checks, over these providers
-        publishRefusal: IntegrationService.prototype.publishRefusal,
         needsPageSelection: IntegrationService.prototype.needsPageSelection,
         _integrationManager: {
           getSocialIntegration: (name: string) => providers[name],
@@ -211,36 +208,28 @@ describe('MCP scheduling to an unfinished channel', { skip: !canLoadService }, (
     return { result, created, validated };
   };
 
-  // A renewal writes inBetweenSteps: false, also over a channel that never
-  // picked its page; the Channels page still shows it as unfinished.
-  it('refuses a channel the Channels page shows as unfinished, before anything is made', async () => {
+  // As upstream: the post is made, and at its time the workflow fails it
+  // with the notice that says how to fix the channel (owner, 2026-12-09)
+  it('makes the post for a channel that is unfinished, disabled or needs a reconnect', async () => {
     for (const row of [
       { providerIdentifier: 'facebook' },
       { providerIdentifier: 'youtube', inBetweenSteps: true },
+      { providerIdentifier: 'youtube', disabled: true },
+      { providerIdentifier: 'youtube', refreshNeeded: true },
     ]) {
       const { result, created, validated } = await schedule(row);
-      assert.match(
-        result.output.errors,
-        /^Channel: The connection of this channel was not finished\./
-      );
-      assert.equal(validated, 0);
-      assert.deepEqual(created, []);
+      assert.equal(result.output.errors, undefined);
+      assert.equal(validated, 1);
+      assert.equal(created.length, 1);
     }
   });
 
-  // Each refusal reaches the agent as its message, inside `output` as the
-  // output schema has it, not as a failed output validation.
-  it('says a channel is missing, disabled, or has to be reconnected, inside output', async () => {
-    const cases: [Record<string, unknown> | null, RegExp][] = [
-      [null, /^Integration not found$/],
-      [{ providerIdentifier: 'youtube', disabled: true }, /is disabled\. Enable it from Channels/],
-      [{ providerIdentifier: 'youtube', refreshNeeded: true }, /needs to be reconnected/],
-    ];
-    for (const [row, message] of cases) {
-      const { result, created } = await schedule(row);
-      assert.match(result.output.errors, message);
-      assert.deepEqual(created, []);
-    }
+  // Inside `output` as the output schema has it, not as a failed output
+  // validation.
+  it('says a channel is missing, inside output', async () => {
+    const { result, created } = await schedule(null);
+    assert.match(result.output.errors, /^Integration not found$/);
+    assert.deepEqual(created, []);
   });
 
   it('schedules to a channel that picked its page, or posts with its login', async () => {
@@ -283,7 +272,6 @@ describe('MCP scheduling and its hourly allowance', () => {
           name: 'Channel',
           providerIdentifier: 'bluesky',
         }),
-        publishRefusal: () => undefined,
       } as any,
       {
         take: async (org: string, counter: string, hits: number) => {
@@ -353,7 +341,6 @@ describe('MCP scheduling the same text on two accounts', () => {
           name: id === 'int-2' ? 'Founder on X' : 'Brand on X',
           providerIdentifier: 'x',
         }),
-        publishRefusal: () => undefined,
       } as any,
       { take: async () => undefined } as any
     );

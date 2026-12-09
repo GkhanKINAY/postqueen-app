@@ -45,8 +45,8 @@ export const FacebookSettings = () => {
   const hasMedia = !!value?.some((p) => !!p.image?.length);
   // Facebook takes the AI label on text, link and photo posts (an edit after
   // publishing) and on video stories (the finish call). A video post and a
-  // photo story go out without it, so the box is not offered there, as
-  // Instagram does for a story: a disabled box could still show ticked.
+  // photo story go out without it, so the box is not offered there: a
+  // disabled box could still show ticked.
   const isVideo = hasExtension(value?.[0]?.image?.[0]?.path, 'mp4');
   const storyHasVideo = !!value?.[0]?.image?.some((p) =>
     hasExtension(p?.path, 'mp4')
@@ -78,8 +78,10 @@ export const FacebookSettings = () => {
 
       {postCurrentType !== 'story' && (
         <>
+          {/* Sent with text and photo posts (as upstream sends it), so the
+              label no longer says text posts only. */}
           <Input
-            label={'Embedded URL (only for text Post)'}
+            label={t('facebook_embedded_url', 'Embedded URL')}
             {...register('url')}
           />
           <Input

@@ -1,6 +1,13 @@
 import type { Instrumentation } from 'next';
 
 export async function register() {
+  // Before anything fetches; see http1.fetch. The edge runtime has no undici.
+  if (process.env.NEXT_RUNTIME === 'nodejs') {
+    const { keepFetchOnHttp1 } = await import(
+      '@gitroom/helpers/utils/http1.fetch'
+    );
+    keepFetchOnHttp1();
+  }
   if (!process.env.NEXT_PUBLIC_SENTRY_DSN) {
     return;
   }
