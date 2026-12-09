@@ -18,7 +18,7 @@ jobs:
   # be a one-entry Node matrix, which put the version in the name
   # (`build (22.23.4)`), so every Node bump renamed a required check and
   # blocked every pull request until the ruleset was edited. The version now
-  # comes from .nvmrc; Dockerfile.dev pins the same one by hand.
+  # comes from .nvmrc; Dockerfile.dev takes the newest 26.x.
   build:
     runs-on: ubuntu-latest
 

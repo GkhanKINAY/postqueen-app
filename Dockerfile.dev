@@ -1,12 +1,11 @@
 # Node 26, an LTS line supported until 2029-04-30:
 # https://github.com/nodejs/Release/blob/main/schedule.json
-# The same version as .nvmrc, which CI reads; keep the two in step by hand.
-# Pinned by the digest of the multi-arch index, so both architectures build
-# from the same release and a re-pushed tag changes nothing here. A Node
-# security release therefore needs a bump: take the new index digest from the
-# registry and change version, digest and .nvmrc together. Stays on bookworm:
-# its ffmpeg is the build the caption renderer was tested against.
-FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c
+# The tag floats within 26 on purpose, as the 22.23 one did (b6d732103): the
+# tag build pulls with --no-cache, so each Node security release reaches the
+# next image without an edit. .nvmrc pins CI and local work to the 26.x this
+# was tested on; move it when a later 26 needs testing. Stays on bookworm: its
+# ffmpeg is the build the caption renderer was tested against.
+FROM node:26-bookworm-slim
 # Must be NEXT_PUBLIC_APP_VERSION, not NEXT_PUBLIC_VERSION. next.config.js bakes
 # the former into the bundle and every reader uses it; nothing has ever read the
 # latter, so the tag arrived here and went nowhere.
