@@ -61,18 +61,23 @@ const ReviewAskCard: FC = () => {
   const { data, mutate } = useReviewAsk();
   const url = data?.url;
 
-  // Gone at once; the answer is recorded behind it. Clicking through and
-  // "Don't ask me again" end the email asks too, closing ends the banner.
+  // Gone once the answer is recorded: one the server did not take would
+  // bring the banner back on the next visit, so it stays to be answered
+  // again. Clicking through and "Don't ask me again" end the email asks too,
+  // closing ends the banner. The review site opens in the click itself, which
+  // a browser lets open a tab.
   const act = useCallback(
     (action: 'review' | 'stop' | 'close') => async () => {
       if (action === 'review' && url) {
         window.open(url, '_blank', 'noopener,noreferrer');
       }
-      mutate({ show: false }, { revalidate: false });
-      await fetch('/user/review-ask', {
+      const response = await fetch('/user/review-ask', {
         method: 'POST',
         body: JSON.stringify({ action }),
       });
+      if (response.ok) {
+        mutate({ show: false }, { revalidate: false });
+      }
     },
     [url, fetch, mutate],
   );

@@ -3,6 +3,16 @@ import * as dotenv from 'dotenv';
 import { resolve } from 'path';
 import { reviewAskUrl } from '@gitroom/helpers/utils/review.ask.enabled';
 
+// The JWT_SECRET values .env.example and docker-compose.yaml ship with. They
+// are public, so an install still using one has no secret at all.
+const EXAMPLE_JWT_SECRETS = [
+  'random string for your JWT secret, make it long',
+  'random string that is unique to every install - just type random characters here!',
+];
+const MIN_JWT_SECRET_LENGTH = 32;
+const ROTATE_JWT_SECRET =
+  'Signing in again is needed after a change. Without ENCRYPTION_KEY, set PREVIOUS_ENCRYPTION_KEY to the old value first (see .env.example), or connected channels stop working.';
+
 export class ConfigurationChecker {
   cfg: dotenv.DotenvParseOutput;
   issues: string[] = [];
@@ -33,6 +43,56 @@ export class ConfigurationChecker {
     this.checkIsValidUrl('BACKEND_INTERNAL_URL');
     this.checkNonEmpty('STORAGE_PROVIDER', 'Needed to setup storage.');
     this.checkReviewAskUrl();
+    this.checkSecrets();
+    this.checkOpenRegistration();
+  }
+
+  // An install whose FRONTEND_URL is not on this machine, which others can
+  // reach. NODE_ENV cannot tell: the image runs without it.
+  isReachable() {
+    try {
+      const { hostname } = new URL(this.get('FRONTEND_URL') || '');
+      return !['localhost', '127.0.0.1'].includes(hostname);
+    } catch {
+      return false;
+    }
+  }
+
+  // Warnings only, like every issue here: an install that started with these
+  // values must keep starting.
+  checkSecrets() {
+    const jwtSecret = this.get('JWT_SECRET');
+    if (jwtSecret && EXAMPLE_JWT_SECRETS.includes(jwtSecret.trim())) {
+      this.issues.push(
+        `JWT_SECRET is the example value PostQueen ships with. Set it to a long random string, at least ${MIN_JWT_SECRET_LENGTH} characters. ${ROTATE_JWT_SECRET}`,
+      );
+    } else if (jwtSecret && jwtSecret.length < MIN_JWT_SECRET_LENGTH) {
+      this.issues.push(
+        `JWT_SECRET is shorter than ${MIN_JWT_SECRET_LENGTH} characters. Set it to a long random string. ${ROTATE_JWT_SECRET}`,
+      );
+    }
+
+    if (!this.get('ENCRYPTION_KEY') && this.isReachable()) {
+      this.issues.push(
+        'ENCRYPTION_KEY not set, so stored channel tokens are encrypted with JWT_SECRET. Set a separate random ENCRYPTION_KEY (see .env.example): tokens stored so far stay readable.',
+      );
+    }
+  }
+
+  // With billing off nothing limits a workspace, and its AI features run on
+  // this install's own provider keys.
+  checkOpenRegistration() {
+    const billing =
+      !!this.get('STRIPE_PUBLISHABLE_KEY') && !!this.get('STRIPE_SECRET_KEY');
+    if (
+      this.get('DISABLE_REGISTRATION') !== 'true' &&
+      !billing &&
+      this.isReachable()
+    ) {
+      this.issues.push(
+        "Registration is open and billing is off, so anyone who finds this install can sign up and use it, AI features included, on this install's API keys. Set DISABLE_REGISTRATION=true once your own account exists.",
+      );
+    }
   }
 
   // Optional, so only a value that cannot be used is reported: the review ask

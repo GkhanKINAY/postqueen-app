@@ -129,9 +129,9 @@ describe('an invite link', () => {
     );
   });
 
-  it('joins nobody after that, whoever else accepts it', async () => {
+  it('joins nobody after that, whoever else accepts it, and says so', async () => {
     await service().acceptInvite('user-a', link);
-    assert.equal(await service().acceptInvite('user-b', link), false);
+    assert.equal(await service().acceptInvite('user-b', link), 'used');
     assert.deepEqual(
       members.map((m) => m.userId),
       ['user-a']
@@ -159,7 +159,7 @@ describe('an invite link', () => {
     const added = await service().acceptInvite('user-a', link);
     assert.equal(added.userId, 'user-a');
     assert.equal(store.size, 1);
-    assert.equal(await service().acceptInvite('user-b', link), false);
+    assert.equal(await service().acceptInvite('user-b', link), 'used');
   });
 
   it('is given back when the join fails before the member is added', async () => {
@@ -190,9 +190,12 @@ describe('an invite to a workspace whose plan has no team members', () => {
     ['a subscription that was removed', { subscriptionTier: 'PRO', deletedAt: new Date() }],
     ['a plan without team members', { subscriptionTier: 'CREATOR', deletedAt: null }],
   ] as const) {
-    it(`adds no member with billing on and ${what}`, async () => {
+    it(`adds no member with billing on and ${what}, and says why`, async () => {
       subscription = sub as any;
-      assert.equal(await service().acceptInvite('user-a', link), false);
+      assert.equal(
+        await service().acceptInvite('user-a', link),
+        'no_team_seats'
+      );
       assert.deepEqual(members, []);
       // and does not use the link up
       assert.equal(store.size, 0);

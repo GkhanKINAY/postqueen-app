@@ -10,6 +10,11 @@ import { ThirdPartyFunctionDto } from '../dtos/third-party/third-party.function.
 // account's decrypted API key. Only the methods a provider marks may be run,
 // and one that calls PostQueen's own model is paid from the credits balance.
 
+// What a subscription sold before v2 pays is tested as it stands before the
+// day everyone moves to today's list (`oneTariffFrom`), whatever today's date
+// is when this runs. The switch itself is tested where it is moved on purpose.
+process.env.ONE_TARIFF_FROM = '2999-01-01T00:00:00Z';
+
 const KEYS = ['STRIPE_PUBLISHABLE_KEY', 'STRIPE_SECRET_KEY', 'DATABASE_URL'];
 const previous = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
 
@@ -64,7 +69,7 @@ const manager = () =>
     {},
     {},
     new CreditsService({
-      subscriptionCreditPricing: async () => 'legacy',
+      subscriptionCreditPricing: async () => ({ creditPricing: 'legacy' }),
       spend: async (org: string, spend: any) => {
         calls.push(['spend', org, spend.key.split(':')[0], spend.amount, spend.action]);
         return { id: 'ledger-1', charged: true };

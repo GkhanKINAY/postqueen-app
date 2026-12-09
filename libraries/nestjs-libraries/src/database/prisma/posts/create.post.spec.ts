@@ -562,6 +562,125 @@ describe(
   }
 );
 
+// An update writes the date it is given, and a scheduled post waits in a run
+// that read its date when it started: the public API's type 'update' (and
+// Create Post's "Just update the post details") moved the card while the post
+// still went out at the old time. changeDate re-arms for the same reason.
+describe(
+  'an update that moves a scheduled post',
+  {
+    skip: !canLoadService,
+  },
+  () => {
+    const HOUR = 3_600_000;
+    // The wall-clock UTC string a caller sends ("2026-12-10T14:00:00").
+    const at = (offset: number) =>
+      new Date(Date.now() + offset).toISOString().slice(0, 19);
+    const saved = at(24 * HOUR);
+
+    // `state` is the post's before the update, `stateAfter` the one the save
+    // answers with (another run may have published it meanwhile).
+    const updating = (state: string, stateAfter = state) => {
+      const instance = service();
+      instance._postRepository.getPostById = async (id: string) => ({
+        id,
+        state,
+        publishDate: new Date(`${saved}Z`),
+        deletedAt: null,
+        parentPostId: null,
+        integration: { providerIdentifier: 'bluesky' },
+      });
+      const save = instance._postRepository.createOrUpdatePost;
+      instance._postRepository.createOrUpdatePost = async (...args: any[]) => {
+        const result = await save(...args);
+        return {
+          ...result,
+          posts: result.posts.map((post: any) => ({
+            ...post,
+            state: stateAfter,
+          })),
+        };
+      };
+      return instance;
+    };
+    const update = (date: string) =>
+      request({
+        type: 'update',
+        date,
+        posts: [
+          channel('first', [
+            { id: 'post-1', content: '<p>first</p>', image: [] },
+          ]),
+        ],
+      });
+
+    it('re-arms its run for the new time', async () => {
+      const date = at(2 * HOUR);
+      await updating('QUEUE').createPost('org-1', update(date), 'API');
+      await settle();
+
+      assert.deepEqual(
+        writes.map((w) => w.date),
+        [date]
+      );
+      assert.deepEqual(
+        started.map((s) => s.workflowId),
+        ['post_post-1']
+      );
+      assert.equal(started[0].args[0].taskQueue, 'bluesky');
+    });
+
+    // updatePostSettings and updatePostAttachments save at the post's own
+    // time, and an overdue post saved as it is moves nothing either.
+    it('leaves the run alone when the post keeps its time', async () => {
+      for (const date of [saved, `${saved.slice(0, 17)}59`]) {
+        await updating('QUEUE').createPost('org-1', update(date), 'MCP', true);
+      }
+      await settle();
+
+      assert.equal(writes.length, 2);
+      assert.deepEqual(started, []);
+    });
+
+    it('refuses to move it into the past, writing nothing', async () => {
+      await assert.rejects(
+        updating('QUEUE').createPost('org-1', update(at(-HOUR)), 'API'),
+        (err: unknown) =>
+          err instanceof BadRequestException &&
+          /cannot be moved to a date that already passed/.test(err.message)
+      );
+      await settle();
+
+      assert.deepEqual(writes, []);
+      assert.deepEqual(started, []);
+    });
+
+    it('never re-arms a published or failed post, whose date is a record', async () => {
+      for (const state of ['PUBLISHED', 'ERROR', 'DRAFT']) {
+        for (const date of [at(2 * HOUR), at(-HOUR)]) {
+          await updating(state).createPost('org-1', update(date), 'API');
+        }
+      }
+      await settle();
+
+      assert.equal(writes.length, 6);
+      assert.deepEqual(started, []);
+    });
+
+    it('does not restart a post its run published while the update was on its way', async () => {
+      await updating('QUEUE', 'PUBLISHED').createPost(
+        'org-1',
+        update(at(2 * HOUR)),
+        'API'
+      );
+      await settle();
+
+      assert.equal(writes.length, 1);
+      assert.deepEqual(started, []);
+    });
+  }
+);
+
 // Promoting a draft (PUT /posts/:id/status, also on the public API) is the
 // other way a post starts going out, and gets the same channel check
 describe(

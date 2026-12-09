@@ -162,10 +162,15 @@ describe("continue picker within the plan's room", () => {
       /useSWR\(`\/integrations\/provider\/\$\{continueId\}\/limits`, load/,
     );
     assert.match(dialogSource, /if \(limitsLoading\) \{/);
-    // a second opening waits for the fresh count, not the cached one
+    // until this opening's answer or error is in; a second opening waits for
+    // the fresh count, since closing drops the cached one
     assert.match(
       dialogSource,
-      /const limitsLoading = limitsFirstLoad \|\| limitsRefetching;/,
+      /const limitsLoading = !limits && !limitsError;/,
+    );
+    assert.match(
+      dialogSource,
+      /mutate\(`\/integrations\/provider\/\$\{continueId\}\/limits`, undefined, \{/,
     );
     // asked again on every opening, never an earlier opening's count
     assert.match(dialogSource, /revalidateOnMount: true,/);

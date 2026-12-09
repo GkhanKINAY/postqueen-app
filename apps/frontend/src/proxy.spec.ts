@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { NextRequest } from 'next/server';
 import { proxy } from './proxy.ts';
@@ -61,12 +62,25 @@ describe('pages an email opens without a session', () => {
 });
 
 describe('the invite notice on the way home', () => {
-  it('keeps ?invite=other_email when / sends a signed-in person on', async () => {
-    const res = await open('/?invite=other_email', { cookie: 'auth=token-1' });
-    assert.equal(res.status, 307);
-    const location = new URL(res.headers.get('location') || '');
-    assert.notEqual(location.pathname, '/');
-    assert.equal(location.searchParams.get('invite'), 'other_email');
+  // every refusal /user/join-org names, each of which InviteNotice explains
+  for (const reason of ['other_email', 'expired', 'used', 'no_team_seats']) {
+    it(`keeps ?invite=${reason} when / sends a signed-in person on`, async () => {
+      const res = await open(`/?invite=${reason}`, { cookie: 'auth=token-1' });
+      assert.equal(res.status, 307);
+      const location = new URL(res.headers.get('location') || '');
+      assert.notEqual(location.pathname, '/');
+      assert.equal(location.searchParams.get('invite'), reason);
+    });
+  }
+
+  it('says something for each of them', () => {
+    const notice = readFileSync(
+      new URL('./components/layout/invite.notice.tsx', import.meta.url),
+      'utf8'
+    );
+    for (const reason of ['other_email', 'expired', 'used', 'no_team_seats']) {
+      assert.match(notice, new RegExp(`\\[\\s*'${reason}',\\s*t\\(`), reason);
+    }
   });
 
   it('carries nothing else through', async () => {

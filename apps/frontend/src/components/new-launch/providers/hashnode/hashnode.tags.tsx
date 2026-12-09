@@ -4,6 +4,7 @@ import { FC, useCallback, useEffect, useMemo, useState } from 'react';
 import { useCustomProviderFunction } from '@gitroom/frontend/components/launches/helpers/use.custom.provider.function';
 import { useSettings } from '@gitroom/frontend/components/launches/helpers/use.values';
 import { ReactTags } from 'react-tag-autocomplete';
+import { HASHNODE_MAX_TAGS } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/hashnode.settings.dto';
 
 export const HashnodeTags: FC<{
   name: string;
@@ -35,7 +36,8 @@ export const HashnodeTags: FC<{
   );
   const onAddition = useCallback(
     (newTag: any) => {
-      if (tagValue.length >= 4) {
+      // As many as the post takes (see HashnodeSettingsDto)
+      if (tagValue.length >= HASHNODE_MAX_TAGS) {
         return;
       }
       const modify = [...tagValue, newTag];

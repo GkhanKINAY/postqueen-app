@@ -33,6 +33,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useSWRConfig } from 'swr';
 import { usePublishCreditsConfirm } from '@gitroom/frontend/components/new-launch/compose.credits';
 import { RepeatComponent } from '@gitroom/frontend/components/launches/repeat.component';
+import { canJustUpdateDate } from '@gitroom/frontend/components/launches/calendar.drop';
 import { TagsComponent } from '@gitroom/frontend/components/launches/tags.component';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
@@ -929,6 +930,16 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
         // The post still waits for its saved date, only the editor's date
         // passed.
         const waits = republishing.every(waiting);
+        // The server refuses `update` for a scheduled post moved to a time
+        // already past, so it is offered only where it works.
+        const canJustUpdate = republishing.every((p) =>
+          canJustUpdateDate(
+            p.posts?.[0]?.state,
+            dateOf(p.integration),
+            dayjs(),
+            dayjs.utc(p.posts?.[0]?.publishDate)
+          )
+        );
         const channels = republishing
           .map(
             (p) =>
@@ -972,21 +983,23 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
                   )}
                 </div>
                 <div className="flex w-full gap-[10px]">
-                  <div className="flex-1 flex">
-                    <Button
-                      type="button"
-                      className="flex-1"
-                      onClick={() => {
-                        modal.closeById('republish-post');
-                        resolve('update');
-                      }}
-                    >
-                      {t(
-                        'just_update_post_details',
-                        'Just update the post details'
-                      )}
-                    </Button>
-                  </div>
+                  {canJustUpdate && (
+                    <div className="flex-1 flex">
+                      <Button
+                        type="button"
+                        className="flex-1"
+                        onClick={() => {
+                          modal.closeById('republish-post');
+                          resolve('update');
+                        }}
+                      >
+                        {t(
+                          'just_update_post_details',
+                          'Just update the post details'
+                        )}
+                      </Button>
+                    </div>
+                  )}
                   <div className="flex-1 flex">
                     <Button
                       type="button"

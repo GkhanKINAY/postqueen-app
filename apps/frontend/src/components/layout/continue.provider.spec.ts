@@ -46,3 +46,33 @@ describe('the Configure Channel dialog when a save is refused', () => {
     assert.match(onSave, /finally \{\s*setIsSaving\(false\);/);
   });
 });
+
+describe("the Configure Channel dialog's page count", () => {
+  const hook = source.slice(
+    source.indexOf('const usePagePickerLimits'),
+    source.indexOf('const ModalContent')
+  );
+
+  // Each retry put the spinner back over the picker, which lost what was
+  // picked, for as long as the server kept refusing.
+  it('is asked once, and the picker stays once either answer is in', () => {
+    assert.match(hook, /shouldRetryOnError: false,/);
+    assert.match(modal, /const limitsLoading = !limits && !limitsError;/);
+    assert.doesNotMatch(modal, /isValidating/);
+  });
+
+  it('is asked again on the next opening instead of read from this one', () => {
+    assert.match(
+      hook,
+      /\(\) => \(\) => \{\s*mutate\(`\/integrations\/provider\/\$\{continueId\}\/limits`, undefined, \{\s*revalidate: false,\s*\}\);\s*\}/
+    );
+    assert.match(hook, /revalidateOnMount: true,/);
+  });
+
+  it('says so when it could not be read, and the picker still opens', () => {
+    assert.match(
+      modal,
+      /\{limitsError && \([\s\S]*'page_limits_load_failed'[\s\S]*\)\}\s*<IntegrationContext\.Provider/
+    );
+  });
+});

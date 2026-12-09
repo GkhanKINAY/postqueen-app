@@ -31,6 +31,7 @@ import {
   platformMessage,
   RefreshToken,
   retryWait,
+  SERVER_ERROR_MAY_BE_LIVE,
   SocialAbstract,
   statusMessage,
 } from './social.abstract.ts';
@@ -433,6 +434,82 @@ describe('resending a failed request', () => {
       (err) => err instanceof BadBody
     );
     assert.equal(calls.count, 1);
+  });
+
+  // "Try again in a few minutes" on a write that may have gone through
+  // invited the person to post it twice.
+  it('says a write it did not resend may be live anyway', async () => {
+    const failed = async (
+      status: number,
+      init: RequestInit,
+      body = '{}',
+      headers: Record<string, string> = {}
+    ) => {
+      globalThis.fetch = (async () =>
+        new Response(body, { status, headers })) as typeof fetch;
+      let message = '';
+      await assert.rejects(
+        // the retries spent, so what is left is the message
+        new Network().fetch('https://api.network.test/post', init, 'network', 3),
+        (err) => {
+          assert.ok(err instanceof BadBody);
+          message = err.message;
+          return true;
+        }
+      );
+      return message;
+    };
+
+    for (const method of ['POST', 'PUT', 'PATCH']) {
+      for (const status of [500, 502, 503, 504]) {
+        assert.equal(
+          await failed(status, { method }),
+          SERVER_ERROR_MAY_BE_LIVE,
+          `${method} ${status}`
+        );
+      }
+    }
+    // A read, a delete, a write it may resend and a 503 that said it was not
+    // taken keep the old line, and the network's own reason wins either way.
+    assert.equal(await failed(500, {}), statusMessage(500));
+    assert.equal(await failed(500, { method: 'DELETE' }), statusMessage(500));
+    assert.equal(
+      await failed(500, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': 'abc' },
+      }),
+      statusMessage(500)
+    );
+    assert.equal(
+      await failed(503, { method: 'POST' }, '{}', { 'retry-after': '2' }),
+      statusMessage(503)
+    );
+    assert.equal(
+      await failed(
+        500,
+        { method: 'POST' },
+        JSON.stringify({ message: 'The media could not be processed.' })
+      ),
+      'The media could not be processed.'
+    );
+
+    const provider = new Network();
+    await assert.rejects(
+      (provider as any).runStreamedUpload(
+        () =>
+          Promise.reject({
+            config: { method: 'post', headers: {} },
+            response: { status: 500, data: {}, headers: {} },
+          }),
+        'network',
+        3
+      ),
+      (err) => {
+        assert.ok(err instanceof BadBody);
+        assert.equal(err.message, SERVER_ERROR_MAY_BE_LIVE);
+        return true;
+      }
+    );
   });
 
   it('resends an unmapped 500 on a read', async (t) => {

@@ -157,6 +157,13 @@ export const OWN_FAILURE_MESSAGES = [
   REQUEST_NOT_COMPLETED,
 ];
 
+// A server error on a write that was not sent again (see
+// mayResendServerError): the platform may have acted on it before it failed,
+// and "try again" would post it twice. Worded like the mapped Facebook,
+// LinkedIn and Pinterest cases.
+export const SERVER_ERROR_MAY_BE_LIVE =
+  'The network had a problem on its side while the post was being sent, and it may be live anyway. PostQueen did not send it again, so it does not appear twice. Check the channel before posting again.';
+
 /** What the user is told when the platform gave no reason of its own. */
 export function statusMessage(status: number): string {
   // No HTTP answer at all: a dropped connection, or a step on PostQueen's
@@ -456,6 +463,9 @@ export function retryWait(
 // DELETE as idempotent too, but the platforms' PUTs here include publish
 // calls, so only reads count).
 const SAFE_METHODS = ['GET', 'HEAD'];
+// The calls that create or change what is on the network, as opposed to a
+// read or a delete.
+const WRITE_METHODS = ['POST', 'PUT', 'PATCH'];
 
 // The call a refusal answered, as handleErrors is told it.
 export type FailedRequest = { url: string; method: string; body?: unknown };
@@ -533,6 +543,22 @@ export abstract class SocialAbstract {
       hasHeader(request.headers, 'idempotency-key') ||
       isTokenRequest(url, request.body) ||
       this.resendsServerError(url, method, request.body)
+    );
+  }
+
+  // An unmapped server error that was not resent because the call may have
+  // posted: a write (not a delete) that none of the rules above lets through,
+  // and not a 503 whose Retry-After says the request was not taken.
+  private serverErrorMayBeLive(
+    status: number,
+    retryAfter: string | null,
+    request: { url?: string; method?: string; headers?: unknown; body?: unknown }
+  ) {
+    return (
+      status >= 500 &&
+      !(status === 503 && retryAfter !== null) &&
+      WRITE_METHODS.includes((request.method || 'GET').toUpperCase()) &&
+      !this.mayResendServerError(request)
     );
   }
 
@@ -1063,7 +1089,17 @@ export abstract class SocialAbstract {
         identifier,
         json,
         '{}',
-        handleError?.value || this.failureMessage(json, status),
+        handleError?.value ||
+          this.failureMessage(
+            json,
+            status,
+            this.serverErrorMayBeLive(status, retryAfter, {
+              url: err.config?.url,
+              method: err.config?.method || 'POST',
+              headers: err.config?.headers,
+              body: err.config?.data,
+            })
+          ),
         !handleError?.value
       );
     }
@@ -1072,9 +1108,12 @@ export abstract class SocialAbstract {
   // What the user is told when no handleErrors mapping explains a refusal:
   // the platform's own reason, or what the status means. Not prefixed with
   // the network's name: the failure notice already reads "<network> said: ...",
-  // the same as for a mapped message.
-  protected failureMessage(body: unknown, status: number) {
-    return platformMessage(body) || statusMessage(status);
+  // the same as for a mapped message. `mayBeLive`: see serverErrorMayBeLive.
+  protected failureMessage(body: unknown, status: number, mayBeLive = false) {
+    return (
+      platformMessage(body) ||
+      (mayBeLive ? SERVER_ERROR_MAY_BE_LIVE : statusMessage(status))
+    );
   }
 
   public async mention(
@@ -1253,7 +1292,16 @@ export abstract class SocialAbstract {
       options.body!,
       handleError?.value ||
         message ||
-        this.failureMessage(json, request.status),
+        this.failureMessage(
+          json,
+          request.status,
+          this.serverErrorMayBeLive(request.status, retryAfter, {
+            url,
+            method: options.method,
+            headers: options.headers,
+            body: options.body,
+          })
+        ),
       !handleError?.value && !message
     );
   }

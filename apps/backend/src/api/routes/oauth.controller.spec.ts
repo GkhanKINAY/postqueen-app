@@ -137,7 +137,8 @@ describe('approving an OAuth app', { skip: !canLoad }, () => {
       { action: 'approve', organization_id: 'org-1' },
       'USER'
     );
-    assert.equal(status, 402);
+    // a role, not the plan: nothing paying would change
+    assert.equal(status, 403);
     assert.deepEqual(codes, []);
     assert.deepEqual(asked, [['create', 'admin']]);
   });

@@ -56,23 +56,30 @@ after(() => {
   }
 });
 
-const invite = (email?: string) =>
+const invite = (email?: string, lifetime = 86_400_000) =>
   AuthChecker.signJWT({
     ...(email ? { email } : {}),
     role: 'USER',
     orgId: 'org-invited',
     id: 'inv01',
-    timeLimit: new Date(Date.now() + 86_400_000).toISOString(),
+    timeLimit: new Date(Date.now() + lifetime).toISOString(),
   });
 
 // Every way the workspace could be joined, recorded; the real AuthService
-// decides whether it is.
-const joinOrg = async (user: { id: string; email: string }, org: string) => {
+// decides whether it is. `accepted` is what the workspace answers the join
+// with: the membership, or its refusal.
+const joinOrg = async (
+  user: { id: string; email: string },
+  org: string,
+  accepted?: string | false
+) => {
   const joins: string[] = [];
   const organizations = {
     acceptInvite: async (userId: string) => {
       joins.push(userId);
-      return { organizationId: 'org-invited', userId };
+      return accepted === undefined
+        ? { organizationId: 'org-invited', userId }
+        : accepted;
     },
     addUserToOrg: async (userId: string) => {
       joins.push(userId);
@@ -130,12 +137,36 @@ describe('a signed-in visit to an invite link', { skip: !canLoad }, () => {
     assert.deepEqual(joins, ['user-b']);
   });
 
-  it('joins nothing with a link that is not an invite', async () => {
-    const { joins, body } = await joinOrg(
-      { id: 'user-b', email: 'someone.else@example.com' },
-      'not-a-token'
+  it('joins nothing with a link that is not an invite, or no longer one', async () => {
+    for (const org of ['not-a-token', invite(undefined, -60_000)]) {
+      const { joins, body } = await joinOrg(
+        { id: 'user-b', email: 'someone.else@example.com' },
+        org
+      );
+      assert.deepEqual(joins, []);
+      // the app asks the person for a new invite
+      assert.deepEqual(body, { id: null, reason: 'expired' });
+    }
+  });
+
+  it("says why the workspace refused the join", async () => {
+    for (const reason of ['used', 'no_team_seats']) {
+      const { joins, body } = await joinOrg(
+        { id: 'user-a', email: 'member@example.com' },
+        invite('member@example.com'),
+        reason
+      );
+      assert.deepEqual(joins, ['user-a']);
+      assert.deepEqual(body, { id: null, reason });
+    }
+  });
+
+  it('gives no reason for a refusal with nothing to tell, as before', async () => {
+    const { body } = await joinOrg(
+      { id: 'user-a', email: 'member@example.com' },
+      invite('member@example.com'),
+      false
     );
-    assert.deepEqual(joins, []);
     assert.deepEqual(body, { id: null });
   });
 });

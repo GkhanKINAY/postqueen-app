@@ -30,6 +30,19 @@ describe('composer channel settings controls', () => {
     assert.match(gmb, /layout="segment"/);
   });
 
+  // The settings unmount with their channel's tab and mount again over the
+  // same form: a ref of the component started over each time, so a Post the
+  // person chose became a Reel again on the way back.
+  it('opens an Instagram single video as a Reel once per channel form', () => {
+    const instagram = read('./instagram/instagram.collaborators.tsx');
+    assert.match(instagram, /const reelDefaultSettled = new WeakSet<object>\(\);/);
+    assert.match(
+      instagram,
+      /if \(singleVideo && !reelDefaultSettled\.has\(control\)\) \{\s*reelDefaultSettled\.add\(control\);/
+    );
+    assert.doesNotMatch(instagram, /useRef/);
+  });
+
   it('keeps long catalogs as native selects', () => {
     const facebook = read('./facebook/facebook.provider.tsx');
     const tiktok = read('./tiktok/tiktok.provider.tsx');
