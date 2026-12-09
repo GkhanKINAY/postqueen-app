@@ -1679,6 +1679,36 @@ is named.
 - **A signed-out visit** lands on `/auth` (sign-up), and `/` shows sign-up.
   Ours keeps the OAuth consent page going to Sign in with its `returnUrl`.
 
+## Fixes from the v3.6.189 release check (2026-12-09)
+
+Ours on top of upstream; keep them in later syncs. No workflow file and no
+activity parameter changed.
+
+- **YouTube thumbnail read.** `finalizePost` reads the picked thumbnail with
+  `readOrFetch` before `thumbnails.set` and outside `runInConcurrent`, and a
+  read that fails ends with `PublishedWithError` (the video is live; the post
+  keeps its link and says to set the thumbnail in YouTube Studio). Upstream
+  still reads it inside `runInConcurrent`, where the serialized axios error
+  carries `rejectUnauthorized`, matches `handleErrors`' "Unauthorized", and
+  the workflow refreshes the token again and again until it ends "could not
+  confirm".
+- **Container nginx proxies to 127.0.0.1**, not `localhost`
+  (`var/docker/nginx.conf`, and the deploy repo's `app-nginx.conf`).
+  `localhost` resolves to two peers in the container, and nginx takes a peer
+  of two out after one failed connect, so boot-time refusals plus the first
+  long requests (notification streams, uploads) answered other requests 502
+  "no live upstreams". Upstream proxies to `localhost`.
+- **A draft save never ends a run still sending a failed post** (`createPost`
+  runs `guardStillSending` for `draft` too), as #502 already did for the
+  queueing saves and `PUT /posts/:id/status`.
+- **A post marked published loses its stored error** (`updatePost`), so one
+  the run published on its own retry no longer shows "we are trying again".
+  Upstream keeps the column as it was.
+- **No "accepted, still processing" notice for X.** The notice is ours
+  (`publishingNotice('processing')`); a provider with `pendingBeforeCreate`
+  (X: `postPending` uploads the media, `finalizePost` creates the post) gets
+  none, since X has not been sent the post yet and may still refuse it.
+
 ## Where the sync currently stands
 
 Watermark: `2a4f078e5` (upstream head 2026-12-08, merged with `-s ours` in #457).
