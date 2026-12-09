@@ -15,6 +15,7 @@
   "send_invitation_via_email": "إرسال دعوة عبر البريد الإلكتروني؟",
   "global_settings": "الإعدادات العامة",
   "copy_id": "نسخ معرف القناة",
+  "copy_client_id": "نسخ المعرف",
   "team_members": "أعضاء الفريق",
   "invite_your_assistant_or_team_member_to_manage_your_account": "ادعُ مساعدك أو أحد أعضاء فريقك لإدارة حسابك",
   "remove": "إزالة",

@@ -15,6 +15,7 @@
   "send_invitation_via_email": "Davetiyeyi e-posta ile gönderilsin mi?",
   "global_settings": "Genel Ayarlar",
   "copy_id": "Kanal Kimliğini Kopyala",
+  "copy_client_id": "Kimliği Kopyala",
   "team_members": "Takım Üyeleri",
   "invite_your_assistant_or_team_member_to_manage_your_account": "Hesabınızı yönetmesi için asistanınızı veya takım üyenizi davet edin",
   "remove": "Kaldır",

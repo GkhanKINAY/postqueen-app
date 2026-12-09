@@ -15,6 +15,7 @@
   "send_invitation_via_email": "ইমেইলের মাধ্যমে আমন্ত্রণ পাঠান?",
   "global_settings": "গ্লোবাল সেটিংস",
   "copy_id": "চ্যানেল আইডি কপি করুন",
+  "copy_client_id": "আইডি কপি করুন",
   "team_members": "দলের সদস্যরা",
   "invite_your_assistant_or_team_member_to_manage_your_account": "আপনার অ্যাকাউন্ট পরিচালনা করতে আপনার সহায়ক বা দলের সদস্যকে আমন্ত্রণ জানান",
   "remove": "সরান",

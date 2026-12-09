@@ -15,6 +15,7 @@
   "send_invitation_via_email": "მოწვევა გადაიგზავნოს ელფოსტით?",
   "global_settings": "გლობალური პარამეტრები",
   "copy_id": "არხის ID-ის კოპირება",
+  "copy_client_id": "ID-ის კოპირება",
   "team_members": "გუნდის წევრები",
   "invite_your_assistant_or_team_member_to_manage_your_account": "მოიწვიეთ ასისტენტი ან გუნდის წევრი თქვენი ანგარიშის სამართავად",
   "remove": "წაშლა",

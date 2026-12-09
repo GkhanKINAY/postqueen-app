@@ -15,6 +15,7 @@
   "send_invitation_via_email": "이메일로 초대장을 보내시겠습니까?",
   "global_settings": "글로벌 설정",
   "copy_id": "채널 ID 복사",
+  "copy_client_id": "ID 복사",
   "team_members": "팀원",
   "invite_your_assistant_or_team_member_to_manage_your_account": "계정을 관리할 수 있도록 어시스턴트나 팀원을 초대하세요.",
   "remove": "제거",

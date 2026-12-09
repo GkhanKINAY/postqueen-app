@@ -1608,6 +1608,7 @@ copilot_step_working
 copy
 copy_a_link_that_works_for_one_hour
 copy_channel_id
+copy_client_id
 copy_debug_json
 copy_debug_json_admin
 copy_id
