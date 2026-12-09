@@ -1,8 +1,38 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import * as nodeModule from 'node:module';
+import { before, describe, it } from 'node:test';
 import { BadRequestException } from '@nestjs/common';
-import { UploadFromUrlTool } from './upload.from.url.tool.ts';
+
+// Same loader hook as images.slides.spec.ts: the tool reads
+// URL_FETCH_FAILED from the upload helpers, which import `file-type`, and
+// tsx would otherwise resolve that to its .d.ts. registerHooks arrived in
+// Node 22.15; on an older 22 the spec is skipped rather than failed.
+const canLoadTool = typeof nodeModule.registerHooks === 'function';
+if (canLoadTool) {
+  nodeModule.registerHooks({
+    resolve: (specifier, context, next) =>
+      specifier === 'file-type'
+        ? {
+            url: new URL(
+              '../../../../../node_modules/file-type/source/index.js',
+              import.meta.url
+            ).href,
+            shortCircuit: true,
+          }
+        : next(specifier, context),
+  });
+}
+
+// Static imports are hoisted above the hook, so these load once it is set.
+let UploadFromUrlTool: any;
+let URL_FETCH_FAILED: string;
+before(async () => {
+  if (canLoadTool) {
+    ({ UploadFromUrlTool } = await import('./upload.from.url.tool.ts'));
+    ({ URL_FETCH_FAILED } = await import('../../upload/uploaded.file.ts'));
+  }
+});
 
 const contextFor = (organizationId: string, ui?: string) => {
   const values = new Map([
@@ -19,7 +49,7 @@ const contextFor = (organizationId: string, ui?: string) => {
 
 // An upload from a URL is one POST /public/v1/upload-from-url on the REST API, and
 // counts in its hourly allowance (UPLOAD_LIMIT)
-describe('MCP uploads from a URL and the public API allowance', () => {
+describe('MCP uploads from a URL and the public API allowance', { skip: !canLoadTool }, () => {
   const upload = async (allowance: string | undefined, ui?: string) => {
     const fetched: string[] = [];
     const taken: [string, string][] = [];
@@ -69,7 +99,7 @@ describe('MCP uploads from a URL and the public API allowance', () => {
   });
 });
 
-describe('MCP uploads from a URL that fail', () => {
+describe('MCP uploads from a URL that fail', { skip: !canLoadTool }, () => {
   const failWith = async (err: Error) => {
     const tool = new UploadFromUrlTool(
       {
@@ -104,7 +134,7 @@ describe('MCP uploads from a URL that fail', () => {
 
   it('says which URLs work when the URL could not be fetched', async () => {
     const { error } = await failWith(
-      new BadRequestException('Failed to fetch URL', {
+      new BadRequestException(URL_FETCH_FAILED, {
         cause: new Error('Blocked IP'),
       })
     );

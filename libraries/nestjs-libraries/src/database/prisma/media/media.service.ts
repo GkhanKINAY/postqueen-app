@@ -24,6 +24,7 @@ import {
   MAX_UPLOAD_BYTES,
   spooledFile,
   uploadTempDir,
+  URL_FETCH_FAILED,
 } from '@gitroom/nestjs-libraries/upload/uploaded.file';
 import {
   getMaxSize,
@@ -257,7 +258,7 @@ export class MediaService {
         throw new BadRequestException(
           err instanceof DownloadTooLargeError
             ? 'File is too large.'
-            : 'Failed to fetch URL',
+            : URL_FETCH_FAILED,
           { cause: err }
         );
       }

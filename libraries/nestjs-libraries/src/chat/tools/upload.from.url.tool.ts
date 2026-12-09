@@ -5,6 +5,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
 import { McpAllowance } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
+import { URL_FETCH_FAILED } from '@gitroom/nestjs-libraries/upload/uploaded.file';
 
 /** How long the tool waits for a .mov to become an mp4 before answering. */
 const MOV_WAIT_MS = 4 * 60 * 1000;
@@ -110,7 +111,7 @@ A video is converted for the platforms in the background: an mp4 comes back with
           // work is only for a URL it could not fetch
           if (
             err instanceof BadRequestException &&
-            message !== 'Failed to fetch URL'
+            message !== URL_FETCH_FAILED
           ) {
             return { error: `Failed to upload media from URL: ${message}` };
           }
