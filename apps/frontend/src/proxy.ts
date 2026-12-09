@@ -237,7 +237,7 @@ export async function proxy(request: NextRequest) {
     if (nextUrl.pathname === '/') {
       const home = new URL(
         !!process.env.IS_GENERAL
-          ? `/launches?display=week&now=${Date.now()}`
+          ? `/launches?now=${Date.now()}`
           : `/analytics`,
         nextUrl.href
       );

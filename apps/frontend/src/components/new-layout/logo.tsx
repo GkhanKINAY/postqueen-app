@@ -9,19 +9,17 @@ import {
   BrandMark,
   PostQueenLogo,
 } from '@gitroom/frontend/components/ui/logo.component';
-import { newDayjs } from '@gitroom/frontend/components/layout/set.timezone';
 
 /**
- * Calendar home: week view for the current ISO week (+ `now` to scroll Today).
+ * Calendar home: the view the calendar was left on (week, month or day), on
+ * its current period, with `now` to scroll to the current hour.
  *
  * Shared with the rail's Calendar row so both entrances into the calendar land
  * in the same place — see `top.menu.tsx`.
  */
 export function calendarHomeHref() {
-  const start = newDayjs().startOf('isoWeek').format('YYYY-MM-DD');
-  const end = newDayjs().endOf('isoWeek').format('YYYY-MM-DD');
-  // Unique `now` so a second click still re-centers even on the same week.
-  return `/launches?display=week&startDate=${start}&endDate=${end}&now=${Date.now()}`;
+  // Unique `now` so a second click still re-centers even on the same period.
+  return `/launches?now=${Date.now()}`;
 }
 
 /**
@@ -39,7 +37,7 @@ export function calendarHomeHref() {
  * column that was a cramped URL rather than a tagline, and the host is already
  * in the address bar.
  *
- * Links to Calendar week + today (homepage), so the mark doubles as "home".
+ * Links to the calendar on today (homepage), so the mark doubles as "home".
  */
 export const Logo = ({
   variant = 'tile',
@@ -60,7 +58,7 @@ export const Logo = ({
 
   return (
     <Link
-      href="/launches?display=week"
+      href="/launches"
       onClick={goHome}
       aria-label="Calendar"
       className={clsx(
