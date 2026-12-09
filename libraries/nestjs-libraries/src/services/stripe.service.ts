@@ -56,11 +56,12 @@ dayjs.extend(utc);
  * that a Stripe API version bump can move without any type error, because the
  * SDK types travel with the SDK. Unpinned, the version in force is whatever the
  * installed SDK happens to default to, so `pnpm update stripe` silently becomes
- * a billing change. This is the version the account and stripe@20.4.0 already
- * agree on today, so pinning it changes nothing now and freezes the contract.
+ * a billing change. It is the version stripe@23.3.0 is built for, and the live
+ * webhook endpoint is created on the same one (scripts/stripe-setup.mjs), so
+ * API responses and webhook payloads share one shape.
  */
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || 'sk_nothing', {
-  apiVersion: '2026-02-25.clover',
+  apiVersion: '2026-11-18.endive',
 });
 
 /**
@@ -2878,7 +2879,7 @@ export class StripeService extends PaymentProviderAbstract {
 
     const isUtm = body.utm ? `&utm_source=${body.utm}` : '';
     const { client_secret } = await stripe.checkout.sessions.create({
-      ui_mode: 'custom',
+      ui_mode: 'elements',
       ...(customer ? { customer } : { customer_email: email }),
       return_url:
         process.env['FRONTEND_URL'] +
@@ -2888,14 +2889,15 @@ export class StripeService extends PaymentProviderAbstract {
       // fingerprint, so the one-trial-per-card rule could not see them. Apple
       // Pay and Google Pay are cards and stay. Without a trial every method
       // Stripe offers stays on.
-      ...(allowTrial ? { payment_method_types: ['card'] } : {}),
+      ...(allowTrial ? { allowed_payment_method_types: ['card'] } : {}),
       // Tax needs a location. The customer already exists, so customer_update
       // tells Checkout to write the collected billing address back to it.
       automatic_tax: { enabled: true },
-      // Optional business identity for company invoices. Under ui_mode 'custom'
-      // this only permits collection — TaxIdElement in embedded.billing.tsx is
-      // what actually draws the fields. `required` is deliberately unset: the
-      // field stays optional, and the SDK forbids it under ui_mode 'custom'.
+      // Optional business identity for company invoices. Under ui_mode
+      // 'elements' this only permits collection — TaxIdElement in
+      // embedded.billing.tsx is what actually draws the fields. `required` is
+      // deliberately unset: the field stays optional, and the SDK forbids it
+      // under ui_mode 'elements'.
       tax_id_collection: { enabled: true },
       // Without name: 'auto' the legal entity name is collected and then
       // dropped, so the invoice would keep showing the signup org name.
@@ -2989,7 +2991,7 @@ export class StripeService extends PaymentProviderAbstract {
       // fingerprint, so the one-trial-per-card rule could not see them. Apple
       // Pay and Google Pay are cards and stay. Without a trial every method
       // Stripe offers stays on.
-      ...(allowTrial ? { payment_method_types: ['card'] } : {}),
+      ...(allowTrial ? { allowed_payment_method_types: ['card'] } : {}),
       automatic_tax: { enabled: true },
       // Hosted Checkout draws the business name / tax ID fields itself, so the
       // server flag is the whole change on this path.
@@ -4370,7 +4372,8 @@ export class StripeService extends PaymentProviderAbstract {
           billing_cycle_anchor: dayjs(paidAt * 1000)
             .add(
               item.price.recurring.interval_count,
-              item.price.recurring.interval
+              // day, week, month or year: every one is a dayjs unit.
+              item.price.recurring.interval as dayjs.ManipulateType
             )
             .unix(),
           proration_behavior: 'none',
@@ -6040,7 +6043,7 @@ export class StripeService extends PaymentProviderAbstract {
         customer,
         mode: 'setup',
         currency: 'usd',
-        payment_method_types: ['card'],
+        allowed_payment_method_types: ['card'],
         ...urls,
         billing_address_collection: 'required',
         // Nothing is charged here, so there is no tax to reverse-charge; this
