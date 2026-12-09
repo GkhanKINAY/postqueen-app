@@ -15,10 +15,7 @@ import { z } from 'zod';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 import { GeneratorDto } from '@gitroom/nestjs-libraries/dtos/generator/generator.dto';
-import {
-  aiVendorOutage,
-  generationError,
-} from '@gitroom/nestjs-libraries/openai/generation.error';
+import { generationError } from '@gitroom/nestjs-libraries/openai/generation.error';
 import { OpsAlertService } from '@gitroom/nestjs-libraries/track/ops.alert.service';
 import { CreditsService } from '@gitroom/nestjs-libraries/database/prisma/credits/credits.service';
 import {
@@ -136,17 +133,6 @@ export class AgentGraphService {
     private _opsAlertService: OpsAlertService
   ) {}
 
-  // A run that failed because OpenAI refused PostQueen's own account
-  // (aiVendorOutage): the alerts channel hears of it, the same warning at
-  // most once an hour. Never holds up or fails the answer.
-  private alertVendorOutage(err: unknown) {
-    const outage = aiVendorOutage(err);
-    if (outage) {
-      this._opsAlertService
-        .alertOnce(outage.key, 60 * 60, outage.text)
-        .catch(() => false);
-    }
-  }
   static state = () =>
     new StateGraph<WorkflowChannelsState>({
       channels: {
@@ -421,7 +407,7 @@ export class AgentGraphService {
       if (err instanceof HttpException && err.getStatus() === 402) {
         return {};
       }
-      this.alertVendorOutage(err);
+      this._opsAlertService.alertAiVendorOutage(err);
       throw generationError(err);
     }
   }
@@ -519,7 +505,7 @@ export class AgentGraphService {
     try {
       yield* this.run(orgId, creditKey, body);
     } catch (err) {
-      this.alertVendorOutage(err);
+      this._opsAlertService.alertAiVendorOutage(err);
       // A key that was never charged hands back nothing. A refund that
       // cannot be written is logged, and the run's own error is the answer.
       for (const key of [creditKey, `${creditKey}:pictures`]) {

@@ -83,7 +83,9 @@ const credits = {
   },
 };
 
-const service = () => new AgentGraphService({}, {}, credits);
+// Outages are classified for the alerts channel; none is sent from a spec.
+const alerts = { alertAiVendorOutage: () => undefined };
+const service = () => new AgentGraphService({}, {}, credits, {}, alerts);
 const body = (format: string, isPicture: boolean) => ({
   research: 'Our spring launch',
   format,
@@ -155,7 +157,9 @@ describe('The AI post generator and credits', { skip: !canLoadService }, () => {
         async refund() {
           throw new Error('database down');
         },
-      }
+      },
+      {},
+      alerts
     );
     generator.run = async function* () {
       throw new Error('model down');

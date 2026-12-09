@@ -9,10 +9,7 @@ import {
   ImageOrientation,
   OpenaiService,
 } from '@gitroom/nestjs-libraries/openai/openai.service';
-import {
-  aiVendorOutage,
-  generationError,
-} from '@gitroom/nestjs-libraries/openai/generation.error';
+import { generationError } from '@gitroom/nestjs-libraries/openai/generation.error';
 import { OpsAlertService } from '@gitroom/nestjs-libraries/track/ops.alert.service';
 import { Organization } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import { SaveMediaInformationDto } from '@gitroom/nestjs-libraries/dtos/media/save.media.information.dto';
@@ -123,18 +120,6 @@ export class MediaService {
     private _opsAlertService: OpsAlertService
   ) {}
 
-  // A generation that failed because an AI vendor refused PostQueen's own
-  // account (aiVendorOutage): the alerts channel hears of it, the same
-  // warning at most once an hour. Never holds up or fails the answer.
-  private alertVendorOutage(err: unknown) {
-    const outage = aiVendorOutage(err);
-    if (outage) {
-      this._opsAlertService
-        .alertOnce(outage.key, 60 * 60, outage.text)
-        .catch(() => false);
-    }
-  }
-
   async deleteMedia(org: string, id: string) {
     return this._mediaRepository.deleteMedia(org, id);
   }
@@ -204,7 +189,7 @@ export class MediaService {
         }
       );
     } catch (err) {
-      this.alertVendorOutage(err);
+      this._opsAlertService.alertAiVendorOutage(err);
       throw generationError(err);
     }
   }
@@ -333,6 +318,23 @@ export class MediaService {
       undefined,
       fileSize,
       thumbnail,
+      true
+    );
+  }
+
+  /**
+   * A file a generator left at an address of its own (a third party's video),
+   * copied into storage and saved as made with AI. A video goes to the
+   * normalizer, as an upload does.
+   */
+  async saveGeneratedFromUrl(org: string, url: string) {
+    const file = await this.storage.uploadSimple(url);
+    return this.saveUploadedFile(
+      org,
+      file.split('/').pop()!,
+      file,
+      undefined,
+      undefined,
       true
     );
   }
@@ -825,7 +827,7 @@ export class MediaService {
         }
       );
     } catch (err) {
-      this.alertVendorOutage(err);
+      this._opsAlertService.alertAiVendorOutage(err);
       throw generationError(err);
     }
   }

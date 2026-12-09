@@ -114,9 +114,9 @@ export const solveWordProblem = async (
       await openai.chat.completions.parse(
         {
           model: 'gpt-6.2-sol',
-          // A wrong answer counts against the account, so the model is given
-          // room to read the problem rather than the lowest effort.
-          reasoning_effort: 'medium',
+          // Two numbers and one operation: low effort reads them, as it
+          // splits a thread.
+          reasoning_effort: 'low',
           messages: [
             {
               role: 'system',
@@ -225,10 +225,8 @@ Clips must not overlap. Write the title and the post in this language, whatever 
               : orientation === 'landscape'
               ? '1536x1024'
               : '1024x1024',
-          // The Images API takes it as well; openai 7.4's types only know
-          // the `user` it replaces.
           ...forOrganization(organizationId),
-        } as OpenAI.Images.ImageGenerateParamsNonStreaming,
+        },
         request
       )
     ).data[0];

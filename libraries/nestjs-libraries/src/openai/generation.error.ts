@@ -48,9 +48,11 @@ export function generationError(err: any): HttpException {
 }
 
 /**
- * A refusal from an AI vendor called over plain HTTP (fal, ElevenLabs,
- * EvoLink, HeyGen), thrown where the status is known so `aiVendorOutage`
- * can tell PostQueen's own account failing from a refusal of the request.
+ * A refusal from an AI vendor PostQueen pays for, called over plain HTTP
+ * (fal, ElevenLabs, EvoLink), thrown where the status is known so
+ * `aiVendorOutage` can tell PostQueen's own account failing from a refusal
+ * of the request. Not for a vendor called with the customer's own key
+ * (HeyGen): its balance is theirs.
  * The message stays what it was, for the logs and the person.
  */
 export class AiVendorError extends Error {

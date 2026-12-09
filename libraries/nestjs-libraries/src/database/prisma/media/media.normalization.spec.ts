@@ -7,6 +7,7 @@ const read = (rel: string) =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 
 const service = read('./media.service.ts');
+const thirdPartyManager = read('../../../3rdparties/thirdparty.manager.ts');
 const repository = read('./media.repository.ts');
 const schema = read('../schema.prisma');
 const migration = read('../migrations/20260918120000_media_processing_status/migration.sql');
@@ -56,7 +57,11 @@ describe('Uploaded video normalization', () => {
     assert.equal(count(publicController, 'this._mediaService.uploadFromUrl('), 1);
     assert.equal(count(uploadTool, 'this._mediaService.uploadFromUrl('), 1);
     assert.match(service, /async uploadFromUrl\(org: string, url: string\) \{[\s\S]*?return await this\.saveUploadedFile\(/);
-    assert.equal(count(thirdParty, 'saveUploadedFile('), 2);
+    // The Media import saves here; a video a provider made goes through
+    // the manager to saveGeneratedFromUrl, which ends the same way.
+    assert.equal(count(thirdParty, 'saveUploadedFile('), 1);
+    assert.equal(count(thirdPartyManager, 'this._mediaService.saveGeneratedFromUrl('), 2);
+    assert.match(service, /async saveGeneratedFromUrl\(org: string, url: string\) \{[\s\S]*?return this\.saveUploadedFile\(/);
     assert.match(service, /const PROCESSABLE_EXTENSIONS = new Set\(\['\.mp4', '\.mov'\]\);/);
     assert.match(service, /const USABLE_AS_IS = new Set\(\['\.mp4'\]\);/);
     assert.match(service, /client\.workflow\.start\(PROCESS_MEDIA_WORKFLOW, \{\n\s+workflowId: `media_\$\{media\.id\}`,\n\s+taskQueue: 'main',/);

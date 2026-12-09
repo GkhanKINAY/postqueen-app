@@ -393,15 +393,19 @@ describe('Media our generators made', { skip: !canLoadService }, () => {
 // A vendor that refuses PostQueen's own account fails every generation on it,
 // and the person only reads "try again later", so the alerts channel hears.
 describe('AI vendor outages', { skip: !canLoadService }, () => {
+  let OpsAlertService: any;
+  before(async () => {
+    ({ OpsAlertService } = await import('../../../track/ops.alert.service.ts'));
+  });
   const failingVideo = (err: Error) => {
     const instance = service();
     const alerts: unknown[][] = [];
-    instance._opsAlertService = {
+    instance._opsAlertService = Object.assign(new OpsAlertService(), {
       alertOnce: async (...args: unknown[]) => {
         alerts.push(args);
         return true;
       },
-    };
+    });
     instance._videoManager = {
       getVideoByName: () => ({
         trial: true,

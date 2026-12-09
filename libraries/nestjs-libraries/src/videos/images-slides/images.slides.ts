@@ -139,7 +139,7 @@ export class ImagesSlides extends VideoAbstract<ImagesSlidesParams> {
   async process(
     output: 'vertical' | 'horizontal',
     customParams: ImagesSlidesParams,
-    creditPricing?: CreditPricing,
+    creditPricing: CreditPricing,
     organizationId?: string
   ): Promise<VideoOutput> {
     // The price is flat while every slide costs an image and a narration, so

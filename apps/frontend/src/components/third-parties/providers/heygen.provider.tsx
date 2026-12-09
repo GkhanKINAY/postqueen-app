@@ -2,6 +2,7 @@ import { thirdPartyWrapper } from '@gitroom/frontend/components/third-parties/th
 import {
   useThirdPartyFunction,
   useThirdPartyFunctionSWR,
+  useThirdPartyJob,
   useThirdPartySubmit,
 } from '@gitroom/frontend/components/third-parties/third-party.function';
 import { useThirdParty } from '@gitroom/frontend/components/third-parties/third-party.media';
@@ -13,7 +14,7 @@ import {
 } from 'react-hook-form';
 import { Textarea } from '@gitroom/react/form/textarea';
 import { Button } from '@gitroom/react/form/button';
-import { FC, useCallback, useState } from 'react';
+import { FC, useCallback, useEffect, useRef, useState } from 'react';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import clsx from 'clsx';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -197,28 +198,67 @@ const HeygenProviderComponent = () => {
     setHideVoiceGenerator(true);
   }, [thirdParty, form, load, t, toaster]);
 
-  // A press after a request that never got an answer asks HeyGen for the
-  // video it already started, not a second one (useThirdPartySubmit).
+  // The video renders for minutes as a job, followed until it is saved or
+  // HeyGen says why it failed. A press after a request that never got an
+  // answer asks HeyGen for the video it already started, not a second one
+  // (useThirdPartySubmit).
+  const [jobId, setJobId] = useState<string>();
+  const { data: job } = useThirdPartyJob(jobId);
+
+  const failed = useCallback(
+    (error?: string) =>
+      toaster.show(
+        error ||
+          t(
+            'ai_generation_failed',
+            'AI generation failed, please try again later.'
+          ),
+        'warning'
+      ),
+    [toaster, t]
+  );
+
+  // Each job settles once, whatever re-renders after.
+  const settledFor = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (
+      !jobId ||
+      settledFor.current === jobId ||
+      !job ||
+      job.status === 'pending'
+    ) {
+      return;
+    }
+    settledFor.current = jobId;
+    if (job.status === 'completed') {
+      thirdParty.onChange(job.media);
+      thirdParty.close();
+      return;
+    }
+    failed(job.error);
+  }, [jobId, job, thirdParty, failed]);
+
   const submit: SubmitHandler<HeygenForm> = useCallback(
     async (params) => {
       const result = await send(params);
+      if (result?.jobId) {
+        setJobId(result.jobId);
+        return;
+      }
       if (!result?.media) {
-        toaster.show(
-          result?.error ||
-            t('ai_generation_failed', 'AI generation failed, please try again later.'),
-          'warning'
-        );
+        failed(result?.error);
         return;
       }
       thirdParty.onChange(result.media);
       thirdParty.close();
     },
-    [send, thirdParty, toaster, t]
+    [send, thirdParty, failed]
   );
 
   return (
     <div className="flex flex-col gap-[4px]">
-      {form.formState.isSubmitting && (
+      {(form.formState.isSubmitting ||
+        (!!jobId && job?.status !== 'failed')) && (
         <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-[16px] bg-pqBg/95 px-[24px] text-center">
           <LoadingComponent width={120} height={120} />
           <div className="max-w-[420px] text-[16px] font-[600] leading-[1.45] text-pqText">
