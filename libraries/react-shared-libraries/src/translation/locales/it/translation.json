@@ -1147,5 +1147,6 @@
   "channel_reconnect_in_channels": "Questo canale deve essere ricollegato. Ricollegalo dalla pagina Canali, altrimenti i suoi post non andranno a buon fine.",
   "go_to_channels": "Vai ai canali",
   "image_too_large": "Questa immagine è troppo grande. Le immagini possono arrivare a {{size}} MB.",
-  "media_size_limits": "Immagini fino a {{size}} MB, video fino a 1 GB"
+  "media_size_limits": "Immagini fino a 30 MB (GIF fino a 10 MB), video fino a 1 GB",
+  "media_size_limits_no_compression": "Immagini fino a 10 MB, video fino a 1 GB"
 }

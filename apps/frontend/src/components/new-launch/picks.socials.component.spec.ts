@@ -23,10 +23,15 @@ describe('composer channel picker: a channel that needs reconnecting', () => {
       /reconnect \? \(\s*<ReconnectHint key=\{integration\.id\} integration=\{integration\}>/
     );
     assert.match(picks, /bg-pqDanger/);
-    assert.match(picks, /onMouseEnter=\{show\}/);
-    assert.match(picks, /onFocus=\{show\}/);
-    assert.match(picks, /setOpen\(\(current\) => !current\)/);
-    assert.match(picks, /role="tooltip"/);
+    // a mouse hovers, as the card hover bars do; a touch screen taps the
+    // badge, and a tap anywhere else closes it; the keyboard focuses the chip
+    assert.match(picks, /const hoverCard = canHover && !touch;/);
+    assert.match(picks, /\.\.\.\(hoverCard && \{ onMouseEnter: show, onMouseLeave: hide \}\)/);
+    assert.match(picks, /onClick=\{\(e\) => \{\s*e\.stopPropagation\(\);\s*show\(\);/);
+    assert.match(picks, /useClickOutside<HTMLDivElement>\(\(\) => setOpen\(false\)\)/);
+    assert.match(picks, /e\.target\.matches\(':focus-visible'\)/);
+    // it holds a link, so it is not a tooltip
+    assert.doesNotMatch(picks, /role="tooltip"/);
     assert.match(picks, /'channel_reconnect_in_channels'/);
   });
 

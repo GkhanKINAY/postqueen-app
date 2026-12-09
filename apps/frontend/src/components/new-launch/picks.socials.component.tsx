@@ -14,21 +14,28 @@ import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useAnchoredPopover } from '@gitroom/frontend/components/layout/use.anchored.popover';
 import { channelFocusPath } from '@gitroom/frontend/components/launches/oauth-return';
 import { Integrations } from '@gitroom/frontend/components/launches/calendar.context';
+import { useViewport } from '@gitroom/frontend/components/layout/use.viewport';
+import { useClickOutside } from '@mantine/hooks';
 
 /**
  * A channel that needs reconnecting stays in the picker, as upstream's does,
  * and can be picked: its post fails at its time, with the reconnect notice,
- * unless the channel is reconnected before then. The red badge says so, and
- * hovering (or tapping the badge) says where that is done. The link opens
- * Channels in a new tab, so the post being written is not lost.
+ * unless the channel is reconnected before then. The red badge says so. A
+ * mouse opens the card by hovering, as the cards' hover bars do; a touch
+ * screen by tapping the badge, and a tap anywhere else closes it; the
+ * keyboard by focusing the chip. The link opens Channels in a new tab, so the
+ * post being written is not lost.
  */
 const ReconnectHint: FC<{ integration: Integrations; children: ReactNode }> = ({
   integration,
   children,
 }) => {
   const t = useT();
+  const { canHover, touch } = useViewport();
+  const hoverCard = canHover && !touch;
   const [open, setOpen] = useState(false);
   const closing = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const outsideRef = useClickOutside<HTMLDivElement>(() => setOpen(false));
   const { referenceRef, floatingRef } = useAnchoredPopover<
     HTMLDivElement,
     HTMLDivElement
@@ -44,14 +51,19 @@ const ReconnectHint: FC<{ integration: Integrations; children: ReactNode }> = ({
   };
   return (
     <div
-      ref={referenceRef}
+      ref={outsideRef}
       data-pq="composer-channel-reconnect"
-      className="relative"
-      onMouseEnter={show}
-      onMouseLeave={hide}
-      onFocus={show}
+      {...(hoverCard && { onMouseEnter: show, onMouseLeave: hide })}
+      // Keyboard focus only: a tap focuses the chip on some phones, and the
+      // card would then open on every pick.
+      onFocus={(e) => {
+        if (e.target.matches(':focus-visible')) {
+          show();
+        }
+      }}
       onBlur={hide}
     >
+      <div ref={referenceRef} className="relative">
       {children}
       <button
         type="button"
@@ -59,17 +71,16 @@ const ReconnectHint: FC<{ integration: Integrations; children: ReactNode }> = ({
         aria-expanded={open}
         onClick={(e) => {
           e.stopPropagation();
-          clearTimeout(closing.current);
-          setOpen((current) => !current);
+          show();
         }}
         className="absolute -end-[4px] -top-[4px] z-[3] grid size-[16px] place-items-center rounded-full bg-pqDanger text-[10px] font-bold leading-none text-pqOnBrand shadow-[0_0_0_2px_var(--inner)] before:absolute before:-inset-[8px] before:content-['']"
       >
         <span aria-hidden="true">!</span>
       </button>
+      </div>
       {open && (
         <div
           ref={floatingRef}
-          role="tooltip"
           className="z-[300] flex w-[248px] flex-col gap-[6px] rounded-[10px] bg-pqPop px-[12px] py-[10px] text-start text-[12.5px] leading-[1.45] text-pqText shadow-[var(--e3),inset_0_0_0_1px_var(--border)]"
         >
           <span className="truncate font-[600]">

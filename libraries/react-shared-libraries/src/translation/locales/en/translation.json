@@ -1624,5 +1624,6 @@
   "channel_reconnect_in_channels": "This channel needs to be reconnected. Reconnect it on the Channels page, or its posts will fail.",
   "go_to_channels": "Go to Channels",
   "image_too_large": "This image is too large. Images can be up to {{size}} MB.",
-  "media_size_limits": "Images up to {{size}} MB, videos up to 1 GB"
+  "media_size_limits": "Images up to 30 MB (GIFs up to 10 MB), videos up to 1 GB",
+  "media_size_limits_no_compression": "Images up to 10 MB, videos up to 1 GB"
 }

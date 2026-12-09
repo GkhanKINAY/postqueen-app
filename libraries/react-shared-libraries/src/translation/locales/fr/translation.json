@@ -1147,5 +1147,6 @@
   "channel_reconnect_in_channels": "Ce canal doit être reconnecté. Reconnectez-le depuis la page Canaux, sinon ses publications échoueront.",
   "go_to_channels": "Aller aux canaux",
   "image_too_large": "Cette image est trop volumineuse. Les images peuvent faire jusqu’à {{size}} Mo.",
-  "media_size_limits": "Images jusqu’à {{size}} Mo, vidéos jusqu’à 1 Go"
+  "media_size_limits": "Images jusqu’à 30 Mo (GIF jusqu’à 10 Mo), vidéos jusqu’à 1 Go",
+  "media_size_limits_no_compression": "Images jusqu’à 10 Mo, vidéos jusqu’à 1 Go"
 }

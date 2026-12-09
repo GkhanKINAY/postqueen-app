@@ -979,4 +979,5 @@ checksums:
     channel_reconnect_in_channels: fae6b8a819fd46ce21bbf516e2f2a4b6
     go_to_channels: 8f7943cca7af91d7c5208d44f7b47d25
     image_too_large: 6890fde99b14d5fa7726a6ad3047d542
-    media_size_limits: 29f9a75714927c37d6406375c545891f
+    media_size_limits: f6e637f8ce0ce881a0443f561fa163db
+    media_size_limits_no_compression: 1d30e68e31c2121140d120ea3667b8d6

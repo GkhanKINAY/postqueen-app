@@ -2179,6 +2179,7 @@ media_settings_saved_on_post
 media_settings_section_description
 media_settings_section_tooltip
 media_size_limits
+media_size_limits_no_compression
 media_upload_complete
 media_upload_complete_one
 media_upload_failed

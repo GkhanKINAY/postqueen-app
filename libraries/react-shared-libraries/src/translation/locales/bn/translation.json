@@ -1146,5 +1146,6 @@
   "channel_reconnect_in_channels": "এই চ্যানেলটি পুনরায় সংযোগ করা প্রয়োজন। চ্যানেল পেজ থেকে এটি পুনরায় সংযোগ করুন, নইলে এর পোস্টগুলো ব্যর্থ হবে।",
   "go_to_channels": "চ্যানেলে যান",
   "image_too_large": "এই ছবিটি খুব বড়। ছবি সর্বোচ্চ {{size}} MB হতে পারে।",
-  "media_size_limits": "ছবি সর্বোচ্চ {{size}} MB, ভিডিও সর্বোচ্চ 1 GB"
+  "media_size_limits": "ছবি সর্বোচ্চ 30 MB (GIF সর্বোচ্চ 10 MB), ভিডিও সর্বোচ্চ 1 GB",
+  "media_size_limits_no_compression": "ছবি সর্বোচ্চ 10 MB, ভিডিও সর্বোচ্চ 1 GB"
 }

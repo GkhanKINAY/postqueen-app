@@ -74,7 +74,7 @@ describe('which cards offer Go to post and Statistics, as upstream decides', () 
     assert.doesNotMatch(calendar, /postStatistics === false/);
   });
 
-  it('is on week cards, month chips and list rows, and their sheets', () => {
+  it('is on day and week cards, month chips and list rows, and their sheets', () => {
     assert.equal((calendar.match(/postStatisticsAction\(post, \{/g) || []).length, 2);
     assert.match(calendar, /const CalendarItem: FC/);
     const item = calendar.slice(
@@ -86,8 +86,8 @@ describe('which cards offer Go to post and Statistics, as upstream decides', () 
       item.indexOf("if (props.display === 'day')")
     );
     assert.match(month, /\{onStatistics && \(\s*<PostCardActions/);
-    // week card hover icons and the shared touch sheet
-    assert.equal((item.match(/onClick=\{onStatistics\}/g) || []).length, 2);
+    // month, day and week hover icons
+    assert.equal((item.match(/onClick=\{onStatistics\}/g) || []).length, 3);
     assert.match(item, /onStatistics\(\);\s*\}\}\s*>\s*\{t\('post_statistics', 'Post Statistics'\)\}/);
   });
 });

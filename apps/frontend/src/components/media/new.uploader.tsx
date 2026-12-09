@@ -45,7 +45,7 @@ const COMPRESSED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
  * not an image. One the browser compresses first may be 30 MB, as upstream
  * allows; every other image is held to the server's 10 MB.
  */
-export function maxImageUploadMb(
+function maxImageUploadMb(
   type: string | undefined,
   compressionOff?: boolean
 ): number | undefined {
@@ -76,10 +76,13 @@ export function useUppyUploader(props: {
   const savePoster = useSaveVideoPoster();
   // A video that comes back without a poster gets one on its library row, so
   // its tile is a frame and not grey. Only to look at: the row handed on to
-  // the post carries no thumbnail, so the frame is not sent as the video's
-  // custom thumbnail. Upstream sends none, and YouTube's thumbnails.set costs
-  // quota and fails on a channel that is not verified
-  // (https://developers.google.com/youtube/v3/docs/thumbnails/set).
+  // the post carries no thumbnail, so an upload does not send the frame as
+  // the video's custom thumbnail. Upstream sends none, and YouTube's
+  // thumbnails.set costs quota and fails on a channel that is not verified
+  // (https://developers.google.com/youtube/v3/docs/thumbnails/set). The
+  // server still copies the row's thumbnail onto a post whose video path it
+  // remaps (posts.service updateMedia and the uploadedPath lookup); the row
+  // cannot tell this frame from one picked by hand.
   const withPosters = async (rows: any[]) => {
     await Promise.all(
       (rows || []).map(async (row) => {

@@ -1165,5 +1165,6 @@
   "channel_reconnect_in_channels": "Bu kanalın yeniden bağlanması gerekiyor. Kanallar sayfasından yeniden bağlayın, yoksa gönderileri başarısız olur.",
   "go_to_channels": "Kanallara git",
   "image_too_large": "Bu görsel çok büyük. Görseller en fazla {{size}} MB olabilir.",
-  "media_size_limits": "Görseller en fazla {{size}} MB, videolar en fazla 1 GB"
+  "media_size_limits": "Görseller en fazla 30 MB (GIF’ler en fazla 10 MB), videolar en fazla 1 GB",
+  "media_size_limits_no_compression": "Görseller en fazla 10 MB, videolar en fazla 1 GB"
 }

@@ -154,8 +154,14 @@ export async function proxy(request: NextRequest) {
         )
       );
     }
+    // An OAuth sign-in that returns to /settings (GitHub, generic OIDC) or a
+    // Google address carries its `code`: the sign-up page exchanges it under
+    // that provider. Without a code it is a plain visit (an email's
+    // /settings link), and a provider would leave sign-up on its spinner.
     const providers = ['google', 'settings'];
-    const findIndex = providers.find((p) => nextUrl.href.indexOf(p) > -1);
+    const findIndex = nextUrl.searchParams.has('code')
+      ? providers.find((p) => nextUrl.href.indexOf(p) > -1)
+      : undefined;
     const additional = !findIndex
       ? ''
       : (url.indexOf('?') > -1 ? '&' : '?') +

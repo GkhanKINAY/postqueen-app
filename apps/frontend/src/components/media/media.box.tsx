@@ -18,10 +18,7 @@ import { useMediaDirectory } from '@gitroom/react/helpers/use.media.directory';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import clsx from 'clsx';
 import { VideoFrame } from '@gitroom/react/helpers/video.frame';
-import {
-  maxImageUploadMb,
-  useUppyUploader,
-} from '@gitroom/frontend/components/media/new.uploader';
+import { useUppyUploader } from '@gitroom/frontend/components/media/new.uploader';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { DropFiles } from '@gitroom/frontend/components/layout/drop.files';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
@@ -273,13 +270,17 @@ export const MediaBox: FC<{
   const t = useT();
   const { mobile, touch } = useViewport();
   const { disableImageCompression } = useVariables();
-  // What the uploader takes: images it compresses first up to 30 MB, others
-  // up to the server's 10 MB, and videos up to 1 GB.
-  const sizeLimits = t(
-    'media_size_limits',
-    'Images up to {{size}} MB, videos up to 1 GB',
-    { size: maxImageUploadMb('image/jpeg', disableImageCompression) }
-  );
+  // What the uploader takes (maxImageUploadMb): an image it compresses first
+  // up to 30 MB, any other up to the server's 10 MB, a video up to 1 GB.
+  const sizeLimits = disableImageCompression
+    ? t(
+        'media_size_limits_no_compression',
+        'Images up to 10 MB, videos up to 1 GB'
+      )
+    : t(
+        'media_size_limits',
+        'Images up to 30 MB (GIFs up to 10 MB), videos up to 1 GB'
+      );
   const uploaderRef = useRef<HTMLInputElement>(null);
   const mediaDirectory = useMediaDirectory();
   const [loading, setLoading] = useState(false);

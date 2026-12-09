@@ -1147,5 +1147,6 @@
   "channel_reconnect_in_channels": "このチャンネルは再接続が必要です。チャンネルページで再接続してください。再接続しないと投稿は失敗します。",
   "go_to_channels": "チャンネルへ移動",
   "image_too_large": "この画像は大きすぎます。画像は {{size}} MB までです。",
-  "media_size_limits": "画像は {{size}} MB まで、動画は 1 GB まで"
+  "media_size_limits": "画像は 30 MB まで（GIF は 10 MB まで）、動画は 1 GB まで",
+  "media_size_limits_no_compression": "画像は 10 MB まで、動画は 1 GB まで"
 }

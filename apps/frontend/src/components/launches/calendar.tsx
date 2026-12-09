@@ -2219,7 +2219,7 @@ const CalendarItem: FC<{
           'group relative z-[2] flex h-[24px] w-full min-w-0 shrink-0 cursor-pointer items-center gap-[5px] overflow-hidden rounded-[6px] bg-pqPop pe-[6px] ps-[4px] text-start shadow-[inset_0_0_0_1px_var(--border)] transition-shadow hover:shadow-[inset_0_0_0_1px_var(--brand)]',
           brand && '@container',
           // room for the actions button a touch screen shows at the end
-          onStatistics && (!canHover || touch) && 'pe-[26px]',
+          onStatistics && (!canHover || touch) && 'pe-[30px]',
           state === 'ERROR' && 'ring-1 ring-pqDanger',
           state === 'PUBLISHED' &&
             'shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--ok)_35%,var(--border))]'
@@ -2291,8 +2291,8 @@ const CalendarItem: FC<{
         {onStatistics && (
           <PostCardActions
             clusterClassName="absolute end-[2px] top-1/2 z-[5] flex -translate-y-1/2 rounded-[5px] bg-pqSettings p-[1px] opacity-0 shadow-[inset_0_0_0_1px_var(--border)] transition-opacity focus-within:opacity-100 group-hover:opacity-100"
-            triggerClassName="absolute end-[2px] top-1/2 z-[5] -translate-y-1/2"
-            triggerButtonClassName="size-[20px] rounded-[6px]"
+            triggerClassName="absolute end-0 top-0 z-[5]"
+            triggerButtonClassName="h-[24px] w-[28px] rounded-[6px]"
             sheet={(api) => (
               <PostActionRow
                 onClick={() => {
@@ -2498,6 +2498,11 @@ const CalendarItem: FC<{
           <button type="button" className={dayAction} onClick={preview}>
             <Preview tooltip={demo ? demoTooltip : undefined} />
           </button>
+          {onStatistics && (
+            <button type="button" className={dayAction} onClick={onStatistics}>
+              <Statistics />
+            </button>
+          )}
           <button
             type="button"
             className={clsx(dayAction, 'hover:text-pqWarn')}

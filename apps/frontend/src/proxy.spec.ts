@@ -64,6 +64,22 @@ describe('a signed-out visit', () => {
     assert.equal(location.searchParams.get('display'), 'week');
   });
 
+  it('names no provider for a plain /settings link, which would leave sign-up spinning', async () => {
+    const res = await open('/settings?tab=account&setPassword=abc');
+    assert.ok(redirectsTo(res, '/auth'), `${res.status} ${res.headers.get('location')}`);
+    const location = new URL(res.headers.get('location') || '');
+    assert.equal(location.searchParams.get('provider'), null);
+    assert.equal(location.searchParams.get('tab'), 'account');
+  });
+
+  it('names the provider for an OAuth sign-in that returns with its code', async () => {
+    const res = await open('/settings?code=xyz');
+    assert.ok(redirectsTo(res, '/auth'), `${res.status} ${res.headers.get('location')}`);
+    const location = new URL(res.headers.get('location') || '');
+    assert.match(location.searchParams.get('provider') || '', /^(GITHUB|GENERIC)$/);
+    assert.equal(location.searchParams.get('code'), 'xyz');
+  });
+
   it('shows sign-up on `/` itself, not a redirect a crawler cannot read', async () => {
     const res = await open('/');
     assert.equal(res.status, 200);
