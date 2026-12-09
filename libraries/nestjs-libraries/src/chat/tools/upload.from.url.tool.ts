@@ -105,6 +105,11 @@ A video is converted for the platforms in the background: an mp4 comes back with
           // lib typings this repo compiles against, hence the cast
           const message =
             err instanceof Error ? err.message : 'Unexpected error';
+          // A file refused for its size was fetched, so the hint about which
+          // URLs work is not for it, and the refusal ends its own sentence
+          if (/too large/i.test(message)) {
+            return { error: `Failed to upload media from URL: ${message}` };
+          }
           const causes: string[] = [];
           let cause = (err as Error & { cause?: unknown })?.cause;
           while (cause instanceof Error) {

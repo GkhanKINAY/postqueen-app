@@ -67,3 +67,44 @@ describe('MCP uploads from a URL and the public API allowance', () => {
     assert.equal(fetched.length, 1);
   });
 });
+
+describe('MCP uploads from a URL that fail', () => {
+  const failWith = async (err: Error) => {
+    const tool = new UploadFromUrlTool(
+      {
+        uploadFromUrl: async () => {
+          throw err;
+        },
+      } as any,
+      { take: async () => undefined } as any
+    );
+    return (tool.run() as any).execute(
+      { url: 'https://example.com/a.png' },
+      contextFor('org-1')
+    );
+  };
+
+  // The URL was fetched: only its size was refused
+  it('passes a size refusal on as it is, without the URL hint', async () => {
+    for (const message of [
+      'This image is too large. Images can be up to 10 MB.',
+      'File is too large.',
+    ]) {
+      assert.deepEqual(await failWith(new Error(message)), {
+        error: `Failed to upload media from URL: ${message}`,
+      });
+    }
+  });
+
+  it('says which URLs work when the URL could not be fetched', async () => {
+    const { error } = await failWith(
+      Object.assign(new Error('Failed to fetch URL'), {
+        cause: new Error('Blocked IP'),
+      })
+    );
+    assert.match(
+      error,
+      /^Failed to upload media from URL: Failed to fetch URL \(Blocked IP\)\. Only public http\(s\) URLs work/
+    );
+  });
+});
