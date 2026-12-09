@@ -61,7 +61,12 @@ const ReconnectHint: FC<{ integration: Integrations; children: ReactNode }> = ({
           show();
         }
       }}
-      onBlur={hide}
+      // Focus moving into the card (its link) is not leaving it.
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          hide();
+        }
+      }}
     >
       <div ref={referenceRef} className="relative">
       {children}

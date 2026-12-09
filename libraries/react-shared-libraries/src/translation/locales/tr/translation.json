@@ -1166,5 +1166,6 @@
   "go_to_channels": "Kanallara git",
   "image_too_large": "Bu görsel çok büyük. Görseller en fazla {{size}} MB olabilir.",
   "media_size_limits": "Görseller en fazla 30 MB (GIF’ler en fazla 10 MB), videolar en fazla 1 GB",
-  "media_size_limits_no_compression": "Görseller en fazla 10 MB, videolar en fazla 1 GB"
+  "media_size_limits_no_compression": "Görseller en fazla 10 MB, videolar en fazla 1 GB",
+  "upload_images_or_video_or_drag_here": "Görsel veya video yükleyin ya da dosyaları doğrudan bu sayfaya sürükleyin."
 }

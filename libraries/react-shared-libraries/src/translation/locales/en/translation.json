@@ -1625,5 +1625,6 @@
   "go_to_channels": "Go to Channels",
   "image_too_large": "This image is too large. Images can be up to {{size}} MB.",
   "media_size_limits": "Images up to 30 MB (GIFs up to 10 MB), videos up to 1 GB",
-  "media_size_limits_no_compression": "Images up to 10 MB, videos up to 1 GB"
+  "media_size_limits_no_compression": "Images up to 10 MB, videos up to 1 GB",
+  "upload_images_or_video_or_drag_here": "Upload images or video, or drag files straight onto this page."
 }

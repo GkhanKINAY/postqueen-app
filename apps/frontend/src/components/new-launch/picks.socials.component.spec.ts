@@ -30,6 +30,11 @@ describe('composer channel picker: a channel that needs reconnecting', () => {
     assert.match(picks, /onClick=\{\(e\) => \{\s*e\.stopPropagation\(\);\s*show\(\);/);
     assert.match(picks, /useClickOutside<HTMLDivElement>\(\(\) => setOpen\(false\)\)/);
     assert.match(picks, /e\.target\.matches\(':focus-visible'\)/);
+    // focus moving into the card (its link) does not close it
+    assert.match(
+      picks,
+      /if \(!e\.currentTarget\.contains\(e\.relatedTarget as Node \| null\)\) \{\s*hide\(\);/
+    );
     // it holds a link, so it is not a tooltip
     assert.doesNotMatch(picks, /role="tooltip"/);
     assert.match(picks, /'channel_reconnect_in_channels'/);

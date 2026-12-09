@@ -100,3 +100,17 @@ describe('Post operations from the Copilot', () => {
     assert.match(tools, /read it with postReadTool, then call manualPosting with ONE row carrying existing/);
   });
 });
+
+describe('a published post on the Copilot card', () => {
+  it('is never offered as a draft, and the server refuses one', () => {
+    assert.match(card, /published=\{existing\?\.state === 'PUBLISHED'\}/);
+    assert.match(
+      card,
+      /\{!published && \(\s*<button\s+type="button"\s+role="menuitem"\s+data-pq="agent-draft-draft"/
+    );
+    assert.match(
+      postsService,
+      /if \(body\.type === 'draft' && existing\?\.state === 'PUBLISHED'\) \{/
+    );
+  });
+});

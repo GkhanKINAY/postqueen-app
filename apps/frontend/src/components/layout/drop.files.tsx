@@ -3,6 +3,7 @@ import { FC, ReactNode } from 'react';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import clsx from 'clsx';
 import { useToaster } from '@gitroom/react/toaster/toaster';
+import { useMediaSizeLimits } from '@gitroom/frontend/components/media/new.uploader';
 
 export const DropFiles: FC<{
   children: ReactNode;
@@ -19,6 +20,7 @@ export const DropFiles: FC<{
 }> = (props) => {
   const t = useT();
   const toaster = useToaster();
+  const sizeLimits = useMediaSizeLimits();
 
   const { getRootProps, isDragActive } = useDropzone({
     noClick: props.noClick ?? false,
@@ -61,12 +63,7 @@ export const DropFiles: FC<{
           <div className="text-[15px] font-[600] text-pqText">
             {t('drop_files_to_upload', 'Drop files to upload')}
           </div>
-          <div className="text-[12.5px] text-pqMuted">
-            {t(
-              'images_and_video_up_to_1gb',
-              'Images and video, up to 1 GB per upload'
-            )}
-          </div>
+          <div className="text-[12.5px] text-pqMuted">{sizeLimits}</div>
         </div>
       )}
       {props.children}

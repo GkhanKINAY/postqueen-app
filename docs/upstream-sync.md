@@ -1653,12 +1653,26 @@ is named.
   post that went out with a release id, even when the window would be
   empty (X only while its analytics are on). Go to post only for a post
   that went out, or failed after going out, and does not repeat.
-- **Media:** the picker deletes its selected files on a phone. The automatic
-  video poster stays on the library row for display and is no longer handed
-  to the post as its custom thumbnail. An image is stored up to 10 MB; the
-  uploader takes 30 MB of an image it compresses first, and 10 MB of any
-  other, so nothing is uploaded only to be refused (upstream's browser
-  allows 30 MB of any image).
+- **Media:** the picker deletes its selected files on a phone. A video's
+  automatic poster (the browser's frame or the normalizer's) stays on the
+  library row for display; a fresh upload and a generated video are handed
+  to the composer, the Copilot and the picker without a thumbnail, so
+  YouTube, Instagram and TikTok Business get none unless the person picks one
+  in the media settings. Left as it is: when the server remaps a post's video
+  path (`updateMedia`, and createPost's `uploadedPath` lookup for an API, MCP
+  or CLI post naming the uploaded file), it still copies the row's
+  thumbnail onto the post, since the row cannot tell an automatic poster from
+  a picked one without a flag. An image is stored up to 10 MB, and an API,
+  MCP, CLI or URL-import caller is told so ("This image is too large. Images
+  can be up to 10 MB."); the uploader takes 30 MB of an image it compresses
+  first, and 10 MB of any other, so nothing is uploaded only to be refused
+  (upstream's browser allows 30 MB of any image).
+- **Drafts of published posts:** never. Upstream lets a `draft` save turn a
+  published post back into a draft; ours refuses it in createPost ("use type
+  'update'"), and neither the composer nor the Copilot card offers it.
+- **A new post whose time has passed** asks before it goes out at once, with
+  the dialog a saved post moved into the past already showed (ours; upstream
+  publishes it without a word, and an X post spends credits).
 - **A signed-out visit** lands on `/auth` (sign-up), and `/` shows sign-up.
   Ours keeps the OAuth consent page going to Sign in with its `returnUrl`.
 

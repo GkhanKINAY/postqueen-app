@@ -55,6 +55,21 @@ function maxImageUploadMb(
   return !compressionOff && COMPRESSED_IMAGE_TYPES.includes(type) ? 30 : 10;
 }
 
+/**
+ * The limits the uploader keeps (maxImageUploadMb), in the words the media
+ * library and the drop overlay show.
+ */
+export const useMediaSizeLimits = () => {
+  const t = useT();
+  const { disableImageCompression } = useVariables();
+  return disableImageCompression
+    ? t('media_size_limits_no_compression', 'Images up to 10 MB, videos up to 1 GB')
+    : t(
+        'media_size_limits',
+        'Images up to 30 MB (GIFs up to 10 MB), videos up to 1 GB'
+      );
+};
+
 export function useUppyUploader(props: {
   // @ts-ignore
   onUploadSuccess: (result: UploadResult) => void;
@@ -75,14 +90,13 @@ export function useUppyUploader(props: {
   const fetch = useFetch();
   const savePoster = useSaveVideoPoster();
   // A video that comes back without a poster gets one on its library row, so
-  // its tile is a frame and not grey. Only to look at: the row handed on to
-  // the post carries no thumbnail, so an upload does not send the frame as
-  // the video's custom thumbnail. Upstream sends none, and YouTube's
-  // thumbnails.set costs quota and fails on a channel that is not verified
-  // (https://developers.google.com/youtube/v3/docs/thumbnails/set). The
-  // server still copies the row's thumbnail onto a post whose video path it
-  // remaps (posts.service updateMedia and the uploadedPath lookup); the row
-  // cannot tell this frame from one picked by hand.
+  // its tile is a frame and not grey. Only to look at: a fresh row's
+  // thumbnail can only be an automatic poster (the server's normalizer makes
+  // one too), so the rows are handed on without it and an upload does not
+  // send a frame as the video's custom thumbnail. Upstream sends none, and
+  // YouTube's thumbnails.set costs quota and fails on a channel that is not
+  // verified (https://developers.google.com/youtube/v3/docs/thumbnails/set).
+  // A thumbnail picked in the composer's media settings is sent as before.
   const withPosters = async (rows: any[]) => {
     await Promise.all(
       (rows || []).map(async (row) => {
@@ -91,7 +105,13 @@ export function useUppyUploader(props: {
         }
       })
     );
-    return rows;
+    return (rows || []).map((row) => {
+      if (!row || typeof row !== 'object') {
+        return row;
+      }
+      const { thumbnail: _poster, ...handedOn } = row;
+      return handedOn;
+    });
   };
   return useMemo(() => {
     // Track file order to maintain original sequence after upload

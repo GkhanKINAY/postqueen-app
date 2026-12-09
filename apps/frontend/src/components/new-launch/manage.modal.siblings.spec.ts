@@ -145,3 +145,25 @@ describe('composer: closing and the customer selector', () => {
     assert.match(manage, /\{!dummy && !existingData\.integration && \(\s*<SelectCustomer/);
   });
 });
+
+describe('composer: a new post whose time has passed', () => {
+  it('asks Post now or Cancel before it goes out at once', () => {
+    const ask = manage.slice(
+      manage.indexOf("id: 'post-date-passed'") - 900,
+      manage.indexOf("id: 'post-date-passed'") + 1800
+    );
+    assert.match(
+      ask,
+      /type === 'schedule' &&\s*!existingData\.integration &&\s*!addEditSets &&\s*!dummy &&\s*dayjs\(\)\.isAfter\(date\)/
+    );
+    assert.match(ask, /'post_date_passed_post_now_warning'/);
+    assert.match(ask, /t\('cancel', 'Cancel'\)/);
+    assert.match(ask, /t\('post_now', 'Post now'\)/);
+    assert.match(ask, /if \(!postNow\) \{\s*return;\s*\}/);
+    // asked before anything is saved
+    assert.ok(
+      manage.indexOf("id: 'post-date-passed'") <
+        manage.indexOf('setLoading(true);\n\n      // Backstop for everything below.')
+    );
+  });
+});

@@ -1148,5 +1148,6 @@
   "go_to_channels": "Перейти к каналам",
   "image_too_large": "Это изображение слишком большое. Изображения могут быть до {{size}} МБ.",
   "media_size_limits": "Изображения до 30 МБ (GIF до 10 МБ), видео до 1 ГБ",
-  "media_size_limits_no_compression": "Изображения до 10 МБ, видео до 1 ГБ"
+  "media_size_limits_no_compression": "Изображения до 10 МБ, видео до 1 ГБ",
+  "upload_images_or_video_or_drag_here": "Загрузите изображения или видео или перетащите файлы прямо на эту страницу."
 }

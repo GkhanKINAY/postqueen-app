@@ -1148,5 +1148,6 @@
   "go_to_channels": "מעבר לערוצים",
   "image_too_large": "התמונה הזו גדולה מדי. תמונות יכולות להיות בגודל של עד {{size}} MB.",
   "media_size_limits": "תמונות עד 30 MB (קובצי GIF עד 10 MB), סרטונים עד 1 GB",
-  "media_size_limits_no_compression": "תמונות עד 10 MB, סרטונים עד 1 GB"
+  "media_size_limits_no_compression": "תמונות עד 10 MB, סרטונים עד 1 GB",
+  "upload_images_or_video_or_drag_here": "העלו תמונות או סרטונים, או גררו קבצים ישירות לדף הזה."
 }

@@ -945,6 +945,67 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
         }
       }
 
+      // A new post whose time has passed goes out the moment it is saved, and
+      // a network that bills each post spends its credits then. The default
+      // time can be minutes away and pass while the post is written, so the
+      // save asks first, as it does for a saved post moved into the past.
+      if (
+        type === 'schedule' &&
+        !existingData.integration &&
+        !addEditSets &&
+        !dummy &&
+        dayjs().isAfter(date)
+      ) {
+        const postNow = await new Promise<boolean>((resolve) => {
+          modal.openModal({
+            id: 'post-date-passed',
+            title: t('what_do_you_want_to_do', 'What do you want to do?'),
+            onClose: () => resolve(false),
+            children: (
+              <div className="flex flex-col">
+                <div className="text-[20px] mb-[20px]">
+                  {t(
+                    'post_date_passed_post_now_warning',
+                    'The date of this post already passed, so it will be posted now.'
+                  )}
+                </div>
+                <div className="flex w-full gap-[10px]">
+                  <div className="flex-1 flex">
+                    <Button
+                      type="button"
+                      secondary
+                      className="flex-1"
+                      onClick={() => {
+                        modal.closeById('post-date-passed');
+                        resolve(false);
+                      }}
+                    >
+                      {t('cancel', 'Cancel')}
+                    </Button>
+                  </div>
+                  <div className="flex-1 flex">
+                    <Button
+                      type="button"
+                      className="flex-1"
+                      onClick={() => {
+                        modal.closeById('post-date-passed');
+                        resolve(true);
+                      }}
+                    >
+                      {t('post_now', 'Post now')}
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            ),
+          });
+        });
+
+        if (!postNow) {
+          return;
+        }
+      }
+
       setLoading(true);
 
       // Backstop for everything below. `schedule` is wired straight to onClick,

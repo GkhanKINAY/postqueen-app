@@ -78,16 +78,20 @@ describe('Video generation as a job', () => {
     assert.equal(uploader.split('await withPosters(').length - 1, 2);
   });
 
-  it('keeps the poster to look at, and never sends it as the custom thumbnail', () => {
-    // the upload's row is handed on as it came, without the poster
+  it('keeps the poster to look at, and never hands it over as the custom thumbnail', () => {
+    const media = read('./media.box.tsx');
+    // a fresh upload's thumbnail is automatic (the browser's or the
+    // normalizer's): the rows are handed on without it
     assert.match(
       uploader,
       /if \(row\?\.id && row\?\.path && !row\.thumbnail\) \{\s*await savePoster\(row\);\s*\}/
     );
-    assert.match(uploader, /return rows;/);
+    assert.match(uploader, /const \{ thumbnail: _poster, \.\.\.handedOn \} = row;\s*return handedOn;/);
     assert.doesNotMatch(uploader, /\{ \.\.\.row, thumbnail \}/);
-    // a generated video is attached with the thumbnail it came with, if any
-    assert.match(hooks, /const result = row\.thumbnail\s*\? \{ id: row\.id, path: row\.path, thumbnail: row\.thumbnail, \.\.\.made \}/);
+    // the picker's auto-select of fresh uploads carries none either
+    assert.doesNotMatch(media, /\.\.\.\(a\.thumbnail \? \{ thumbnail: a\.thumbnail \} : \{\}\)/);
+    // a generated video is attached with no thumbnail at all
+    assert.match(hooks, /const result = \{ id: row\.id, path: row\.path, \.\.\.made \};/);
     assert.match(hooks, /setReady\(\{ jobId, media: result, poster: thumbnail \}\)/);
     // the card still draws it, while Use hands on the video as a post gets it
     assert.match(card, /media=\{media \? \{ \.\.\.media, thumbnail: media\.thumbnail \|\| poster \} : undefined\}/);

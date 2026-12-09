@@ -16,6 +16,30 @@ const uploader = readFileSync(
   ),
   'utf8'
 );
+const mediaService = readFileSync(
+  fileURLToPath(
+    new URL('../database/prisma/media/media.service.ts', import.meta.url)
+  ),
+  'utf8'
+);
+const mediaBox = readFileSync(
+  fileURLToPath(
+    new URL(
+      '../../../../apps/frontend/src/components/media/media.box.tsx',
+      import.meta.url
+    )
+  ),
+  'utf8'
+);
+const dropFiles = readFileSync(
+  fileURLToPath(
+    new URL(
+      '../../../../apps/frontend/src/components/layout/drop.files.tsx',
+      import.meta.url
+    )
+  ),
+  'utf8'
+);
 const widget = readFileSync(
   fileURLToPath(new URL('../chat/ui/upload.widget.ts', import.meta.url)),
   'utf8'
@@ -28,8 +52,28 @@ describe('upload size limits', () => {
       validation,
       /if \(mimeType\.startsWith\('image\/'\)\) \{\s*return MAX_IMAGE_UPLOAD_BYTES;\s*\}\s*if \(mimeType\.startsWith\('video\/'\)\) \{\s*return MAX_UPLOAD_BYTES;\s*\}/
     );
-    // the multipart pipe and the URL import both ask getMaxSize
-    assert.match(validation, /const maxSize = getMaxSize\(detected\.mime\);/);
+    // the multipart pipe and the URL import both ask getMaxSize, and name
+    // the limit when a file is over it
+    assert.match(
+      validation,
+      /if \(value\.size > getMaxSize\(detected\.mime\)\) \{\s*throw new BadRequestException\(tooLargeMessage\(detected\.mime\)\);/
+    );
+    assert.match(validation, /'This image is too large\. Images can be up to 10 MB\.'/);
+    assert.match(validation, /'This video is too large\. Videos can be up to 1 GB\.'/);
+    assert.match(
+      mediaService,
+      /if \(file\.size > getMaxSize\(detected\.mime\)\) \{\s*throw new BadRequestException\(tooLargeMessage\(detected\.mime\)\);/
+    );
+  });
+
+  it('says the image and video limits wherever the library talks about size', () => {
+    assert.match(uploader, /export const useMediaSizeLimits = \(\) => \{/);
+    for (const source of [mediaBox, dropFiles]) {
+      assert.match(source, /useMediaSizeLimits\(\)/);
+      // the lines that gave images the video's 1 GB are gone (the toast for
+      // a batch over 1 GB together stays)
+      assert.doesNotMatch(source, /'upload_images_or_video_or_drag'|'images_and_video_up_to_1gb'/);
+    }
   });
 
   it('lets the browser pick 30 MB of an image it compresses, and 10 MB of any other', () => {

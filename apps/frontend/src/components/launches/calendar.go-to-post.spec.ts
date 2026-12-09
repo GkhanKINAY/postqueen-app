@@ -86,6 +86,14 @@ describe('which cards offer Go to post and Statistics, as upstream decides', () 
       item.indexOf("if (props.display === 'day')")
     );
     assert.match(month, /\{onStatistics && \(\s*<PostCardActions/);
+    // on touch the actions button sits in the row after the state label, so
+    // the text gives way and "Published" is not cut
+    assert.match(month, /triggerClassName="relative z-\[5\] shrink-0"/);
+    assert.match(month, /onStatistics && \(!canHover \|\| touch\) \? 'pe-\[1px\]' : 'pe-\[6px\]'/);
+    assert.ok(
+      month.indexOf("t('published', 'Published')") <
+        month.indexOf('<PostCardActions')
+    );
     // month, day and week hover icons
     assert.equal((item.match(/onClick=\{onStatistics\}/g) || []).length, 3);
     assert.match(item, /onStatistics\(\);\s*\}\}\s*>\s*\{t\('post_statistics', 'Post Statistics'\)\}/);

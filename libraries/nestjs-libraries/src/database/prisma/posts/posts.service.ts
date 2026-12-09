@@ -1962,16 +1962,25 @@ export class PostsService {
     // another, unless two channels name the same post, so the same requests
     // are refused, only before anything is saved.
     for (const post of body.posts) {
+      const queues = this.queuesPost(body.type);
       const existing =
-        this.queuesPost(body.type) && post.value?.[0]?.id
+        (queues || body.type === 'draft') && post.value?.[0]?.id
           ? await this._postRepository.getPostById(post.value[0].id, orgId)
           : null;
+      // A post that went out is never turned back into a draft: it is live
+      // on the network, and the composer never offers it. The Copilot card,
+      // the public API and MCP are told how to edit it instead.
+      if (body.type === 'draft' && existing?.state === 'PUBLISHED') {
+        throw new BadRequestException(
+          `This post was already published, so it cannot be saved as a draft. To edit it without publishing it again, use type 'update'.`
+        );
+      }
       // Whatever it asks for, a save never ends the run still sending a
       // failed post: the composer's own save would post it twice
-      if (existing) {
+      if (queues && existing) {
         await this.guardStillSending(existing);
       }
-      if (existing && !body.republish) {
+      if (queues && existing && !body.republish) {
         this.guardAgainstRepublish(existing, 'createPost');
         // A failed post itself is the composer's to decide, with its banner;
         // a draft that came from one shows nothing and is refused here

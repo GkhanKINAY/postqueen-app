@@ -419,8 +419,13 @@ export const CalendarWeekProvider: FC<{
   // Bare `/launches` (login, `/`, the logo, bookmarks) opens the calendar on
   // the view it was left on, as upstream's does. The Posts list is its own
   // entry in the rail, so it is never saved here and never what opens.
+  // Only the calendar itself reads it: the provider also wraps Channels, the
+  // header's Create Post and the generator, which keep loading one week.
   const savedView = (
-    ['week', 'month', 'day'].includes(displaySaved) ? displaySaved : 'week'
+    pathname?.startsWith('/launches') &&
+    ['week', 'month', 'day'].includes(displaySaved)
+      ? displaySaved
+      : 'week'
   ) as 'week' | 'month' | 'day';
   const display = searchParams.get('display') || savedView;
 

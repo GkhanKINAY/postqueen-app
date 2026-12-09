@@ -357,6 +357,8 @@ const GroupActions: FC<{
   hasImage: boolean;
   /** An Update post card: Save changes leads, Delete post closes the menu. */
   existing: boolean;
+  /** The post went out: it is never offered as a draft (the server refuses it). */
+  published?: boolean;
   onAction: (action: AgentDraftAction) => void;
   onOpenComposer: () => void;
   onChangeImage?: () => void;
@@ -366,6 +368,7 @@ const GroupActions: FC<{
   busy,
   hasImage,
   existing,
+  published,
   onAction,
   onOpenComposer,
   onChangeImage,
@@ -439,18 +442,20 @@ const GroupActions: FC<{
             >
               {t('post_now', 'Post now')}
             </button>
-            <button
-              type="button"
-              role="menuitem"
-              data-pq="agent-draft-draft"
-              onClick={() => {
-                setOpen(false);
-                onAction('draft');
-              }}
-              className="rounded-[8px] px-[10px] py-[8px] text-start text-[13px] font-[600] text-pqText hover:bg-pqHover"
-            >
-              {t('save_as_draft', 'Save as draft')}
-            </button>
+            {!published && (
+              <button
+                type="button"
+                role="menuitem"
+                data-pq="agent-draft-draft"
+                onClick={() => {
+                  setOpen(false);
+                  onAction('draft');
+                }}
+                className="rounded-[8px] px-[10px] py-[8px] text-start text-[13px] font-[600] text-pqText hover:bg-pqHover"
+              >
+                {t('save_as_draft', 'Save as draft')}
+              </button>
+            )}
             {onChangeImage && (
               <button
                 type="button"
@@ -655,6 +660,7 @@ const DraftGroupView: FC<{
             <GroupActions
               hasImage={group.posts.some((post) => post.attachments.length > 0)}
               existing={!!group.existing}
+              published={existing?.state === 'PUBLISHED'}
               onChangeImage={onChangeImage}
               onRemoveImage={onRemoveImage}
               scheduleLabel={

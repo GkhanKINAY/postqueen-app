@@ -1148,5 +1148,6 @@
   "go_to_channels": "Đi tới Kênh",
   "image_too_large": "Hình ảnh này quá lớn. Hình ảnh có thể tối đa {{size}} MB.",
   "media_size_limits": "Hình ảnh tối đa 30 MB (GIF tối đa 10 MB), video tối đa 1 GB",
-  "media_size_limits_no_compression": "Hình ảnh tối đa 10 MB, video tối đa 1 GB"
+  "media_size_limits_no_compression": "Hình ảnh tối đa 10 MB, video tối đa 1 GB",
+  "upload_images_or_video_or_drag_here": "Tải lên hình ảnh hoặc video, hoặc kéo tệp thẳng vào trang này."
 }

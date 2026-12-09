@@ -179,7 +179,7 @@ export const useVideoJob = (jobId?: string) => {
  * One video job followed to its end: polls while it runs, and when the video
  * lands gives its library row a poster (unless it has one already) before
  * handing it over. The poster is for the card (`poster`); what attaches the
- * video gets a thumbnail only when it came with one. `onReady` and `onFailed`
+ * video gets no thumbnail. `onReady` and `onFailed`
  * fire once per job per mount, whatever the caller re-renders. A lookup that
  * throws is not the job failing: SWR retries it and the job goes on, so only
  * the runner's own `failed` and `expired` answers settle the card. The
@@ -245,12 +245,11 @@ export const useVideoJobResult = (
     };
     const made = done.aiGenerated ? { aiGenerated: true } : {};
     savePoster(row).then((thumbnail) => {
-      // What a post gets: the video, and a thumbnail only when it came with
-      // one. The poster made here is drawn on the card, and is not sent as
-      // the video's custom thumbnail (see withPosters in new.uploader).
-      const result = row.thumbnail
-        ? { id: row.id, path: row.path, thumbnail: row.thumbnail, ...made }
-        : { id: row.id, path: row.path, ...made };
+      // What a post gets: the video, with no thumbnail. A generated video's
+      // is an automatic poster (the server's or the one made here), drawn on
+      // the card and not sent as the video's custom thumbnail (see
+      // withPosters in new.uploader).
+      const result = { id: row.id, path: row.path, ...made };
       setReady({ jobId, media: result, poster: thumbnail });
       callbacksRef.current?.onReady?.(result);
     });

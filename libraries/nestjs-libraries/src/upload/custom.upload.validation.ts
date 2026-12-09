@@ -52,11 +52,8 @@ export class CustomFileValidationPipe implements PipeTransform {
         throw new BadRequestException('Unsupported file type.');
       }
 
-      const maxSize = getMaxSize(detected.mime);
-      if (value.size > maxSize) {
-        throw new BadRequestException(
-          `File size exceeds the maximum allowed size of ${maxSize} bytes.`
-        );
+      if (value.size > getMaxSize(detected.mime)) {
+        throw new BadRequestException(tooLargeMessage(detected.mime));
       }
 
       value.mimetype = detected.mime;
@@ -79,6 +76,14 @@ export class CustomFileValidationPipe implements PipeTransform {
 // up to 30 MB of an image it compresses before sending (JPEG, PNG, WebP), and
 // 10 MB of any other, so what it sends fits here (see new.uploader.tsx).
 export const MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+// What an API, MCP, CLI or URL-import caller is told when a file is over its
+// limit: which kind of file, and the limit, in words a person can act on.
+export function tooLargeMessage(mimeType: string): string {
+  return mimeType.startsWith('image/')
+    ? 'This image is too large. Images can be up to 10 MB.'
+    : 'This video is too large. Videos can be up to 1 GB.';
+}
 
 export function getMaxSize(mimeType: string): number {
   // Videos share the ceiling multer enforces while reading.

@@ -2032,7 +2032,6 @@ image_quality_low
 image_quality_medium
 image_too_large
 images
-images_and_video_up_to_1gb
 images_max_3
 import
 import_as_draft
@@ -2907,7 +2906,7 @@ upload
 upload_complete
 upload_content_to_tiktok_without_posting
 upload_date
-upload_images_or_video_or_drag
+upload_images_or_video_or_drag_here
 upload_in_progress_wait
 upload_media
 upload_progress_keep_open

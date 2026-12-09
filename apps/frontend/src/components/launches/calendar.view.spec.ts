@@ -14,11 +14,13 @@ const proxy = read('../../proxy.ts');
 const layout = read('../layout/layout.context.tsx');
 
 describe('the calendar opens on the view it was left on', () => {
-  it('reads week, month or day from the cookie, as upstream does', () => {
+  it('reads week, month or day from the cookie on /launches, as upstream does', () => {
+    // Channels, the header's Create Post and the generator mount the same
+    // provider off /launches and keep loading one week
     assert.match(context, /useCookie\('calendar-display', 'week'\)/);
     assert.match(
       context,
-      /\['week', 'month', 'day'\]\.includes\(displaySaved\) \? displaySaved : 'week'/
+      /pathname\?\.startsWith\('\/launches'\) &&\s*\['week', 'month', 'day'\]\.includes\(displaySaved\)\s*\? displaySaved\s*: 'week'/
     );
     assert.match(context, /const display = searchParams\.get\('display'\) \|\| savedView;/);
     assert.match(context, /const urlDisplay = \(fromUrl \|\| savedView\)/);

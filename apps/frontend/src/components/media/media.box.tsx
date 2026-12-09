@@ -18,8 +18,10 @@ import { useMediaDirectory } from '@gitroom/react/helpers/use.media.directory';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import clsx from 'clsx';
 import { VideoFrame } from '@gitroom/react/helpers/video.frame';
-import { useUppyUploader } from '@gitroom/frontend/components/media/new.uploader';
-import { useVariables } from '@gitroom/react/helpers/variable.context';
+import {
+  useMediaSizeLimits,
+  useUppyUploader,
+} from '@gitroom/frontend/components/media/new.uploader';
 import { DropFiles } from '@gitroom/frontend/components/layout/drop.files';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
@@ -269,18 +271,7 @@ export const MediaBox: FC<{
   const toaster = useToaster();
   const t = useT();
   const { mobile, touch } = useViewport();
-  const { disableImageCompression } = useVariables();
-  // What the uploader takes (maxImageUploadMb): an image it compresses first
-  // up to 30 MB, any other up to the server's 10 MB, a video up to 1 GB.
-  const sizeLimits = disableImageCompression
-    ? t(
-        'media_size_limits_no_compression',
-        'Images up to 10 MB, videos up to 1 GB'
-      )
-    : t(
-        'media_size_limits',
-        'Images up to 30 MB (GIFs up to 10 MB), videos up to 1 GB'
-      );
+  const sizeLimits = useMediaSizeLimits();
   const uploaderRef = useRef<HTMLInputElement>(null);
   const mediaDirectory = useMediaDirectory();
   const [loading, setLoading] = useState(false);
@@ -415,19 +406,18 @@ export const MediaBox: FC<{
       }
       // Auto-select fresh uploads (no hard picker cap — matches origin/main).
       setSelected((prevSelected) => {
-        const fresh = (
-          arr as Array<{ id: string; path: string; thumbnail?: string }>
-        ).filter(
+        const fresh = (arr as Array<{ id: string; path: string }>).filter(
           (a: { id: string; path: string }) =>
             !attachedIds.has(a.id) &&
             !prevSelected.some((p) => p.id === a.id)
         );
+        // No thumbnail: a fresh upload's is an automatic poster, for the
+        // library to show, not for the post to send (see withPosters).
         return [
           ...prevSelected,
-          ...fresh.map((a: { id: string; path: string; thumbnail?: string }) => ({
+          ...fresh.map((a: { id: string; path: string }) => ({
             id: a.id,
             path: a.path,
-            ...(a.thumbnail ? { thumbnail: a.thumbnail } : {}),
           })),
         ];
       });
@@ -1371,10 +1361,10 @@ export const MediaBox: FC<{
                     <div className="text-[13.5px] leading-[1.55] text-pqMuted text-balance">
                       {mobile
                         ? sizeLimits
-                        : t(
-                            'upload_images_or_video_or_drag',
-                            'Upload images or video, or drag files straight onto this page. Up\u00a0to 1 GB per upload.'
-                          )}
+                        : `${t(
+                            'upload_images_or_video_or_drag_here',
+                            'Upload images or video, or drag files straight onto this page.'
+                          )} ${sizeLimits}`}
                     </div>
                   </div>
                   <button
@@ -1813,9 +1803,10 @@ export const MediaBox: FC<{
                 </div>
                 <div className="text-[13px] leading-[1.55] text-pqMuted text-balance">
                   {t(
-                    'upload_images_or_video_or_drag',
-                    'Upload images or video, or drag files straight onto this page. Up\u00a0to 1 GB per upload.'
-                  )}
+                    'upload_images_or_video_or_drag_here',
+                    'Upload images or video, or drag files straight onto this page.'
+                  )}{' '}
+                  {sizeLimits}
                 </div>
               </div>
               <button
