@@ -1426,7 +1426,7 @@ export class IntegrationService implements OnModuleInit {
   // After a renewal that failed: whether the channel now waits for its
   // person (flagged, between steps, or gone), as a refused renewal leaves it,
   // or not, as one the network did not answer (RefreshUnavailable) does.
-  private async waitsForReconnect(org: string, id: string) {
+  async waitsForReconnect(org: string, id: string) {
     const stored = await this._integrationRepository.getIntegrationById(
       org,
       id
