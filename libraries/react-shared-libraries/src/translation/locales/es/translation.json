@@ -15,6 +15,7 @@
   "send_invitation_via_email": "¿Enviar invitación por correo electrónico?",
   "global_settings": "Configuración global",
   "copy_id": "Copiar ID del canal",
+  "copy_client_id": "Copiar ID",
   "team_members": "Miembros del equipo",
   "invite_your_assistant_or_team_member_to_manage_your_account": "Invita a tu asistente o miembro del equipo para que gestione tu cuenta",
   "remove": "Eliminar",

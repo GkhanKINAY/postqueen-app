@@ -15,6 +15,7 @@
   "send_invitation_via_email": "メールで招待を送信しますか？",
   "global_settings": "グローバル設定",
   "copy_id": "チャンネルIDをコピー",
+  "copy_client_id": "IDをコピー",
   "team_members": "チームメンバー",
   "invite_your_assistant_or_team_member_to_manage_your_account": "アシスタントやチームメンバーを招待してアカウントを管理してもらいましょう",
   "remove": "削除",

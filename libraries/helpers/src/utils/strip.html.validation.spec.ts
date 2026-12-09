@@ -526,19 +526,41 @@ describe("stripHtmlValidation 'none' preview text", () => {
     );
   });
 
+  // A fixed budget of 1.5 s on the clock failed in CI at 3.4 s, with the
+  // other spec files running beside it. So this counts the CPU time the
+  // process spent, which waiting for a core does not add to, and holds it
+  // against parse5 reading the same markup in the same run, the work every
+  // type starts from, so a slower machine slows both alike. The fastest of a
+  // few tries counts. Linear work stays a small multiple of the parse (2 to 6
+  // times here); work that grows with the square of the blocks is many times it.
+  const cpuTime = (run: () => unknown) => {
+    const started = process.cpuUsage();
+    run();
+    const { user, system } = process.cpuUsage(started);
+    return user + system;
+  };
+  const timesTheParse = (html: string) => {
+    let took = Infinity;
+    let parse = Infinity;
+    for (let i = 0; i < 5; i++) {
+      parse = Math.min(parse, cpuTime(() => parseFragment(html)));
+      took = Math.min(took, cpuTime(() => preview(html)));
+    }
+    return took / parse;
+  };
+
   it('stays fast on many paragraphs and items', () => {
+    // As many blocks as a stored post holds: sanitizePostContent flattens a
+    // post of more than 20,000 elements to text, which has no blocks left.
     for (const input of [
-      '<p>a</p>'.repeat(50_000),
-      '<ul>' + '<li><p>a<br>b</p></li>'.repeat(20_000) + '</ul>',
-      '<p class="<p>">x</p>'.repeat(20_000),
+      '<p>a</p>'.repeat(19_000),
+      '<ul>' + '<li><p>a<br>b</p></li>'.repeat(6_000) + '</ul>',
+      '<p class="<p>">x</p>'.repeat(19_000),
     ]) {
       const stored = sanitizePostContent(input);
-      const started = Date.now();
-      preview(stored);
-      assert.ok(
-        Date.now() - started < 1_500,
-        `took ${Date.now() - started} ms`
-      );
+      assert.ok(stored.includes('</p>'), 'the stored post kept its blocks');
+      const ratio = timesTheParse(stored);
+      assert.ok(ratio < 15, `took ${ratio.toFixed(1)} times the parse`);
     }
   });
 });

@@ -3,8 +3,12 @@ import assert from 'node:assert/strict';
 import * as nodeModule from 'node:module';
 import { tmpdir } from 'node:os';
 import { before, beforeEach, describe, it } from 'node:test';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { insufficientCredits } from '../credits/credits.repository.ts';
 import { AI_FIXED_CREDIT_COSTS_PROPOSAL } from '../subscriptions/pricing.ts';
+import { XDto } from '../../../dtos/posts/providers-settings/x.dto.ts';
+import { FacebookDto } from '../../../dtos/posts/providers-settings/facebook.dto.ts';
 
 // tsconfig maps file-type and mime to their type declarations for tsc, and
 // tsx follows that mapping at run time, so the storage would load a .d.ts.
@@ -82,9 +86,11 @@ const renewedUnpicked = {
   inBetweenSteps: false,
 };
 
+// The settings DTOs are the real ones: X's refuses a post that says nothing
+// about who can reply, and Facebook's declares no defaults.
 const providers: Record<string, Record<string, unknown>> = {
-  x: {},
-  facebook: { pageRequiredToPost: true },
+  x: { dto: XDto },
+  facebook: { pageRequiredToPost: true, dto: FacebookDto },
 };
 
 let balance: number;
@@ -98,6 +104,7 @@ let publishShort: boolean;
 let channels: Record<string, unknown>[];
 let sentTo: string[][];
 let sentPictures: number[][];
+let sentSettings: Record<string, unknown>[];
 // A network that publishes text only: its checkValidity refuses media.
 let refusesMedia: boolean;
 let library: unknown[][];
@@ -123,10 +130,22 @@ const service = (autopost = rule) =>
         const withMedia = list.some((p) =>
           p.value.some((v: any) => v.image?.length)
         );
+        // The settings held to the provider's DTO, as validatePosts does.
+        const dto = providers[list[0]?.settings?.__type]?.dto as any;
+        const valid =
+          !dto ||
+          !(
+            await validate(
+              plainToInstance(dto, list[0].settings, {
+                enableImplicitConversion: false,
+              }) as object,
+              { skipMissingProperties: false }
+            )
+          ).length;
         return [
           {
             id: list[0]?.integration?.id || 'ch-1',
-            valid: true,
+            valid,
             errors:
               refusesMedia && withMedia
                 ? 'Kick chat messages are text only. Remove the media to post to Kick.'
@@ -162,6 +181,7 @@ const service = (autopost = rule) =>
         sentPictures.push(
           body.posts.map((p: any) => p.value[0].image?.length ?? 0)
         );
+        sentSettings.push(...body.posts.map((p: any) => p.settings));
         sentImages.push(...body.posts.flatMap((p: any) => p.value[0].image));
         return [];
       },
@@ -238,6 +258,7 @@ beforeEach(() => {
   channels = [channel];
   sentTo = [];
   sentPictures = [];
+  sentSettings = [];
   refusesMedia = false;
   library = [];
   failLibrary = false;
@@ -427,6 +448,31 @@ describe('Autopost channels', { skip: !canLoadService }, () => {
     await run({ ...withoutAi, autoPublish: false });
     assert.deepEqual(posts, ['draft']);
     assert.deepEqual(sentTo, [['ch-1', 'ch-2']]);
+  });
+
+  // The composer's form starts every X post with "Who can reply" on
+  // everyone, and X's DTO refuses a post without it: before Autopost sent
+  // it, no X channel could pass and every one became a draft.
+  it('sends the settings the composer starts a channel with, so X can publish', async () => {
+    await run(withoutAi);
+    assert.deepEqual(posts, ['now']);
+    assert.deepEqual(sentSettings, [
+      {
+        who_can_reply_post: 'everyone',
+        __type: 'x',
+        title: '',
+        tags: [],
+        subreddit: [],
+      },
+    ]);
+  });
+
+  it('sends nothing more to a channel whose settings declare no defaults', async () => {
+    channels = [renewedUnpicked];
+    await run({ ...withoutAi, autoPublish: false });
+    assert.deepEqual(sentSettings, [
+      { __type: 'facebook', title: '', tags: [], subreddit: [] },
+    ]);
   });
 
   // The same text goes to every channel, which X refuses on two accounts.

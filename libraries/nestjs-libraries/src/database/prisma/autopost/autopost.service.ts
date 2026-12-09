@@ -35,6 +35,7 @@ import {
   organizationId,
 } from '@gitroom/nestjs-libraries/temporal/temporal.search.attribute';
 import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
+import { getValidationSchemas } from '@gitroom/nestjs-libraries/chat/validation.schemas.helper';
 const parser = new Parser();
 
 interface WorkflowChannelsState {
@@ -324,6 +325,24 @@ export class AutopostService {
     return err instanceof HttpException && err.getStatus() === 402;
   }
 
+  // The defaults a provider's settings DTO declares in its schema, the one an
+  // agent is shown, where it declares any: X's "Who can reply" is everyone,
+  // as the composer's form starts it. A post built here never goes through
+  // the form, so a required setting left out failed validation.
+  private settingsDefaults(
+    schemas: ReturnType<typeof getValidationSchemas>,
+    identifier: string
+  ): Record<string, unknown> {
+    const dto = this._integrationManager.getSocialIntegration(identifier)?.dto;
+    const properties: Record<string, any> =
+      (dto && (schemas[dto.name] as any)?.properties) || {};
+    return Object.fromEntries(
+      Object.entries(properties)
+        .filter(([, property]) => property && 'default' in property)
+        .map(([key, property]) => [key, property.default])
+    );
+  }
+
   // Hands back what one claim of an item paid for its AI. A refund that
   // cannot be written is logged: the item goes on either way.
   private async refundClaim(organizationId: string, creditKey: string) {
@@ -561,8 +580,10 @@ export class AutopostService {
           },
         ];
 
+    const schemas = getValidationSchemas();
     const posts = state.integrations.map((i) => ({
       settings: {
+        ...this.settingsDefaults(schemas, i.providerIdentifier),
         __type: i.providerIdentifier as any,
         title: '',
         tags: [],
@@ -575,7 +596,8 @@ export class AutopostService {
 
     // The composer never reaches createPost without validatePosts first
     // (posts.controller.ts refuses anything non-draft that fails), but this
-    // path calls createPost directly. The settings above are the draft stub —
+    // path calls createPost directly. The settings above are the draft stub
+    // and the defaults the form fills in by itself, never what a person picks:
     // lemmy wants a community, youtube a title and privacy, pinterest a board.
     // Publishing that unattended fails at the provider, so only channels that
     // actually validate get queued; the rest still become drafts the user can

@@ -15,6 +15,7 @@
   "send_invitation_via_email": "Отправить приглашение по электронной почте?",
   "global_settings": "Глобальные настройки",
   "copy_id": "Скопировать ID канала",
+  "copy_client_id": "Скопировать ID",
   "team_members": "Члены команды",
   "invite_your_assistant_or_team_member_to_manage_your_account": "Пригласите помощника или члена команды для управления вашим аккаунтом",
   "remove": "Удалить",
