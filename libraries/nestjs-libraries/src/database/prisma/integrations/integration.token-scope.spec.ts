@@ -1155,6 +1155,8 @@ describe('the exchange of stored X tokens', { skip: !canLoad }, () => {
         getSocialIntegrationName: () => 'X',
       },
       {
+        // No earlier reconnect alert within the day (see 'the reconnect alert').
+        hasNotificationSince: async () => false,
         inAppNotification: async (org: string, subject: string) => {
           notices.push(`${org} ${subject}`);
         },
@@ -1775,5 +1777,64 @@ describe('the posting times of a channel', { skip: !canLoad }, () => {
     byId(row.id).postingTimes = JSON.stringify([{ time: 600 }]);
     await connectFrom(-300);
     assert.deepEqual(times(byId(row.id)), [600]);
+  });
+});
+
+// "Reconnect your channel" went out again on every Disconnect of a post in
+// flight and every refresh that kept failing, to the whole team each time.
+describe('the reconnect alert', { skip: !canLoad }, () => {
+  const alerting = (told: boolean) => {
+    const asked: Row[] = [];
+    const sent: Row[] = [];
+    const service = new IntegrationService(
+      {},
+      {},
+      { getSocialIntegrationName: () => 'TikTok' },
+      {
+        hasNotificationSince: async (
+          orgId: string,
+          content: string,
+          link: string,
+          since: Date
+        ) => {
+          asked.push({ orgId, content, link, since });
+          return told;
+        },
+        inAppNotification: async (...args: unknown[]) => {
+          sent.push(args);
+        },
+      },
+      {},
+      {},
+      {},
+      {}
+    );
+    const channel = {
+      id: 'ch1',
+      organizationId: 'org-a',
+      providerIdentifier: 'tiktok',
+      name: 'Shop',
+    };
+    return { service, channel, asked, sent };
+  };
+
+  it('is sent when this channel has not had the same one in the last day', async () => {
+    const { service, channel, asked, sent } = alerting(false);
+    await service.informAboutRefreshError('org-a', channel, 'expired');
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0][1], 'Reconnect your TikTok channel');
+    assert.equal(sent[0][3], true);
+    const [{ content, link, since }] = asked;
+    assert.equal(content, sent[0][2]);
+    assert.equal(link, '/channels?channel=tiktok&focus=ch1');
+    const day = Date.now() - (since as Date).getTime();
+    assert.ok(day > 23.9 * 3600_000 && day <= 24 * 3600_000 + 1000, String(day));
+  });
+
+  it('is not sent again within the day, to anyone', async () => {
+    const { service, channel, sent } = alerting(true);
+    await service.informAboutRefreshError('org-a', channel, 'expired');
+    await service.disconnectChannel('org-a', channel).catch(() => {});
+    assert.equal(sent.length, 0);
   });
 });

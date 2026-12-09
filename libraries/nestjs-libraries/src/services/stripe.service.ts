@@ -1161,7 +1161,7 @@ export class StripeService extends PaymentProviderAbstract {
         : prepaidRefusal
         ? 'Free trials need a regular debit or credit card, and this one is prepaid. We did not start your trial and you were not charged. You can subscribe without a trial from Billing.'
         : 'This card has already been used for a free trial on another PostQueen account. We did not start your trial and you were not charged. You can subscribe without a trial from Billing.',
-      true,
+      'admins',
       false,
       'info',
       '/billing',
@@ -4791,7 +4791,7 @@ export class StripeService extends PaymentProviderAbstract {
       // No "free" in a subject line: spam filters weigh it.
       `Your PostQueen trial ends on ${dayjs.utc(endsAt).format('MMMM D')}`,
       `${lead} To keep it, there is nothing to do. To stop, cancel from Billing before then and you won't be charged.`,
-      true,
+      'admins',
       false,
       'info',
       '/billing',
@@ -5181,7 +5181,7 @@ export class StripeService extends PaymentProviderAbstract {
       org.id,
       'Your PostQueen plan is suspended',
       'A payment for PostQueen was disputed with your bank, so your plan has been suspended. Contact support if this was not you.',
-      true,
+      'admins',
       false,
       'info',
       '/billing',
@@ -6479,7 +6479,7 @@ export class StripeService extends PaymentProviderAbstract {
         organizationId,
         'Your founding-member plan wasn’t added',
         message,
-        true,
+        'admins',
         false,
         'info',
         '/billing',

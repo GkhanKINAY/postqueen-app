@@ -112,6 +112,9 @@ const TOKEN_EXCHANGE_RETRY_MS = 30 * 60 * 1000;
 // provider is left alone for the pass: one odd account must not stop it.
 const TOKEN_EXCHANGE_STOP_AFTER = 3;
 
+/** How often the same reconnect alert for a channel may be sent. */
+const REFRESH_ALERT_EVERY_MS = 24 * 60 * 60 * 1000;
+
 @Injectable()
 export class IntegrationService implements OnModuleInit {
   private storage = UploadFactory.createStorage();
@@ -524,7 +527,7 @@ export class IntegrationService implements OnModuleInit {
           `Your plan includes Auto Post again, so ${
             data.length > 1 ? `your ${data.length} rules are` : 'your rule is'
           } running again.`,
-          true,
+          'admins',
           false,
           'info',
           '/settings?tab=autopost',
@@ -1368,6 +1371,20 @@ export class IntegrationService implements OnModuleInit {
     params.set('channel', integration.providerIdentifier);
     params.set('focus', integration.id);
     const link = `/channels?${params.toString()}`;
+    // Once a day per channel and cause, like the publishing notices about a
+    // channel (CHANNEL_NOTICE_EVERY_MS in post.activity.ts). A Disconnect on
+    // every post in flight, or a refresh that keeps failing, told the whole
+    // team again each time, and Postiz has the same gap.
+    if (
+      await this._notificationService.hasNotificationSince(
+        orgId,
+        message,
+        link,
+        new Date(Date.now() - REFRESH_ALERT_EVERY_MS)
+      )
+    ) {
+      return;
+    }
     await this._notificationService.inAppNotification(
       orgId,
       `Reconnect your ${providerName} channel`,
@@ -1669,7 +1686,7 @@ export class IntegrationService implements OnModuleInit {
           } switched off and will not publish. Upgrade, or remove another channel, to turn ${
             disabled.length > 1 ? 'them' : 'it'
           } back on.`,
-          true,
+          'admins',
           false,
           'info',
           '/billing',
@@ -1739,7 +1756,7 @@ export class IntegrationService implements OnModuleInit {
           `Your plan allows more channels again, so ${names} ${
             enabled.length > 1 ? 'were' : 'was'
           } switched back on and can publish.`,
-          true,
+          'admins',
           false,
           'info',
           '/channels',
