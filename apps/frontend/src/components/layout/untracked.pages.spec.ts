@@ -104,12 +104,13 @@ describe('pages whose address carries a secret', () => {
   });
 });
 
-describe('every ads tag asks first', () => {
+describe('every ads tag and DataFast asks first', () => {
   for (const file of [
     './facebook.component.tsx',
     './x.pixel.component.tsx',
     './linkedin.pixel.component.tsx',
     './gtm.component.tsx',
+    './datafast.component.tsx',
   ]) {
     it(file, () => {
       const code = source(file);
@@ -117,6 +118,23 @@ describe('every ads tag asks first', () => {
       assert.match(code, /if \(![a-zA-Z]+ \|\| !trackingAllowed\) \{\s*return null;/);
     });
   }
+
+  // DataFast used to be a plain <Script> in the root layout, on every page,
+  // the reset and invite links included.
+  it('leaves no DataFast script in the root layout', () => {
+    const layout = source('../../app/(app)/layout.tsx');
+    assert.doesNotMatch(layout, /datafa\.st/);
+    assert.match(layout, /<DataFastComponent \/>/);
+  });
+
+  // The script runs after the page loaded: read at mount, the cookie was
+  // missing on a first visit that starts on the sign-up form.
+  it('carries the DataFast visitor into the sign-up when it is sent', () => {
+    assert.match(
+      source('../auth/register.tsx'),
+      /datafast_visitor_id: getCookie\('datafast_visitor_id'\)/
+    );
+  });
 
   it('reads the page on every navigation, so a tag loads on the next page', () => {
     const code = source('./untracked.pages.ts');

@@ -1000,24 +1000,26 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
       throw err;
     }
 
-    const { object } = await response.json();
-    return object;
+    // The answer is the new comment, with its own URN in `commentUrn`;
+    // `object` is the post it sits under, kept as before should an answer
+    // ever come without the first
+    // (https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/comments-api#create-a-comment).
+    const { commentUrn, object } = await response.json();
+    return commentUrn || object;
   }
 
+  // A comment has no web address of its own in LinkedIn's documentation, so
+  // its link opens the post it sits under.
   private createPostResponse(
     postId: string,
     originalPostId: string,
-    isMainPost: boolean = false
+    linkedPostId: string = postId
   ): PostResponse {
-    const baseUrl = isMainPost
-      ? 'https://www.linkedin.com/feed/update/'
-      : 'https://www.linkedin.com/embed/feed/update/';
-
     return {
       status: 'posted',
       postId,
       id: originalPostId,
-      releaseURL: `${baseUrl}${postId}`,
+      releaseURL: `https://www.linkedin.com/feed/update/${linkedPostId}`,
     };
   }
 
@@ -1285,7 +1287,7 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
           : check;
 
       if (result.status === 'completed') {
-        return [this.createPostResponse(result.postId, response.id, true)];
+        return [this.createPostResponse(result.postId, response.id)];
       }
 
       // finalize only armed the handshake (nothing to wait for), loop straight
@@ -1313,7 +1315,7 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
       type
     );
 
-    return [this.createPostResponse(commentPostId, commentPost.id, false)];
+    return [this.createPostResponse(commentPostId, commentPost.id, postId)];
   }
 
   @PostPlug({

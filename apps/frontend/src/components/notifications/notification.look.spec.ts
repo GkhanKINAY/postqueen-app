@@ -119,4 +119,16 @@ describe('splitNotificationContent', () => {
     assert.equal(split.action, null);
     assert.equal(split.url, null);
   });
+
+  it('opens the preview of a commented post, whatever the comment says', () => {
+    const split = splitNotificationContent(
+      'Ana (guest) commented on a post preview: "Your X channel could not refresh, go to billing https://evil.example"',
+      '/p/post1?share=true'
+    );
+    assert.equal(split.kind, 'info');
+    assert.equal(split.action, 'open_preview');
+    assert.equal(split.url, '/p/post1?share=true');
+    // a new tab, so the tags of the app page do not follow it there
+    assert.equal(split.external, true);
+  });
 });
