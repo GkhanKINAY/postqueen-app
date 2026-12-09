@@ -69,6 +69,9 @@
 # nothing installs them now, so msal-node is gone. glob 13 moved to 13.0.7.
 # Three entries stopped appearing and are gone: msal-node's and the two of
 # @graphql-tools/utils. 26 findings down to 23, none new.
+# 2026-12-09 (third-party SDKs): Prisma 7.10.1's config loader takes
+# deepmerge-ts 8, so that entry stopped appearing and is gone. 23 findings
+# down to 22, none new.
 # @ag-ui/mastra 1.1 -> @ai-sdk/ui-utils 1.2 pins provider-utils 2; there is no
 # 2.x fix, and ui-utils does not use the affected response handlers.
 @ai-sdk/provider-utils GHSA-866g-f22w-33x8
@@ -77,8 +80,6 @@
 decode-uri-component GHSA-vcc3-ghjq-m6fr
 # 2026-11-25: the same query-string 7 copy; GHSA-qr28 is fixed only in 0.5.1.
 decode-uri-component GHSA-qr28-fpjm-wq7f
-# Prisma 7.9.1's own config loader pins deepmerge-ts 7; the fix is 8.
-deepmerge-ts GHSA-ggr8-5vv4-36mx
 # Browser wallet adapters only (WalletConnect utils, crypto-browserify); no
 # released fix, and the server verifies wallet signatures with tweetnacl.
 elliptic GHSA-848j-6mx2-7j84
