@@ -1,7 +1,8 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { request, type IncomingMessage, type Server } from 'node:http';
-import { after, before, describe, it } from 'node:test';
+import { after, before, describe, it, mock } from 'node:test';
+import { EventEmitter } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
 import express from 'express';
 
@@ -172,5 +173,40 @@ describe('GET /notifications/stream', () => {
       {} as any
     );
     await notifications.inAppNotification('org-a', 'Subject', 'Message');
+  });
+
+  it('comments every 25 s, and ends after about ten minutes so the tab signs in again', () => {
+    mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    try {
+      const written: string[] = [];
+      let ended = 0;
+      const res = Object.assign(new EventEmitter(), {
+        status: () => res,
+        setHeader: () => res,
+        flushHeaders: () => undefined,
+        write: (chunk: string) => written.push(chunk),
+        end: () => {
+          ended++;
+          res.emit('close');
+        },
+      });
+      const before = liveNotifications.size();
+      new NotificationsController(service()).stream({ id: 'org-timers' }, res);
+      assert.equal(liveNotifications.size(), before + 1);
+
+      mock.timers.tick(25_000);
+      assert.equal(written.filter((w) => w === ': ping\n\n').length, 1);
+      mock.timers.tick(9 * 60_000);
+      assert.equal(ended, 0);
+      mock.timers.tick(2 * 60_000);
+      assert.equal(ended, 1);
+      // and once closed, nothing is left behind
+      assert.equal(liveNotifications.size(), before);
+      const pings = written.length;
+      mock.timers.tick(60_000);
+      assert.equal(written.length, pings);
+    } finally {
+      mock.timers.reset();
+    }
   });
 });

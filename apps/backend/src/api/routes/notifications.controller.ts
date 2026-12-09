@@ -11,6 +11,13 @@ import { ApiTags } from '@nestjs/swagger';
  * so a quiet stream is never cut for being quiet.
  */
 const HEARTBEAT_MS = 25_000;
+/**
+ * A stream is signed in once, when it opens. Ending it after this long (and a
+ * random minute, so tabs opened together do not come back together) makes the
+ * browser open a new one through the auth middleware again, so a session that
+ * ended or a member who was removed stops getting the workspace's notices.
+ */
+const LIFETIME_MS = 10 * 60_000;
 
 @ApiTags('Notifications')
 @Controller('/notifications')
@@ -65,6 +72,10 @@ export class NotificationsController {
     res.write(': connected\n\n');
 
     const heartbeat = setInterval(() => res.write(': ping\n\n'), HEARTBEAT_MS);
+    const lifetime = setTimeout(
+      () => res.end(),
+      LIFETIME_MS + Math.random() * 60_000
+    );
     const stop = this._notificationsService.subscribeLive(
       organization.id,
       (notification) =>
@@ -77,6 +88,7 @@ export class NotificationsController {
     // the browser goes away (or the stream is ended above).
     res.on('close', () => {
       clearInterval(heartbeat);
+      clearTimeout(lifetime);
       stop();
     });
   }
