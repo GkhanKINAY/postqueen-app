@@ -15,6 +15,7 @@
   "send_invitation_via_email": "Gửi lời mời qua email?",
   "global_settings": "Cài đặt toàn cục",
   "copy_id": "Sao chép ID kênh",
+  "copy_client_id": "Sao chép ID",
   "team_members": "Thành viên nhóm",
   "invite_your_assistant_or_team_member_to_manage_your_account": "Mời trợ lý hoặc thành viên nhóm của bạn để quản lý tài khoản của bạn",
   "remove": "Xóa",

@@ -15,6 +15,7 @@
   "send_invitation_via_email": "לשלוח הזמנה בדוא\"ל?",
   "global_settings": "הגדרות כלליות",
   "copy_id": "העתק מזהה ערוץ",
+  "copy_client_id": "העתק מזהה",
   "team_members": "חברי צוות",
   "invite_your_assistant_or_team_member_to_manage_your_account": "הזמן את העוזר או חבר הצוות שלך לנהל את החשבון שלך",
   "remove": "הסר",

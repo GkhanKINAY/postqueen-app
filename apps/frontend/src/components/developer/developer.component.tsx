@@ -608,7 +608,10 @@ export const DeveloperComponent: FC = () => {
             </div>
           </div>
           <div className="flex gap-[8px]">
-            <CopyButton text={app.clientId} label={t('copy_id', 'Copy ID')} />
+            <CopyButton
+              text={app.clientId}
+              label={t('copy_client_id', 'Copy ID')}
+            />
             {plaintextSecret && (
               <CopyButton
                 text={plaintextSecret}

@@ -19,6 +19,7 @@ checksums:
     send_invitation_via_email: 9275e0b85147a931421b3bf6c3083cb4
     global_settings: ba55734261d6bc26e792fda32de3e7ec
     copy_id: 831147124db35832872f8470c577e440
+    copy_client_id: b05ed1f0745e7f8ce758658681f61707
     team_members: 61333c4a765e10b2ad46774951725233
     invite_your_assistant_or_team_member_to_manage_your_account: dadd50655759ac32b9ed62e60f8acb1d
     remove: dba2fe5fe9f83f8078c687f28cba4b52
