@@ -1036,3 +1036,64 @@ describe('IntegrationRepository.createExtraProviderPage', { skip: !canLoadServic
     assert.equal('additionalSettings' in updated.writes[0].data, false);
   });
 });
+
+describe('IntegrationRepository.addMissingProviderSettings', { skip: !canLoadService }, () => {
+  const repositoryHolding = (row: { additionalSettings: string } | null) => {
+    const writes: Array<{ where: unknown; data: Record<string, unknown> }> = [];
+    const integration = {
+      findFirst: async () => row,
+      update: async ({ where, data }: any) => {
+        writes.push({ where, data });
+        return {};
+      },
+    };
+    const repository = new IntegrationRepository(
+      { model: { integration } },
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {}
+    );
+    return { repository, writes };
+  };
+  const kids = (value: boolean) => ({
+    title: 'Made for kids',
+    description: '',
+    type: 'checkbox',
+    value,
+  });
+
+  it("adds an entry of a title the channel has none of, after the ones it has", async () => {
+    const verified = { title: 'Verified', description: '', type: 'checkbox', value: true };
+    const { repository, writes } = repositoryHolding({
+      additionalSettings: JSON.stringify([verified]),
+    });
+    await repository.addMissingProviderSettings('org', 'ch-1', [kids(true)]);
+    assert.deepEqual(writes, [
+      {
+        where: { id: 'ch-1', organizationId: 'org' },
+        data: { additionalSettings: JSON.stringify([verified, kids(true)]) },
+      },
+    ]);
+  });
+
+  // An answer edited in Publishing options stays as the person left it.
+  it('never replaces an entry the channel has, and writes nothing then', async () => {
+    const { repository, writes } = repositoryHolding({
+      additionalSettings: JSON.stringify([kids(false)]),
+    });
+    await repository.addMissingProviderSettings('org', 'ch-1', [kids(true)]);
+    assert.deepEqual(writes, []);
+  });
+
+  it('writes nothing for a channel that is gone', async () => {
+    const { repository, writes } = repositoryHolding(null);
+    await repository.addMissingProviderSettings('org', 'ch-1', [kids(true)]);
+    assert.deepEqual(writes, []);
+  });
+});

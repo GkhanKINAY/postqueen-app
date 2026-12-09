@@ -971,6 +971,58 @@ describe('YouTube made for kids', () => {
   });
 });
 
+describe('YouTube made for kids on a channel connected before it was kept', () => {
+  const withStatus = (status: Record<string, unknown> | undefined, asked: unknown[]) => {
+    (google as any).youtube = () => ({
+      channels: {
+        list: async (params: unknown) => {
+          asked.push(params);
+          return { data: { items: [{ id: 'UC-1', status }] } };
+        },
+      },
+    });
+  };
+
+  it("reads the channel's answer with the status part only, while it is missing", async () => {
+    const real = google.youtube;
+    const asked: unknown[] = [];
+    try {
+      withStatus({ madeForKids: false }, asked);
+      const added = await provider.missingAdditionalSettings('token', 'UC-1', []);
+      assert.deepEqual(asked, [{ part: ['status'], id: ['UC-1'] }]);
+      assert.deepEqual(
+        added.map(({ title, type, value }) => ({ title, type, value })),
+        [{ title: YOUTUBE_CHANNEL_MADE_FOR_KIDS, type: 'checkbox', value: false }]
+      );
+    } finally {
+      (google as any).youtube = real;
+    }
+  });
+
+  it('asks nothing when the channel has the entry, and adds nothing when YouTube does not say', async () => {
+    const real = google.youtube;
+    const asked: unknown[] = [];
+    try {
+      withStatus({ madeForKids: true }, asked);
+      assert.deepEqual(
+        await provider.missingAdditionalSettings('token', 'UC-1', [
+          { title: YOUTUBE_CHANNEL_MADE_FOR_KIDS },
+        ]),
+        []
+      );
+      assert.deepEqual(asked, []);
+
+      withStatus(undefined, asked);
+      assert.deepEqual(
+        await provider.missingAdditionalSettings('token', 'UC-1', []),
+        []
+      );
+    } finally {
+      (google as any).youtube = real;
+    }
+  });
+});
+
 describe('YouTube paid promotion', () => {
   it('declares it on every upload, false unless the box is ticked', async () => {
     for (const [settings, declared] of [

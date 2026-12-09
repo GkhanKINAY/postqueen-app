@@ -111,6 +111,40 @@ export class IntegrationRepository {
     return findIt.length > 0;
   }
 
+  // Entries of a title the channel has none of, added to its
+  // additionalSettings; an entry it has, edited or not, stays as it is.
+  async addMissingProviderSettings(
+    org: string,
+    id: string,
+    entries: { title: string }[]
+  ) {
+    const row = await this._integration.model.integration.findFirst({
+      where: { id, organizationId: org, deletedAt: null },
+      select: { additionalSettings: true },
+    });
+    if (!row) {
+      return;
+    }
+
+    let current: { title?: string }[] = [];
+    try {
+      const parsed = JSON.parse(row.additionalSettings || '[]');
+      current = Array.isArray(parsed) ? parsed : [];
+    } catch (err) {}
+    const missing = entries.filter(
+      (entry) => !current.some((setting) => setting?.title === entry.title)
+    );
+    if (!missing.length) {
+      return;
+    }
+
+    await this.updateProviderSettings(
+      org,
+      id,
+      JSON.stringify([...current, ...missing])
+    );
+  }
+
   updateProviderSettings(org: string, id: string, settings: string) {
     return this._integration.model.integration.update({
       where: {

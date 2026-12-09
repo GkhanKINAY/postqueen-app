@@ -312,6 +312,18 @@ export class IntegrationService implements OnModuleInit {
     );
   }
 
+  addMissingProviderSettings(
+    org: string,
+    id: string,
+    entries: { title: string }[]
+  ) {
+    return this._integrationRepository.addMissingProviderSettings(
+      org,
+      id,
+      entries
+    );
+  }
+
   checkPreviousConnections(org: string, id: string) {
     return this._integrationRepository.checkPreviousConnections(org, id);
   }

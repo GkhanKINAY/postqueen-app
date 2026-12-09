@@ -523,10 +523,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
         throw new Error('YouTube could not find that channel. Select it again and save.');
       }
 
-      // The channel's own "made for kids" designation, its videos' default
-      // (https://developers.google.com/youtube/v3/docs/channels#status.madeForKids).
-      // Create Post starts a video with it; kept only when YouTube says.
-      const madeForKids = channel.status?.madeForKids;
+      const additionalSettings = this.madeForKidsSettings(channel.status);
 
       return {
         id: channel.id!,
@@ -534,24 +531,53 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
         access_token: accessToken,
         picture: youtubeChannelPictureUrl(channel.snippet?.thumbnails),
         username: channel.snippet?.customUrl || '',
-        ...(typeof madeForKids === 'boolean'
-          ? {
-              additionalSettings: [
-                {
-                  title: YOUTUBE_CHANNEL_MADE_FOR_KIDS,
-                  description:
-                    'Is this channel made for kids? Create Post starts each video with this answer.',
-                  type: 'checkbox' as const,
-                  value: madeForKids,
-                },
-              ],
-            }
-          : {}),
+        ...(additionalSettings.length ? { additionalSettings } : {}),
       };
     } catch (error) {
       console.error('Failed to fetch YouTube channel information:', error);
       throw error;
     }
+  }
+
+  // The channel's own "made for kids" designation, its videos' default
+  // (https://developers.google.com/youtube/v3/docs/channels#status.madeForKids),
+  // as the additionalSettings entry Create Post starts a video with. Nothing
+  // when YouTube does not say.
+  private madeForKidsSettings(status?: { madeForKids?: boolean | null }) {
+    return typeof status?.madeForKids === 'boolean'
+      ? [
+          {
+            title: YOUTUBE_CHANNEL_MADE_FOR_KIDS,
+            description:
+              'Is this channel made for kids? Create Post starts each video with this answer.',
+            type: 'checkbox' as const,
+            value: status.madeForKids,
+          },
+        ]
+      : [];
+  }
+
+  // A channel connected before its made-for-kids answer was kept gets it on
+  // a token refresh: channels.list with the status part only, 1 unit, and
+  // only while the entry is missing.
+  async missingAdditionalSettings(
+    accessToken: string,
+    internalId: string,
+    current: { title?: string }[]
+  ) {
+    if (
+      current.some((setting) => setting?.title === YOUTUBE_CHANNEL_MADE_FOR_KIDS)
+    ) {
+      return [];
+    }
+
+    const { client, youtube } = clientAndYoutube();
+    client.setCredentials({ access_token: accessToken });
+    const { data } = await youtube(client).channels.list({
+      part: ['status'],
+      id: [internalId],
+    });
+    return this.madeForKidsSettings(data.items?.[0]?.status);
   }
 
   async reConnect(

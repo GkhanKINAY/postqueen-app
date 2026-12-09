@@ -22,6 +22,19 @@ export interface IAuthenticator {
     accessToken: string,
   ): Promise<Omit<AuthTokenDetails, 'refreshToken' | 'expiresIn'>>;
   /**
+   * For a provider that keeps facts about a channel in its
+   * additionalSettings when its page is picked (fetchPageInformation's): the
+   * entries a channel connected before that is missing, read with the token
+   * a refresh just got. Given the channel's entries, it reads only when one
+   * is missing, and answers the ones to add; an entry the channel has is
+   * never replaced, so an edit in Publishing options stays.
+   */
+  missingAdditionalSettings?(
+    accessToken: string,
+    internalId: string,
+    current: { title?: string }[],
+  ): Promise<AuthTokenDetails['additionalSettings']>;
+  /**
    * Gives up PostQueen's access at the platform, for a platform whose terms
    * ask for it when someone removes their channel. Called with the channel's
    * tokens when it is removed, and by the hourly erase for channels removed
