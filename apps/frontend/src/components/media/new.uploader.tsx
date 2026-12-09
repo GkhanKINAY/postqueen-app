@@ -37,6 +37,24 @@ export class CompressionWrapper<M = any, B = any> extends Compressor<any, any> {
   }
 }
 
+// What CompressionWrapper shrinks before an upload (it skips GIFs).
+const COMPRESSED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+/**
+ * The size in MB an image may be picked at, or undefined for a file that is
+ * not an image. One the browser compresses first may be 30 MB, as upstream
+ * allows; every other image is held to the server's 10 MB.
+ */
+export function maxImageUploadMb(
+  type: string | undefined,
+  compressionOff?: boolean
+): number | undefined {
+  if (!type?.startsWith('image/')) {
+    return undefined;
+  }
+  return !compressionOff && COMPRESSED_IMAGE_TYPES.includes(type) ? 30 : 10;
+}
+
 export function useUppyUploader(props: {
   // @ts-ignore
   onUploadSuccess: (result: UploadResult) => void;
@@ -154,13 +172,28 @@ export function useUppyUploader(props: {
       return new Promise<void>((resolve, reject) => {
         const files = uppy2.getFiles();
 
-        // One ceiling, matching the server's. Images used to have a second,
-        // much smaller one here that the server did not share, so a file
-        // between the two was accepted, uploaded in full, and then refused.
         const maxUploadSize = 1000 * 1024 * 1024; // 1GB
 
         for (const file of files) {
           if (fileIDs.includes(file.id)) {
+            // The server keeps an image up to 10 MB, as upstream's does. One
+            // the compressor below shrinks first may be up to 30 MB here; any
+            // other image (a GIF, or compression switched off) is held to the
+            // server's own 10 MB, so nothing is uploaded in full only to be
+            // refused at the end.
+            const imageCap = maxImageUploadMb(file.type, disableImageCompression);
+            if (imageCap && file.size && file.size > imageCap * 1024 * 1024) {
+              const message = t(
+                'image_too_large',
+                'This image is too large. Images can be up to {{size}} MB.',
+                { size: imageCap }
+              );
+              uppy2.log(`"${file.name}" is too large.`, 'error');
+              uppy2.info(message, 'error', 5000);
+              toast.show(message, 'warning');
+              uppy2.removeFile(file.id);
+              return reject(new Error(`"${file.name}" is too large.`));
+            }
             if (file.size && file.size > maxUploadSize) {
               const error = new Error(
                 `"${file.name}" is too large. Maximum size allowed is 1GB.`
@@ -205,7 +238,7 @@ export function useUppyUploader(props: {
     });
     if (!disableImageCompression) {
       uppy2.use(CompressionWrapper, {
-        convertTypes: ['image/jpeg', 'image/png', 'image/webp'],
+        convertTypes: COMPRESSED_IMAGE_TYPES,
         maxWidth: 1000,
         maxHeight: 1000,
         quality: 1,

@@ -75,16 +75,20 @@ export class CustomFileValidationPipe implements PipeTransform {
 
 }
 
+// An image may be stored up to 10 MB, as upstream allows. The uploader takes
+// up to 30 MB of an image it compresses before sending (JPEG, PNG, WebP), and
+// 10 MB of any other, so what it sends fits here (see new.uploader.tsx).
+export const MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024;
+
 export function getMaxSize(mimeType: string): number {
-  // One ceiling for everything, and it is the same one multer enforces while
-  // reading. Images used to be held to a separate, much smaller figure that
-  // disagreed with what the uploader allowed, so a file in between was accepted
-  // by the browser, uploaded in full, and refused at the end. A single limit
-  // cannot drift like that.
+  // Videos share the ceiling multer enforces while reading.
   //
   // Note this is the limit on what may be *stored*. Social networks impose
-  // their own, far smaller limits on what they will publish.
-  if (mimeType.startsWith('image/') || mimeType.startsWith('video/')) {
+  // their own, often smaller limits on what they will publish.
+  if (mimeType.startsWith('image/')) {
+    return MAX_IMAGE_UPLOAD_BYTES;
+  }
+  if (mimeType.startsWith('video/')) {
     return MAX_UPLOAD_BYTES;
   }
 

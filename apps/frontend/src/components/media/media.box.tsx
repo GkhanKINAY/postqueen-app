@@ -18,7 +18,11 @@ import { useMediaDirectory } from '@gitroom/react/helpers/use.media.directory';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import clsx from 'clsx';
 import { VideoFrame } from '@gitroom/react/helpers/video.frame';
-import { useUppyUploader } from '@gitroom/frontend/components/media/new.uploader';
+import {
+  maxImageUploadMb,
+  useUppyUploader,
+} from '@gitroom/frontend/components/media/new.uploader';
+import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { DropFiles } from '@gitroom/frontend/components/layout/drop.files';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
@@ -268,6 +272,14 @@ export const MediaBox: FC<{
   const toaster = useToaster();
   const t = useT();
   const { mobile, touch } = useViewport();
+  const { disableImageCompression } = useVariables();
+  // What the uploader takes: images it compresses first up to 30 MB, others
+  // up to the server's 10 MB, and videos up to 1 GB.
+  const sizeLimits = t(
+    'media_size_limits',
+    'Images up to {{size}} MB, videos up to 1 GB',
+    { size: maxImageUploadMb('image/jpeg', disableImageCompression) }
+  );
   const uploaderRef = useRef<HTMLInputElement>(null);
   const mediaDirectory = useMediaDirectory();
   const [loading, setLoading] = useState(false);
@@ -1260,10 +1272,7 @@ export const MediaBox: FC<{
                         'upload_progress_keep_open',
                         'Keep this window open until the upload finishes'
                       )
-                    : t(
-                        'maximum_size_allowed_1gb_images_video',
-                        'Maximum size allowed is 1 GB · images and video'
-                      )}
+                    : sizeLimits}
                 </span>
               </span>
             </button>
@@ -1360,10 +1369,7 @@ export const MediaBox: FC<{
                     </div>
                     <div className="text-[13.5px] leading-[1.55] text-pqMuted text-balance">
                       {mobile
-                        ? t(
-                            'maximum_size_allowed_1gb_images_video',
-                            'Maximum size allowed is 1 GB · images and video'
-                          )
+                        ? sizeLimits
                         : t(
                             'upload_images_or_video_or_drag',
                             'Upload images or video, or drag files straight onto this page. Up\u00a0to 1 GB per upload.'
