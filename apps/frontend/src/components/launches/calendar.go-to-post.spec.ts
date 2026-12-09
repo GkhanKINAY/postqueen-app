@@ -89,7 +89,11 @@ describe('which cards offer Go to post and Statistics, as upstream decides', () 
     // on touch the actions button sits in the row after the state label, so
     // the text gives way and "Published" is not cut
     assert.match(month, /triggerClassName="relative z-\[5\] shrink-0"/);
-    assert.match(month, /onStatistics && \(!canHover \|\| touch\) \? 'pe-\[1px\]' : 'pe-\[6px\]'/);
+    assert.match(month, /const touchActions = !!onStatistics && \(!canHover \|\| touch\);/);
+    assert.match(month, /touchActions \? 'gap-\[3px\] pe-\[1px\]' : 'gap-\[5px\] pe-\[6px\]'/);
+    // room for it in a tablet's ~100 px cell: the avatar alone, no preview
+    assert.equal((month.match(/touchActions && 'hidden'/g) || []).length, 2);
+    assert.match(month, /className=\{touchActions \? 'hidden' : undefined\}/);
     assert.ok(
       month.indexOf("t('published', 'Published')") <
         month.indexOf('<PostCardActions')
