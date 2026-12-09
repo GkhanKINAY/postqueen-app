@@ -22,7 +22,7 @@ describe('composer channel settings controls', () => {
     assert.match(facebook, /name="post_type"/);
     assert.match(instagram, /layout="segment"/);
     assert.match(instagram, /name="post_type"/);
-    assert.match(instagram, /value: 'reel'/);
+    assert.match(instagram, /label_post_type_post_reel/);
     assert.match(instagram, /value: 'story'/);
     assert.match(x, /name="post_type"/);
     assert.match(x, /layout="segment"/);
@@ -30,22 +30,34 @@ describe('composer channel settings controls', () => {
     assert.match(gmb, /layout="segment"/);
   });
 
-  // The settings unmount with their channel's tab and mount again over the
-  // same form: a ref of the component started over each time, so a Post the
-  // person chose became a Reel again on the way back.
-  it('opens an Instagram single video as a Reel once per channel form', () => {
+  // Post / Reel and Story, as upstream offers them: the type is never
+  // switched to Reel on its own, and the Reel settings sit under Post.
+  it('offers Instagram Post / Reel and Story, and the Reel settings under Post', () => {
     const instagram = read('./instagram/instagram.collaborators.tsx');
-    assert.match(instagram, /const reelDefaultSettled = new WeakSet<object>\(\);/);
+    assert.doesNotMatch(instagram, /value: 'reel'/);
+    assert.doesNotMatch(instagram, /reelDefaultSettled|singleVideo/);
+    assert.doesNotMatch(instagram, /isReel/);
+    // a Trial Reel or a track hidden on a story would refuse it
     assert.match(
       instagram,
-      /if \(singleVideo && !reelDefaultSettled\.has\(control\)\) \{\s*reelDefaultSettled\.add\(control\);/
+      /if \(getValues\('is_trial_reel'\)\) \{\s*setValue\('is_trial_reel', false\);\s*\}\s*if \(getValues\('audio'\)\) \{\s*setValue\('audio', undefined\);/
     );
-    // only for a post opened for editing: a new one is the person's own
     assert.match(
       instagram,
-      /if \(\s*existingData\.integration &&\s*postCurrentType === 'post' &&/
+      /\{postCurrentType !== 'story' && \(\s*<InstagramAudioSelector/
     );
-    assert.doesNotMatch(instagram, /useRef/);
+    assert.match(
+      instagram,
+      /\{postCurrentType !== 'story' && \(\s*<div className="flex flex-col gap-\[12px\]">\s*<Checkbox\s*\{\.\.\.register\('is_trial_reel'/
+    );
+  });
+
+  // The link goes out with photo posts too (owner, 2026-12-09), so the
+  // label no longer says it is for text posts only.
+  it('labels the Facebook link without a text-post limit', () => {
+    const facebook = read('./facebook/facebook.provider.tsx');
+    assert.match(facebook, /label=\{t\('facebook_embedded_url', 'Embedded URL'\)\}/);
+    assert.doesNotMatch(facebook, /only for text Post/);
   });
 
   it('keeps long catalogs as native selects', () => {
@@ -201,9 +213,11 @@ describe('composer channel settings controls', () => {
   it('offers Made with AI only where the network documents its label', () => {
     const instagram = read('./instagram/instagram.collaborators.tsx');
     const facebook = read('./facebook/facebook.provider.tsx');
-    assert.match(
+    // Instagram stories carry the label too (owner, 2026-12-09)
+    assert.match(instagram, /<Checkbox\s+icon="ai"/);
+    assert.doesNotMatch(
       instagram,
-      /\{postCurrentType !== 'story' && \(\s*<Checkbox\s+icon="ai"/
+      /postCurrentType !== 'story' && \(\s*<Checkbox\s+icon="ai"/
     );
     assert.match(
       facebook,

@@ -27,7 +27,12 @@ export class PostMetricsRepository {
     private _integration: PrismaRepository<'integration'>,
   ) {}
 
-  listPublishedPostsForSync(integrationId: string, lookbackDays: number) {
+  // `maxPosts`: only the newest that many (a provider's analyticsMaxPosts)
+  listPublishedPostsForSync(
+    integrationId: string,
+    lookbackDays: number,
+    maxPosts?: number,
+  ) {
     return this._post.model.post.findMany({
       where: {
         integrationId,
@@ -49,6 +54,8 @@ export class PostMetricsRepository {
         settings: true,
         publishDate: true,
       },
+      orderBy: { publishDate: 'desc' },
+      take: maxPosts,
     });
   }
 

@@ -1278,13 +1278,13 @@ Where ours now differs from upstream's, on purpose (keep these in later syncs):
   YouTube, TikTok, TikTok Business, Facebook, both Instagram tiles and Threads:
   Meta's label parameters are now documented for every API version, and
   Facebook's label is an edit after publishing that cannot fail a post.
-  Facebook story videos carry it on the finish call; Instagram stories never
-  do. Pinterest has `aiLabelSetting` only (#478), so the composer ticks it and
-  the server never sets it. Upstream has the labels but never ticks them.
-- **Mastodon and Bluesky (#478).** Mastodon posts and replies no longer send
-  `visibility: public`, so the account's default visibility applies, as when
-  posting on Mastodon itself. Upstream forces public. An account whose default
-  is unlisted or followers-only now publishes that way, on purpose. Bluesky
+  Facebook story videos carry it on the finish call; Instagram stories carry
+  it too since the parity batch below, as upstream sends it. Pinterest has
+  `aiLabelSetting` only (#478), so the composer ticks it and the server never
+  sets it. Upstream has the labels but never ticks them.
+- **Mastodon and Bluesky (#478).** #478 stopped sending Mastodon
+  `visibility: public` so the account's default applied; the parity batch
+  below sends `public` again, as upstream does. Bluesky
   pictures are downscaled only above 2,000,000 bytes
   (`BLUESKY_IMAGE_MAX_BYTES`, the current `app.bsky.embed.images` blob limit),
   where upstream downscales above about 976 KB, and a video over 300,000,000
@@ -1484,6 +1484,49 @@ each against a vendor doc cited in the code:
   short-link conversion and listing methods are removed; Reel.Farm pages by
   `total` and shows greenscreen videos; fal gets only the parameters
   ideogram/v2 documents; the image sets `COPILOTKIT_TELEMETRY_DISABLED`.
+
+## Back to upstream's behaviour: providers (parity batch B, 2026-12-09)
+
+The owner went through the audit of where ours differs from upstream and
+chose upstream's behaviour for these. Take upstream's side on a later sync;
+what stays ours is named.
+
+- **Page picker:** several pages in one save only on the providers upstream
+  marks `multiAdd` (Facebook, Instagram, LinkedIn Page, Google Business
+  Profile). YouTube and Tumblr pick one: the picker is a radio group there
+  (`multiple` in the continue config) and `saveProviderPage` refuses more
+  than one page. Ours keeps the all-or-nothing save, the plan count before
+  any write and the error state of the picker.
+- **Instagram composer:** Post / Reel and Story, with audio and Trial Reel
+  under Post, and no switch to Reel on its own. A post saved as `reel`
+  opens as `post`; the DTO and the provider still take `reel`, which
+  publishes as `post` does. Ours clears a Trial Reel tick and an attached
+  track when the type moves to Story, since the server would refuse the
+  story over options it no longer shows.
+- **Instagram stories** carry `is_ai_generated` on each story container,
+  with either login, and the composer shows Made with AI on a story.
+- **Facebook** sends the embedded `link` with photo posts too (the background
+  preset stays text-only). Its field is labelled Embedded URL
+  (`facebook_embedded_url`), where upstream's label still says text posts
+  only.
+- **Google Business Profile:** an event without dates is dated on the day it
+  is published (`formatDate`); only its title is required. Ours ends an
+  event that has only a start date on that date, where upstream ends it on
+  the publish day, before a later start. And ours refuses before
+  scheduling what Google refuses at publish (`scheduleProblem`, events and
+  offers): an end date without a start, an end before the start, an end
+  already past (a day of slack west of UTC), and on one day an end time
+  before the start time. An offer still needs its title and both dates.
+- **Mastodon:** posts and replies are `public`.
+- **TikTok and TikTok Business `auth_removed`:** a `disconnect`, so the
+  channel is flagged for a reconnect (upstream's TikTok Business reads it as
+  a refresh-token error; upstream's TikTok does not map it). Still never
+  resent: the post activity fails a Disconnect as a bad body.
+- **X analytics:** not upstream's (32 timeline pages) but the owner's own,
+  fewer than ours was: a Refresh reads at most the newest 100 posts of the 7
+  days, one timeline page for the overview (`X_ANALYTICS_MAX_POSTS`) and the
+  same newest 100 for the post numbers (`analyticsMaxPosts`), since the
+  credits balance pays for every read. Credit prices did not change.
 
 ## Where the sync currently stands
 

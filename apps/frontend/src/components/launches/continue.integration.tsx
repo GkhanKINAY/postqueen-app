@@ -508,6 +508,9 @@ export const ContinueIntegration: FC<{
   // layout rendered `if (twoStepState)` before `if (error)`, so a failed Save
   // set error state that never appeared. Console stayed clean; Save looked dead.
   if (twoStepState && Provider) {
+    // One page: a connect link without allowMultiple, or a provider that
+    // connects one at a time (no multiAdd)
+    const singlePage = twoStepState.singlePage || !Provider.multiple;
     return pane(
       <>
         <div className="flex flex-col gap-[5px]">
@@ -515,7 +518,7 @@ export const ContinueIntegration: FC<{
             {t('configure_your_channel', 'Configure Your Channel')}
           </div>
           <div className="text-[13.5px] text-pqMuted">
-            {twoStepState.singlePage
+            {singlePage
               ? t(
                   'select_one_page_or_account',
                   'Select the {{provider}} page or account to connect.',
@@ -568,7 +571,7 @@ export const ContinueIntegration: FC<{
             isSaving={isSaving}
             connectedIds={twoStepState.connectedIds}
             maxNew={twoStepState.maxNew}
-            single={twoStepState.singlePage}
+            single={singlePage}
             // The full-page landing has no dialog to close.
             onBack={
               logged || twoStepState.returnURL

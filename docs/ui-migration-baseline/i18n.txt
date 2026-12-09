@@ -1832,6 +1832,7 @@ extension_not_available_title
 extension_not_installed
 facebook_background_none
 facebook_background_note
+facebook_embedded_url
 facebook_video_title
 failed_to_resend
 failed_to_revoke
@@ -2099,6 +2100,7 @@ label_paid_partnership
 label_post_type
 label_post_type_article
 label_post_type_post
+label_post_type_post_reel
 label_stitch
 label_tag_color
 label_who_can_reply_to_this_post

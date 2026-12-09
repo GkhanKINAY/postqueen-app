@@ -179,6 +179,52 @@ describe('IntegrationService.saveProviderPage', { skip: !canLoadService }, () =>
     assert.equal('additionalSettings' in silent.saved[0].params, false);
   });
 
+  // Several pages in one save only where the provider takes them, as
+  // upstream's multiAdd: YouTube (this login) picks one.
+  it('refuses several pages for a provider that connects one at a time, before asking about any', async () => {
+    let asked = 0;
+    const { service, saved } = serviceSaving(freshLogin(), { id: 'kept' }, null, {
+      fetchPageInformation: async () => {
+        asked++;
+        return { id: 'page-1', name: 'Brand', picture: '', access_token: 't', username: 'b' };
+      },
+    });
+
+    await assert.rejects(
+      service.saveProviderPage('org', 'fresh', {
+        pages: [{ page: 'page-1' }, { page: 'page-2' }],
+      }),
+      (err: any) =>
+        err?.getStatus?.() === 400 && /adds one per sign-in/.test(err.message)
+    );
+    assert.equal(asked, 0);
+    assert.equal(saved.length, 0);
+
+    // one page, in either shape, is still saved
+    await service.saveProviderPage('org', 'fresh', { pages: [{ page: 'page-1' }] });
+    await service.saveProviderPage('org', 'fresh', { page: 'page-1' });
+    assert.equal(saved.length, 2);
+  });
+
+  // Saving several distinct pages is covered with the plan below
+  it('takes several pages in one save for a multiAdd provider', async () => {
+    const asked: unknown[] = [];
+    const { service, saved } = serviceSaving(freshLogin(), { id: 'kept' }, null, {
+      multiAdd: true,
+      fetchPageInformation: async (_token: string, data: unknown) => {
+        asked.push(data);
+        return { id: 'page-1', name: 'Brand', picture: '', access_token: 't', username: 'b' };
+      },
+    });
+
+    // both picks are looked up; they resolve to one page, saved once
+    await service.saveProviderPage('org', 'fresh', {
+      pages: [{ page: 'page-1' }, { page: 'page-1-again' }],
+    });
+    assert.deepEqual(asked, [{ page: 'page-1' }, { page: 'page-1-again' }]);
+    assert.equal(saved.length, 1);
+  });
+
   it('saves the page only on the channel as it was read', async () => {
     const { service, saved } = serviceSaving(freshLogin());
 
@@ -346,7 +392,9 @@ const workspace = (rows: Row[], slots?: number) => {
     },
     {},
     {
+      // A provider that takes several pages at once (multiAdd)
       getSocialIntegration: () => ({
+        multiAdd: true,
         fetchPageInformation: async (_token: string, data: any) => {
           fetched.push(data);
           return {

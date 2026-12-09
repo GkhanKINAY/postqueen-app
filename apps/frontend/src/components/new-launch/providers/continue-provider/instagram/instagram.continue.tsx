@@ -60,6 +60,8 @@ export const InstagramContinue = withContinueProvider<
           },
         }
       : undefined,
+  // several pages in one save, as the provider's multiAdd takes them
+  multiple: true,
   getItemId: (item) => item.id,
   getSelectionValue: (item) => ({ id: item.id, pageId: item.pageId }),
   transformSaveData: (selection) =>

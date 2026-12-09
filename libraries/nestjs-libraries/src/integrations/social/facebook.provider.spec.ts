@@ -43,9 +43,9 @@ describe('Facebook embedded URL', () => {
     assert.equal(body.attached_media, undefined);
   });
 
-  it('stays off a post with photos, as the composer says', async () => {
+  it('goes out with a post with photos too, as upstream sends it', async () => {
     const body = await feedBody(['https://cdn.test/a.jpg']);
-    assert.equal(body.link, undefined);
+    assert.equal(body.link, 'https://postqueen.ai');
     assert.deepEqual(body.attached_media, [{ media_fbid: 'photo' }]);
   });
 });

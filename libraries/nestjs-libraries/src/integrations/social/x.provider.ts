@@ -83,11 +83,12 @@ type XPendingData = {
   confirmed?: boolean;
 };
 
-// The most timeline pages one analytics read asks for. X bills every post a
-// page returns, and our window is 7 days (analyticsLookbackDays): 10 pages of
-// 100 is 1,000 posts in a week, far more than a channel publishes, while a
-// runaway pager stops long before X's own limit of 3,200 posts (32 pages).
-export const X_ANALYTICS_MAX_PAGES = 10;
+// The most posts one analytics Refresh reads on X: the latest 100 of the
+// 7-day window (analyticsLookbackDays), one timeline page of X's largest
+// max_results. X bills every post a read returns and the credits balance
+// pays for it, so this is far fewer than upstream's 32 pages (owner,
+// 2026-12-09).
+export const X_ANALYTICS_MAX_POSTS = 100;
 
 // Shown before scheduling and again if X refuses the post at publish time.
 const CASHTAG_LIMIT =
@@ -160,6 +161,7 @@ export class XProvider extends SocialAbstract implements SocialProvider {
   analyticsIntervals = [7] as const;
   analyticsDisabled = () => !!process.env.DISABLE_X_ANALYTICS;
   analyticsLookbackDays = 7;
+  analyticsMaxPosts = X_ANALYTICS_MAX_POSTS;
   analyticsManualOnly = true;
   stripLinks = () => !!process.env.STRIP_LINKS_FROM_X_POSTS;
 
@@ -2199,17 +2201,17 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     ];
   }
 
-  private loadAllTweets = async (
+  // The latest posts of the window, one page (X_ANALYTICS_MAX_POSTS). Each
+  // post comes with its metrics, so no lookup by ids follows: it was a
+  // second request for posts just read (X bills a post once per UTC day,
+  // so it cost nothing more), and X refuses more than 100 ids in one.
+  // https://docs.x.com/x-api/users/get-posts (max_results 5 to 100)
+  private loadLatestTweets = async (
     client: TwitterApi,
     id: string,
     until: string,
     since: string,
-    token = '',
-    page = 1,
   ): Promise<TweetV2[]> => {
-    // Each post comes with its metrics, so no lookup by ids follows: it was a
-    // second request for posts just read (X bills a post once per UTC day,
-    // so it cost nothing more), and X refuses more than 100 ids in one.
     const tweets = await client.v2.userTimeline(id, {
       'tweet.fields': ['public_metrics'],
       'user.fields': [],
@@ -2219,28 +2221,10 @@ export class XProvider extends SocialAbstract implements SocialProvider {
       exclude: ['replies', 'retweets'],
       start_time: since,
       end_time: until,
-      max_results: 100,
-      ...(token ? { pagination_token: token } : {}),
+      max_results: X_ANALYTICS_MAX_POSTS,
     });
 
-    const list = tweets.data.data || [];
-
-    // A page can hold fewer than 100 posts while more follow (replies and
-    // reposts are filtered out of it), so it pages on next_token alone, up
-    // to X_ANALYTICS_MAX_PAGES.
-    return [
-      ...list,
-      ...(tweets.meta.next_token && page < X_ANALYTICS_MAX_PAGES
-        ? await this.loadAllTweets(
-            client,
-            id,
-            until,
-            since,
-            tweets.meta.next_token,
-            page + 1,
-          )
-        : []),
-    ];
+    return tweets.data.data || [];
   };
 
   async analytics(
@@ -2259,7 +2243,7 @@ export class XProvider extends SocialAbstract implements SocialProvider {
 
     try {
       const tweets = uniqBy(
-        await this.loadAllTweets(
+        await this.loadLatestTweets(
           client,
           id,
           until.format('YYYY-MM-DDTHH:mm:ssZ'),

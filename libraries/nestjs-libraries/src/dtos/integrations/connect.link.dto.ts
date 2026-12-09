@@ -31,9 +31,10 @@ export class ConnectLinkDto {
   })
   redirectUrl?: string;
 
-  // Lets the page picker that follows the sign-in (Facebook, Instagram,
-  // LinkedIn Page, Google Business Profile, YouTube, Tumblr) add several
-  // pages, accounts or locations. Without it one is picked.
+  // Lets the page picker that follows the sign-in add several pages,
+  // accounts or locations where the provider takes them (multiAdd: Facebook,
+  // Instagram, LinkedIn Page, Google Business Profile). Without it, and on
+  // YouTube and Tumblr, one is picked.
   @IsOptional()
   @IsBoolean()
   allowMultiple?: boolean;
