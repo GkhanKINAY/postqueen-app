@@ -49,7 +49,11 @@ const run = async (
             n.at >= since.getTime()
         ),
     },
-    { getSocialIntegrationName: () => 'LinkedIn Page' }
+    {
+      getSocialIntegrationName: () => 'LinkedIn Page',
+      getSocialIntegration: (identifier: string) =>
+        identifier === 'x' ? { pendingBeforeCreate: true } : {},
+    }
   );
   await activity.publishingNotice('org1', 'p1', notice, detail);
   return calls[0];
@@ -154,6 +158,17 @@ describe('publishingNotice', () => {
     assert.equal(subject, 'Publishing your post on LinkedIn Page');
     assert.match(message, /^LinkedIn Page accepted your post/);
     assert.match(message, /can take a few minutes to appear on your profile/);
+  });
+
+  // X is sent the post only after the wait (the media goes first), and may
+  // still refuse it then: "X accepted your post" came before X's refusal.
+  it('sends no processing notice while the network has not been sent the post', async () => {
+    const xPost = {
+      ...post,
+      integration: { ...post.integration, providerIdentifier: 'x' },
+    };
+    assert.equal(await run('processing', undefined, [], xPost), undefined);
+    assert.ok(await run('published', 'https://x.com/i/status/1', [], xPost));
   });
 
   it('tells about a channel problem once a day for each channel', async () => {

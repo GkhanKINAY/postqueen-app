@@ -1009,6 +1009,14 @@ export class PostActivity {
         };
         break;
       case 'processing':
+        // The network has not been sent the post yet, and may still refuse
+        // it: saying it was accepted would be followed by a failure notice.
+        if (
+          this._integrationManager.getSocialIntegration(id)
+            ?.pendingBeforeCreate
+        ) {
+          return;
+        }
         // Nothing parses this text, unlike the published one, so it can use
         // the network's own name. TikTok's guidelines want the creator told it
         // can take a few minutes to show on their profile.
