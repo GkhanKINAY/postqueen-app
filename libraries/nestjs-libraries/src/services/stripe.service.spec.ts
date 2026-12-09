@@ -4154,3 +4154,72 @@ describe('a founding fee paid on the invoice page', () => {
     assert.equal(await subscriptions.isFoundingFeeUnpaid('org1'), true);
   });
 });
+
+describe('an upgrade paid after the plan change returned', () => {
+  // A cancelled Growth plan upgraded to Pro whose invoice needed 3D Secure:
+  // Stripe applied the pending update once the invoice was paid.
+  const upgraded = (extra: Partial<Sub> = {}) =>
+    sub('sub_up', 100, {
+      status: 'active',
+      cancel_at_period_end: true,
+      cancel_at: 1_000_100,
+      canceled_at: 500,
+      pending_update: null,
+      latest_invoice: 'in_up' as any,
+      metadata: { uniqueId: 'u-sub_up', service: 'postqueen' },
+      ...extra,
+    });
+  const applied = () =>
+    updated('sub_up', { pending_update: { expires_at: 900 } as any });
+  let retrieve: unknown;
+  beforeEach(() => {
+    retrieve = Object.getPrototypeOf(probe.invoices).retrieve;
+    fake(probe.invoices, {
+      retrieve: record('invoices.retrieve', (id) => ({
+        id,
+        status: 'paid',
+        billing_reason: 'subscription_update',
+        created: 600,
+      })),
+    });
+  });
+  afterEach(() => {
+    fake(probe.invoices, { retrieve });
+  });
+
+  it('lifts the cancellation asked for before it, as a paid upgrade at once does', async () => {
+    subs = [upgraded()];
+    await service().updateSubscription(applied());
+
+    assert.deepEqual(called('subscriptions.update'), [
+      ['sub_up', { cancel_at_period_end: false }],
+    ]);
+    // The row is written without the end date.
+    assert.equal(called('createOrUpdateSubscription').at(-1)![7], null);
+  });
+
+  it('keeps a cancellation asked for after the upgrade', async () => {
+    subs = [upgraded({ canceled_at: 700 })];
+    await service().updateSubscription(applied());
+
+    assert.equal(called('subscriptions.update').length, 0);
+    assert.equal(called('createOrUpdateSubscription').at(-1)![7], 1_000_100);
+  });
+
+  it('does nothing when no pending update was applied, or its invoice is not a paid upgrade', async () => {
+    subs = [upgraded()];
+    await service().updateSubscription(updated('sub_up', { status: 'past_due' }));
+    assert.equal(called('invoices.retrieve').length, 0);
+
+    fake(probe.invoices, {
+      retrieve: record('invoices.retrieve', (id) => ({
+        id,
+        status: 'paid',
+        billing_reason: 'subscription_cycle',
+        created: 600,
+      })),
+    });
+    await service().updateSubscription(applied());
+    assert.equal(called('subscriptions.update').length, 0);
+  });
+});

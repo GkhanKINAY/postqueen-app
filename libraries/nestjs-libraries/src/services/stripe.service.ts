@@ -1644,6 +1644,27 @@ export class StripeService extends PaymentProviderAbstract {
       };
     }
 
+    // An upgrade paid after the plan change returned (3D Secure, or the card
+    // declined and then paid on the invoice page) is applied by Stripe on its
+    // own, from the pending update. The plan change lifts a pending
+    // cancellation only when the upgrade goes through at once, so here it is
+    // lifted when the pending update is applied: the customer chose to keep
+    // the plan. Not when the cancellation was asked for after the upgrade.
+    const lifted = await this.liftCancelForPaidUpgrade(event);
+    if (lifted) {
+      event = {
+        ...event,
+        data: {
+          ...event.data,
+          object: {
+            ...event.data.object,
+            cancel_at: lifted.cancel_at,
+            cancel_at_period_end: lifted.cancel_at_period_end,
+          },
+        },
+      };
+    }
+
     // A subscription that has just become entitling (an asynchronous payment
     // that settled, `incomplete` to `active`; a retry that paid) meets the
     // rule a new one meets in `createSubscription`: cancelled when another
@@ -1691,6 +1712,49 @@ export class StripeService extends PaymentProviderAbstract {
     );
     await this.grantTrialCredits(event.data.object, saved);
     return saved;
+  }
+
+  /**
+   * The cancellation an upgrade lifts, when the upgrade was paid after the
+   * plan change returned: the pending update was applied in this event, its
+   * invoice is a paid `subscription_update`, and the cancellation was asked for
+   * before that invoice. The subscription as updated, or undefined when there
+   * is nothing to lift. A failure throws, for Stripe to redeliver the event.
+   */
+  private async liftCancelForPaidUpgrade(
+    event: Stripe.CustomerSubscriptionUpdatedEvent
+  ) {
+    const subscription = event.data.object;
+    const previous = event.data.previous_attributes as
+      | Partial<Stripe.Subscription>
+      | undefined;
+    if (
+      !previous?.pending_update ||
+      subscription.pending_update ||
+      !subscription.cancel_at_period_end ||
+      subscription.metadata?.service !== SUBSCRIPTION_SERVICE_TAG
+    ) {
+      return undefined;
+    }
+    const invoiceId =
+      typeof subscription.latest_invoice === 'string'
+        ? subscription.latest_invoice
+        : subscription.latest_invoice?.id;
+    if (!invoiceId) {
+      return undefined;
+    }
+    const invoice = await stripe.invoices.retrieve(invoiceId);
+    if (
+      invoice.status !== 'paid' ||
+      invoice.billing_reason !== 'subscription_update' ||
+      !subscription.canceled_at ||
+      subscription.canceled_at > invoice.created
+    ) {
+      return undefined;
+    }
+    return stripe.subscriptions.update(subscription.id, {
+      cancel_at_period_end: false,
+    });
   }
 
   async deleteSubscription(event: Stripe.CustomerSubscriptionDeletedEvent) {
