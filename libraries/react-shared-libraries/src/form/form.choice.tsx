@@ -57,8 +57,12 @@ export const FormChoice: FC<{
     if (defaultValue === undefined) {
       return;
     }
+    // An empty default ('' is YouTube's "nobody chose yet") is empty once
+    // written: writing it again validates, the new form state re-renders
+    // the provider, and `form` is a new object each time, so this ran again
+    // without end (React #185).
     const now = form.getValues(name);
-    if (isEmptyFormValue(now)) {
+    if (isEmptyFormValue(now) && now !== defaultValue) {
       form.setValue(name, defaultValue, {
         shouldDirty: false,
         shouldTouch: false,

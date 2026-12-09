@@ -319,6 +319,18 @@ describe('YouTube settings in Create Post', () => {
     assert.match(youtube, /defaultValue=\{madeForKidsDefault\}/);
   });
 
+  // With no answer the default is '', which is empty once written: writing
+  // it again on every render looped until React gave up (error #185).
+  it('writes an empty default once, not on every render', () => {
+    const choice = read(
+      '../../../../../../libraries/react-shared-libraries/src/form/form.choice.tsx'
+    );
+    assert.match(
+      choice,
+      /if \(isEmptyFormValue\(now\) && now !== defaultValue\) \{\s*form\.setValue\(name, defaultValue,/
+    );
+  });
+
   it('declares paid promotion with a box that starts unticked', () => {
     const youtube = read('./youtube/youtube.provider.tsx');
     assert.match(
