@@ -90,6 +90,15 @@ describe("a post's last failure", () => {
     );
   });
 
+  // A run that wrote ERROR ("we are trying again") and then published the
+  // post on its own next attempt
+  it('is cleared when the post is published', async () => {
+    const { repository, writes } = repositoryRecording();
+    await repository.updatePost('post-1', 'release-1', 'https://bsky.example/1');
+    assert.equal(writes[0].state, 'PUBLISHED');
+    assert.equal(writes[0].error, null);
+  });
+
   it('stays when a failed post moves to drafts, or its date only changes', async () => {
     const { repository, writes } = repositoryRecording();
     await repository.changeState('post-1', 'DRAFT');

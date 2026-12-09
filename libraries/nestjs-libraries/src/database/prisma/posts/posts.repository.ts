@@ -860,6 +860,9 @@ export class PostsRepository {
         publishedAt: new Date(),
         // The publish settled, so the run that claimed it lets go.
         publishClaim: null,
+        // Live now: the failure an earlier attempt of the run wrote ("we are
+        // trying again") no longer says anything about it.
+        error: null,
       },
     });
   }
