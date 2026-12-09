@@ -2,6 +2,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import * as React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { useTrialFeatureLocked } from './trial-lock-card.tsx';
+import { UserContext } from '../layout/user.context.tsx';
+import { VariableContextComponent } from '@gitroom/react/helpers/variable.context';
+
+// The components render through the classic JSX transform here, which looks
+// React up as a global.
+(globalThis as any).React = React;
 
 const read = (rel: string) =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
@@ -29,21 +38,50 @@ describe('the trial lock cards follow TRIAL_FEATURE_LOCKS', () => {
     }
   });
 
-  it('decide the lock in one place: the switch and the trial, or a founding fee still owed', () => {
-    assert.match(
-      card,
-      /export const useTrialFeatureLocked = \(\) => \{\s*const user = useUser\(\);\s*const \{ trialFeatureLocks \} = useVariables\(\);\s*return \(\s*\(trialFeatureLocks && !!user\?\.isTrailing\) \|\| !!user\?\.lifetimePaymentPending\s*\);/
+  /** What useTrialFeatureLocked answers for this switch and this person. */
+  const locked = (
+    trialFeatureLocks: boolean,
+    user: { isTrailing?: boolean; lifetimePaymentPending?: boolean }
+  ) => {
+    const Probe = () =>
+      React.createElement('i', null, String(useTrialFeatureLocked()));
+    return renderToStaticMarkup(
+      React.createElement(
+        VariableContextComponent as any,
+        { trialFeatureLocks },
+        React.createElement(
+          UserContext.Provider,
+          { value: user as any },
+          React.createElement(Probe)
+        )
+      )
     );
+  };
+
+  it('lock nothing in the trial with the switch off, as the API does', () => {
+    assert.equal(locked(false, { isTrailing: true }), '<i>false</i>');
+    assert.equal(locked(false, { isTrailing: false }), '<i>false</i>');
   });
 
-  it('lock AI Copilot, page and composer, only with the switch on', () => {
+  it('lock a trialing workspace with the switch on, and nobody past the trial', () => {
+    assert.equal(locked(true, { isTrailing: true }), '<i>true</i>');
+    assert.equal(locked(true, { isTrailing: false }), '<i>false</i>');
+  });
+
+  it('lock a founding fee still owed after its trial either way', () => {
+    assert.equal(locked(false, { lifetimePaymentPending: true }), '<i>true</i>');
+    assert.equal(locked(true, { lifetimePaymentPending: true }), '<i>true</i>');
+  });
+
+  // Wiring: the screens take the lock from the hook above.
+  it('lock AI Copilot, page and composer, through that hook', () => {
     for (const source of [agent, composer]) {
       assert.match(source, /const trialLocked = useTrialFeatureLocked\(\);/);
       assert.match(source, /\{trialLocked && \(\s*<TrialLockCard/);
     }
   });
 
-  it('lock a trialLocked provider in Add Channel only with the switch on', () => {
+  it('lock a trialLocked provider in Add Channel through that hook', () => {
     assert.match(addChannel, /const lockedForTrial = useTrialFeatureLocked\(\);/);
     assert.match(addChannel, /locked=\{!!step\.trialLocked && lockedForTrial\}/);
     assert.match(addChannel, /item\.trialLocked && lockedForTrial/);

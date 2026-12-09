@@ -42,13 +42,23 @@ const fakeRedis = () => {
   };
 };
 
+const inProcess = () =>
+  new LiveChannel<{ id: string }>('test', {
+    redis: fakeRedis(),
+    hasRedis: () => false,
+  });
+const collect = (into: string[], prefix = '') => ({
+  deliver: (p: { id: string }) => into.push(`${prefix}${p.id}`),
+  close: () => {},
+});
+
 describe('LiveChannel', () => {
   it('hands a message to the listeners of its key only', async () => {
-    const channel = new LiveChannel<{ id: string }>('test', fakeRedis(), () => false);
+    const channel = inProcess();
     const a: string[] = [];
     const b: string[] = [];
-    channel.subscribe('org-a', (p) => a.push(p.id), () => {});
-    channel.subscribe('org-b', (p) => b.push(p.id), () => {});
+    channel.subscribe('org-a', collect(a));
+    channel.subscribe('org-b', collect(b));
 
     await channel.publish('org-a', { id: '1' });
     await channel.publish('org-c', { id: '2' });
@@ -59,14 +69,15 @@ describe('LiveChannel', () => {
 
   it('reaches every process through Redis, each with one subscriber', async () => {
     const redis = fakeRedis();
-    const backend1 = new LiveChannel<{ id: string }>('pq:test', redis, () => true);
-    const backend2 = new LiveChannel<{ id: string }>('pq:test', redis, () => true);
-    const orchestrator = new LiveChannel<{ id: string }>('pq:test', redis, () => true);
+    const options = { redis, hasRedis: () => true };
+    const backend1 = new LiveChannel<{ id: string }>('pq:test', options);
+    const backend2 = new LiveChannel<{ id: string }>('pq:test', options);
+    const orchestrator = new LiveChannel<{ id: string }>('pq:test', options);
     const got1: string[] = [];
     const got2: string[] = [];
-    backend1.subscribe('org', (p) => got1.push(p.id), () => {});
-    backend1.subscribe('org', (p) => got1.push(`tab2:${p.id}`), () => {});
-    backend2.subscribe('org', (p) => got2.push(p.id), () => {});
+    backend1.subscribe('org', collect(got1));
+    backend1.subscribe('org', collect(got1, 'tab2:'));
+    backend2.subscribe('org', collect(got2));
 
     await orchestrator.publish('org', { id: 'n1' });
 
@@ -77,9 +88,9 @@ describe('LiveChannel', () => {
   });
 
   it('stops delivering once unsubscribed, and forgets the empty key', async () => {
-    const channel = new LiveChannel<{ id: string }>('test', fakeRedis(), () => false);
+    const channel = inProcess();
     const got: string[] = [];
-    const stop = channel.subscribe('org', (p) => got.push(p.id), () => {});
+    const stop = channel.subscribe('org', collect(got))!;
     assert.equal(channel.size(), 1);
     stop();
     stop();
@@ -95,39 +106,91 @@ describe('LiveChannel', () => {
       },
       subscriber: fakeRedis().subscriber,
     };
-    await new LiveChannel('test', failing, () => true).publish('org', {});
+    await new LiveChannel('test', { redis: failing, hasRedis: () => true }).publish(
+      'org',
+      {}
+    );
 
-    const channel = new LiveChannel<{ id: string }>('test', fakeRedis(), () => false);
+    const channel = inProcess();
     const got: string[] = [];
-    channel.subscribe('org', () => {
-      throw new Error('socket gone');
-    }, () => {});
-    channel.subscribe('org', (p) => got.push(p.id), () => {});
+    channel.subscribe('org', {
+      deliver: () => {
+        throw new Error('socket gone');
+      },
+      close: () => {},
+    });
+    channel.subscribe('org', collect(got));
     await channel.publish('org', { id: '1' });
     assert.deepEqual(got, ['1']);
   });
 
   it('ignores what is not one of its messages', async () => {
     const redis = fakeRedis();
-    const channel = new LiveChannel<{ id: string }>('pq:test', redis, () => true);
+    const channel = new LiveChannel<{ id: string }>('pq:test', {
+      redis,
+      hasRedis: () => true,
+    });
     const got: unknown[] = [];
-    channel.subscribe('org', (p) => got.push(p), () => {});
+    channel.subscribe('org', { deliver: (p) => got.push(p), close: () => {} });
     await redis.publish('pq:test', 'not json');
     await redis.publish('pq:test', JSON.stringify({ payload: { id: 'no key' } }));
     await redis.publish('pq:other', JSON.stringify({ key: 'org', payload: {} }));
     assert.deepEqual(got, []);
   });
 
+  it('holds at most maxPerOwner listeners for one owner, and frees a place when one stops', () => {
+    const channel = new LiveChannel<{ id: string }>('test', {
+      hasRedis: () => false,
+      maxPerOwner: 2,
+    });
+    const first = channel.subscribe('org', collect([]), 'user-1');
+    assert.ok(channel.subscribe('org', collect([]), 'user-1'));
+    assert.equal(channel.subscribe('org', collect([]), 'user-1'), undefined);
+    // another person, and a listener with no owner, are not counted with it
+    assert.ok(channel.subscribe('org', collect([]), 'user-2'));
+    assert.ok(channel.subscribe('org', collect([])));
+    assert.equal(channel.size(), 4);
+
+    first!();
+    first!();
+    assert.ok(channel.subscribe('org', collect([]), 'user-1'));
+    assert.equal(channel.subscribe('org', collect([]), 'user-1'), undefined);
+  });
+
+  it('asks every listener to read again when Redis is back after a break', () => {
+    const redis = fakeRedis();
+    const channel = new LiveChannel<{ id: string }>('pq:test', {
+      redis,
+      hasRedis: () => true,
+    });
+    let resyncs = 0;
+    channel.subscribe('a', { ...collect([]), resync: () => resyncs++ });
+    channel.subscribe('b', { ...collect([]), resync: () => resyncs++ });
+    const [connection] = redis.subscribers;
+
+    connection.emit('ready');
+    assert.equal(resyncs, 0, 'the first ready is the connection opening');
+    connection.emit('error', new Error('ECONNRESET'));
+    connection.emit('ready');
+    assert.equal(resyncs, 2);
+  });
+
   it('ends every listener on shutdown and lets go of Redis', async () => {
     const redis = fakeRedis();
-    const channel = new LiveChannel<{ id: string }>('pq:test', redis, () => true);
-    let closed = 0;
-    channel.subscribe('a', () => {}, () => closed++);
-    channel.subscribe('b', () => {}, () => {
-      closed++;
-      throw new Error('already gone');
+    const channel = new LiveChannel<{ id: string }>('pq:test', {
+      redis,
+      hasRedis: () => true,
     });
-    channel.subscribe('b', () => {}, () => closed++);
+    let closed = 0;
+    channel.subscribe('a', { deliver: () => {}, close: () => closed++ });
+    channel.subscribe('b', {
+      deliver: () => {},
+      close: () => {
+        closed++;
+        throw new Error('already gone');
+      },
+    });
+    channel.subscribe('b', { deliver: () => {}, close: () => closed++ });
 
     channel.closeAll();
 
@@ -137,7 +200,7 @@ describe('LiveChannel', () => {
 
     // one opened during the drain is ended at once, with no new connection
     let late = 0;
-    channel.subscribe('c', () => {}, () => late++);
+    channel.subscribe('c', { deliver: () => {}, close: () => late++ });
     assert.equal(late, 1);
     assert.equal(channel.size(), 0);
     assert.equal(redis.subscribers.length, 1);

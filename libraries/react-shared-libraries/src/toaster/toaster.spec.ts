@@ -30,4 +30,19 @@ describe('Toaster success chrome', () => {
     assert.match(toaster, /animate-pqFadeDown/);
     assert.doesNotMatch(toaster, /start-\[50%\]|left-1\/2|-translate-x-1\/2|-translate-x-\[50%\]/);
   });
+
+  it('writes its text in the direction of the text (Arabic, Hebrew)', () => {
+    assert.match(toaster, /<div\s+dir="auto"\s+className=\{clsx\(\s*'break-words/);
+  });
+
+  // A page of the app opens in this tab, as the bell's rows open it; a post on
+  // a network, or a preview, in a new one.
+  it('opens a link in this tab when it is given a way to navigate, in a new tab otherwise', () => {
+    assert.match(toaster, /navigate\?: \(href: string\) => void;/);
+    assert.match(
+      toaster,
+      /toasterNavigate\s*\?\s*\{\s*onClick: \(event: MouseEvent<HTMLAnchorElement>\) => \{\s*event\.preventDefault\(\);\s*toasterNavigate\.go\(toasterHref\);/
+    );
+    assert.match(toaster, /: \{ target: '_blank', rel: 'noreferrer' \}\)/);
+  });
 });

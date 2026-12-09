@@ -2,6 +2,7 @@
 
 import EventEmitter from 'events';
 import { useEffect, useRef } from 'react';
+import { useRouter } from 'next/navigation';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { showToast } from '@gitroom/react/toaster/toaster';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
@@ -27,12 +28,23 @@ const RETRY_MAX_MS = 60_000;
  * and every other request to it would wait).
  */
 const HIDDEN_KEEP_MS = 60_000;
+/**
+ * The server pings every 25 s. A stream that says nothing for this long is
+ * dead (a laptop woke up, a proxy dropped it without closing): open another.
+ */
+const SILENT_MS = 60_000;
+/**
+ * A notice older than this when it arrives (held up while Redis was away)
+ * lights the dot but pops no toast: news from minutes ago is no news.
+ */
+const STALE_MS = 2 * 60_000;
 
 const liveEmitter = new EventEmitter();
 
 /**
- * The bell listens here: `notification` for each one pushed, `resync` when the
- * stream connects again after a gap, in which anything may have been missed.
+ * The bell listens here: `notification` for each one pushed, `resync` when
+ * notices may have been missed (the stream came back after a gap, or the
+ * server lost its Redis for a while).
  */
 export const useLiveNotificationListener = (listener: {
   onNotification: (notification: LiveNotification) => void;
@@ -53,8 +65,9 @@ export const useLiveNotificationListener = (listener: {
  * Each notification the moment the server creates it (a post published by
  * the orchestrator, a payment, a channel that needs a reconnect): a toast at
  * the bottom end, and the bell's dot. Server-sent events from
- * `GET /notifications/stream`, one stream per tab while it is visible. Opening
- * the bell is what marks them read.
+ * `GET /notifications/stream`, one stream per tab while it is visible; the
+ * server ends each after about a minute (`bye`) so it is signed in again, and
+ * the next one opens at once. Opening the bell is what marks them read.
  *
  * When the stream cannot be had (no EventSource, the backend down, a proxy
  * that drops it), nothing breaks: it tries again, waiting longer each time,
@@ -62,12 +75,16 @@ export const useLiveNotificationListener = (listener: {
  */
 export const NotificationsLiveBridge = (): null => {
   const { backendUrl } = useVariables();
-  // Read when a toast shows: a language change must not reconnect the stream.
+  const router = useRouter();
+  // Read when a toast shows: a language change or a new router must not
+  // reconnect the stream.
   const t = useT();
   const tRef = useRef(t);
+  const routerRef = useRef(router);
   useEffect(() => {
     tRef.current = t;
-  }, [t]);
+    routerRef.current = router;
+  }, [t, router]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !('EventSource' in window)) {
@@ -78,6 +95,7 @@ export const NotificationsLiveBridge = (): null => {
     let hiddenTimer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
     let openedAt = 0;
+    let heardAt = 0;
     let connectedOnce = false;
     // A tab left in the background past HIDDEN_KEEP_MS: no stream, and no
     // retry opens one, until it is seen again.
@@ -86,6 +104,7 @@ export const NotificationsLiveBridge = (): null => {
     const toasted = new Set<string>();
 
     const onNotification = (event: MessageEvent) => {
+      heardAt = Date.now();
       let notification: LiveNotification;
       try {
         notification = JSON.parse(event.data);
@@ -101,13 +120,19 @@ export const NotificationsLiveBridge = (): null => {
       toasted.add(notification.id);
       liveEmitter.emit('notification', notification);
 
-      const stripped = String(notification.content || '')
-        .replace(/<[^>]+>/g, '')
-        .trim();
-      if (!stripped || document.visibilityState !== 'visible') {
+      const age = Date.now() - new Date(notification.createdAt).getTime();
+      if (document.visibilityState !== 'visible' || age > STALE_MS) {
         return;
       }
-      const split = splitNotificationContent(stripped, notification.link);
+      // The stored content as it is, as the bell reads it: a link inside its
+      // HTML is what gives some notices their button.
+      const split = splitNotificationContent(
+        String(notification.content || ''),
+        notification.link
+      );
+      if (!split.text) {
+        return;
+      }
       showToast(split.text, {
         kind:
           split.kind === 'fail' || split.kind === 'warning'
@@ -117,12 +142,22 @@ export const NotificationsLiveBridge = (): null => {
             : 'info',
         href: split.url || undefined,
         action: (split.url && actionLabel(split.action, tRef.current)) || undefined,
+        // As the bell's rows: a page of the app opens here, a post on the
+        // network (or a preview) in a new tab.
+        ...(split.url && !split.external
+          ? { navigate: (href: string) => routerRef.current.push(href) }
+          : {}),
       });
     };
 
     const close = () => {
       source?.close();
       source = null;
+    };
+
+    const retry = (wait: number) => {
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(connect, wait);
     };
 
     const connect = () => {
@@ -134,8 +169,28 @@ export const NotificationsLiveBridge = (): null => {
         withCredentials: true,
       });
       source = opened;
+      heardAt = Date.now();
+      const heard = () => {
+        heardAt = Date.now();
+      };
       opened.addEventListener('notification', onNotification as EventListener);
+      opened.addEventListener('ping', heard);
+      opened.addEventListener('resync', () => {
+        heard();
+        liveEmitter.emit('resync');
+      });
+      // The server ends a stream after its minute so it is signed in again:
+      // open the next one now, not after a failure's wait.
+      opened.addEventListener('bye', () => {
+        if (source !== opened) {
+          return;
+        }
+        close();
+        failures = 0;
+        retry(Math.random() * 500);
+      });
       opened.onopen = () => {
+        heard();
         openedAt = Date.now();
         if (connectedOnce) {
           liveEmitter.emit('resync');
@@ -157,9 +212,16 @@ export const NotificationsLiveBridge = (): null => {
         openedAt = 0;
         const wait = Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** failures);
         failures += 1;
-        retryTimer = setTimeout(connect, wait / 2 + Math.random() * (wait / 2));
+        retry(wait / 2 + Math.random() * (wait / 2));
       };
     };
+
+    // A stream that went silent is dead even if the browser has not noticed.
+    const watchdog = setInterval(() => {
+      if (source && Date.now() - heardAt > SILENT_MS) {
+        source.onerror?.(new Event('error'));
+      }
+    }, 15_000);
 
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
@@ -187,6 +249,7 @@ export const NotificationsLiveBridge = (): null => {
       stopped = true;
       clearTimeout(retryTimer);
       clearTimeout(hiddenTimer);
+      clearInterval(watchdog);
       document.removeEventListener('visibilitychange', onVisibility);
       close();
     };

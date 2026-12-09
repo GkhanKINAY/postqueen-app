@@ -1499,17 +1499,22 @@ Owner decisions from the same audit.
 - **Ours on top: notices are pushed.** No polling. Every notification
   `NotificationService.inAppNotification` saves is published on the Redis
   channel `notifications:live` (`LiveChannel` in
-  `libraries/nestjs-libraries/src/redis/live.channel.ts`); each backend
-  process subscribes once and writes it to the open
-  `GET /notifications/stream` responses of that organization (server-sent
-  events, a comment every 25 s, `X-Accel-Buffering: no`, ended after about
-  ten minutes so the tab signs in again). The publish is never awaited, so
-  an unreachable Redis cannot hold an activity. The browser shows
-  a toast and lights the dot (`live.bridge.tsx`), keeps one stream per
-  visible tab, drops it a minute after the tab is hidden, and reconnects
-  with a growing wait. `main.ts` ends the streams on SIGTERM. Without
-  REDIS_URL only notifications made in the backend's own process are pushed;
-  the rest wait for the bell. Upstream has no stream; keep ours.
+  `libraries/nestjs-libraries/src/redis/live.channel.ts`), never awaited, so
+  an unreachable Redis cannot hold an activity. Each backend process
+  subscribes once and writes it to the open `GET /notifications/stream`
+  responses of that organization: server-sent events with a `ping` every
+  25 s, `resync` when the subscriber's Redis connection comes back, and
+  `bye` after about a minute, when the stream ends so the tab signs in again
+  through the auth middleware (an ended session or a removed member stops
+  getting notices). `X-Accel-Buffering: no`; at most 20 streams per person
+  in a process (429 above). The browser shows a toast and lights the dot
+  (`live.bridge.tsx`), keeps one stream per visible tab, drops it a minute
+  after the tab is hidden, reopens one that is silent for a minute, and
+  reconnects with a growing wait. `main.ts` ends the streams on SIGTERM.
+  Without REDIS_URL only notifications made in the backend's own process are
+  pushed; the rest wait for the bell. Upstream has no stream; keep ours.
+  `GET /notifications/list` does not mark read for a page on another site
+  (`isForeignCrossSiteRequest`), since GETs pass the session's CSRF rule.
 - **The trial is the whole product** unless `TRIAL_FEATURE_LOCKS=true`.
   Upstream locks Seedance and clipping in the trial (`trial: false`,
   `isTrailing`); ours reads the switch in `assertConnectAllowed` (X),
@@ -1518,7 +1523,9 @@ Owner decisions from the same audit.
   channel another account connected during a trial is upstream's anti-abuse
   rule and stays on either way. The OAuth callback loads the organization
   with its subscription, so a Stripe trial reads as running however long
-  after signup it started.
+  after signup it started. The video list (`VideoManager.getAllVideos`, read
+  by the app, `generateVideoOptions` and the Copilot) marks every generator
+  usable in the trial while the switch is off.
 - **The X pixel** sends the page address, as upstream does: no
   `hide_page_location`. Pages whose address carries a secret still load no
   tag (`useTrackingAllowed`).

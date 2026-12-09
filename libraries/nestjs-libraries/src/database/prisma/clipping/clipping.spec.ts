@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { describe, it } from 'node:test';
+import * as nodeModule from 'node:module';
+import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { UnconfiguredClippingProcessor } from '../../../upload/unconfigured.clipping.processor.ts';
 import { ClippingNotConfiguredError } from '../../../upload/clipping.processor.interface.ts';
@@ -75,17 +76,94 @@ describe('Video clipping without a processor', () => {
   });
 });
 
+// Same loader hook as the media specs: the service imports the upload code,
+// which reaches `file-type`. On a Node without registerHooks it is skipped.
+const canLoadService = typeof nodeModule.registerHooks === 'function';
+if (canLoadService) {
+  nodeModule.registerHooks({
+    resolve: (specifier, context, next) =>
+      specifier === 'file-type'
+        ? {
+            url: new URL(
+              '../../../../../../node_modules/file-type/source/index.js',
+              import.meta.url
+            ).href,
+            shortCircuit: true,
+          }
+        : next(specifier, context),
+  });
+}
+
 // Upstream holds clipping back in the trial. Here that is TRIAL_FEATURE_LOCKS,
 // like Seedance: off (the default) a trial clips on its credits.
-describe('Clipping during the trial', () => {
-  it('is refused with the end-trial 406 only with TRIAL_FEATURE_LOCKS on', () => {
-    assert.match(
-      service,
-      /import \{ isTrialFeatureLocksEnabled \} from '@gitroom\/helpers\/utils\/trial\.feature\.locks';/
-    );
-    assert.match(
-      service,
-      /if \(isTrialFeatureLocksEnabled\(\) && \(await this\.onTrial\(org\.id\)\)\) \{\s*throw new HttpException\(\s*`Clipping is not available during the trial\./
-    );
+describe('Clipping during the trial', { skip: !canLoadService }, () => {
+  const KEYS = ['STRIPE_PUBLISHABLE_KEY', 'STRIPE_SECRET_KEY', 'TRIAL_FEATURE_LOCKS'];
+  const saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
+  let ClippingService: any;
+  let UploadFactory: any;
+  let clippingEnabled: any;
+  before(async () => {
+    ({ ClippingService } = await import('./clipping.service.ts'));
+    ({ UploadFactory } = await import('../../../upload/upload.factory.ts'));
+    // No processor is built in yet, so clipping is off whatever the
+    // environment says; the trial check comes after that one.
+    clippingEnabled = UploadFactory.clippingEnabled;
+    UploadFactory.clippingEnabled = () => true;
+    process.env.STRIPE_PUBLISHABLE_KEY = 'spec';
+    process.env.STRIPE_SECRET_KEY = 'spec';
+  });
+  after(() => {
+    if (UploadFactory) {
+      UploadFactory.clippingEnabled = clippingEnabled;
+    }
+    for (const key of KEYS) {
+      if (saved[key] === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = saved[key];
+      }
+    }
+  });
+
+  // A Stripe trial, with no minutes left: past the trial check, the balance
+  // check refuses, which tells the two apart.
+  const start = () => {
+    const service = Object.create(ClippingService.prototype);
+    service.storage = {
+      signDownloadUrl: () => '',
+      signUploadUrl: () => '',
+      publicUrl: () => '',
+      writeFile: async () => '',
+    };
+    service._organizationService = {
+      getOrgByIdWithSubscription: async () => ({
+        id: 'org-1',
+        isTrailing: true,
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+        subscription: { isLifetime: false },
+      }),
+    };
+    service._subscriptionService = { checkCredits: async () => ({ credits: 0 }) };
+    return service.startClipping({ id: 'org-1' }, {
+      url: 'https://www.youtube.com/watch?v=abc',
+    });
+  };
+
+  it('goes past the trial with TRIAL_FEATURE_LOCKS off', async () => {
+    delete process.env.TRIAL_FEATURE_LOCKS;
+    await assert.rejects(start(), (err: any) => {
+      // the balance check, the one after the trial's
+      assert.equal(err.constructor.name, 'SubscriptionException');
+      return true;
+    });
+  });
+
+  it('is refused with the end-trial 406 with TRIAL_FEATURE_LOCKS on', async () => {
+    process.env.TRIAL_FEATURE_LOCKS = 'true';
+    await assert.rejects(start(), (err: any) => {
+      assert.equal(err.getStatus(), 406);
+      assert.match(err.message, /Clipping is not available during the trial/);
+      return true;
+    });
   });
 });

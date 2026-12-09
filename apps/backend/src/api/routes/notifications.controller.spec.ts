@@ -44,7 +44,7 @@ const serve = async (notifications: any, organizationId: string) => {
   const controller = new NotificationsController(notifications);
   const app = express();
   app.get('/notifications/stream', (req, res) =>
-    controller.stream({ id: organizationId }, res)
+    controller.stream({ id: organizationId }, { id: 'user-1' }, res)
   );
   const server: Server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
@@ -101,7 +101,7 @@ describe('GET /notifications/stream', () => {
     assert.match(String(stream.res.headers['content-type']), /^text\/event-stream/);
     assert.equal(stream.res.headers['x-accel-buffering'], 'no');
     assert.match(String(stream.res.headers['cache-control']), /no-cache/);
-    assert.match(stream.text(), /^: connected\n\n/);
+    assert.match(stream.text(), /^event: ping\ndata: \{\}\n\n/);
     stream.close();
   });
 
@@ -124,7 +124,10 @@ describe('GET /notifications/stream', () => {
     );
     await wait(20);
 
-    const event = mine.text().split('\n\n').find((e) => e.startsWith('event:'));
+    const event = mine
+      .text()
+      .split('\n\n')
+      .find((e) => e.startsWith('event: notification'));
     assert.ok(event, mine.text());
     const [eventLine, dataLine] = event.split('\n');
     assert.equal(eventLine, 'event: notification');
@@ -134,7 +137,7 @@ describe('GET /notifications/stream', () => {
       content: 'Your post went live',
       link: 'https://example.com/p/1',
     });
-    assert.doesNotMatch(theirs.text(), /event:/);
+    assert.doesNotMatch(theirs.text(), /event: notification/);
 
     mine.close();
     theirs.close();
@@ -163,39 +166,95 @@ describe('GET /notifications/stream', () => {
     await notifications.inAppNotification('org-a', 'Subject', 'Message');
   });
 
-  it('comments every 25 s, and ends after about ten minutes so the tab signs in again', () => {
+  /** A response the stream can write to, without a server. */
+  const fakeResponse = () => {
+    const written: string[] = [];
+    const state = { ended: 0 };
+    const res: any = Object.assign(new EventEmitter(), {
+      destroyed: false,
+      writableEnded: false,
+      status: () => res,
+      setHeader: () => res,
+      flushHeaders: () => undefined,
+      write: (chunk: string) => written.push(chunk),
+      end: () => {
+        state.ended++;
+        res.writableEnded = true;
+        res.emit('close');
+      },
+    });
+    return { res, written, state };
+  };
+
+  it('pings every 25 s, and says bye after about a minute so the tab signs in again', () => {
     mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
     try {
-      const written: string[] = [];
-      let ended = 0;
-      const res = Object.assign(new EventEmitter(), {
-        status: () => res,
-        setHeader: () => res,
-        flushHeaders: () => undefined,
-        write: (chunk: string) => written.push(chunk),
-        end: () => {
-          ended++;
-          res.emit('close');
-        },
-      });
+      const { res, written, state } = fakeResponse();
       const before = liveNotifications.size();
-      new NotificationsController(service()).stream({ id: 'org-timers' }, res);
+      new NotificationsController(service()).stream(
+        { id: 'org-timers' },
+        { id: 'user-timers' },
+        res
+      );
       assert.equal(liveNotifications.size(), before + 1);
+      const pings = () =>
+        written.filter((w) => w === 'event: ping\ndata: {}\n\n').length;
+      assert.equal(pings(), 1, 'one at once');
 
       mock.timers.tick(25_000);
-      assert.equal(written.filter((w) => w === ': ping\n\n').length, 1);
-      mock.timers.tick(9 * 60_000);
-      assert.equal(ended, 0);
-      mock.timers.tick(2 * 60_000);
-      assert.equal(ended, 1);
+      assert.equal(pings(), 2);
+      mock.timers.tick(34_000);
+      assert.equal(state.ended, 0);
+      mock.timers.tick(12_000);
+      assert.equal(state.ended, 1);
+      assert.equal(written.at(-1), 'event: bye\ndata: {}\n\n');
       // and once closed, nothing is left behind
       assert.equal(liveNotifications.size(), before);
-      const pings = written.length;
+      const count = written.length;
       mock.timers.tick(60_000);
-      assert.equal(written.length, pings);
+      assert.equal(written.length, count);
     } finally {
       mock.timers.reset();
     }
+  });
+
+  it('refuses a 21st stream for one person with a 429, and takes one again once a stream ends', () => {
+    const open = Array.from({ length: 20 }, () => fakeResponse());
+    const controller = new NotificationsController(service());
+    for (const { res } of open) {
+      controller.stream({ id: 'org-cap' }, { id: 'user-cap' }, res);
+    }
+    assert.throws(
+      () =>
+        controller.stream({ id: 'org-cap' }, { id: 'user-cap' }, fakeResponse().res),
+      (err: any) => err.getStatus() === 429
+    );
+    // another person in the same workspace is not counted with them
+    controller.stream({ id: 'org-cap' }, { id: 'user-other' }, fakeResponse().res);
+
+    open[0].res.end();
+    controller.stream({ id: 'org-cap' }, { id: 'user-cap' }, fakeResponse().res);
+    for (const { res } of open.slice(1)) {
+      res.end();
+    }
+  });
+
+  it('tells the open streams to read again when Redis was away', () => {
+    const { res, written } = fakeResponse();
+    const stop = (fn: any) => fn;
+    new NotificationsController({
+      subscribeLive: (_org: string, _user: string, listener: any) => {
+        setImmediate(() => listener.resync());
+        return stop(() => {});
+      },
+    }).stream({ id: 'org-resync' }, { id: 'user-resync' }, res);
+    return new Promise<void>((resolve) =>
+      setImmediate(() => {
+        assert.ok(written.includes('event: resync\ndata: {}\n\n'));
+        res.end();
+        resolve();
+      })
+    );
   });
 
   it('subscribes nothing for a tab that went away while it was signed in', () => {
@@ -206,7 +265,11 @@ describe('GET /notifications/stream', () => {
         throw new Error('nothing is written to a closed response');
       },
     });
-    new NotificationsController(service()).stream({ id: 'org-gone' }, res);
+    new NotificationsController(service()).stream(
+      { id: 'org-gone' },
+      { id: 'user-gone' },
+      res
+    );
     assert.equal(liveNotifications.size(), before);
   });
 
@@ -221,5 +284,38 @@ describe('GET /notifications/stream', () => {
 
     await ended;
     assert.equal(liveNotifications.size(), 0);
+  });
+});
+
+describe('GET /notifications/list', () => {
+  const asked: boolean[] = [];
+  const controller = () =>
+    new NotificationsController({
+      getNotifications: async (_org: string, _user: string, markRead: boolean) => {
+        asked.push(markRead);
+        return { notifications: [] };
+      },
+    });
+
+  // GETs pass the session's CSRF rule, and reading the list marks it read.
+  it('marks it read for the app, and lists it without marking for another site', async () => {
+    const previous = process.env.FRONTEND_URL;
+    process.env.FRONTEND_URL = 'https://app.example.com';
+    asked.length = 0;
+    const read = (headers: Record<string, string>) =>
+      controller().notifications({ id: 'user' }, { id: 'org' }, { headers });
+
+    await read({ 'sec-fetch-site': 'same-origin' });
+    await read({});
+    await read({ 'sec-fetch-site': 'cross-site', origin: 'https://app.example.com' });
+    await read({ 'sec-fetch-site': 'cross-site' });
+    await read({ 'sec-fetch-site': 'cross-site', referer: 'https://evil.example/x' });
+
+    assert.deepEqual(asked, [true, true, true, false, false]);
+    if (previous === undefined) {
+      delete process.env.FRONTEND_URL;
+    } else {
+      process.env.FRONTEND_URL = previous;
+    }
   });
 });

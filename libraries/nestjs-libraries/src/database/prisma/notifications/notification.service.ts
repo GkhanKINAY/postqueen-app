@@ -12,7 +12,10 @@ import {
   emailContent,
   noticeEmail,
 } from '@gitroom/nestjs-libraries/emails/email.content';
-import { LiveChannel } from '@gitroom/nestjs-libraries/redis/live.channel';
+import {
+  LiveChannel,
+  LiveListener,
+} from '@gitroom/nestjs-libraries/redis/live.channel';
 
 export type NotificationType = 'success' | 'fail' | 'info';
 
@@ -28,10 +31,12 @@ export type LiveNotification = {
  * Every new notification, pushed to the open tabs of its organization. One for
  * the process: the backend's streams listen on it, and the orchestrator (where
  * most notifications are made) only publishes. `main.ts` ends its streams on
- * shutdown.
+ * shutdown. One person holds at most 20 streams in a process: a tab keeps one
+ * while it is visible, so more is something other than tabs.
  */
 export const liveNotifications = new LiveChannel<LiveNotification>(
-  'notifications:live'
+  'notifications:live',
+  { maxPerOwner: 20 }
 );
 
 @Injectable()
@@ -57,24 +62,26 @@ export class NotificationService {
     );
   }
 
-  getNotifications(organizationId: string, userId: string) {
+  /** `markRead` false lists them without moving the person's read time. */
+  getNotifications(organizationId: string, userId: string, markRead = true) {
     return this._notificationRepository.getNotifications(
       organizationId,
-      userId
+      userId,
+      markRead
     );
   }
 
   /**
-   * Hands each notification created for the organization from now on to
-   * `deliver`. The returned function stops it; `close` is called if the
-   * process shuts down first.
+   * Hands each notification created for the organization from now on to the
+   * listener. Returns the function that stops it, or undefined when the
+   * person already holds as many streams as one may.
    */
   subscribeLive(
     organizationId: string,
-    deliver: (notification: LiveNotification) => void,
-    close: () => void
+    userId: string,
+    listener: LiveListener<LiveNotification>
   ) {
-    return liveNotifications.subscribe(organizationId, deliver, close);
+    return liveNotifications.subscribe(organizationId, listener, userId);
   }
 
   hasNotificationSince(

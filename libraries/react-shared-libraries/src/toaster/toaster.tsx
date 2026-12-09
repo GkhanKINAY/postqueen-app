@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { MouseEvent, useCallback, useEffect, useState } from 'react';
 import EventEmitter from 'events';
 import clsx from 'clsx';
 
@@ -14,6 +14,12 @@ export type ToasterShowOptions = {
   /** Real link. Never dump a raw URL into `text` — it overflows and is not clickable. */
   href?: string;
   action?: string;
+  /**
+   * Opens `href` in this tab with the app's own navigation (a page of the
+   * app, like a notification's Reconnect). Without it the link opens a new
+   * tab, which is right for a post on a network.
+   */
+  navigate?: (href: string) => void;
 };
 
 type ShowPayload = {
@@ -23,6 +29,7 @@ type ShowPayload = {
   duration: number;
   href?: string;
   action?: string;
+  navigate?: (href: string) => void;
 };
 
 const toaster = new EventEmitter();
@@ -35,6 +42,9 @@ export const Toaster = () => {
   const [toasterType, setToasterType] = useState<ToasterKind>('success');
   const [toasterHref, setToasterHref] = useState<string | undefined>();
   const [toasterAction, setToasterAction] = useState<string | undefined>();
+  const [toasterNavigate, setToasterNavigate] = useState<
+    { go: (href: string) => void } | undefined
+  >();
 
   useEffect(() => {
     let hideTimer: ReturnType<typeof setTimeout> | undefined;
@@ -45,6 +55,7 @@ export const Toaster = () => {
       setToasterType(params.type);
       setToasterHref(params.href);
       setToasterAction(params.action);
+      setToasterNavigate(params.navigate ? { go: params.navigate } : undefined);
       setShowToaster(true);
       hideTimer = setTimeout(() => {
         setShowToaster(false);
@@ -104,6 +115,7 @@ export const Toaster = () => {
           </div>
         ) : null}
         <div
+          dir="auto"
           className={clsx(
             'break-words text-[13.5px] font-[500] leading-[1.45] text-pqText [overflow-wrap:anywhere]',
             toasterTitle && 'mt-[2px]'
@@ -114,8 +126,15 @@ export const Toaster = () => {
         {toasterHref ? (
           <a
             href={toasterHref}
-            target="_blank"
-            rel="noreferrer"
+            {...(toasterNavigate
+              ? {
+                  onClick: (event: MouseEvent<HTMLAnchorElement>) => {
+                    event.preventDefault();
+                    toasterNavigate.go(toasterHref);
+                    setShowToaster(false);
+                  },
+                }
+              : { target: '_blank', rel: 'noreferrer' })}
             className="mt-[5px] inline-flex text-[12.5px] font-[600] text-pqBrand hover:underline"
           >
             {toasterAction || 'Open'}
@@ -139,6 +158,7 @@ function normalizeShow(
       duration: o.duration ?? DEFAULT_DURATION_MS,
       href: o.href,
       action: o.action,
+      navigate: o.navigate,
     };
   }
   if (typeOrOptions && typeof typeOrOptions === 'object') {
@@ -149,6 +169,7 @@ function normalizeShow(
       duration: typeOrOptions.duration ?? DEFAULT_DURATION_MS,
       href: typeOrOptions.href,
       action: typeOrOptions.action,
+      navigate: typeOrOptions.navigate,
     };
   }
   return {

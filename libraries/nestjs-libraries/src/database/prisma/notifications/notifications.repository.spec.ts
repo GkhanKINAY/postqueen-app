@@ -46,6 +46,14 @@ describe('NotificationsRepository', () => {
     assert.ok(writes[0].data.lastReadNotifications > before);
   });
 
+  it('lists them without moving the read time when told not to mark them', async () => {
+    const writes: any[] = [];
+    const result = await repository(writes).getNotifications('org', 'user', false);
+    assert.equal(result.lastReadNotifications, before);
+    assert.equal(result.notifications.length, 1);
+    assert.deepEqual(writes, []);
+  });
+
   it('returns the row it creates, which is what the open tabs are sent', async () => {
     const writes: any[] = [];
     const row = await repository(writes).createNotification('org', 'Hello', '/launches');

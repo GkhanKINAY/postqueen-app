@@ -231,7 +231,11 @@ describe('the channel list', { skip: !canLoad }, () => {
 describe('the auth URL of a connect', { skip: !canLoad }, () => {
   // GET /integrations/social/:integration, recording what it keeps under the
   // state the platform hands back
-  const start = async (integration: string, refresh?: string) => {
+  const start = async (
+    integration: string,
+    refresh?: string,
+    trial?: { org: Record<string, unknown>; locked: string[] }
+  ) => {
     const writes: Record<string, string> = {};
     const set = ioRedis.set;
     ioRedis.set = async (key: string, value: string) => {
@@ -240,6 +244,8 @@ describe('the auth URL of a connect', { skip: !canLoad }, () => {
     };
     const provider = (identifier: string) => ({
       identifier,
+      name: identifier,
+      trialLocked: !!trial?.locked.includes(identifier),
       generateAuthUrl: async () => ({
         url: `https://${identifier}.example/auth`,
         codeVerifier: 'verifier',
@@ -254,7 +260,13 @@ describe('the auth URL of a connect', { skip: !canLoad }, () => {
             from === 'tiktok' ? 'tiktok-business' : undefined,
           getSocialIntegration: provider,
         },
-        { assertConnectAllowed: () => undefined },
+        // the real gate when the trial is what is being checked
+        trial
+          ? {
+              assertConnectAllowed:
+                IntegrationService.prototype.assertConnectAllowed,
+            }
+          : { assertConnectAllowed: () => undefined },
         {},
         {}
       );
@@ -264,7 +276,7 @@ describe('the auth URL of a connect', { skip: !canLoad }, () => {
         undefined,
         undefined,
         undefined,
-        { id: 'org-1' }
+        trial?.org || { id: 'org-1' }
       );
       return { result, writes };
     } finally {
@@ -277,6 +289,63 @@ describe('the auth URL of a connect', { skip: !canLoad }, () => {
     assert.equal(result.url, 'https://tiktok.example/auth');
     assert.equal(writes['provider:state-1'], 'tiktok');
     assert.equal(writes['login:state-1'], 'verifier');
+  });
+
+  // req.org as the auth middleware builds it: a Stripe trial, flag set.
+  const KEYS = ['STRIPE_PUBLISHABLE_KEY', 'STRIPE_SECRET_KEY', 'TRIAL_FEATURE_LOCKS'];
+  const withTrial = async (locks: boolean, run: () => Promise<void>) => {
+    const saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
+    process.env.STRIPE_PUBLISHABLE_KEY = 'spec';
+    process.env.STRIPE_SECRET_KEY = 'spec';
+    if (locks) {
+      process.env.TRIAL_FEATURE_LOCKS = 'true';
+    } else {
+      delete process.env.TRIAL_FEATURE_LOCKS;
+    }
+    try {
+      await run();
+    } finally {
+      for (const key of KEYS) {
+        if (saved[key] === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = saved[key];
+        }
+      }
+    }
+  };
+  const trialing = {
+    org: {
+      id: 'org-1',
+      isTrailing: true,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      subscription: { isLifetime: false },
+    },
+    locked: ['tiktok'],
+  };
+
+  it('hands a trialing workspace the URL of a trial-locked provider with TRIAL_FEATURE_LOCKS off', async () => {
+    await withTrial(false, async () => {
+      const { result, writes } = await start('tiktok', undefined, trialing);
+      assert.equal(result.url, 'https://tiktok.example/auth');
+      assert.equal(writes['provider:state-1'], 'tiktok');
+    });
+  });
+
+  it('refuses it with the end-trial 406 before the platform with TRIAL_FEATURE_LOCKS on', async () => {
+    await withTrial(true, async () => {
+      await assert.rejects(start('tiktok', undefined, trialing), (err: any) => {
+        assert.equal(err.getStatus(), 406);
+        assert.match(err.message, /unlocks when your free trial ends/);
+        return true;
+      });
+      // a reconnect of a channel it already has still goes through
+      const { result } = await start('tiktok', 'account-1', {
+        ...trialing,
+        locked: ['tiktok', 'tiktok-business'],
+      });
+      assert.equal(result.url, 'https://tiktok-business.example/auth');
+    });
   });
 
   it('binds a migrating reconnect to the target, where the callback lands', async () => {

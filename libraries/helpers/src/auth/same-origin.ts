@@ -42,6 +42,29 @@ export const isSameFrontendOrigin = (
 };
 
 /**
+ * Whether another site's page sent this request: the browser says so
+ * (`Sec-Fetch-Site: cross-site`) and it does not come from FRONTEND_URL
+ * either. GETs pass the session's CSRF rule (`isSessionWriteAllowed`), so a
+ * read that also changes something (opening the bell's list marks it read)
+ * leaves that part out for such a request. An app whose API is on another
+ * site sends its own Origin with its requests, which passes.
+ */
+export const isForeignCrossSiteRequest = (
+  headers: {
+    origin?: string | string[];
+    referer?: string | string[];
+    'sec-fetch-site'?: string | string[];
+  },
+  frontendUrl = process.env.FRONTEND_URL
+) => {
+  const site = headers['sec-fetch-site'];
+  return (
+    (Array.isArray(site) ? site[0] : site) === 'cross-site' &&
+    !isSameFrontendOrigin(headers, frontendUrl)
+  );
+};
+
+/**
  * Where a request says it came from, as an origin only (never a path or a
  * query, which can carry tokens): the Origin header, else the Referer's.
  */

@@ -124,7 +124,11 @@ export class NotificationsRepository {
     };
   }
 
-  async getNotifications(organizationId: string, userId: string) {
+  async getNotifications(
+    organizationId: string,
+    userId: string,
+    markRead = true
+  ) {
     const { lastReadNotifications } = (await this.getLastReadNotification(
       userId
     ))!;
@@ -133,14 +137,16 @@ export class NotificationsRepository {
     // again from now. The cutoff from before is what the panel paints the
     // unread rows from, so it goes back with the list. The panel asks for the
     // list only when it opens.
-    await this._user.model.user.update({
-      where: {
-        id: userId,
-      },
-      data: {
-        lastReadNotifications: new Date(),
-      },
-    });
+    if (markRead) {
+      await this._user.model.user.update({
+        where: {
+          id: userId,
+        },
+        data: {
+          lastReadNotifications: new Date(),
+        },
+      });
+    }
 
     return {
       lastReadNotifications,

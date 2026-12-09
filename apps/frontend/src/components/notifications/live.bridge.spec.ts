@@ -23,8 +23,9 @@ describe('NotificationsLiveBridge', () => {
     assert.match(source, /new EventSource\(`\$\{backendUrl\}\/notifications\/stream`/);
     assert.match(source, /withCredentials: true/);
     assert.match(source, /addEventListener\('notification'/);
-    assert.doesNotMatch(source, /refreshInterval|POLL_MS|setInterval/);
-    assert.doesNotMatch(source, /useSWR/);
+    // the one interval is the silence watchdog, which asks the server nothing
+    assert.doesNotMatch(source, /refreshInterval|POLL_MS|useSWR|fetch\(/);
+    assert.equal((source.match(/setInterval\(/g) || []).length, 1);
   });
 
   it('marks nothing read: opening the bell does that', () => {
@@ -62,7 +63,13 @@ describe('NotificationsLiveBridge', () => {
   });
 
   it('classifies the toast and puts the link on a translated button, not in the text', () => {
-    assert.match(source, /splitNotificationContent\(stripped, notification\.link\)/);
+    // the stored content as it is, as the bell reads it, so a link inside its
+    // HTML still gives the toast its button
+    assert.match(
+      source,
+      /splitNotificationContent\(\s*String\(notification\.content \|\| ''\),\s*notification\.link\s*\)/
+    );
+    assert.doesNotMatch(source, /replace\(\/<\[\^>\]\+>\/g/);
     assert.match(source, /kind === 'success'/);
     assert.match(source, /href: split\.url/);
     assert.match(source, /actionLabel\(split\.action/);
@@ -70,9 +77,27 @@ describe('NotificationsLiveBridge', () => {
     assert.doesNotMatch(source, /'View post'/);
   });
 
-  it('shows the toast only in a tab somebody can see, and lights the dot either way', () => {
+  it('opens a page of the app in this tab and a post on the network in a new one', () => {
+    assert.match(
+      source,
+      /split\.url && !split\.external\s*\? \{ navigate: \(href: string\) => routerRef\.current\.push\(href\) \}/
+    );
+  });
+
+  it('pings, says bye and asks to read again, and opens a new stream when one goes silent', () => {
+    assert.match(source, /addEventListener\('ping', heard\)/);
+    assert.match(source, /addEventListener\('resync', \(\) => \{\s*heard\(\);\s*liveEmitter\.emit\('resync'\);/);
+    // the minute is up: the next stream opens at once, not after a failure's wait
+    assert.match(source, /addEventListener\('bye', \(\) => \{[\s\S]*?failures = 0;\s*retry\(Math\.random\(\) \* 500\);/);
+    assert.match(source, /const SILENT_MS = 60_000;/);
+    assert.match(source, /Date\.now\(\) - heardAt > SILENT_MS/);
+    assert.match(source, /clearInterval\(watchdog\)/);
+  });
+
+  it('shows the toast only in a tab somebody can see, for a fresh notice, and lights the dot either way', () => {
     assert.match(source, /liveEmitter\.emit\('notification', notification\)/);
-    assert.match(source, /document\.visibilityState !== 'visible'/);
+    assert.match(source, /document\.visibilityState !== 'visible' \|\| age > STALE_MS/);
+    assert.match(source, /const STALE_MS = 2 \* 60_000;/);
     assert.match(bell, /useLiveNotificationListener\(/);
     assert.match(bell, /total: \(current\?\.total \|\| 0\) \+ 1/);
   });

@@ -2,9 +2,17 @@ import { Logger } from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 
-type LiveListener<T> = {
+/** What a channel calls on one of its listeners. */
+export type LiveListener<T> = {
+  /** A message published under the listener's key. */
   deliver: (payload: T) => void;
+  /** The process is shutting down (`closeAll`). */
   close: () => void;
+  /**
+   * Redis came back after a break, in which messages may have been lost:
+   * read again what the messages were about.
+   */
+  resync?: () => void;
 };
 
 /** The two Redis calls a channel makes: one to send, one connection to listen on. */
@@ -20,6 +28,8 @@ const sharedRedis: LiveChannelRedis = {
   subscriber: () => ioRedis.duplicate(),
 };
 
+type Registered<T> = LiveListener<T> & { owner?: string };
+
 /**
  * Something one process wants every other process to hear right away, handed
  * to whoever in each process listens under the same key (an organization).
@@ -29,22 +39,35 @@ const sharedRedis: LiveChannelRedis = {
  * backend process subscribes to once, and each process passes it on to its
  * own listeners for that key. Redis pub/sub keeps nothing: a process that is
  * not listening when a message is sent never gets it, which is fine for what
- * is only a nudge (the list itself is read from the database).
+ * is only a nudge (the list itself is read from the database), and listeners
+ * are told to read again (`resync`) once a lost connection is back.
  *
  * Without REDIS_URL `ioRedis` is the in-memory stand-in, which has no pub/sub,
  * so a message reaches the listeners of the process that sent it and no other.
  */
 export class LiveChannel<T> {
-  private readonly listeners = new Map<string, Set<LiveListener<T>>>();
+  private readonly listeners = new Map<string, Set<Registered<T>>>();
+  private readonly owners = new Map<string, number>();
   private subscriber?: ReturnType<LiveChannelRedis['subscriber']>;
   private loggedError = false;
   private closed = false;
+  private readonly redis: LiveChannelRedis;
+  private readonly hasRedis: () => boolean;
+  private readonly maxPerOwner: number;
 
   constructor(
     private readonly name: string,
-    private readonly redis: LiveChannelRedis = sharedRedis,
-    private readonly hasRedis = () => !!process.env.REDIS_URL
-  ) {}
+    options: {
+      redis?: LiveChannelRedis;
+      hasRedis?: () => boolean;
+      /** Listeners one owner (a person) may hold in this process at once. */
+      maxPerOwner?: number;
+    } = {}
+  ) {
+    this.redis = options.redis || sharedRedis;
+    this.hasRedis = options.hasRedis || (() => !!process.env.REDIS_URL);
+    this.maxPerOwner = options.maxPerOwner ?? Infinity;
+  }
 
   /** Never throws: a failed send must not fail what created the message. */
   async publish(key: string, payload: T) {
@@ -64,29 +87,49 @@ export class LiveChannel<T> {
   }
 
   /**
-   * `close` is called when the process shuts down (`closeAll`). The returned
-   * function stops the delivery; call it when the listener goes away.
+   * Starts handing the key's messages to `listener`. Returns the function that
+   * stops it, or undefined when `owner` already holds `maxPerOwner` listeners
+   * (nothing is registered then).
    */
   subscribe(
     key: string,
-    deliver: (payload: T) => void,
-    close: () => void
-  ): () => void {
+    listener: LiveListener<T>,
+    owner?: string
+  ): (() => void) | undefined {
     // Shutting down: a stream opened during the drain ends at once rather than
     // open a new Redis connection and hold the server's close.
     if (this.closed) {
-      close();
+      listener.close();
       return () => {};
     }
+    if (owner && (this.owners.get(owner) || 0) >= this.maxPerOwner) {
+      return undefined;
+    }
     this.listen();
-    const listener: LiveListener<T> = { deliver, close };
-    const forKey = this.listeners.get(key) || new Set<LiveListener<T>>();
-    forKey.add(listener);
+    const registered: Registered<T> = { ...listener, owner };
+    const forKey = this.listeners.get(key) || new Set<Registered<T>>();
+    forKey.add(registered);
     this.listeners.set(key, forKey);
+    if (owner) {
+      this.owners.set(owner, (this.owners.get(owner) || 0) + 1);
+    }
+    let stopped = false;
     return () => {
-      forKey.delete(listener);
+      if (stopped) {
+        return;
+      }
+      stopped = true;
+      forKey.delete(registered);
       if (!forKey.size && this.listeners.get(key) === forKey) {
         this.listeners.delete(key);
+      }
+      if (owner) {
+        const left = (this.owners.get(owner) || 1) - 1;
+        if (left) {
+          this.owners.set(owner, left);
+        } else {
+          this.owners.delete(owner);
+        }
       }
     };
   }
@@ -107,8 +150,9 @@ export class LiveChannel<T> {
    */
   closeAll() {
     this.closed = true;
-    const all = [...this.listeners.values()].flatMap((forKey) => [...forKey]);
+    const all = this.all();
     this.listeners.clear();
+    this.owners.clear();
     for (const listener of all) {
       try {
         listener.close();
@@ -120,6 +164,10 @@ export class LiveChannel<T> {
     this.subscriber = undefined;
   }
 
+  private all() {
+    return [...this.listeners.values()].flatMap((forKey) => [...forKey]);
+  }
+
   // Once per process, on the first listener: the orchestrator only ever
   // publishes and never opens a second connection.
   private listen() {
@@ -128,6 +176,7 @@ export class LiveChannel<T> {
     }
     const subscriber = this.redis.subscriber();
     this.subscriber = subscriber;
+    let readyBefore = false;
     subscriber.on('message', (channel: string, message: string) => {
       if (channel === this.name) {
         this.dispatch(message);
@@ -143,8 +192,20 @@ export class LiveChannel<T> {
         'LiveChannel'
       );
     });
+    // Every ready after the first is a reconnect: what was published while the
+    // connection was down never arrived here.
     subscriber.on('ready', () => {
       this.loggedError = false;
+      if (readyBefore) {
+        for (const listener of this.all()) {
+          try {
+            listener.resync?.();
+          } catch (err) {
+            // as in dispatch
+          }
+        }
+      }
+      readyBefore = true;
     });
     subscriber.subscribe(this.name).catch((err: Error) => {
       Logger.warn(
