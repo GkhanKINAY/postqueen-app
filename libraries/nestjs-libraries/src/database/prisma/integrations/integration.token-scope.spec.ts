@@ -1175,6 +1175,7 @@ describe('the exchange of stored X tokens', { skip: !canLoad }, () => {
       ...fields,
     });
 
+  const SCOPES = ['tweet.read', 'tweet.write', 'users.read', 'media.write', 'offline.access'];
   const pair = (n: number) => ({
     id: '',
     name: '',
@@ -1182,6 +1183,7 @@ describe('the exchange of stored X tokens', { skip: !canLoad }, () => {
     accessToken: `access-${n}`,
     refreshToken: `refresh-${n}`,
     expiresIn: 7200,
+    scopes: SCOPES,
   });
 
   beforeEach(() => {
@@ -1202,6 +1204,13 @@ describe('the exchange of stored X tokens', { skip: !canLoad }, () => {
       organizationId: 'org-b',
       internalId: 'user-1',
       rootInternalId: null,
+      token: 'tok1:sec1',
+    });
+    // The same X account under a root that names something else
+    const c = xChannel({
+      organizationId: 'org-c',
+      internalId: 'user-1',
+      rootInternalId: 'another-root',
       token: 'tok1:sec1',
     });
     const other = xChannel({
@@ -1236,10 +1245,12 @@ describe('the exchange of stored X tokens', { skip: !canLoad }, () => {
     assert.equal(await service().exchangeStoredTokensOnce(), false);
 
     assert.deepEqual(asked, ['tok1:sec1', 'tok2:sec2']);
-    for (const row of [a, b]) {
+    for (const row of [a, b, c]) {
       assert.equal(byId(row.id).token, 'access-1');
       assert.equal(byId(row.id).refreshToken, 'refresh-1');
       assert.equal(byId(row.id).rootInternalId, 'user-1');
+      // as a connect stores them
+      assert.equal(byId(row.id).scopes, JSON.stringify(SCOPES));
       const left = byId(row.id).tokenExpiration.getTime() - Date.now();
       assert.ok(left > 7100 * 1000 && left <= 7200 * 1000);
     }
@@ -1413,6 +1424,99 @@ describe('the exchange of stored X tokens', { skip: !canLoad }, () => {
 
   // A turn another process holds counts as work left: if that process was
   // killed mid-pass, the next pass here does it.
+  // X keeps one grant per account: a reconnect while the pass was busy
+  // with other accounts brought a pair an exchange would end.
+  it("reads an account again right before X is asked, and takes a reconnect's token made meanwhile", async () => {
+    xChannel({
+      organizationId: 'org-a',
+      internalId: 'user-1',
+      rootInternalId: 'user-1',
+      token: 'tok1:sec1',
+    });
+    const reconnected = xChannel({
+      organizationId: 'org-a',
+      internalId: 'user-2',
+      rootInternalId: 'user-2',
+      token: 'tok2:sec2',
+    });
+    const other = xChannel({
+      organizationId: 'org-b',
+      internalId: 'user-2',
+      rootInternalId: 'user-2',
+      token: 'tok2:sec2',
+    });
+    answers = {
+      'tok1:sec1': () => {
+        Object.assign(byId(reconnected.id), {
+          token: 'access-live',
+          refreshToken: 'refresh-live',
+          tokenExpiration: new Date(Date.now() + 60 * 60 * 1000),
+          updatedAt: new Date(),
+        });
+        return pair(1);
+      },
+      'tok2:sec2': pair(2),
+    };
+
+    await service().exchangeStoredTokensOnce();
+
+    assert.deepEqual(asked, ['tok1:sec1']);
+    assert.equal(byId(reconnected.id).token, 'access-live');
+    assert.equal(byId(other.id).token, 'access-live');
+  });
+
+  it('leaves an account alone whose OAuth 2.0 channel waits for a reconnect: that reconnect brings its token', async () => {
+    xChannel({
+      organizationId: 'org-a',
+      internalId: 'user-1',
+      rootInternalId: 'user-1',
+      token: 'access-dead',
+      refreshToken: 'refresh-dead',
+      refreshNeeded: true,
+    });
+    const old = xChannel({
+      organizationId: 'org-b',
+      internalId: 'user-1',
+      rootInternalId: 'user-1',
+      token: 'tok1:sec1',
+    });
+    answers = { 'tok1:sec1': pair(1) };
+
+    assert.equal(await service().exchangeStoredTokensOnce(), false);
+    assert.deepEqual(asked, []);
+    assert.equal(byId(old.id).token, 'tok1:sec1');
+  });
+
+  // Once an account was exchanged the keys are proven: a refusal of a token
+  // that still works is that account's, not the keys'.
+  it('leaves one account for later, not the whole run, once the keys have worked', async () => {
+    xChannel({
+      organizationId: 'org-a',
+      internalId: 'user-1',
+      rootInternalId: 'user-1',
+      token: 'tok1:sec1',
+    });
+    const odd = xChannel({
+      organizationId: 'org-a',
+      internalId: 'user-2',
+      rootInternalId: 'user-2',
+      token: 'tok2:sec2',
+    });
+    const after = xChannel({
+      organizationId: 'org-a',
+      internalId: 'user-3',
+      rootInternalId: 'user-3',
+      token: 'tok3:sec3',
+    });
+    answers = { 'tok1:sec1': pair(1), 'tok2:sec2': 'stop', 'tok3:sec3': pair(3) };
+
+    assert.equal(await service().exchangeStoredTokensOnce(), true);
+    assert.deepEqual(asked, ['tok1:sec1', 'tok2:sec2', 'tok3:sec3']);
+    assert.equal(byId(odd.id).token, 'tok2:sec2');
+    assert.equal(byId(odd.id).refreshNeeded, false);
+    assert.equal(byId(after.id).token, 'access-3');
+  });
+
   it('runs in one process at a time, and tries again later', async (t) => {
     xChannel({
       organizationId: 'org-a',

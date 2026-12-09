@@ -135,9 +135,10 @@ export const ContinueIntegration: FC<{
         refresh: searchParams.refresh || '',
       };
     }
-    // X on OAuth 1.0a answers with oauth_token and oauth_verifier; on OAuth
-    // 2.0 with the usual state and code, so that falls through.
-    if (provider === 'x' && searchParams.oauth_token) {
+    // X on OAuth 1.0a answers with oauth_token and oauth_verifier, or with
+    // denied when the person cancels; on OAuth 2.0 with the usual state and
+    // code, so that falls through.
+    if (provider === 'x' && (searchParams.oauth_token || searchParams.denied)) {
       return {
         state: searchParams.oauth_token || '',
         code: searchParams.oauth_verifier || '',

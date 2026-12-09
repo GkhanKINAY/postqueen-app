@@ -5,7 +5,12 @@ import { createHash, randomBytes } from 'node:crypto';
 import sharp from 'sharp';
 import { TwitterApi } from 'twitter-api-v2';
 import { X_ANALYTICS_MAX_PAGES, XProvider } from './x.provider.ts';
-import { BadBody, Disconnect, RefreshToken } from '../social.abstract.ts';
+import {
+  BadBody,
+  Disconnect,
+  RefreshToken,
+  RefreshUnavailable,
+} from '../social.abstract.ts';
 
 // TwitterApi refuses to build a client without consumer keys.
 process.env.X_API_KEY = process.env.X_API_KEY || 'x-spec-key';
@@ -920,17 +925,31 @@ const withOAuth2 = (t: TestContext, on = true) => {
 // What the token endpoint was sent: its Authorization header and form body.
 const tokenEndpoint = (
   t: TestContext,
-  answer: (body: URLSearchParams) => { status: number; json: any }
+  answer: (body: URLSearchParams) => {
+    status: number;
+    json: any;
+    headers?: Record<string, string>;
+  }
 ) => {
   const sent: { auth: string; body: URLSearchParams }[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string, init: any) => {
     assert.equal(url, 'https://api.x.com/2/oauth2/token');
+    // a hung call is given up, well inside the exchange's turn
+    assert.ok(init.signal instanceof AbortSignal);
     const body = new URLSearchParams(init.body);
     sent.push({ auth: init.headers.Authorization, body });
-    const { status, json } = answer(body);
-    return new Response(JSON.stringify(json), { status });
+    const { status, json, headers } = answer(body);
+    return new Response(JSON.stringify(json), { status, headers });
   });
   return sent;
+};
+
+// The waits between asks pass at once.
+const noWaits = (t: TestContext) => {
+  t.mock.method(globalThis, 'setTimeout', (fn: () => void) => {
+    fn();
+    return 0 as any;
+  });
 };
 
 const BASIC = `Basic ${Buffer.from('client-id:client-secret').toString('base64')}`;
@@ -1224,8 +1243,70 @@ describe('X renews an OAuth 2.0 token', () => {
 
   it('fails when X refuses it, so the caller looks for what another flow stored', async (t) => {
     withOAuth2(t);
-    tokenEndpoint(t, () => ({ status: 400, json: { error: 'invalid_grant' } }));
-    await assert.rejects(provider.refreshToken('refresh-1'), /invalid_grant/);
+    const sent = tokenEndpoint(t, () => ({
+      status: 400,
+      json: { error: 'invalid_grant', error_description: 'Value passed for the token was invalid.' },
+    }));
+    await assert.rejects(
+      provider.refreshToken('refresh-1'),
+      (err: Error) =>
+        err instanceof BadBody &&
+        /invalid_grant: Value passed for the token was invalid/.test(err.message)
+    );
+    assert.equal(sent.length, 1);
+  });
+
+  // With a token lasting two hours a channel renews about twelve times a
+  // day: a moment of X being busy must not ask its person to reconnect.
+  it('asks again when X is busy or away, then says it did not answer, which flags nothing', async (t) => {
+    withOAuth2(t);
+    noWaits(t);
+    let answers = [
+      { status: 503, json: { error: 'temporarily_unavailable' } },
+      { status: 429, json: { error: 'rate_limited' }, headers: { 'retry-after': '1' } },
+      {
+        status: 200,
+        json: { expires_in: 7200, access_token: 'access-2', refresh_token: 'refresh-2', scope: SCOPES },
+      },
+    ];
+    const sent = tokenEndpoint(t, () => answers.shift()!);
+    assert.equal((await provider.refreshToken('refresh-1')).accessToken, 'access-2');
+    assert.equal(sent.length, 3);
+
+    answers = Array(3).fill({ status: 502, json: {} });
+    await assert.rejects(
+      provider.refreshToken('refresh-1'),
+      (err: unknown) => err instanceof RefreshUnavailable
+    );
+  });
+
+  it('asks again when X cannot be reached', async (t) => {
+    withOAuth2(t);
+    noWaits(t);
+    let calls = 0;
+    t.mock.method(globalThis, 'fetch', async () => {
+      calls++;
+      throw new TypeError('fetch failed');
+    });
+    await assert.rejects(
+      provider.refreshToken('refresh-1'),
+      (err: unknown) => err instanceof RefreshUnavailable
+    );
+    assert.equal(calls, 3);
+  });
+
+  it('does not wait out a long Retry-After', async (t) => {
+    withOAuth2(t);
+    const sent = tokenEndpoint(t, () => ({
+      status: 429,
+      json: { error: 'rate_limited' },
+      headers: { 'retry-after': '600' },
+    }));
+    await assert.rejects(
+      provider.refreshToken('refresh-1'),
+      (err: unknown) => err instanceof RefreshUnavailable
+    );
+    assert.equal(sent.length, 1);
   });
 
   it('has nothing to renew an OAuth 1.0a channel with, or without the keys', async (t) => {
@@ -1277,6 +1358,20 @@ describe('X exchanges an OAuth 1.0a token for OAuth 2.0', () => {
     assert.equal(answer.expiresIn, 7200);
   });
 
+  it('needs a reconnect for a pair without a scope it posts with', async (t) => {
+    withOAuth2(t);
+    tokenEndpoint(t, () => ({
+      status: 200,
+      json: {
+        expires_in: 7200,
+        access_token: 'access-1',
+        refresh_token: 'refresh-1',
+        scope: 'tweet.read users.read offline.access',
+      },
+    }));
+    assert.equal(await provider.exchangeToken(OAUTH1), 'refused');
+  });
+
   // invalid_grant is the same answer for a revoked token and for one another
   // app issued: the token is tried as OAuth 1.0a to tell them apart.
   const refusedThen = async (t: TestContext, me: () => Promise<unknown>) => {
@@ -1313,6 +1408,7 @@ describe('X exchanges an OAuth 1.0a token for OAuth 2.0', () => {
 
   it('stops on keys X does not accept, and asks again later when X is busy or away', async (t) => {
     withOAuth2(t);
+    noWaits(t);
     let answer = { status: 401, json: { error: 'invalid_client' } as any };
     tokenEndpoint(t, () => answer);
     assert.equal(await provider.exchangeToken(OAUTH1), 'stop');
@@ -1329,6 +1425,7 @@ describe('X exchanges an OAuth 1.0a token for OAuth 2.0', () => {
 
   it('asks again later when X cannot be reached', async (t) => {
     withOAuth2(t);
+    noWaits(t);
     t.mock.method(globalThis, 'fetch', async () => {
       throw new TypeError('fetch failed');
     });
@@ -1397,6 +1494,26 @@ describe('X with an OAuth 2.0 token that falls short', () => {
     await assert.rejects(
       provider.subscriptionInfo(OAUTH2),
       (err: unknown) => err instanceof RefreshToken
+    );
+  });
+
+  it('keeps an OAuth 1.0a lookup quiet as before: its token never expires', async (t) => {
+    const unauthorized = Object.assign(new Error('401'), {
+      code: 401,
+      data: { title: 'Unauthorized', status: 401 },
+    });
+    t.mock.getter(TwitterApi.prototype, 'v2', () => ({
+      userByUsername: async () => {
+        throw unauthorized;
+      },
+      me: async () => {
+        throw unauthorized;
+      },
+    }) as any);
+    assert.deepEqual(await provider.mention(OAUTH1, { query: 'someone' }), []);
+    await assert.rejects(
+      provider.subscriptionInfo(OAUTH1),
+      (err: unknown) => err === unauthorized
     );
   });
 

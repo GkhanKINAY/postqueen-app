@@ -433,3 +433,63 @@ describe('a page save of a signed-in workspace', { skip: !canLoad }, () => {
     assert.deepEqual(counted, ['org-1']);
   });
 });
+
+// A token refused again right after its renewal (an X OAuth 2.0 token renews
+// every two hours, and its renewal can succeed while the call still fails):
+// renewed once, then given up, never asked forever.
+describe('a provider function refused after its renewal', { skip: !canLoad }, () => {
+  it('renews the token once and answers nothing', async () => {
+    const { RefreshToken } = await import(
+      '../../../../../libraries/nestjs-libraries/src/integrations/social.abstract.ts'
+    );
+    let asked = 0;
+    const refreshes: string[] = [];
+    const controller = new IntegrationsController(
+      {
+        getSocialIntegration: () => ({
+          mention: async () => {
+            asked++;
+            throw new RefreshToken('x', '{}', '{}');
+          },
+        }),
+      },
+      {
+        getIntegrationByIdNotDeleted: async () => ({
+          id: 'channel-1',
+          providerIdentifier: 'x',
+          token: 'stored-token',
+          internalId: 'user-1',
+          rootInternalId: 'user-1',
+          inBetweenSteps: false,
+        }),
+        isCallableFunction: () => true,
+        needsPageSelection: () => false,
+        withFunctionCredits: async (
+          _org: string,
+          _integration: unknown,
+          _name: string,
+          _data: unknown,
+          run: () => Promise<unknown>
+        ) => run(),
+      },
+      {},
+      {
+        isExpired: () => false,
+        refresh: async (integration: { id: string }) => {
+          refreshes.push(integration.id);
+          return { accessToken: 'fresh-token', refreshToken: 'fresh-refresh' };
+        },
+      }
+    );
+
+    assert.equal(
+      await controller.functionIntegration(
+        { id: 'org-1' },
+        { id: 'channel-1', name: 'mention', data: { query: 'someone' } }
+      ),
+      false
+    );
+    assert.equal(asked, 2);
+    assert.deepEqual(refreshes, ['channel-1']);
+  });
+});

@@ -6,7 +6,10 @@ import {
   AuthTokenDetails,
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
-import { Disconnect } from '@gitroom/nestjs-libraries/integrations/social.abstract';
+import {
+  Disconnect,
+  RefreshUnavailable,
+} from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { TemporalService } from 'nestjs-temporal-core';
 import dayjs from 'dayjs';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
@@ -54,39 +57,49 @@ export class RefreshIntegrationService {
       integration.providerIdentifier
     );
 
-    const refresh = await this.refreshProcess(integration, socialProvider, cause);
+    const renewal = await this.refreshProcess(
+      integration,
+      socialProvider,
+      cause
+    );
 
-    if (!refresh) {
+    if (!renewal) {
       return false as const;
     }
 
-    await this._integrationService.createOrUpdateIntegration(
-      undefined,
-      // A root that is a page id (older channels) names no login: other
-      // organizations' channels of that page can belong to other logins.
-      !!socialProvider.oneTimeToken &&
-        !socialProvider.isPageId?.(integration.rootInternalId || ''),
-      integration.organizationId,
-      integration.name,
-      // The stored picture stays as it is: the copy this caller holds may be
-      // older than the row's, whose file a profile read has replaced.
-      undefined,
-      'social',
-      integration.internalId,
-      integration.providerIdentifier,
-      refresh.accessToken,
-      refresh.refreshToken,
-      refresh.expiresIn,
-      undefined,
-      false,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      // Stored only if no reconnect moved the channel meanwhile.
-      integration.rootInternalId
-    );
+    // Tokens another flow stored are on the row already. Written again they
+    // could replace newer ones stored since, with a refresh token that is
+    // spent by then.
+    const { alreadyStored, ...refresh } = renewal;
+    if (!alreadyStored) {
+      await this._integrationService.createOrUpdateIntegration(
+        undefined,
+        // A root that is a page id (older channels) names no login: other
+        // organizations' channels of that page can belong to other logins.
+        !!socialProvider.oneTimeToken &&
+          !socialProvider.isPageId?.(integration.rootInternalId || ''),
+        integration.organizationId,
+        integration.name,
+        // The stored picture stays as it is: the copy this caller holds may be
+        // older than the row's, whose file a profile read has replaced.
+        undefined,
+        'social',
+        integration.internalId,
+        integration.providerIdentifier,
+        refresh.accessToken,
+        refresh.refreshToken,
+        refresh.expiresIn,
+        undefined,
+        false,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        // Stored only if no reconnect moved the channel meanwhile.
+        integration.rootInternalId
+      );
+    }
 
     await this.addMissingSettings(
       integration,
@@ -312,14 +325,17 @@ export class RefreshIntegrationService {
       ) {
         return false;
       }
-      const other =
+      // The workflows keep only the access token of a renewal, so a copy
+      // they hold can pair the row's access token with an older refresh
+      // token: a newer refresh token alone says another flow renewed.
+      const newerRefresh =
         stored.internalId === integration.internalId &&
         stored.providerIdentifier === integration.providerIdentifier &&
         !!stored.refreshToken &&
-        stored.refreshToken !== integration.refreshToken &&
-        stored.token !== integration.token;
+        stored.refreshToken !== integration.refreshToken;
       if (
-        other &&
+        newerRefresh &&
+        stored.token !== integration.token &&
         stored.tokenExpiration &&
         stored.tokenExpiration.getTime() > Date.now()
       ) {
@@ -339,7 +355,7 @@ export class RefreshIntegrationService {
       }
       // Still waited for: a flow renewing from it right now stores fresh
       // tokens, which the next read finds.
-      replaced = other
+      replaced = newerRefresh
         ? { token: stored.token, refreshToken: stored.refreshToken }
         : undefined;
       if (attempt < 2) {
@@ -354,7 +370,7 @@ export class RefreshIntegrationService {
     integration: Integration,
     socialProvider: SocialProvider,
     cause = ''
-  ): Promise<AuthTokenDetails | false> {
+  ): Promise<(AuthTokenDetails & { alreadyStored?: boolean }) | false> {
     let refreshError: any = undefined;
     const renew = (refreshToken: string) =>
       socialProvider.refreshToken(refreshToken).catch((err) => {
@@ -370,7 +386,7 @@ export class RefreshIntegrationService {
       // analytics): use what the other one stored instead of flagging.
       const stored = await this.storedMeanwhile(integration);
       if (stored && 'renewed' in stored) {
-        return stored.renewed;
+        return { ...stored.renewed, alreadyStored: true };
       }
       // Or renew from the refresh token the other one stored, when what it
       // got has run out since. Another flow holding the same old copy may
@@ -383,7 +399,7 @@ export class RefreshIntegrationService {
             ...stored.replaced,
           });
           if (after && 'renewed' in after) {
-            return after.renewed;
+            return { ...after.renewed, alreadyStored: true };
           }
         }
       }
@@ -403,6 +419,12 @@ export class RefreshIntegrationService {
               String(refreshError)
           : 'no access token returned'
       );
+
+      // The platform did not answer this time: the token is not known to be
+      // gone, so the channel stays as it is and the next attempt renews.
+      if (refreshError instanceof RefreshUnavailable) {
+        return false;
+      }
 
       // A channel that is already flagged keeps failing on every later
       // refresh attempt (e.g. hourly analytics polling of an expired token),

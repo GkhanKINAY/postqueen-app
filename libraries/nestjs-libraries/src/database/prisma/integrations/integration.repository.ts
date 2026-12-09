@@ -1710,12 +1710,13 @@ export class IntegrationRepository {
    * A provider's channels with their tokens, for the exchange of a kind of
    * token the platform retires: every channel a workspace has not removed,
    * on or off, flagged or not, but none whose tokens were erased (they hold
-   * a hash, not a token).
+   * a hash, not a token). Those of one account when `internalId` is given.
    */
-  getChannelsForTokenExchange(provider: string) {
+  getChannelsForTokenExchange(provider: string, internalId?: string) {
     return this._integration.model.integration.findMany({
       where: {
         providerIdentifier: provider,
+        ...(internalId ? { internalId } : {}),
         deletedAt: null,
         dataErasedAt: null,
       },
@@ -1730,6 +1731,7 @@ export class IntegrationRepository {
         refreshToken: true,
         tokenExpiration: true,
         refreshNeeded: true,
+        scopes: true,
         updatedAt: true,
       },
     });
@@ -1746,7 +1748,13 @@ export class IntegrationRepository {
   async storeExchangedTokens(
     channel: { id: string; updatedAt: Date | null },
     rootInternalId: string,
-    tokens: { accessToken: string; refreshToken: string; expiresIn: number }
+    tokens: {
+      accessToken: string;
+      refreshToken: string;
+      expiresIn: number;
+      // The permissions the token carries, as a connect stores them
+      scopes?: string[];
+    }
   ) {
     const { count } = await this._integration.model.integration.updateMany({
       where: {
@@ -1761,6 +1769,7 @@ export class IntegrationRepository {
         rootInternalId,
         refreshNeeded: false,
         disconnectedAt: null,
+        ...(tokens.scopes ? { scopes: JSON.stringify(tokens.scopes) } : {}),
       },
     });
 

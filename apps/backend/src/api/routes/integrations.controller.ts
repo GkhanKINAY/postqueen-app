@@ -454,7 +454,10 @@ export class IntegrationsController {
   @Post('/function')
   async functionIntegration(
     @GetOrgFromRequest() org: Organization,
-    @Body() body: IntegrationFunctionDto
+    @Body() body: IntegrationFunctionDto,
+    // Set on the one call again after a renewal: a token refused right after
+    // it was renewed is not renewed a second time, or it would never end.
+    renewed = false
   ): Promise<any> {
     const getIntegration =
       await this._integrationService.getIntegrationByIdNotDeleted(
@@ -545,6 +548,10 @@ export class IntegrationsController {
         }
 
         if (err instanceof RefreshToken) {
+          if (renewed) {
+            return false;
+          }
+
           const data = await this._refreshIntegrationService.refresh(
             getIntegration
           );
@@ -559,7 +566,7 @@ export class IntegrationsController {
             if (integrationProvider.refreshWait) {
               await timer(10000);
             }
-            return this.functionIntegration(org, body);
+            return this.functionIntegration(org, body, true);
           }
 
           return false;

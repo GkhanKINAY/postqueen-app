@@ -24,6 +24,8 @@ import {
   FailedRequest,
   platformMessage,
   RefreshToken,
+  RefreshUnavailable,
+  retryWait,
   SocialAbstract,
   stripQuery,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
@@ -105,6 +107,8 @@ const xOAuth2Client = () =>
     : undefined;
 
 const X_OAUTH2_TOKEN_URL = 'https://api.x.com/2/oauth2/token';
+const X_OAUTH2_TIMEOUT_MS = 30 * 1000;
+const X_OAUTH2_RETRY_MAX_MS = 5 * 1000;
 
 type XOAuth2Token = {
   accessToken: string;
@@ -687,10 +691,13 @@ export class XProvider extends SocialAbstract implements SocialProvider {
       return empty;
     }
 
-    const { token, refusal } = await this.oauth2Token({
+    const { token, refusal, unavailable } = await this.oauth2Token({
       grant_type: 'refresh_token',
       refresh_token: refreshToken,
     });
+    if (unavailable) {
+      throw new RefreshUnavailable(`X did not renew the token: ${refusal}`);
+    }
     if (!token) {
       throw new BadBody(
         this.identifier,
@@ -870,7 +877,12 @@ export class XProvider extends SocialAbstract implements SocialProvider {
         ],
       }));
     } catch (err) {
-      this.throwIfTokenRefused(err);
+      // An OAuth 2.0 token past its two hours is renewed and asked again by
+      // the caller. An OAuth 1.0a one never expires, and answers nothing as
+      // before.
+      if (!this.isOAuth1Token(accessToken)) {
+        this.throwIfTokenRefused(err);
+      }
       throw err;
     }
 
@@ -940,20 +952,50 @@ export class XProvider extends SocialAbstract implements SocialProvider {
   // the exchange of an OAuth 1.0a token. A confidential client signs in with
   // Basic client_id:client_secret
   // (https://docs.x.com/fundamentals/authentication/oauth-2-0/user-access-token).
+  // No answer, a 429 or a 5xx is asked again twice after a short wait (what
+  // Retry-After says, when that is short), then answers `unavailable`: the
+  // token is not known to be refused. A call is given up after 30 seconds.
   private async oauth2Token(
-    params: Record<string, string>
-  ): Promise<{ token?: XOAuth2Token; error?: string; refusal?: string }> {
+    params: Record<string, string>,
+    attempt = 0
+  ): Promise<{
+    token?: XOAuth2Token;
+    error?: string;
+    refusal?: string;
+    unavailable?: boolean;
+  }> {
     const { clientId, clientSecret } = xOAuth2Client()!;
-    const response = await fetch(X_OAUTH2_TOKEN_URL, {
-      method: 'POST',
-      headers: {
-        Authorization: `Basic ${Buffer.from(
-          `${encodeURIComponent(clientId)}:${encodeURIComponent(clientSecret)}`
-        ).toString('base64')}`,
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: new URLSearchParams(params).toString(),
-    });
+    const again = async (wait: number) => {
+      if (attempt >= 2 || wait > X_OAUTH2_RETRY_MAX_MS) {
+        return undefined;
+      }
+      await timer(wait);
+      return this.oauth2Token(params, attempt + 1);
+    };
+
+    let response: Response;
+    try {
+      response = await fetch(X_OAUTH2_TOKEN_URL, {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${Buffer.from(
+            `${encodeURIComponent(clientId)}:${encodeURIComponent(clientSecret)}`
+          ).toString('base64')}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams(params).toString(),
+        signal: AbortSignal.timeout(X_OAUTH2_TIMEOUT_MS),
+      });
+    } catch (err) {
+      return (
+        (await again(1000 * (attempt + 1))) || {
+          unavailable: true,
+          error: 'unreachable',
+          refusal: 'X did not answer',
+        }
+      );
+    }
+
     const body = (await response.json().catch(() => ({}))) as Record<
       string,
       any
@@ -962,13 +1004,26 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     // An OAuth failure names itself in error / error_description; the answer
     // carries no token then.
     if (!response.ok || !body?.access_token) {
+      const refusal =
+        [body?.error, body?.error_description]
+          .filter((part) => typeof part === 'string' && part)
+          .join(': ') || `${response.status}`;
+      if (response.status === 429 || response.status >= 500) {
+        return (
+          (await again(retryWait(response.headers.get('retry-after')))) || {
+            unavailable: true,
+            error:
+              typeof body?.error === 'string'
+                ? body.error
+                : `${response.status}`,
+            refusal,
+          }
+        );
+      }
       return {
         error:
           typeof body?.error === 'string' ? body.error : `${response.status}`,
-        refusal:
-          [body?.error, body?.error_description]
-            .filter((part) => typeof part === 'string' && part)
-            .join(': ') || `${response.status}`,
+        refusal,
       };
     }
 
@@ -1003,14 +1058,16 @@ export class XProvider extends SocialAbstract implements SocialProvider {
    * invalid_grant is X's answer both for a token revoked and for one another
    * app issued, so the token is tried once more as OAuth 1.0a (one user read):
    * a token that still works there means these OAuth 2.0 keys belong to
-   * another app, and nothing more is asked ('stop'). invalid_scope is an
-   * authorization without write access, which could not post either.
+   * another app, and nothing more is asked ('stop'). invalid_scope, or a
+   * pair without every scope this provider asks a connect for, is an
+   * authorization without write access, which could not post either. No
+   * answer from X is 'later'.
    */
   async exchangeToken(
     token: string
   ): Promise<AuthTokenDetails | 'refused' | 'later' | 'stop'> {
     const [accessToken, accessSecret] = token.split(':');
-    let answer: { token?: XOAuth2Token; error?: string };
+    let answer: { token?: XOAuth2Token; error?: string; unavailable?: boolean };
     try {
       answer = await this.oauth2Token({
         grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
@@ -1023,7 +1080,14 @@ export class XProvider extends SocialAbstract implements SocialProvider {
       return 'later';
     }
 
+    if (answer.unavailable) {
+      return 'later';
+    }
+
     if (answer.token) {
+      if (!this.scopes.every((scope) => answer.token!.scopes.includes(scope))) {
+        return 'refused';
+      }
       return {
         id: '',
         name: '',
@@ -2401,8 +2465,11 @@ export class XProvider extends SocialAbstract implements SocialProvider {
       ];
     } catch (err) {
       // An OAuth 2.0 token past its two hours is renewed and asked again by
-      // the caller, not read as "nobody by that name".
-      this.throwIfTokenRefused(err);
+      // the caller, not read as "nobody by that name". An OAuth 1.0a one
+      // never expires, and answers nobody as before.
+      if (!this.isOAuth1Token(token)) {
+        this.throwIfTokenRefused(err);
+      }
       console.log(err);
     }
     return [];

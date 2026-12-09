@@ -196,6 +196,12 @@ export class RefreshToken extends ApplicationFailure {
   }
 }
 
+// Thrown by a provider's refreshToken when the platform did not answer the
+// renewal this time (busy, rate limited, unreachable): nothing says the token
+// is gone, so the channel is not flagged for a reconnect. The caller fails
+// this attempt, and the next one renews again.
+export class RefreshUnavailable extends Error {}
+
 // A `disconnect` error means the platform will keep rejecting this channel no
 // matter how many times the token is refreshed (e.g. TikTok's daily active
 // user cap): the channel must be disconnected so the user re-connects it,

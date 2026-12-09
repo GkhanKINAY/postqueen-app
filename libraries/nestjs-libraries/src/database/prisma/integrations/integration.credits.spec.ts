@@ -113,6 +113,8 @@ const service = () =>
   new IntegrationService(
     {
       getPlug: async () => plug,
+      // A connect or a renewal of the channel the lookups are asked for
+      createOrUpdateIntegration: async () => ({ id: 'ch-renewed' }),
       getIntegrationById: async (_org: string, id: string) => ({
         id,
         name: id === 'ch-2' ? 'Team account' : 'Brand on X',
@@ -331,6 +333,55 @@ describe(
       assert.equal(spends.length, 1);
 
       await call('access-2', 'x-user-2');
+      assert.equal(runs, 2);
+      assert.equal(spends.length, 2);
+    });
+
+    // A reconnect after the account moved to X Premium must not answer from
+    // the copy the old connection got.
+    it('asks again after a reconnect, and not after a renewal', async () => {
+      let runs = 0;
+      const call = () =>
+        service().withFunctionCredits(
+          'org-1',
+          { id: 'ch-renewed', providerIdentifier: 'x', internalId: 'x-user-9' },
+          'mention',
+          { query: 'post' },
+          async () => {
+            runs++;
+            return [{ id: 'postqueen', label: 'PostQueen', image: '' }];
+          }
+        );
+      const save = (expectedRootInternalId?: string) =>
+        service().createOrUpdateIntegration(
+          undefined,
+          true,
+          'org-1',
+          'Brand on X',
+          undefined,
+          'social',
+          'x-user-9',
+          'x',
+          'access-1',
+          'refresh-1',
+          7200,
+          undefined,
+          false,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          expectedRootInternalId
+        );
+
+      await call();
+      await save('x-user-9');
+      await call();
+      assert.equal(runs, 1);
+
+      await save();
+      await call();
       assert.equal(runs, 2);
       assert.equal(spends.length, 2);
     });
