@@ -195,9 +195,9 @@ export class NotificationService {
   ) {
     const userOrg = await this._organizationRepository.getAllUsersOrgs(orgId);
     for (const user of userOrg?.users || []) {
-      // The member list holds people whose seat was switched off and deleted
-      // accounts (their address is anonymized): neither is written to, as the
-      // digest and the streak email already do (`getTeam`).
+      // The member list holds people whose seat was switched off, whom the
+      // digest and the streak email already skip (`getTeam`), and deleted
+      // accounts, whose anonymized address the provider drops anyway.
       if (user.disabled || user.user.deletedAt) {
         continue;
       }

@@ -497,18 +497,6 @@ export class IntegrationRepository {
     });
   }
 
-  disconnectChannel(org: string, id: string) {
-    return this._integration.model.integration.update({
-      where: {
-        id,
-        organizationId: org,
-      },
-      data: {
-        refreshNeeded: true,
-      },
-    });
-  }
-
   getIntegrationByInternalId(org: string, internalId: string) {
     return this._integration.model.integration.findFirst({
       where: {
@@ -822,15 +810,20 @@ export class IntegrationRepository {
     });
   }
 
+  // Like `refreshNeeded`: whether this call put the channel between steps, so
+  // only that one tells the team.
   async setBetweenRefreshSteps(id: string) {
-    return this._integration.model.integration.update({
+    const { count } = await this._integration.model.integration.updateMany({
       where: {
         id,
+        inBetweenSteps: false,
       },
       data: {
         inBetweenSteps: true,
       },
     });
+
+    return count === 1;
   }
   // Only the attempt that flips the flag reports it, so parallel failed
   // refreshes of an already flagged channel do not notify again
