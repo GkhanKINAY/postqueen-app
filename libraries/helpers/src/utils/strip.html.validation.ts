@@ -5,6 +5,7 @@ import {
   type DefaultTreeAdapterTypes,
 } from 'parse5';
 import { isAllowedUploadPath } from '@gitroom/helpers/utils/valid.url.path';
+import { urlRegex } from '@gitroom/helpers/utils/strip.links';
 
 const bold = {
   a: '𝗮',
@@ -610,22 +611,51 @@ export const dropEmptyFollowUps = <
   });
 };
 
+// Tags, anchors, mentions and links keep their characters: a bold or
+// underlined link would stop being a link (𝗵𝘁𝘁𝗽𝘀://... is just text). Walked
+// tag by tag rather than with one pattern for all four, which scanned the rest
+// of the text for "</a>" from every unclosed "<a" (seconds on 90 KB).
+const convertText = (text: string, map: Record<string, string>) => {
+  let inside: 'a' | 'span' | null = null;
+  return text
+    .split(/(<[^<>]*>)/)
+    .map((part, index) => {
+      if (index % 2) {
+        if (inside) {
+          if (new RegExp(`^<\\/${inside}\\s*>$`, 'i').test(part)) {
+            inside = null;
+          }
+        } else if (/^<a\b/i.test(part)) {
+          inside = 'a';
+        } else if (/^<span\b[^>]*data-mention-id/i.test(part)) {
+          inside = 'span';
+        }
+        return part;
+      }
+      if (inside) {
+        return part;
+      }
+      return part
+        .split(new RegExp(`(${urlRegex().source})`, 'giu'))
+        .map((piece, i) =>
+          i % 2
+            ? piece
+            : piece
+                .split('')
+                .map((char) => map[char] || char)
+                .join('')
+        )
+        .join('');
+    })
+    .join('');
+};
+
 export const convertToAscii = (value: string): string => {
   return value
     .replace(/<strong>([\s\S]*?)<\/strong>/gi, (match, p1) => {
-      const replacer = p1.split('').map((char: string) => {
-        // @ts-ignore
-        return bold?.[char] || char;
-      });
-
-      return match.replace(p1, replacer.join(''));
+      return `<strong>${convertText(p1, bold)}</strong>`;
     })
     .replace(/<u>([\s\S]*?)<\/u>/gi, (match, p1) => {
-      const replacer = p1.split('').map((char: string) => {
-        // @ts-ignore
-        return underlineMap?.[char] || char;
-      });
-
-      return match.replace(p1, replacer.join(''));
+      return `<u>${convertText(p1, underlineMap)}</u>`;
     });
 };
