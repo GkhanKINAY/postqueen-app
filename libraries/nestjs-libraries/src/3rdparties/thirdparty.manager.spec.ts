@@ -1,5 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -271,5 +273,34 @@ describe('a third-party job', () => {
       jobs().jobStatus('org-1', 'tp-1', provider({}), 'key', '../x'),
       (err: any) => err.getStatus() === 404
     );
+  });
+});
+
+// Upstream lets any member add, replace and remove an account's key; the owner
+// chose that on 2026-12-09. Running a method stays limited to the ones a
+// provider marks, above.
+describe("an account's API key", () => {
+  const read = (path: string) =>
+    readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
+  const controller = read(
+    '../../../../apps/backend/src/api/routes/third-party.controller.ts'
+  );
+  const route = (decorator: string, method: string) =>
+    controller.slice(
+      controller.indexOf(decorator),
+      controller.indexOf(`${method}(`, controller.indexOf(decorator))
+    );
+
+  it('is added and removed by any member', () => {
+    assert.doesNotMatch(route("@Post('/:identifier')", 'async addApiKey'), /CheckPolicies/);
+    assert.doesNotMatch(route("@Delete('/:id')", 'deleteById'), /CheckPolicies/);
+  });
+
+  it('has its buttons on every card, whatever the role', () => {
+    const screen = read(
+      '../../../../apps/frontend/src/components/third-parties/third-party.component.tsx'
+    );
+    assert.doesNotMatch(screen, /readOnly|useUser|integrations_admin_only/);
+    assert.match(screen, /onClick=\{disconnect\(connection\.id\)\}/);
   });
 });

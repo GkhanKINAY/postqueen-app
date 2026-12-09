@@ -288,7 +288,6 @@ const controllerWith = (created: any[], issued: string[] = []) => {
       internalId === 'account-tiktok'
         ? { id: 'tiktok1', internalId, providerIdentifier: 'tiktok' }
         : null,
-    publishRefusal: IntegrationService.prototype.publishRefusal,
     needsPageSelection: IntegrationService.prototype.needsPageSelection,
     assertConnectAllowed: IntegrationService.prototype.assertConnectAllowed,
   };
@@ -342,8 +341,7 @@ const post = async (body: Record<string, unknown>, channel = 'ok') => {
           },
         ],
         ...body,
-      },
-      {}
+      }
     );
     return { types: created.map((c) => c.type) };
   } catch (err: any) {
@@ -371,25 +369,22 @@ describe('POST /public/v1/posts without a type', { skip: !canLoad }, () => {
   });
 });
 
+// As upstream: the post is saved, and at its time the workflow fails it with
+// the notice that says how to fix the channel (owner, 2026-12-09)
 describe('POST /public/v1/posts to a channel that cannot publish', { skip: !canLoad }, () => {
-  it('refuses a post going out, with the reason, before anything is saved', async () => {
-    const cases: [string, RegExp][] = [
-      ['disabled', /is disabled\. Enable it from Channels/],
-      ['reconnect', /needs to be reconnected/],
-      ['unfinished', /connection of this channel was not finished/],
-    ];
-    for (const [channel, reason] of cases) {
-      for (const type of ['schedule', 'now', undefined]) {
-        const { status, response, types } = await post({ type }, channel);
-        assert.equal(status, 400, `${channel} ${type}`);
-        assert.equal(response.name, `Channel ${channel}`);
-        assert.match(response.error, reason);
-        assert.deepEqual(types, []);
+  it('saves a post going out to it, for the workflow to fail', async () => {
+    for (const channel of ['disabled', 'reconnect', 'unfinished']) {
+      for (const type of ['schedule', 'now']) {
+        assert.deepEqual(
+          await post({ type }, channel),
+          { types: [type] },
+          `${channel} ${type}`
+        );
       }
     }
   });
 
-  it('still saves a draft or an update there', async () => {
+  it('saves a draft or an update there too', async () => {
     for (const type of ['draft', 'update']) {
       assert.deepEqual(await post({ type }, 'disabled'), { types: [type] });
     }

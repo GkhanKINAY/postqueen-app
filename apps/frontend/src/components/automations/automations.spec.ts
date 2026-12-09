@@ -72,3 +72,23 @@ describe('Comment automations on Channels', () => {
     assert.match(page, /useState\(searchParams\.get\('platform'\) \|\| ''\)/);
   });
 });
+
+// As upstream, every member creates, changes, switches and deletes them
+// (owner, 2026-12-09); the API has no admin check on these routes either.
+describe('Comment automations for every member', () => {
+  const controller = read(
+    '../../../../backend/src/api/routes/automations.controller.ts',
+  );
+
+  it('has no admin check on the routes', () => {
+    assert.doesNotMatch(controller, /CheckPolicies|Sections\.ADMIN/);
+  });
+
+  it('offers the controls whatever the role', () => {
+    for (const screen of [page, picker]) {
+      assert.doesNotMatch(screen, /useCanManageAutomations|manage &&/);
+    }
+    assert.doesNotMatch(page, /comment_automations_ask_admin/);
+    assert.match(page, /onChange=\{changeActivation\}/);
+  });
+});

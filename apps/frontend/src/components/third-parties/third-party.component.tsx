@@ -8,7 +8,6 @@ import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import { SettingsPaneEditor } from '@gitroom/frontend/components/settings/settings-pane-editor';
-import { useUser } from '@gitroom/frontend/components/layout/user.context';
 
 type ThirdPartyConnection = {
   id: string;
@@ -34,9 +33,6 @@ export const ThirdPartyComponent = () => {
   const fetch = useFetch();
   const t = useT();
   const toaster = useToaster();
-  // Adding, replacing and removing a key is for admins (third-party.controller.ts);
-  // a member sees what is connected and uses it from the composer and Media.
-  const readOnly = !['ADMIN', 'SUPERADMIN'].includes(useUser()?.role!);
   const { mutate: globalMutate } = useSWRConfig();
   const [editing, setEditing] = useState<{
     title: string;
@@ -171,14 +167,6 @@ export const ThirdPartyComponent = () => {
 
   return (
     <div className="mt-[18px]">
-      {readOnly && (
-        <div className="mb-[13px] text-[13px] leading-[1.45] text-pqMuted">
-          {t(
-            'integrations_admin_only',
-            'Only an admin of this workspace can add or remove API keys. You can still use the connected services in the composer and Media.'
-          )}
-        </div>
-      )}
       <div className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-[12px]">
         {catalog?.map((provider) => {
           const connection = connectedByIdentifier.get(provider.identifier);
@@ -229,45 +217,42 @@ export const ThirdPartyComponent = () => {
               <div className="line-clamp-2 whitespace-pre-wrap text-start text-[13px] leading-[1.6] text-pqMuted text-balance">
                 {provider.description}
               </div>
-              {/* A key-based card has nothing a member may press */}
-              {(provider.installUrl || !readOnly) && (
-                <div className="mt-auto flex items-center gap-[8px] border-t border-pqLine pt-[13px]">
-                  {provider.installUrl ? (
-                    <button
-                      type="button"
-                      onClick={() => install(provider.installUrl!)}
-                      className="flex h-[31px] items-center rounded-[9px] bg-pqBrand px-[13px] text-[12.5px] font-[600] text-white transition-[filter] hover:bg-pqBrandHover"
-                    >
-                      {t('install_in_app', 'Install in {{name}}', {
-                        name: provider.title,
-                      })}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => openEditor(provider)}
-                      className={
-                        isConnected
-                          ? 'flex h-[31px] items-center rounded-[9px] bg-pqSettings px-[13px] text-[12.5px] font-[600] text-pqText transition-colors hover:bg-pqBrandSoft'
-                          : 'flex h-[31px] items-center rounded-[9px] bg-pqBrand px-[13px] text-[12.5px] font-[600] text-white transition-[filter] hover:bg-pqBrandHover'
-                      }
-                    >
-                      {isConnected
-                        ? t('update_key', 'Update key')
-                        : t('add_api_key', 'Add API key')}
-                    </button>
-                  )}
-                  {isConnected && connection && !readOnly ? (
-                    <button
-                      type="button"
-                      onClick={disconnect(connection.id)}
-                      className="flex h-[31px] items-center rounded-[9px] bg-transparent px-[12px] text-[12.5px] font-[500] text-pqMuted transition-colors hover:text-pqWarn"
-                    >
-                      {t('disconnect', 'Disconnect')}
-                    </button>
-                  ) : null}
-                </div>
-              )}
+              <div className="mt-auto flex items-center gap-[8px] border-t border-pqLine pt-[13px]">
+                {provider.installUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => install(provider.installUrl!)}
+                    className="flex h-[31px] items-center rounded-[9px] bg-pqBrand px-[13px] text-[12.5px] font-[600] text-white transition-[filter] hover:bg-pqBrandHover"
+                  >
+                    {t('install_in_app', 'Install in {{name}}', {
+                      name: provider.title,
+                    })}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => openEditor(provider)}
+                    className={
+                      isConnected
+                        ? 'flex h-[31px] items-center rounded-[9px] bg-pqSettings px-[13px] text-[12.5px] font-[600] text-pqText transition-colors hover:bg-pqBrandSoft'
+                        : 'flex h-[31px] items-center rounded-[9px] bg-pqBrand px-[13px] text-[12.5px] font-[600] text-white transition-[filter] hover:bg-pqBrandHover'
+                    }
+                  >
+                    {isConnected
+                      ? t('update_key', 'Update key')
+                      : t('add_api_key', 'Add API key')}
+                  </button>
+                )}
+                {isConnected && connection ? (
+                  <button
+                    type="button"
+                    onClick={disconnect(connection.id)}
+                    className="flex h-[31px] items-center rounded-[9px] bg-transparent px-[12px] text-[12.5px] font-[500] text-pqMuted transition-colors hover:text-pqWarn"
+                  >
+                    {t('disconnect', 'Disconnect')}
+                  </button>
+                ) : null}
+              </div>
             </div>
           );
         })}

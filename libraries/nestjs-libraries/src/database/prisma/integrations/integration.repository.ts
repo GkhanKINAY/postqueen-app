@@ -177,6 +177,23 @@ export class IntegrationRepository {
     return { id };
   }
 
+  // The permissions read from the platform for a channel connected before
+  // they were saved: only while it still has none saved, so a reconnect in
+  // the meantime keeps the newer ones (upstream 6b1c05cf6)
+  fillScopes(org: string, id: string, scopes: string[]) {
+    return this._integration.model.integration.updateMany({
+      where: {
+        id,
+        organizationId: org,
+        scopes: null,
+        deletedAt: null,
+      },
+      data: {
+        scopes: JSON.stringify(scopes),
+      },
+    });
+  }
+
   async setTimes(org: string, id: string, times: IntegrationTimeDto) {
     return this._integration.model.integration.update({
       select: {

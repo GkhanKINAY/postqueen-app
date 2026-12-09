@@ -2260,6 +2260,13 @@ export class InstagramProvider
     return [...comments, ...FacebookProvider.metaMessageEvents(payload)];
   }
 
+  // The channel's token is its page's. Instagram Login channels have no such
+  // read; their permissions stay the ones they connected with.
+  async grantedScopes(integration: Integration) {
+    const [accessToken] = integration.token.split('___');
+    return FacebookProvider.metaGrantedScopes(accessToken);
+  }
+
   async subscribeToAutomations(
     integration: Integration,
     type = 'graph.facebook.com',

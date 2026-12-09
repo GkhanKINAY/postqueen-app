@@ -3,12 +3,20 @@ export type OrgRole = 'USER' | 'ADMIN' | 'SUPERADMIN';
 export const roleLevel = (role: OrgRole | string) =>
   role === 'USER' ? 0 : role === 'ADMIN' ? 1 : 2;
 
-/** Delete / change-role: strictly higher than the target (peers are forbidden). */
-export const canMutateMember = (
+/**
+ * Remove a member: an admin or the Super Admin, at least the target's level,
+ * so an admin can remove another admin, as upstream lets them. Removing
+ * yourself (Leave) and the last Super Admin are refused by the service.
+ */
+export const canRemoveMember = (
   myRole: OrgRole | string,
   targetRole: OrgRole | string
-) => roleLevel(myRole) > roleLevel(targetRole);
+) => roleLevel(myRole) > 0 && roleLevel(myRole) >= roleLevel(targetRole);
 
+/**
+ * Change a role: only the Super Admin, to User or Admin, of anyone who is not
+ * a Super Admin (that role moves only by an ownership transfer), as upstream.
+ */
 export const canChangeRole = (args: {
   myRole: OrgRole | string;
   targetRole: OrgRole | string;
@@ -20,7 +28,7 @@ export const canChangeRole = (args: {
   if (args.targetRole === 'SUPERADMIN') {
     return false;
   }
-  return canMutateMember(args.myRole, args.targetRole);
+  return args.myRole === 'SUPERADMIN';
 };
 
 export const isLastSuperAdmin = (

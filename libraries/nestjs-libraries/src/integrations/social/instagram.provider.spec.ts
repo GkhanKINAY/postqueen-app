@@ -1260,3 +1260,46 @@ describe('Instagram and Threads writes resent after a 500', () => {
     assert.equal(threads.resendsServerError('https://graph.threads.net/v1.0/1/threads_publish?creation_id=2', 'POST'), false);
   });
 });
+
+// The permissions of a channel connected before they were saved: read for
+// the page token of a Facebook Login channel; Instagram Login has no such
+// read (upstream 3349231e4)
+describe('Instagram granted permissions', () => {
+  const realFetch = globalThis.fetch;
+  const env = {
+    id: process.env.FACEBOOK_APP_ID,
+    secret: process.env.FACEBOOK_APP_SECRET,
+  };
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    process.env.FACEBOOK_APP_ID = env.id;
+    process.env.FACEBOOK_APP_SECRET = env.secret;
+    if (env.id === undefined) delete process.env.FACEBOOK_APP_ID;
+    if (env.secret === undefined) delete process.env.FACEBOOK_APP_SECRET;
+  });
+
+  it('asks Meta about the page token only', async () => {
+    process.env.FACEBOOK_APP_ID = '123';
+    process.env.FACEBOOK_APP_SECRET = 'secret';
+    const urls: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      urls.push(url);
+      return {
+        json: async () => ({
+          data: { is_valid: true, app_id: '123', scopes: ['instagram_manage_comments'] },
+        }),
+      };
+    }) as typeof fetch;
+    assert.deepEqual(
+      await new InstagramProvider().grantedScopes({
+        token: 'page___user',
+      } as any),
+      ['instagram_manage_comments']
+    );
+    assert.match(urls[0], /input_token=page&/);
+    assert.equal(
+      (new InstagramStandaloneProvider() as any).grantedScopes,
+      undefined
+    );
+  });
+});
