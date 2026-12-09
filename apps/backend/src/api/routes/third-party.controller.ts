@@ -17,11 +17,6 @@ import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { ImportMediaDto } from '@gitroom/nestjs-libraries/dtos/third-party/import-media.dto';
 import { ThirdPartyFunctionDto } from '@gitroom/nestjs-libraries/dtos/third-party/third-party.function.dto';
-import { CheckPolicies } from '@gitroom/backend/services/auth/permissions/permissions.ability';
-import {
-  AuthorizationActions,
-  Sections,
-} from '@gitroom/backend/services/auth/permissions/permission.exception.class';
 
 @ApiTags('Third Party')
 @Controller('/third-party')
@@ -70,10 +65,9 @@ export class ThirdPartyController {
     });
   }
 
-  // Adding, replacing and removing an account's API key is for admins; any
-  // member may use a connected one from the composer and Media.
+  // Any member adds, replaces and removes an account's API key, as upstream
+  // (owner, 2026-12-09), and uses a connected one from the composer and Media.
   @Delete('/:id')
-  @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
   deleteById(
     @GetOrgFromRequest() organization: Organization,
     @Param('id') id: string
@@ -248,7 +242,6 @@ export class ThirdPartyController {
   }
 
   @Post('/:identifier')
-  @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
   async addApiKey(
     @GetOrgFromRequest() organization: Organization,
     @Param('identifier') identifier: string,

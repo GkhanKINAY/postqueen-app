@@ -16,7 +16,6 @@ import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validatio
 import {
   openAutomationModal,
   useAutomationSummary,
-  useCanManageAutomations,
 } from '@gitroom/frontend/components/automations/automations';
 import {
   AutomationInterface,
@@ -33,7 +32,6 @@ export const AutomationSelect: FC = () => {
   const t = useT();
   const form = useSettings();
   const modals = useModals();
-  const manage = useCanManageAutomations();
   const summary = useAutomationSummary();
   const { integration, value } = useIntegration();
   const existingData = useExistingData();
@@ -195,15 +193,13 @@ export const AutomationSelect: FC = () => {
           {summary(selected)}
         </div>
       )}
-      {manage && (
-        <button
-          type="button"
-          onClick={create}
-          className="h-[30px] self-start rounded-pqSm bg-pqBtnSimple px-[12px] text-[12.5px] font-[600] text-pqText hover:bg-pqHover"
-        >
-          {t('comment_automation_new', 'New comment automation')}
-        </button>
-      )}
+      <button
+        type="button"
+        onClick={create}
+        className="h-[30px] self-start rounded-pqSm bg-pqBtnSimple px-[12px] text-[12.5px] font-[600] text-pqText hover:bg-pqHover"
+      >
+        {t('comment_automation_new', 'New comment automation')}
+      </button>
       {!!missingKeyword && (
         <div className="text-[12.5px] leading-[1.45] text-pqMuted">
           {t(

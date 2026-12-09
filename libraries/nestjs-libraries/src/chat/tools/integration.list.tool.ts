@@ -19,7 +19,7 @@ export class IntegrationListTool implements AgentToolInterface {
   run() {
     return createTool({
       id: 'integrationList',
-      description: `This tool list available integrations to schedule posts to. Optionally pass a group id (from the groupList tool) to only list integrations belonging to that group`,
+      description: `This tool list available integrations to schedule posts to. Optionally pass a group id (from the groupList tool) to only list integrations belonging to that group. A channel that is switched off (disabled), has to be reconnected (refreshNeeded) or was never finished (inBetweenSteps) is listed too: a post to it is saved but fails at its time, so ask the user to fix the channel in PostQueen first`,
       inputSchema: z.object({
         group: z
           .string()
@@ -44,6 +44,17 @@ export class IntegrationListTool implements AgentToolInterface {
             name: z.string(),
             picture: z.string(),
             platform: z.string(),
+            disabled: z
+              .boolean()
+              .describe('Switched off: it publishes nothing until it is enabled in Channels'),
+            refreshNeeded: z
+              .boolean()
+              .describe('It publishes nothing until it is reconnected in Channels'),
+            inBetweenSteps: z
+              .boolean()
+              .describe(
+                'Its connection was never finished (no page or account picked): it publishes nothing until that is done in Channels'
+              ),
           })
         ),
       }),
@@ -53,28 +64,26 @@ export class IntegrationListTool implements AgentToolInterface {
           (context?.requestContext as any)?.get('organization') as string
         ).id;
 
+        // Every channel, as upstream lists them, with what keeps one from
+        // publishing (owner, 2026-12-09)
         return {
           output: (
             await this._integrationService.getIntegrationsList(organizationId)
           )
-            .filter(
-              (p) =>
-                !p.disabled &&
-                !p.refreshNeeded &&
-                // as the Channels page decides it: a renewal can turn the
-                // flag off on a channel that never picked its page
-                !this._integrationService.needsPageSelection(
-                  p,
-                  this._integrationManager.getSocialIntegration(
-                    p.providerIdentifier
-                  )
-                ) &&
-                (!inputData.group || p.customer?.id === inputData.group)
-            )
+            .filter((p) => !inputData.group || p.customer?.id === inputData.group)
             .map((p) => ({
               name: p.customName || p.name,
               id: p.id,
               disabled: p.disabled,
+              refreshNeeded: p.refreshNeeded,
+              // as the Channels page decides it: a renewal can turn the flag
+              // off on a channel that never picked its page
+              inBetweenSteps: this._integrationService.needsPageSelection(
+                p,
+                this._integrationManager.getSocialIntegration(
+                  p.providerIdentifier
+                )
+              ),
               picture: p.picture || '/no-picture.jpg',
               platform: p.providerIdentifier,
               display: p.profile,

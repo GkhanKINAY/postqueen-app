@@ -477,3 +477,78 @@ describe('post metrics retention', () => {
     );
   });
 });
+
+// GET /public/v1/analytics/post/:id and the agent's postAnalyticsTool: what
+// the platform answers, as upstream; X (manual-only, billed per read) from
+// the snapshots its Refresh button stored, never a live read.
+describe('one post statistics for the public API and the agent', () => {
+  const statistics = (provider: string, live: unknown) => {
+    const asked: unknown[][] = [];
+    const instance = service();
+    instance._postsService = {
+      checkPostAnalytics: async (...args: unknown[]) => {
+        asked.push(args);
+        return live;
+      },
+    };
+    instance._repository.getPostForAnalytics = async () => ({
+      id: 'post-1',
+      integration: { providerIdentifier: provider },
+    });
+    instance._repository.listSnapshotsForPost = async () => [
+      {
+        capturedDay: new Date(Date.now() - 86400000),
+        impressions: 10,
+        reactions: 1,
+        comments: null,
+        shares: null,
+      },
+      {
+        capturedDay: new Date(),
+        impressions: 25,
+        reactions: 3,
+        comments: null,
+        shares: null,
+      },
+    ];
+    instance._integrationService.analyticsDays = (
+      _: unknown,
+      days: number,
+    ) => (days > 7 ? 30 : 7);
+    return { instance, asked };
+  };
+
+  it('answers what the platform reads for any other provider', async () => {
+    const live = [{ label: 'Views', percentageChange: 0, data: [] }];
+    const { instance, asked } = statistics('linkedin', live);
+    assert.deepEqual(await instance.postAnalytics('org-1', 'post-1', 30), live);
+    assert.deepEqual(asked, [['org-1', 'post-1', 30]]);
+  });
+
+  it('answers X from its stored snapshots', async () => {
+    const { instance } = statistics('x', []);
+    const answer = await instance.postAnalytics('org-1', 'post-1', 7);
+    assert.deepEqual(
+      answer.map((series: { label: string }) => series.label),
+      ['Impressions', 'Reactions'],
+    );
+    // daily gains of the lifetime counts, the last day's being 25 - 10
+    const impressions = answer[0].data;
+    assert.equal(impressions[impressions.length - 1].total, '15');
+  });
+
+  it('keeps an empty answer for another provider, and a post not linked yet', async () => {
+    assert.deepEqual(
+      await statistics('linkedin', []).instance.postAnalytics('org-1', 'post-1', 7),
+      [],
+    );
+    assert.deepEqual(
+      await statistics('x', { missing: true }).instance.postAnalytics(
+        'org-1',
+        'post-1',
+        7,
+      ),
+      { missing: true },
+    );
+  });
+});

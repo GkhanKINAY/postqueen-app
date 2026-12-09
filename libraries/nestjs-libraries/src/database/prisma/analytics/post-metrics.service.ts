@@ -813,6 +813,42 @@ export class PostMetricsService {
     });
   }
 
+  /**
+   * One post's statistics for the public API and the MCP agent: what the
+   * platform answers now (PostsService.checkPostAnalytics), as upstream
+   * answers them. A provider that bills every read (analyticsManualOnly, X)
+   * is never asked there; its numbers are the snapshots the Refresh button in
+   * Analytics stored (owner, 2026-10-10).
+   */
+  async postAnalytics(organizationId: string, postId: string, days: number) {
+    const live = await this._postsService.checkPostAnalytics(
+      organizationId,
+      postId,
+      days,
+    );
+    if (!Array.isArray(live) || live.length) {
+      return live;
+    }
+
+    const post = await this._repository.getPostForAnalytics(
+      organizationId,
+      postId,
+    );
+    if (
+      !post ||
+      !this.reportsPostMetrics(post.integration.providerIdentifier) ||
+      !this.manualOnly(post.integration.providerIdentifier)
+    ) {
+      return live;
+    }
+
+    return this.snapshotChart(
+      organizationId,
+      postId,
+      this._integrationService.analyticsDays(undefined, days),
+    );
+  }
+
   async snapshotChart(organizationId: string, postId: string, days: number) {
     const { from, to } = analyticsPublishDateRange(days);
     const snapshots = await this.snapshotsForPost(

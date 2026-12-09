@@ -681,28 +681,31 @@ describe(
   }
 );
 
-// Promoting a draft (PUT /posts/:id/status, also on the public API) is the
-// other way a post starts going out, and gets the same channel check
+// PUT /posts/:id/status, also on the public API: as upstream, a post to a
+// channel that cannot publish is queued for the workflow to fail with its
+// notice, and a failed post moves to drafts or is queued again, unless it may
+// be out already (owner, 2026-12-09)
 describe(
-  'changing a post to scheduled on a channel that cannot publish',
+  'changing the status of a post',
   {
     skip: !canLoadService,
   },
   () => {
-    let IntegrationService: any;
-    before(async () => {
-      ({ IntegrationService } = await import(
-        '../integrations/integration.service.ts'
-      ));
-    });
-
-    const promote = async (channel: Record<string, unknown>) => {
+    const change = async (
+      status: 'draft' | 'schedule',
+      post: Record<string, unknown> = {},
+      channel: Record<string, unknown> = {}
+    ) => {
       const queued: string[] = [];
+      const drafted: string[] = [];
       const svc = new PostsService(
         {
           getPostById: async (id: string) => ({
             id,
             state: 'DRAFT',
+            error: null,
+            releaseURL: null,
+            ...post,
             integration: {
               id: 'int-1',
               name: 'Channel',
@@ -716,13 +719,10 @@ describe(
             },
           }),
           changeState: async (id: string) => queued.push(id),
+          setPostDraft: async (id: string) => drafted.push(id),
         },
         { getSocialIntegration: () => ({}) },
-        {
-          publishRefusal: IntegrationService.prototype.publishRefusal,
-          needsPageSelection: IntegrationService.prototype.needsPageSelection,
-          _integrationManager: { getSocialIntegration: () => ({}) },
-        },
+        {},
         {},
         {},
         {},
@@ -738,29 +738,75 @@ describe(
       svc.validatePosts = async () => [{ valid: true, errors: true }];
       svc.startWorkflow = async () => undefined;
       try {
-        return { result: await svc.changePostStatus('org-1', 'post-1', 'schedule'), queued };
+        return {
+          result: await svc.changePostStatus('org-1', 'post-1', status),
+          queued,
+          drafted,
+        };
       } catch (err: any) {
-        return { error: err, queued };
+        return { error: err, queued, drafted };
       }
     };
 
-    it('refuses it, with the reason, and queues nothing', async () => {
-      for (const [channel, reason] of [
-        [{ disabled: true }, /^Channel: This channel is disabled\./],
-        [{ refreshNeeded: true }, /^Channel: This channel needs to be reconnected/],
-        [{ inBetweenSteps: true }, /^Channel: The connection of this channel was not finished/],
-      ] as [Record<string, unknown>, RegExp][]) {
-        const { error, queued } = await promote(channel);
-        assert.ok(error instanceof BadRequestException, JSON.stringify(channel));
-        assert.match(error.message, reason);
+    it('queues a draft on a channel that is disabled, needs a reconnect or is unfinished', async () => {
+      for (const channel of [
+        { disabled: true },
+        { refreshNeeded: true },
+        { inBetweenSteps: true },
+        {},
+      ]) {
+        const { result, queued } = await change('schedule', {}, channel);
+        assert.deepEqual(result, { id: 'post-1', state: 'QUEUE' }, JSON.stringify(channel));
+        assert.deepEqual(queued, ['post-1']);
+      }
+    });
+
+    it('moves a failed post to drafts, whatever its error', async () => {
+      for (const post of [
+        { state: 'ERROR', error: 'post is too long' },
+        { state: 'ERROR', error: 'Could not confirm the post status' },
+        { state: 'ERROR', error: 'Thumbnail refused', releaseURL: 'https://x.example/1' },
+      ]) {
+        const { result, drafted } = await change('draft', post);
+        assert.deepEqual(result, { id: 'post-1', state: 'DRAFT' });
+        assert.deepEqual(drafted, ['post-1']);
+      }
+    });
+
+    it('queues a failed post again', async () => {
+      const { result, queued } = await change('schedule', {
+        state: 'ERROR',
+        error: 'post is too long',
+      });
+      assert.deepEqual(result, { id: 'post-1', state: 'QUEUE' });
+      assert.deepEqual(queued, ['post-1']);
+    });
+
+    it('refuses to queue a failed post that may be live already', async () => {
+      for (const post of [
+        { state: 'ERROR', error: 'Could not confirm the post status' },
+        {
+          state: 'ERROR',
+          error:
+            'The network had a problem on its side while the post was being sent, and it may be live anyway. PostQueen did not send it again, so it does not appear twice. Check the channel before posting again.',
+        },
+        { state: 'ERROR', error: 'Thumbnail refused', releaseURL: 'https://x.example/1' },
+      ]) {
+        const { error, queued } = await change('schedule', post);
+        assert.ok(error instanceof BadRequestException, JSON.stringify(post));
+        assert.match(error.message, /^Channel: This post may be live already\./);
         assert.deepEqual(queued, []);
       }
     });
 
-    it('still schedules a draft on a channel that can publish', async () => {
-      const { result, queued } = await promote({});
-      assert.deepEqual(result, { id: 'post-1', state: 'QUEUE' });
-      assert.deepEqual(queued, ['post-1']);
+    it('still refuses any change to a published post', async () => {
+      for (const status of ['draft', 'schedule'] as const) {
+        const { error, queued, drafted } = await change(status, {
+          state: 'PUBLISHED',
+        });
+        assert.ok(error instanceof BadRequestException);
+        assert.deepEqual([...queued, ...drafted], []);
+      }
     });
   }
 );

@@ -12,6 +12,7 @@ import { MediaDto } from '@gitroom/nestjs-libraries/dtos/media/media.dto';
 import dayjs from 'dayjs';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import {
+  isUnconfirmedPostError,
   UNCONFIRMED_POST_ERRORS,
   unconfirmedPostError,
 } from '@gitroom/helpers/utils/post.error.message';
@@ -503,7 +504,14 @@ export class PostsService {
       post.integration.providerIdentifier
     );
 
-    if (!integrationProvider.postAnalytics) {
+    // A provider that bills every read (analyticsManualOnly, X) is never
+    // read here: its numbers are the snapshots its Refresh button in
+    // Analytics stored (owner, 2026-10-10), which the callers fall back to
+    // (PostMetricsService.postAnalytics).
+    if (
+      !integrationProvider.postAnalytics ||
+      integrationProvider.analyticsManualOnly
+    ) {
       return [];
     }
 
@@ -2887,22 +2895,24 @@ export class PostsService {
       throw new BadRequestException('Post not found');
     }
 
-    if (getPostById.state === 'PUBLISHED' || getPostById.state === 'ERROR') {
-      throw new BadRequestException(
-        'Cannot change status of a published or errored post'
-      );
+    if (getPostById.state === 'PUBLISHED') {
+      throw new BadRequestException('Cannot change status of a published post');
     }
 
-    // Going out to a channel that cannot publish it (disabled, waiting for a
-    // reconnect, connected without its page) is refused as a new post to it
-    // is, rather than queued for the workflow to fail
-    const refusal =
+    // As upstream (owner, 2026-12-09): a channel that is switched off,
+    // waiting for a reconnect or connected without its page takes the post,
+    // and at its time the workflow fails it with the notice that says how to
+    // fix the channel. A failed post moves to drafts, and is queued again,
+    // unless it may be out already: the network failed while taking it or it
+    // was never confirmed (its error says so), or it went live with a problem
+    // and kept its link. Queueing it again could post it twice.
+    if (
       status === 'schedule' &&
-      getPostById.integration &&
-      this._integrationService.publishRefusal(getPostById.integration);
-    if (refusal) {
+      getPostById.state === 'ERROR' &&
+      (!!getPostById.releaseURL || isUnconfirmedPostError(getPostById.error))
+    ) {
       throw new BadRequestException(
-        `${getPostById.integration!.name}: ${refusal}`
+        `${getPostById.integration?.name || 'This channel'}: This post may be live already. Check the channel before you post it again, so it does not appear twice.`
       );
     }
 

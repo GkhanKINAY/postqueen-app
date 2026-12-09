@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import {
   canChangeRole,
   canLeaveWorkspace,
-  canMutateMember,
+  canRemoveMember,
   canTransferOwnership,
   isLastSuperAdmin,
   roleLevel,
@@ -19,17 +19,22 @@ describe('roleLevel', () => {
   });
 });
 
-describe('canMutateMember', () => {
-  it('lets SUPERADMIN change USER and ADMIN, not a peer SUPERADMIN', () => {
-    assert.equal(canMutateMember('SUPERADMIN', 'USER'), true);
-    assert.equal(canMutateMember('SUPERADMIN', 'ADMIN'), true);
-    assert.equal(canMutateMember('SUPERADMIN', 'SUPERADMIN'), false);
+describe('canRemoveMember', () => {
+  it('lets SUPERADMIN remove USER and ADMIN', () => {
+    assert.equal(canRemoveMember('SUPERADMIN', 'USER'), true);
+    assert.equal(canRemoveMember('SUPERADMIN', 'ADMIN'), true);
   });
 
-  it('forbids ADMIN from acting on ADMIN (equal level)', () => {
-    assert.equal(canMutateMember('ADMIN', 'USER'), true);
-    assert.equal(canMutateMember('ADMIN', 'ADMIN'), false);
-    assert.equal(canMutateMember('ADMIN', 'SUPERADMIN'), false);
+  // Upstream: an admin may remove another admin (owner, 2026-12-09)
+  it('lets ADMIN remove USER and another ADMIN, never the SUPERADMIN', () => {
+    assert.equal(canRemoveMember('ADMIN', 'USER'), true);
+    assert.equal(canRemoveMember('ADMIN', 'ADMIN'), true);
+    assert.equal(canRemoveMember('ADMIN', 'SUPERADMIN'), false);
+  });
+
+  it('never lets a USER remove anyone', () => {
+    assert.equal(canRemoveMember('USER', 'USER'), false);
+    assert.equal(canRemoveMember('USER', 'ADMIN'), false);
   });
 });
 
@@ -53,14 +58,30 @@ describe('canChangeRole', () => {
     );
   });
 
-  it('forbids ADMIN from promoting another ADMIN', () => {
+  // Upstream: only the super admin changes roles (owner, 2026-12-09)
+  it('forbids ADMIN and USER from changing any role', () => {
     assert.equal(
-      canChangeRole({ myRole: 'ADMIN', targetRole: 'ADMIN', nextRole: 'ADMIN' }),
+      canChangeRole({ myRole: 'ADMIN', targetRole: 'ADMIN', nextRole: 'USER' }),
       false
     );
     assert.equal(
       canChangeRole({ myRole: 'ADMIN', targetRole: 'USER', nextRole: 'ADMIN' }),
-      true
+      false
+    );
+    assert.equal(
+      canChangeRole({ myRole: 'USER', targetRole: 'USER', nextRole: 'ADMIN' }),
+      false
+    );
+  });
+
+  it('never changes a SUPERADMIN', () => {
+    assert.equal(
+      canChangeRole({
+        myRole: 'SUPERADMIN',
+        targetRole: 'SUPERADMIN',
+        nextRole: 'ADMIN',
+      }),
+      false
     );
   });
 });

@@ -141,13 +141,15 @@ export const PostsPanel: FC = () => {
   );
 
   // Calendar drops convert on any tab; list drops only on Drafts (Scheduled
-  // put-back must not force draft).
+  // put-back must not force draft). A failed post moves to drafts too.
   const isDraftConvertDrop = useCallback(
     (item: PostDragItem) => {
       if (!showPanel) return false;
       if (isClientDemoPost(item.id)) return false;
       const state = resolveState(item);
-      if (state !== 'QUEUE' && state !== 'DRAFT') return false;
+      if (state !== 'QUEUE' && state !== 'DRAFT' && state !== 'ERROR') {
+        return false;
+      }
       if (item.source === 'calendar') return true;
       return panelListState === 'draft';
     },

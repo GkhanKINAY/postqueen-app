@@ -608,7 +608,6 @@ comment_automation_waiting
 comment_automation_when
 comment_automation_with_keywords
 comment_automations
-comment_automations_ask_admin
 comment_automations_description
 comment_automations_empty_description
 comment_automations_empty_title
@@ -2052,7 +2051,6 @@ install_in_app
 integration_added_successfully
 integration_deleted_successfully
 integrations
-integrations_admin_only
 internal_edit
 invalid_or_expired_code
 invitation_email_failed_link_copied
@@ -2585,6 +2583,7 @@ review_ask_title
 reviewer
 revoke
 role
+role_updated_email_failed
 rotate
 rotate_api_key
 rotate_api_key_description

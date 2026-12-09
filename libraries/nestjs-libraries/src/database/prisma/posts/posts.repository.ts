@@ -1749,9 +1749,7 @@ export class PostsRepository {
   ) {
     // The only caller is sendWebhooks, which is handed `postsResults[0].postId`
     // — the id the PLATFORM returned, the same value updatePost stores in
-    // releaseId. Matching it against Post.id (a cuid) never hit, so every
-    // webhook delivery carried an empty array. Fall back to the primary key so
-    // a caller holding a real Post.id still resolves.
+    // releaseId. A caller holding a real Post.id still resolves, first.
     //
     // `organizationId` and `integrationId` are NOT optional here. `releaseId`
     // is whatever the platform handed back, and for Telegram / Lemmy /
@@ -1760,30 +1758,46 @@ export class PostsRepository {
     // collide and each other's post content, release URL and channel name get
     // POSTed to the wrong webhook endpoint; without the integration filter the
     // same collision happens between two providers inside one org.
-    return this._post.model.post.findMany({
-      where: {
-        organizationId: orgId,
-        integrationId,
-        OR: [{ releaseId: postId }, { id: postId }],
-        deletedAt: null,
-        parentPostId: null,
-      },
-      select: {
-        id: true,
-        content: true,
-        publishDate: true,
-        releaseURL: true,
-        state: true,
-        integration: {
-          select: {
-            id: true,
-            name: true,
-            providerIdentifier: true,
-            picture: true,
-            type: true,
-          },
+    const where = {
+      organizationId: orgId,
+      integrationId,
+      deletedAt: null,
+      parentPostId: null,
+    };
+    const select = {
+      id: true,
+      content: true,
+      publishDate: true,
+      releaseURL: true,
+      state: true,
+      integration: {
+        select: {
+          id: true,
+          name: true,
+          providerIdentifier: true,
+          picture: true,
+          type: true,
         },
       },
+    };
+
+    const posts = await this._post.model.post.findMany({
+      where: { ...where, id: postId },
+      select,
+    });
+    if (posts.length) {
+      return posts;
+    }
+
+    // Even inside one channel a platform can hand an id out twice (a
+    // repeating post, an id reused after a delete): the post just published
+    // is the one updated last, and the delivery carries only that one, as
+    // upstream sends it.
+    return this._post.model.post.findMany({
+      where: { ...where, releaseId: postId },
+      orderBy: { updatedAt: 'desc' },
+      take: 1,
+      select,
     });
   }
 

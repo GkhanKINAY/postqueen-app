@@ -541,6 +541,66 @@ export class AutomationService {
     }
   }
 
+  // Channels connected before their permissions were saved: the platform is
+  // asked what their token has, in the background and at most once a day per
+  // channel, so a channel that already holds the automation permissions is
+  // not asked to reconnect for them (upstream 3349231e4 + 6b1c05cf6).
+  async fillMissingScopes(
+    orgId: string,
+    integrations: Pick<
+      Integration,
+      'id' | 'scopes' | 'providerIdentifier' | 'disabled' | 'refreshNeeded'
+    >[]
+  ) {
+    if (!automationsEnabled()) {
+      return;
+    }
+
+    for (const integration of integrations) {
+      if (
+        integration.scopes ||
+        integration.disabled ||
+        integration.refreshNeeded ||
+        !this._integrationManager.getSocialIntegration(
+          integration.providerIdentifier
+        )?.grantedScopes
+      ) {
+        continue;
+      }
+
+      try {
+        if (
+          !(await ioRedis.set(
+            `fill_scopes:${integration.id}`,
+            '1',
+            'EX',
+            86400,
+            'NX'
+          ))
+        ) {
+          continue;
+        }
+
+        const full = await this._integrationService.getIntegrationById(
+          orgId,
+          integration.id
+        );
+        if (!full || full.scopes || full.deletedAt) {
+          continue;
+        }
+
+        const scopes = await this._integrationManager
+          .getSocialIntegration(full.providerIdentifier)
+          .grantedScopes!(full);
+        if (scopes?.length) {
+          await this._integrationService.fillScopes(orgId, full.id, scopes);
+        }
+      } catch (err) {
+        /** asked again tomorrow **/
+      }
+    }
+  }
+
   matches(trigger: AutomationData['trigger'], text: string) {
     const comment = text.toLowerCase().replace(/\s+/g, ' ').trim();
     const keywords = trigger.keywords.map((p) =>
