@@ -89,6 +89,12 @@ const attempt = async (
   options: {
     redis?: Record<string, string>;
     pagePickerLimits?: (...args: any[]) => Promise<unknown>;
+    // the workspace as the callback loads it, with its subscription
+    org?: Record<string, unknown>;
+    // the real trial gate instead of one that lets everything through
+    trialGate?: boolean;
+    // the channel is already connected to another workspace
+    previouslyConnected?: boolean;
   } = {}
 ) => {
   ioRedis.get = async (key: string) =>
@@ -111,8 +117,10 @@ const attempt = async (
       getSocialIntegration: () => provider,
     },
     {
-      assertConnectAllowed: () => undefined,
-      checkPreviousConnections: async () => false,
+      assertConnectAllowed: options.trialGate
+        ? IntegrationService.prototype.assertConnectAllowed
+        : () => undefined,
+      checkPreviousConnections: async () => !!options.previouslyConnected,
       migrateIntegration: async () => undefined,
       migrateIntegrationOnConnect: async () => undefined,
       withChannelSlots: turnAtOnce,
@@ -137,7 +145,10 @@ const attempt = async (
         filled.push(args);
       },
     },
-    { getOrgById: async () => ({ id: 'org-1', isTrailing: false }) },
+    {
+      getOrgByIdWithSubscription: async () =>
+        options.org || { id: 'org-1', isTrailing: false },
+    },
     {},
     planWithRoom,
     automations(subscribed)
@@ -430,6 +441,10 @@ describe('a connect link', { skip: !canLoad }, () => {
           extra.org === undefined
             ? { id: 'org-1', isTrailing: false, createdAt: new Date() }
             : extra.org,
+        getOrgByIdWithSubscription: async () =>
+          extra.org === undefined
+            ? { id: 'org-1', isTrailing: false, createdAt: new Date() }
+            : extra.org,
       },
       {},
       {
@@ -585,7 +600,7 @@ const connectAs = async (
       startRefreshWorkflow: async () => false,
       addMissingSettings: async () => undefined,
     },
-    { getOrgById: async () => ({ id: 'org-1', isTrailing: false }) },
+    { getOrgByIdWithSubscription: async () => ({ id: 'org-1', isTrailing: false }) },
     {},
     planWithRoom,
     automations()
@@ -765,7 +780,7 @@ const limited = (
       addMissingSettings: async () => undefined,
     },
     {
-      getOrgById: async () => ({
+      getOrgByIdWithSubscription: async () => ({
         id: 'org-1',
         isTrailing: false,
         createdAt: new Date(),
@@ -1167,6 +1182,113 @@ describe('every place that issues a connect state', () => {
         /`provider:\$\{state\}`,\s*(integrationProvider|provider)\.identifier,/,
         path
       );
+    }
+  });
+});
+
+// The callback reads the trial the way the app does: with the subscription, a
+// Stripe trial is the flag the webhook keeps, however long ago the workspace
+// signed up. Loaded without it, a trial started at checkout weeks after
+// signing up read as over here.
+describe('the trial at the end of a connect', { skip: !canLoad }, () => {
+  const KEYS = ['STRIPE_PUBLISHABLE_KEY', 'STRIPE_SECRET_KEY', 'TRIAL_FEATURE_LOCKS'];
+  const saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
+  const restore = () => {
+    for (const key of KEYS) {
+      if (saved[key] === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = saved[key];
+      }
+    }
+  };
+  const stripeTrial = {
+    id: 'org-1',
+    isTrailing: true,
+    createdAt: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000),
+    subscription: { isLifetime: false, subscriptionTier: 'PRO' },
+  };
+  const lockedProvider = {
+    name: 'X',
+    trialLocked: true,
+    authenticate: login('x-account-1'),
+  };
+  const billing = (locks: boolean) => {
+    process.env.STRIPE_PUBLISHABLE_KEY = 'spec';
+    process.env.STRIPE_SECRET_KEY = 'spec';
+    if (locks) {
+      process.env.TRIAL_FEATURE_LOCKS = 'true';
+    } else {
+      delete process.env.TRIAL_FEATURE_LOCKS;
+    }
+  };
+
+  it('connects a provider locked for the trial with TRIAL_FEATURE_LOCKS off', async () => {
+    billing(false);
+    try {
+      const { writes, result } = await attempt(lockedProvider, null, {
+        org: stripeTrial,
+        trialGate: true,
+      });
+      assert.equal((result as any)?.failed, undefined);
+      assert.equal(writes.length, 1);
+    } finally {
+      restore();
+    }
+  });
+
+  it('refuses it with the end-trial 406 with TRIAL_FEATURE_LOCKS on, for a Stripe trial started long after signup', async () => {
+    billing(true);
+    try {
+      const { writes, result } = await attempt(lockedProvider, null, {
+        org: stripeTrial,
+        trialGate: true,
+      });
+      const failed = (result as any)?.failed;
+      assert.equal(failed?.getStatus?.(), 406);
+      assert.match(failed.message, /unlocks when your free trial ends/);
+      assert.equal(writes.length, 0);
+      // a reconnect of a channel it already has still goes through
+      const reconnect = await attempt(
+        { ...lockedProvider, reConnect: undefined },
+        'x-account-1',
+        { org: stripeTrial, trialGate: true }
+      );
+      assert.equal((reconnect.result as any)?.failed, undefined);
+    } finally {
+      restore();
+    }
+  });
+
+  // One trial per channel, as in Postiz: not a feature lock, so on either way.
+  for (const locks of [false, true]) {
+    it(`refuses a channel another workspace has, during a Stripe trial (locks ${locks ? 'on' : 'off'})`, async () => {
+      billing(locks);
+      try {
+        const { writes, result } = await attempt(
+          { authenticate: login('network-1') },
+          null,
+          { org: stripeTrial, previouslyConnected: true }
+        );
+        assert.equal((result as any)?.failed?.getStatus?.(), 412);
+        assert.equal(writes.length, 0);
+      } finally {
+        restore();
+      }
+    });
+  }
+
+  it('lets that channel in once the trial is over', async () => {
+    billing(true);
+    try {
+      const { writes } = await attempt(
+        { authenticate: login('network-1') },
+        null,
+        { org: { ...stripeTrial, isTrailing: false }, previouslyConnected: true }
+      );
+      assert.equal(writes.length, 1);
+    } finally {
+      restore();
     }
   });
 });

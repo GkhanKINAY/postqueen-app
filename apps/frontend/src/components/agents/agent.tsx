@@ -43,6 +43,7 @@ import { newDayjs } from '@gitroom/frontend/components/layout/set.timezone';
 import { CopilotCreditsChip } from '@gitroom/frontend/components/agents/agent.credits';
 import { useCreditPricing } from '@gitroom/frontend/components/billing/use.credits.balance';
 import { monthlyCredits } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
+import { useVariables } from '@gitroom/react/helpers/variable.context';
 
 const needsAttention = (integration: {
   refreshNeeded?: boolean;
@@ -828,10 +829,13 @@ export const Agent: FC<{ children: ReactNode }> = ({ children }) => {
   const [drawerTop, setDrawerTop] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [composerSeed, setComposerSeed] = useState({ text: '', n: 0 });
-  // Design: Copilot waits until the trial ends (or the person ends it early).
+  // Copilot waits until the trial ends (or the person ends it early) only
+  // with TRIAL_FEATURE_LOCKS on; off, the trial spends its credits on it.
   // Lock-until-paid also blocks when the deferred founding fee is still owed.
+  const { trialFeatureLocks } = useVariables();
   const trialLocked =
-    !!user?.isTrailing || !!user?.lifetimePaymentPending;
+    (trialFeatureLocks && !!user?.isTrailing) ||
+    !!user?.lifetimePaymentPending;
 
   // A channel that was deleted, or now needs a reconnect, leaves the
   // selection the moment the live list says so, whether or not the picker

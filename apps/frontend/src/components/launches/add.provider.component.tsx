@@ -880,7 +880,8 @@ const ProviderSetupStep: FC<{
 /**
  * What a trialing organization sees instead of a Connect button.
  * Shared TrialLockCard LOOK; FinishTrial opens from the primary CTA.
- * Foot date comes from trialWindow(user.createdAt) inside TrialLockCard.
+ * Foot date: the trial's end as TrialLockCard reads it (Stripe's, or the
+ * window from signup without a Stripe plan).
  */
 const TrialLock: FC<{ name: string }> = ({ name }) => {
   const t = useT();
@@ -1165,6 +1166,13 @@ export const AddProviderComponent: FC<{
   // Whether *this* organization is trialing. The provider only says whether it
   // is lockable at all; the two together decide the tile.
   const user = useUser();
+  // The trial holds such a provider back only with TRIAL_FEATURE_LOCKS on,
+  // the switch the backend's gate reads too. A founding fee still owed after
+  // the trial locks it either way.
+  const { trialFeatureLocks } = useVariables();
+  const lockedForTrial =
+    (trialFeatureLocks && !!user?.isTrailing) ||
+    !!user?.lifetimePaymentPending;
 
   // The design sorts this grid into five groups. The category comes from the
   // provider itself (`social.integrations.interface.ts`), not from a list kept
@@ -1209,10 +1217,7 @@ export const AddProviderComponent: FC<{
       <ProviderSetupStep
         item={step}
         guide={guide}
-        locked={
-          !!step.trialLocked &&
-          (!!user?.isTrailing || !!user?.lifetimePaymentPending)
-        }
+        locked={!!step.trialLocked && lockedForTrial}
         inviteMode={inviteMode}
         onboarding={onboarding}
         onBack={() => setStep(null)}
@@ -1303,8 +1308,7 @@ export const AddProviderComponent: FC<{
                   // Still clickable when locked: the step behind it is where the
                   // reason lives. A tile that does nothing when pressed teaches
                   // nobody why.
-                  {...(item.trialLocked &&
-                  (user?.isTrailing || user?.lifetimePaymentPending)
+                  {...(item.trialLocked && lockedForTrial
                     ? { 'data-provider-trial-locked': '1' }
                     : {})}
                   onClick={() => setStep(item)}

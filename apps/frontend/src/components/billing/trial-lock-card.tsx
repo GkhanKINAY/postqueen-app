@@ -11,6 +11,7 @@ import { useDateFormat } from '@gitroom/frontend/components/launches/helpers/dat
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { trialWindow } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 import { newDayjs } from '@gitroom/frontend/components/layout/set.timezone';
+import { useRenewal } from '@gitroom/frontend/components/billing/use.renewal';
 
 export type TrialLockCardProps = {
   /** Short name for titles/CTAs — e.g. "X", "AI Copilot". */
@@ -19,8 +20,10 @@ export type TrialLockCardProps = {
   description: string;
   perks: string[];
   /**
-   * Optional trial-end date override. When omitted, derived from
-   * `trialWindow(user.createdAt)` — same clock as billing heroes. Never invent.
+   * Optional trial-end date override. When omitted: Stripe's trial end for a
+   * workspace on a Stripe plan, else `trialWindow(user.createdAt)`, the window
+   * `effectiveIsTrailing` counts for one no webhook will ever clear. Never
+   * invent one.
    */
   unlocksOn?: Date | string | null;
   /** Card sits in a page (channel step) vs centered modal overlay (AI). */
@@ -28,7 +31,8 @@ export type TrialLockCardProps = {
 };
 
 /**
- * Design trial-lock card shared by Add-channel (X) and AI Copilot.
+ * Design trial-lock card shared by Add-channel (X) and AI Copilot, shown only
+ * with TRIAL_FEATURE_LOCKS on (`trialFeatureLocks`).
  * Primary ends the trial via FinishTrial; secondary goes to Billing.
  */
 export const TrialLockCard: FC<TrialLockCardProps> = ({
@@ -45,9 +49,27 @@ export const TrialLockCard: FC<TrialLockCardProps> = ({
   const confirmFinishTrial = useConfirmFinishTrial();
   const { shortDatePattern } = useDateFormat();
 
+  // A Stripe trial starts at checkout and ends when Stripe says, not seven
+  // days after signing up: the date comes from the renewal, which answers
+  // admins only. Anyone else reads the line without a date rather than a
+  // wrong one. A workspace with no Stripe plan (a founding member, one that
+  // never checked out) runs on the window from signup.
+  const stripePlan =
+    !!user?.tier && user.tier.current !== 'FREE' && !user.isLifetime;
+  const admin = user?.role === 'ADMIN' || user?.role === 'SUPERADMIN';
+  const { data: renewal } = useRenewal(
+    stripePlan && admin && (unlocksOn === undefined || unlocksOn === null)
+  );
+  const stripeTrialEnd =
+    renewal?.trialing && renewal.renewsAt
+      ? new Date(renewal.renewsAt * 1000)
+      : null;
+
   const endsAt =
     unlocksOn !== undefined && unlocksOn !== null
       ? unlocksOn
+      : stripePlan
+      ? stripeTrialEnd
       : trialWindow(user?.createdAt).endsAt;
 
   let foot: string;

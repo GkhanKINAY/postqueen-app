@@ -74,3 +74,18 @@ describe('Video clipping without a processor', () => {
     assert.equal(sql.match(/CREATE TABLE/g)?.length, 2);
   });
 });
+
+// Upstream holds clipping back in the trial. Here that is TRIAL_FEATURE_LOCKS,
+// like Seedance: off (the default) a trial clips on its credits.
+describe('Clipping during the trial', () => {
+  it('is refused with the end-trial 406 only with TRIAL_FEATURE_LOCKS on', () => {
+    assert.match(
+      service,
+      /import \{ isTrialFeatureLocksEnabled \} from '@gitroom\/helpers\/utils\/trial\.feature\.locks';/
+    );
+    assert.match(
+      service,
+      /if \(isTrialFeatureLocksEnabled\(\) && \(await this\.onTrial\(org\.id\)\)\) \{\s*throw new HttpException\(\s*`Clipping is not available during the trial\./
+    );
+  });
+});

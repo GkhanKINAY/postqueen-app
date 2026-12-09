@@ -1609,8 +1609,11 @@ export const ComposeAiRail: FC<{ docked?: boolean }> = ({ docked = false }) => {
     ? monthlyCredits(creditPricing, user?.tier?.current)
     : 0;
   const aiOk = useAiAvailable();
+  // As on the Copilot page: the trial locks it only with TRIAL_FEATURE_LOCKS.
+  const { trialFeatureLocks } = useVariables();
   const trialLocked =
-    !!user?.isTrailing || !!user?.lifetimePaymentPending;
+    (trialFeatureLocks && !!user?.isTrailing) ||
+    !!user?.lifetimePaymentPending;
   const label = t('ai_copilot', 'AI Copilot');
   // The label goes as the message, in the person's language, plus the
   // marker the server prompt keys the rewrite rules on (shorten keeps the

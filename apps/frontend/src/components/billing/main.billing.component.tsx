@@ -25,7 +25,7 @@ import {
 import { PlanCreditsBlock } from '@gitroom/frontend/components/billing/plan.credits.block';
 import { FAQComponent } from '@gitroom/frontend/components/billing/faq.component';
 import { BillingPeriodToggle } from '@gitroom/frontend/components/billing/billing-period-toggle';
-import useSWR, { useSWRConfig } from 'swr';
+import { useSWRConfig } from 'swr';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -60,41 +60,11 @@ import { BillingFeatures } from '@gitroom/frontend/components/billing/first.bill
 import { useXClickId } from '@gitroom/frontend/components/layout/x.pixel.component';
 import { useLinkedInClickId } from '@gitroom/frontend/components/layout/linkedin.pixel.component';
 import useCookie from 'react-use-cookie';
+import { useRenewal } from '@gitroom/frontend/components/billing/use.renewal';
 
 type SubscriptionWithPlatform = Subscription & {
   // null: a plan no payment provider sells, set up by our team
   platform?: 'web' | 'mobile' | null;
-};
-
-/**
- * When the plan charges next (`GET /billing/renewal`): the trial's end while
- * trialing, else the end of the period. Unix seconds, or null when the
- * provider cannot tell. Only asked for a plan that renews. Also what the
- * provider charges: `amount`, the plan's own price each period before
- * discounts, and `nextCharge`, the next invoice's total. Those, not the
- * catalog, are what this subscriber pays.
- */
-const useRenewal = (enabled: boolean) => {
-  const fetch = useFetch();
-  const load = useCallback(async (): Promise<{
-    renewsAt: number | null;
-    trialing: boolean;
-    amount: number | null;
-    nextCharge: number | null;
-    tier: string | null;
-    period: 'MONTHLY' | 'YEARLY' | null;
-  } | null> => {
-    // customFetch resolves a 4xx/5xx; a failed read shows no date, never a
-    // wrong one.
-    const response = await fetch('/billing/renewal');
-    if (!response.ok) {
-      throw new Error('Could not load the renewal date');
-    }
-    return response.json();
-  }, [fetch]);
-  return useSWR(enabled ? 'billing-renewal' : null, load, {
-    revalidateOnFocus: false,
-  });
 };
 
 export const Prorate: FC<{

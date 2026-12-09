@@ -104,7 +104,16 @@ export class NoAuthIntegrationsController {
       throw new Error('Organization not found');
     }
 
-    const org = await this._organizationService.getOrgById(organization);
+    // With its subscription: a Stripe trial is the flag the webhook keeps,
+    // while an organization read alone fell back to the seven days from
+    // signup, so a trial started at checkout weeks later read as over here
+    // and running everywhere else (effectiveIsTrailing).
+    const org = await this._organizationService.getOrgByIdWithSubscription(
+      organization
+    );
+    if (!org) {
+      throw new Error('Organization not found');
+    }
 
     if (!integrationProvider.customFields) {
       await ioRedis.del(`login:${body.state}`);
@@ -270,6 +279,9 @@ export class NoAuthIntegrationsController {
       }
     }
 
+    // One trial per channel, as in Postiz: a channel another workspace has
+    // already connected cannot be brought into a trial. Not a feature lock,
+    // so TRIAL_FEATURE_LOCKS leaves it on either way.
     if (
       effectiveIsTrailing(org) &&
       (await this._integrationService.checkPreviousConnections(

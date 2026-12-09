@@ -42,6 +42,12 @@ interface VariableContextInterface {
    * whether this person is due.
    */
   reviewAskEnabled: boolean;
+  /**
+   * TRIAL_FEATURE_LOCKS (`isTrialFeatureLocksEnabled`): a trial holds back X,
+   * Seedance, clipping and AI Copilot. Off (the default) nothing is locked in
+   * the trial, so no lock card shows; the backend gates read the same switch.
+   */
+  trialFeatureLocks: boolean;
   passwordlessLogin: boolean;
   /** Solana wallet sign-in. Separate from billing; off unless WALLET_LOGIN. */
   walletLogin: boolean;
@@ -136,6 +142,7 @@ const VariableContext = createContext({
   emailEnabled: false,
   productNewsEnabled: false,
   reviewAskEnabled: false,
+  trialFeatureLocks: false,
   passwordlessLogin: false,
   walletLogin: false,
   disableRegistration: false,

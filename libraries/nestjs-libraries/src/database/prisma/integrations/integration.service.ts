@@ -50,6 +50,7 @@ import { TypedSearchAttributes } from '@temporalio/common';
 import { organizationId } from '@gitroom/nestjs-libraries/temporal/temporal.search.attribute';
 import { isBillingEnabled } from '@gitroom/helpers/utils/billing.enabled';
 import { effectiveIsTrailing } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
+import { isTrialFeatureLocksEnabled } from '@gitroom/helpers/utils/trial.feature.locks';
 import { providerPageSelections } from '@gitroom/nestjs-libraries/integrations/provider-page-selections';
 import {
   AuthorizationActions,
@@ -1567,11 +1568,12 @@ export class IntegrationService implements OnModuleInit {
    * a second provider joining the rule is one field on that provider and no
    * change here — the same reason `category` lives there.
    *
-   * Three ways out, all deliberate: billing off means self-hosted, where every
-   * gate is open; an organization that is not trialing was never locked; and a
-   * refresh is an *existing* channel reconnecting, which must keep working —
-   * cutting off a channel someone already publishes through would punish the
-   * wrong person.
+   * Four ways out, all deliberate: with TRIAL_FEATURE_LOCKS off (the default)
+   * the trial is the whole product and nothing is held back; billing off means
+   * self-hosted, where every gate is open; an organization that is not
+   * trialing was never locked; and a refresh is an *existing* channel
+   * reconnecting, which must keep working — cutting off a channel someone
+   * already publishes through would punish the wrong person.
    *
    * 406 is the status the rest of the app already uses for "this is blocked
    * *because* you are on trial" — `media.service.ts:99` throws it for
@@ -1582,14 +1584,23 @@ export class IntegrationService implements OnModuleInit {
    */
   assertConnectAllowed(
     provider: { trialLocked?: boolean; name: string },
-    org: { isTrailing?: boolean; createdAt?: Date | string },
+    org: {
+      isTrailing?: boolean;
+      createdAt?: Date | string;
+      subscription?: { isLifetime?: boolean | null } | null;
+    },
     refresh?: string
   ) {
     // Derived, not the stored flag (billing off included): the OAuth callback
     // passes the row as it is in the database, while the route that sent the
     // user to the platform passed the app's derived `req.org`, so a flag nobody
     // cleared let the one through and refused the other.
-    if (!provider.trialLocked || !effectiveIsTrailing(org) || refresh) {
+    if (
+      !provider.trialLocked ||
+      !isTrialFeatureLocksEnabled() ||
+      !effectiveIsTrailing(org) ||
+      refresh
+    ) {
       return;
     }
 

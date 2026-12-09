@@ -118,6 +118,9 @@ services:
       STRIPE_SECRET_KEY: ''
       STRIPE_SIGNING_KEY: ''
       STRIPE_SIGNING_KEY_CONNECT: ''
+      # 'true' holds X, Seedance video, clipping and AI Copilot back until the
+      # trial's first payment. Off, a trial uses everything on its credits.
+      TRIAL_FEATURE_LOCKS: 'false'
 
       # === Developer Settings
       NX_ADD_PLUGINS: false

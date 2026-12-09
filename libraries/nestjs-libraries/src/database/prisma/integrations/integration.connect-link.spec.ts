@@ -63,6 +63,7 @@ const KEYS = [
   'HIDDEN_PROVIDERS',
   'STRIPE_PUBLISHABLE_KEY',
   'STRIPE_SECRET_KEY',
+  'TRIAL_FEATURE_LOCKS',
 ];
 const previous = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
 
@@ -74,6 +75,7 @@ beforeEach(() => {
   delete process.env.HIDDEN_PROVIDERS;
   delete process.env.STRIPE_PUBLISHABLE_KEY;
   delete process.env.STRIPE_SECRET_KEY;
+  delete process.env.TRIAL_FEATURE_LOCKS;
   writes = [];
   originalSet = ioRedis.set;
   ioRedis.set = async (key: string, value: string, ex?: string, ttl?: number) => {
@@ -160,9 +162,10 @@ describe(
       assert.deepEqual(writes, []);
     });
 
-    it('refuses a trial-locked platform to a trialing workspace, as Add Channel does', async () => {
+    it('refuses a trial-locked platform to a trialing workspace with TRIAL_FEATURE_LOCKS on, as Add Channel does', async () => {
       process.env.STRIPE_PUBLISHABLE_KEY = 'pk_test';
       process.env.STRIPE_SECRET_KEY = 'sk_test';
+      process.env.TRIAL_FEATURE_LOCKS = 'true';
       await assert.rejects(
         service().createConnectLink({ ...org, isTrailing: true }, 'x'),
         refused(406, /free trial/)
@@ -172,6 +175,18 @@ describe(
       // the same workspace may link the others, and X once it pays
       await service().createConnectLink({ ...org, isTrailing: true }, 'linkedin');
       await service().createConnectLink(org, 'x');
+    });
+
+    // The default: the trial is the whole product, X included.
+    it('links that platform for a trialing workspace with TRIAL_FEATURE_LOCKS off', async () => {
+      process.env.STRIPE_PUBLISHABLE_KEY = 'pk_test';
+      process.env.STRIPE_SECRET_KEY = 'sk_test';
+      const { url } = await service().createConnectLink(
+        { ...org, isTrailing: true },
+        'x'
+      );
+      assert.ok(url);
+      assert.equal(writes.length, 1);
     });
 
     it('refuses a redirect that is not an absolute http(s) URL', async () => {
