@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { IntegrationConnectTool } from './integration.connect.tool.ts';
 
 const providers: Record<string, Record<string, unknown>> = {
-  facebook: { isBetweenSteps: true },
+  facebook: { isBetweenSteps: true, multiAdd: true },
   linkedin: { isBetweenSteps: false },
   youtube: { isBetweenSteps: true },
 };
@@ -33,7 +33,9 @@ describe('the MCP connect tool', () => {
     const { description } = tool(async () => ({}));
 
     assert.match(description, /Some platforms \(facebook, youtube\) list/);
-    assert.match(description, /Set allowMultiple to true/);
+    // several only where the provider takes them (multiAdd)
+    assert.match(description, /On facebook, set allowMultiple to true/);
+    assert.match(description, /The other platforms add one per sign-in/);
     assert.doesNotMatch(description, /postiz/i);
   });
 

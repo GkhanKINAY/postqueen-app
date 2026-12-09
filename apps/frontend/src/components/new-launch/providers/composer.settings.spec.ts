@@ -22,7 +22,7 @@ describe('composer channel settings controls', () => {
     assert.match(facebook, /name="post_type"/);
     assert.match(instagram, /layout="segment"/);
     assert.match(instagram, /name="post_type"/);
-    assert.match(instagram, /value: 'reel'/);
+    assert.match(instagram, /label_post_type_post_reel/);
     assert.match(instagram, /value: 'story'/);
     assert.match(x, /name="post_type"/);
     assert.match(x, /layout="segment"/);
@@ -30,22 +30,21 @@ describe('composer channel settings controls', () => {
     assert.match(gmb, /layout="segment"/);
   });
 
-  // The settings unmount with their channel's tab and mount again over the
-  // same form: a ref of the component started over each time, so a Post the
-  // person chose became a Reel again on the way back.
-  it('opens an Instagram single video as a Reel once per channel form', () => {
+  // Post / Reel and Story, as upstream offers them: the type is never
+  // switched to Reel on its own, and the Reel settings sit under Post.
+  it('offers Instagram Post / Reel and Story, and the Reel settings under Post', () => {
     const instagram = read('./instagram/instagram.collaborators.tsx');
-    assert.match(instagram, /const reelDefaultSettled = new WeakSet<object>\(\);/);
+    assert.doesNotMatch(instagram, /value: 'reel'/);
+    assert.doesNotMatch(instagram, /reelDefaultSettled|singleVideo/);
+    assert.doesNotMatch(instagram, /isReel/);
     assert.match(
       instagram,
-      /if \(singleVideo && !reelDefaultSettled\.has\(control\)\) \{\s*reelDefaultSettled\.add\(control\);/
+      /\{postCurrentType !== 'story' && \(\s*<InstagramAudioSelector/
     );
-    // only for a post opened for editing: a new one is the person's own
     assert.match(
       instagram,
-      /if \(\s*existingData\.integration &&\s*postCurrentType === 'post' &&/
+      /\{postCurrentType !== 'story' && \(\s*<div className="flex flex-col gap-\[12px\]">\s*<Checkbox\s*\{\.\.\.register\('is_trial_reel'/
     );
-    assert.doesNotMatch(instagram, /useRef/);
   });
 
   it('keeps long catalogs as native selects', () => {
@@ -201,10 +200,8 @@ describe('composer channel settings controls', () => {
   it('offers Made with AI only where the network documents its label', () => {
     const instagram = read('./instagram/instagram.collaborators.tsx');
     const facebook = read('./facebook/facebook.provider.tsx');
-    assert.match(
-      instagram,
-      /\{postCurrentType !== 'story' && \(\s*<Checkbox\s+icon="ai"/
-    );
+    // Instagram stories carry the label too (owner, 2026-12-09)
+    assert.match(instagram, /\)\}\s*<Checkbox\s+icon="ai"/);
     assert.match(
       facebook,
       /postCurrentType === 'story' \? storyHasVideo : !isVideo/

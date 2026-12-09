@@ -52,6 +52,8 @@ export const FacebookContinue = withContinueProvider<FacebookItem, string>({
           },
         }
       : undefined,
+  // several pages in one save, as the provider's multiAdd takes them
+  multiple: true,
   getItemId: (item) => item.id,
   getSelectionValue: (item) => item.id,
   transformSaveData: (selection) =>

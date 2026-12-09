@@ -35,15 +35,33 @@ const publish = async (
 describe('Google Business event and offer dates', () => {
   const provider = new GmbProvider();
 
-  it('requires both dates for an event', async () => {
+  it('takes an event without dates, and still asks for its title', async () => {
+    for (const dates of [{}, { eventStartDate: '2026-10-01' }]) {
+      assert.equal(
+        await provider.checkValidity([[]], {
+          topicType: 'EVENT',
+          eventTitle: 'Launch',
+          ...dates,
+        }),
+        true
+      );
+    }
     assert.equal(
-      await provider.checkValidity([[]], {
-        topicType: 'EVENT',
-        eventTitle: 'Launch',
-        eventStartDate: '2026-10-01',
-      }),
-      'Event posts require a start and an end date'
+      await provider.checkValidity([[]], { topicType: 'EVENT' }),
+      'Event posts require an event title'
     );
+  });
+
+  it('dates an event sent without dates on the day it is published', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 9, 12) });
+    const body = await publish({ topicType: 'EVENT', eventTitle: 'Launch' });
+    assert.deepEqual(body.event, {
+      title: 'Launch',
+      schedule: {
+        startDate: { year: 2026, month: 12, day: 9 },
+        endDate: { year: 2026, month: 12, day: 9 },
+      },
+    });
   });
 
   it('requires a title and both dates for an offer', async () => {

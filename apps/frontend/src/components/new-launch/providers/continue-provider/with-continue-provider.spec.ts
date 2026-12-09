@@ -14,10 +14,11 @@ const facebookSource = readFileSync(
 
 describe('continue picker multi-select', () => {
   it('toggles checkboxes instead of replacing a radio selection', () => {
-    // A radio group only for a connect link that allows one page
+    // A radio group for a connect link that allows one page, and for a
+    // provider that connects one page at a time
     assert.match(
       pickerSource,
-      /const multi = density !== 'confirm' && !single;/,
+      /const multi = density !== 'confirm' && !single && !!multiple;/,
     );
     assert.match(
       pickerSource,
@@ -40,6 +41,31 @@ describe('continue picker multi-select', () => {
       /'button\[role="radio"\]:not\(\[aria-disabled="true"\]\)'/,
     );
     assert.match(pickerSource, /next\.focus\(\);\s*next\.click\(\);/);
+  });
+
+  // Several pages only where the server takes them (multiAdd), as upstream:
+  // Facebook, Instagram, LinkedIn Page and Google Business Profile.
+  it('offers several pages only on the multiAdd providers', () => {
+    const config = (path: string) =>
+      readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
+    for (const path of [
+      './facebook/facebook.continue.tsx',
+      './instagram/instagram.continue.tsx',
+      './linkedin/linkedin.continue.tsx',
+      './gmb/gmb.continue.tsx',
+    ]) {
+      assert.match(config(path), /multiple: true,/, path);
+    }
+    for (const path of [
+      './youtube/youtube.continue.tsx',
+      './tumblr/tumblr.continue.tsx',
+    ]) {
+      assert.doesNotMatch(config(path), /multiple:/, path);
+    }
+    assert.match(
+      pickerSource,
+      /return Object\.assign\(ContinueProviderComponent, \{ multiple: !!multiple \}\);/,
+    );
   });
 
   it('sends every selected Facebook page in one Save', () => {
@@ -152,7 +178,12 @@ describe("continue picker within the plan's room", () => {
   it('takes the marks, the cap and the one-page rule from the callback on the connect page', () => {
     assert.match(integrationSource, /connectedIds=\{twoStepState\.connectedIds\}/);
     assert.match(integrationSource, /maxNew=\{twoStepState\.maxNew\}/);
-    assert.match(integrationSource, /single=\{twoStepState\.singlePage\}/);
+    // a link that allows one page, or a provider without multiAdd
+    assert.match(
+      integrationSource,
+      /const singlePage = twoStepState\.singlePage \|\| !Provider\.multiple;/
+    );
+    assert.match(integrationSource, /single=\{singlePage\}/);
     assert.match(integrationSource, /singlePage: singlePage === true/);
   });
 

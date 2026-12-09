@@ -4,7 +4,7 @@ import { describe, it, type TestContext } from 'node:test';
 import { createHash, randomBytes } from 'node:crypto';
 import sharp from 'sharp';
 import { TwitterApi } from 'twitter-api-v2';
-import { X_ANALYTICS_MAX_PAGES, XProvider } from './x.provider.ts';
+import { X_ANALYTICS_MAX_POSTS, XProvider } from './x.provider.ts';
 import {
   BadBody,
   Disconnect,
@@ -463,7 +463,9 @@ describe('X channel analytics read each post once', () => {
       client: {
         userTimeline: async (_: string, params: any) => {
           const page = next++;
-          calls.push(`timeline ${params.pagination_token || 'first'} ${params['tweet.fields']}`);
+          calls.push(
+            `timeline ${params.pagination_token || 'first'} ${params['tweet.fields']} ${params.max_results}`
+          );
           const data = Array.from({ length: pages[page] || 0 }, (_, i) => ({
             id: `${page}-${i}`,
             text: '',
@@ -499,46 +501,36 @@ describe('X channel analytics read each post once', () => {
   const totals = (series: any[]) =>
     Object.fromEntries(series.map((s) => [s.label, s.data[s.data.length - 1].total]));
 
-  it('takes the metrics from the timeline, with no lookup by ids', async (t) => {
+  it('takes the metrics from one timeline page, with no lookup by ids', async (t) => {
     const calls: string[] = [];
-    const x = timeline([100, 20], calls);
+    const x = timeline([20], calls);
     t.mock.getter(TwitterApi.prototype, 'v2', () => x.client);
 
     const series = await provider.analytics!('42', 'a:b', 7);
 
-    assert.deepEqual(calls, [
-      'timeline first public_metrics',
-      'timeline t1 public_metrics',
-    ]);
-    // 120 posts, each billed once (the lookup billed them a second time)
-    assert.equal(x.read.posts, 120);
-    assert.equal(totals(series).Impressions, '1200');
-    assert.equal(totals(series).Likes, '120');
+    assert.deepEqual(calls, ['timeline first public_metrics 100']);
+    // 20 posts, each billed once (the lookup billed them a second time)
+    assert.equal(x.read.posts, 20);
+    assert.equal(totals(series).Impressions, '200');
+    assert.equal(totals(series).Likes, '20');
     assert.ok(series.every((s: any) => s.notDaily === true));
   });
 
-  it('pages past a short page while X says more follow', async (t) => {
-    const calls: string[] = [];
-    // replies and reposts are filtered out of a page, so 37 is not the end
-    const x = timeline([37, 100, 5], calls);
-    t.mock.getter(TwitterApi.prototype, 'v2', () => x.client);
-
-    await provider.analytics!('42', 'a:b', 7);
-
-    assert.equal(calls.length, 3);
-    assert.equal(x.read.posts, 142);
-  });
-
-  it(`stops after ${X_ANALYTICS_MAX_PAGES} pages`, async (t) => {
+  // Each post read is billed and the credits balance pays for it (owner,
+  // 2026-12-09): one page, however many X says follow.
+  it(`reads at most the latest ${X_ANALYTICS_MAX_POSTS} posts, one page`, async (t) => {
     const calls: string[] = [];
     const x = timeline(Array.from({ length: 40 }, () => 100), calls);
     t.mock.getter(TwitterApi.prototype, 'v2', () => x.client);
 
     const series = await provider.analytics!('42', 'a:b', 7);
 
-    assert.equal(calls.length, X_ANALYTICS_MAX_PAGES);
-    assert.equal(x.read.posts, X_ANALYTICS_MAX_PAGES * 100);
-    assert.equal(totals(series).Impressions, String(X_ANALYTICS_MAX_PAGES * 1000));
+    assert.equal(X_ANALYTICS_MAX_POSTS, 100);
+    assert.deepEqual(calls, ['timeline first public_metrics 100']);
+    assert.equal(x.read.posts, X_ANALYTICS_MAX_POSTS);
+    assert.equal(totals(series).Impressions, String(X_ANALYTICS_MAX_POSTS * 10));
+    // the post numbers the Refresh reads keep to the same newest 100
+    assert.equal(provider.analyticsMaxPosts, X_ANALYTICS_MAX_POSTS);
   });
 
   it('stays out of the previous-period comparison, which would be a second billed read', () => {

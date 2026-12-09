@@ -41,7 +41,7 @@ const clientAndGmb = () => {
 };
 
 @Rules(
-  'Google Business Profile posts can have text content and optionally one image. Posts can be updates, events, or offers. An event needs eventTitle, eventStartDate and eventEndDate; an offer needs the same three settings for its title and dates, and takes no call to action.'
+  'Google Business Profile posts can have text content and optionally one image. Posts can be updates, events, or offers. An event needs eventTitle; eventStartDate and eventEndDate are optional, and a date left out is the day the post is published. An offer needs eventTitle, eventStartDate and eventEndDate for its title and dates, and takes no call to action.'
 )
 export class GmbProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 3;
@@ -50,6 +50,7 @@ export class GmbProvider extends SocialAbstract implements SocialProvider {
   category = 'business' as const;
   name = 'Google Business Profile';
   isBetweenSteps = true;
+  multiAdd = true;
   pageRequiredToPost = true;
   // Without its own client it signs people in through YouTube's, so a
   // YouTube revoke would end its access too.
@@ -89,16 +90,9 @@ export class GmbProvider extends SocialAbstract implements SocialProvider {
       return 'Event posts require an event title';
     }
 
-    // Google reads the dates of an event, and of an offer, from `event`; an
-    // event sent without them used to be dated today, an offer was sent
-    // with none at all.
-    if (
-      settings?.topicType === 'EVENT' &&
-      (!settings?.eventStartDate || !settings?.eventEndDate)
-    ) {
-      return 'Event posts require a start and an end date';
-    }
-
+    // Google reads the dates of an offer from `event`, which an offer was
+    // once sent without. An event without dates is dated on the day it is
+    // published (formatDate), as upstream sends it.
     if (settings?.topicType === 'OFFER') {
       if (!settings?.eventTitle) {
         return 'Offer posts require an offer title';

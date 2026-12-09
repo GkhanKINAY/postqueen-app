@@ -34,6 +34,7 @@ const providers: Record<string, any> = {
       }));
     },
     analyticsLookbackDays: 7,
+    analyticsMaxPosts: 100,
     analyticsManualOnly: true,
     // Billed per post read and for the overview on v2, free before.
     creditCost: (op: any, creditPricing: string) =>
@@ -58,6 +59,7 @@ const integrations: Record<string, any> = {
 
 let reads: string[];
 let lookbacks: Record<string, number>;
+let maxPosts: Array<[string, number | undefined]>;
 let lastSnapshot: Record<string, Date | undefined>;
 let enqueued: number;
 let overviews: string[];
@@ -100,8 +102,13 @@ const service = () =>
         refreshNeeded: false,
         inBetweenSteps: false,
       }),
-      listPublishedPostsForSync: async (id: string, days: number) => {
+      listPublishedPostsForSync: async (
+        id: string,
+        days: number,
+        max?: number,
+      ) => {
         lookbacks[id] = days;
+        maxPosts.push([id, max]);
         return [
           {
             id: `post-${id}`,
@@ -220,6 +227,7 @@ beforeEach(() => {
   process.env.STRIPE_SECRET_KEY = 'spec';
   reads = [];
   lookbacks = {};
+  maxPosts = [];
   lastSnapshot = {};
   enqueued = 0;
   overviews = [];
@@ -243,6 +251,22 @@ describe('post metrics lookback', () => {
     await service().syncIntegration('org-1', 'int-li');
     assert.equal(lookbacks['int-x'], 7);
     assert.equal(lookbacks['int-li'], 90);
+  });
+
+  // X reads at most its newest 100 posts a Refresh, and quotes the same
+  // posts it reads (owner, 2026-12-09); other providers read every post.
+  it("keeps the read and the quote to the provider's newest posts", async () => {
+    creditPricing = 'v2';
+    balance = 1000;
+    await service().syncIntegration('org-1', 'int-li');
+    await service().manualRefreshStatus('org-1');
+    await service().manualRefresh('org-1');
+    assert.deepEqual(maxPosts, [
+      ['int-li', undefined],
+      ['int-x', 100],
+      ['int-x', 100],
+      ['int-x', 100],
+    ]);
   });
 });
 

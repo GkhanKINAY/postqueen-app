@@ -2095,6 +2095,7 @@ label_paid_partnership
 label_post_type
 label_post_type_article
 label_post_type_post
+label_post_type_post_reel
 label_stitch
 label_tag_color
 label_who_can_reply_to_this_post

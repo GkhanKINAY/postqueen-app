@@ -116,6 +116,7 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
   category = 'social' as const;
   name = 'Facebook Page';
   isBetweenSteps = true;
+  multiAdd = true;
   pageRequiredToPost = true;
   // The channel holds the Page token, which does not expire when it comes
   // from a long-lived user token (Meta's access token guide).
@@ -1121,9 +1122,9 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
                 ...(uploadPhotos?.length
                   ? { attached_media: uploadPhotos }
                   : {}),
-                // The composer labels the embedded URL as text-post only, so
-                // like the preset it is left out once photos are attached.
-                ...(!uploadPhotos?.length && firstPost?.settings?.url
+                // Sent with photos too, as upstream sends it (owner,
+                // 2026-12-09); the background preset stays text-only.
+                ...(firstPost?.settings?.url
                   ? { link: firstPost.settings.url }
                   : {}),
                 ...(withPreset && presetId

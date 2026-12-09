@@ -937,7 +937,11 @@ export const PUBLISH_CREDITS_SINCE = new Date('2026-09-28T00:00:00Z');
  *   subscription), $0.010.
  * - `interaction`: a repost, $0.015.
  * - `metricsPostRead`, `metricsAccount`: a manual analytics Refresh, per post
- *   X bills that day ($0.005) and once a day for the account's overview.
+ *   X bills that day ($0.005) and once a day for the account's overview. A
+ *   Refresh reads at most the newest 100 posts of the last 7 days
+ *   (X_ANALYTICS_MAX_POSTS): their numbers, and one timeline page of 100 for
+ *   the overview, so the overview's own reads cost X at most $0.50, mostly
+ *   the same posts already paid for one by one.
  *
  * `legacy` is X's price times 25, rounded up, with analytics free; `v2` is
  * about four times X's price or more.

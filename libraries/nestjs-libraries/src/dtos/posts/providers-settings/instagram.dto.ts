@@ -52,8 +52,14 @@ export class InstagramAudio {
   video_volume?: number;
 }
 export class InstagramDto {
+  // 'reel' is what the composer saved before it offered Post / Reel and
+  // Story only: kept so those posts still validate and publish.
   @IsIn(['post', 'reel', 'story'])
   @IsDefined()
+  @JSONSchema({
+    description:
+      "'post' or 'story'. A post with one video is published as a Reel. 'reel' is still accepted and publishes the same way as 'post'.",
+  })
   post_type: 'post' | 'reel' | 'story';
 
   @IsOptional()
@@ -81,7 +87,7 @@ export class InstagramDto {
   @IsBoolean()
   @JSONSchema({
     description:
-      'Labels the post as AI generated (Instagram shows the "AI info" label). Works for posts, reels and carousels; ignored for stories, which Instagram documents no AI label for.',
+      'Labels the post as AI generated (Instagram shows the "AI info" label). Works for posts, reels, carousels and stories.',
   })
   made_with_ai?: boolean;
 }

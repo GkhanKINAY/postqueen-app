@@ -179,6 +179,44 @@ describe('IntegrationService.saveProviderPage', { skip: !canLoadService }, () =>
     assert.equal('additionalSettings' in silent.saved[0].params, false);
   });
 
+  // Several pages in one save only where the provider takes them, as
+  // upstream's multiAdd: YouTube (this login) picks one.
+  it('refuses several pages for a provider that connects one at a time, before asking about any', async () => {
+    let asked = 0;
+    const { service, saved } = serviceSaving(freshLogin(), { id: 'kept' }, null, {
+      fetchPageInformation: async () => {
+        asked++;
+        return { id: 'page-1', name: 'Brand', picture: '', access_token: 't', username: 'b' };
+      },
+    });
+
+    await assert.rejects(
+      service.saveProviderPage('org', 'fresh', {
+        pages: [{ page: 'page-1' }, { page: 'page-2' }],
+      }),
+      (err: any) =>
+        err?.getStatus?.() === 400 && /one at a time/.test(err.message)
+    );
+    assert.equal(asked, 0);
+    assert.equal(saved.length, 0);
+
+    // one page, in either shape, is still saved
+    await service.saveProviderPage('org', 'fresh', { pages: [{ page: 'page-1' }] });
+    assert.equal(saved.length, 1);
+  });
+
+  it('takes several pages in one save for a multiAdd provider', async () => {
+    const { service, saved } = serviceSaving(freshLogin(), { id: 'kept' }, null, {
+      multiAdd: true,
+    });
+
+    // both picks resolve to the same page here, which is saved once
+    await service.saveProviderPage('org', 'fresh', {
+      pages: [{ page: 'page-1' }, { page: 'page-1-again' }],
+    });
+    assert.equal(saved.length, 1);
+  });
+
   it('saves the page only on the channel as it was read', async () => {
     const { service, saved } = serviceSaving(freshLogin());
 
@@ -346,7 +384,9 @@ const workspace = (rows: Row[], slots?: number) => {
     },
     {},
     {
+      // A provider that takes several pages at once (multiAdd)
       getSocialIntegration: () => ({
+        multiAdd: true,
         fetchPageInformation: async (_token: string, data: any) => {
           fetched.push(data);
           return {

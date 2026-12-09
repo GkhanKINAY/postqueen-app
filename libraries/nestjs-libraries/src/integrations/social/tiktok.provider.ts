@@ -172,11 +172,12 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
     }
 
     // A fail_reason of the status check: the creator revoked the app while
-    // the media was uploading. TikTok says not to retry, and the reconnect
-    // is the user's to make.
+    // the media was uploading. TikTok says not to retry, and the token is
+    // gone, so the channel is flagged for a reconnect (Disconnect fails the
+    // post as a bad body, never resent), as upstream's TikTok Business does.
     if (body.indexOf('auth_removed') > -1) {
       return {
-        type: 'bad-body' as const,
+        type: 'disconnect' as const,
         value:
           "The TikTok account removed PostQueen's access while the post was uploading. Reconnect the channel, then schedule the post again.",
       };
@@ -676,6 +677,14 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
 
     if (status === 'FAILED') {
       const handleError = this.handleErrors(JSON.stringify(post));
+      if (handleError?.type === 'disconnect') {
+        throw new Disconnect(
+          'titok-error-upload',
+          JSON.stringify(post),
+          '{}',
+          handleError.value
+        );
+      }
       throw new BadBody(
         'titok-error-upload',
         JSON.stringify(post),
