@@ -167,7 +167,9 @@ export class EmailService {
    * threw; sendEmailSync logs it with the address, this leaves that to the
    * caller, which can log an id instead. The provider's answer is still logged
    * on each send, as it always was (with Resend, an email id).
-   * `idempotencyKey`: see EmailExtras.
+   * `idempotencyKey`: see EmailExtras. Without one, this call makes its own,
+   * so with Resend its three attempts are one email: an attempt that throws
+   * after Resend accepted it (a dropped connection) is not sent twice.
    */
   async deliverEmail(
     to: string,
@@ -194,6 +196,7 @@ export class EmailService {
       ? renderEmail(env, subject, content, unsubscribe?.page)
       : renderLegacyEmail(env, subject, html);
     const sender = this.sender(content?.stream || 'account');
+    const idempotencyKey = options?.idempotencyKey || randomUUID();
 
     let lastErr: unknown;
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -208,7 +211,7 @@ export class EmailService {
           {
             text: rendered.text,
             headers: unsubscribe?.headers,
-            idempotencyKey: options?.idempotencyKey,
+            idempotencyKey,
           }
         );
         console.log(sends);
