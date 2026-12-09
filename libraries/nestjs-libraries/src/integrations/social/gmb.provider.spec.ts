@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { beforeEach, describe, it } from 'node:test';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { GmbProvider } from './gmb.provider.ts';
@@ -34,6 +34,10 @@ const publish = async (
 
 describe('Google Business event and offer dates', () => {
   const provider = new GmbProvider();
+  // The schedule checks compare with today: every test runs on 2026-09-15.
+  beforeEach((t) => {
+    (t as any).mock.timers.enable({ apis: ['Date'], now: new Date(2026, 8, 15, 12) });
+  });
 
   it('takes an event without dates, and still asks for its title', async () => {
     for (const dates of [{}, { eventStartDate: '2026-10-01' }]) {
@@ -64,7 +68,99 @@ describe('Google Business event and offer dates', () => {
     });
   });
 
+  // Google refuses a schedule that ends before it starts, or has ended: it
+  // is refused before scheduling instead of at publish.
+  it('refuses an event or an offer that ends before it starts', async () => {
+    const check = (settings: Record<string, string>) =>
+      provider.checkValidity([[]], { eventTitle: 'Launch', ...settings });
+    assert.equal(
+      await check({
+        topicType: 'EVENT',
+        eventStartDate: '2026-10-05',
+        eventEndDate: '2026-10-01',
+      }),
+      'This event ends before it starts. Set an end date on or after the start date.'
+    );
+    assert.equal(
+      await check({
+        topicType: 'OFFER',
+        eventStartDate: '2026-10-05',
+        eventEndDate: '2026-10-01',
+      }),
+      'This offer ends before it starts. Set an end date on or after the start date.'
+    );
+    // on one day, by its times: no dates, the end left to the start, or both
+    for (const dates of [
+      {},
+      { eventStartDate: '2026-10-01' },
+      { eventStartDate: '2026-10-01', eventEndDate: '2026-10-01' },
+    ]) {
+      assert.equal(
+        await check({
+          topicType: 'EVENT',
+          ...dates,
+          eventStartTime: '17:00',
+          eventEndTime: '09:30',
+        }),
+        'This event ends before it starts. Set an end time after the start time, or a later end date.'
+      );
+    }
+    // a later end date takes an earlier time
+    assert.equal(
+      await check({
+        topicType: 'EVENT',
+        eventStartDate: '2026-10-01',
+        eventEndDate: '2026-10-02',
+        eventStartTime: '17:00',
+        eventEndTime: '09:30',
+      }),
+      true
+    );
+  });
+
+  it('refuses an end date with no start date, which would start on the publish day', async () => {
+    assert.equal(
+      await provider.checkValidity([[]], {
+        topicType: 'EVENT',
+        eventTitle: 'Launch',
+        eventEndDate: '2026-10-01',
+      }),
+      'Set a start date for this event. Without one it starts on the day it is published, which may be after its end date.'
+    );
+  });
+
+  it('refuses a schedule that has ended, and takes one that ends today', async () => {
+    const check = (eventEndDate: string) =>
+      provider.checkValidity([[]], {
+        topicType: 'EVENT',
+        eventTitle: 'Launch',
+        eventStartDate: '2026-09-01',
+        eventEndDate,
+      });
+    assert.equal(
+      await check('2026-09-10'),
+      'This event ended on a day that has passed. Set an end date that is still ahead.'
+    );
+    // a day of slack for someone whose today is still yesterday in UTC
+    assert.equal(await check('2026-09-14'), true);
+    assert.equal(await check('2026-09-15'), true);
+  });
+
+  it('leaves a date or a time it cannot read to Google', async () => {
+    assert.equal(
+      await provider.checkValidity([[]], {
+        topicType: 'EVENT',
+        eventTitle: 'Launch',
+        eventStartDate: 'soon',
+        eventStartTime: 'noon',
+        eventEndTime: '09:00',
+      }),
+      true
+    );
+  });
+
   it('dates an event sent without dates on the day it is published', async (t) => {
+    t.mock.timers.reset();
     t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 9, 12) });
     const body = await publish({ topicType: 'EVENT', eventTitle: 'Launch' });
     assert.deepEqual(body.event, {

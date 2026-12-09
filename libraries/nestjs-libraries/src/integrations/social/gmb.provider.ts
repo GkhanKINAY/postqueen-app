@@ -41,7 +41,7 @@ const clientAndGmb = () => {
 };
 
 @Rules(
-  'Google Business Profile posts can have text content and optionally one image. Posts can be updates, events, or offers. An event needs eventTitle; eventStartDate and eventEndDate are optional: without a start date it starts on the day the post is published, and without an end date it ends on its start date. An offer needs eventTitle, eventStartDate and eventEndDate for its title and dates, and takes no call to action.'
+  'Google Business Profile posts can have text content and optionally one image. Posts can be updates, events, or offers. An event needs eventTitle; eventStartDate and eventEndDate are optional: without either it is dated on the day the post is published, and without an end date it ends on its start date. An end date needs a start date, and the end must not come before the start. An offer needs eventTitle, eventStartDate and eventEndDate for its title and dates, and takes no call to action.'
 )
 export class GmbProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 3;
@@ -86,19 +86,30 @@ export class GmbProvider extends SocialAbstract implements SocialProvider {
     }
 
     // Event posts require a title
-    if (settings?.topicType === 'EVENT' && !settings?.eventTitle) {
-      return 'Event posts require an event title';
+    if (settings?.topicType === 'EVENT') {
+      if (!settings?.eventTitle) {
+        return 'Event posts require an event title';
+      }
+      // An event without dates is dated on the day it is published
+      // (eventSchedule), as upstream sends it.
+      const problem = this.scheduleProblem(settings, 'event');
+      if (problem) {
+        return problem;
+      }
     }
 
     // Google reads the dates of an offer from `event`, which an offer was
-    // once sent without. An event without dates is dated on the day it is
-    // published (eventSchedule), as upstream sends it.
+    // once sent without.
     if (settings?.topicType === 'OFFER') {
       if (!settings?.eventTitle) {
         return 'Offer posts require an offer title';
       }
       if (!settings?.eventStartDate || !settings?.eventEndDate) {
         return 'Offer posts require a start and an end date';
+      }
+      const problem = this.scheduleProblem(settings, 'offer');
+      if (problem) {
+        return problem;
       }
     }
 
@@ -681,6 +692,45 @@ export class GmbProvider extends SocialAbstract implements SocialProvider {
         status: 'success',
       },
     ];
+  }
+
+  // What Google would refuse in the schedule of an event or an offer, said
+  // before it is scheduled rather than at publish: an end before the start,
+  // or an end already past. The publish day is not known here, so today,
+  // the earliest it can be, stands for it, a day early so that someone west
+  // of UTC is not refused their own today. An end date with no start date is
+  // refused outright: the start would be the publish day, which may come
+  // after it. A date or a time that cannot be read is left to Google.
+  private scheduleProblem(
+    settings: GmbSettingsDto,
+    kind: 'event' | 'offer'
+  ): string | undefined {
+    if (settings.eventEndDate && !settings.eventStartDate) {
+      return `Set a start date for this ${kind}. Without one it starts on the day it is published, which may be after its end date.`;
+    }
+    const day = (date?: string) =>
+      date && dayjs(date).isValid() ? dayjs(date).format('YYYY-MM-DD') : '';
+    const start = day(settings.eventStartDate);
+    const end = day(settings.eventEndDate) || start;
+    if (start && end && end < start) {
+      return `This ${kind} ends before it starts. Set an end date on or after the start date.`;
+    }
+    if (end && end < dayjs().subtract(1, 'day').format('YYYY-MM-DD')) {
+      return `This ${kind} ended on a day that has passed. Set an end date that is still ahead.`;
+    }
+    // On one day (no dates, or the end left to the start), the end time
+    // must not come before the start time.
+    const minutes = (time?: string) => {
+      const [hours, mins] = String(time || '').split(':').map(Number);
+      return Number.isFinite(hours) ? hours * 60 + (mins || 0) : NaN;
+    };
+    if (
+      start === end &&
+      minutes(settings.eventEndTime) < minutes(settings.eventStartTime)
+    ) {
+      return `This ${kind} ends before it starts. Set an end time after the start time, or a later end date.`;
+    }
+    return undefined;
   }
 
   // A date left out is the publish day (formatDate), as upstream sends it;
