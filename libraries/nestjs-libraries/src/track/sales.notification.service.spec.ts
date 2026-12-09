@@ -32,6 +32,23 @@ describe('the sales card', () => {
     assert.equal(field(c, 'Country'), '🇩🇪 Germany');
   });
 
+  it('counts a tax the price already includes once, and says so', () => {
+    // $49 with Estonian VAT inside, half off: Stripe takes the discount off
+    // the price with the VAT in it.
+    const c = card({
+      amount: 2450,
+      tax: 474,
+      taxIncluded: true,
+      discount: 2450,
+      fee: 70,
+      country: 'EE',
+    });
+    assert.match(c.text, /Customer paid \*\$24\.50\*  →  we keep \*\$19\.06\*/);
+    assert.match(field(c, 'Money')!, /Price: \$49\.00/);
+    assert.match(field(c, 'Money')!, /Discount: −\$24\.50/);
+    assert.match(field(c, 'Money')!, /Tax: \$4\.74 included \(owed, not ours\)/);
+  });
+
   it('says the fee is still to come rather than counting it as zero', () => {
     const c = card({ fee: null });
     assert.match(c.text, /we keep \*\$49\.00\* _\(before Stripe fee\)_/);

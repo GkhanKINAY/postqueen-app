@@ -38,8 +38,13 @@ export interface SaleNotification {
   product: string;
   amount: number;
   currency: string;
-  /** Tax collected on top of the price. It is owed, not kept. */
+  /**
+   * Tax collected: added on top of the price, or inside it when
+   * `taxIncluded` (every price made since prices include VAT). It is owed,
+   * not kept.
+   */
   tax?: number | null;
+  taxIncluded?: boolean;
   discount?: number | null;
   /** The coupon's name. Never the promotion code a customer types. */
   discountName?: string | null;
@@ -194,7 +199,8 @@ export class SalesNotificationService {
 
     // The money, one line per step from the price to what is kept
     if (!lost) {
-      const price = sale.amount - tax + (sale.discount || 0);
+      const price =
+        sale.amount - (sale.taxIncluded ? 0 : tax) + (sale.discount || 0);
       field(
         'Money',
         [
@@ -204,7 +210,11 @@ export class SalesNotificationService {
                 sale.discountName ? ` (${plain(sale.discountName, 40)})` : ''
               }`
             : '',
-          tax ? `Tax: +${money(tax, sale.currency)} (owed, not ours)` : '',
+          tax
+            ? `Tax: ${sale.taxIncluded ? '' : '+'}${money(tax, sale.currency)}${
+                sale.taxIncluded ? ' included' : ''
+              } (owed, not ours)`
+            : '',
           sale.fee == null
             ? 'Stripe fee: not read yet'
             : `Stripe fee: −${money(sale.fee, sale.currency)}`,

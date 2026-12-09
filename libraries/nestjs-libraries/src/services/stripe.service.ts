@@ -4771,6 +4771,10 @@ export class StripeService extends PaymentProviderAbstract {
 
     // What the first invoice will take, with VAT and any coupon. A preview
     // Stripe refuses falls back to the plan's own price, said as such.
+    // An inclusive price already holds its VAT (`PRICE_TAX_BEHAVIOR`); one
+    // made before adds it on top.
+    const taxAdded =
+      subscription.items?.data?.[0]?.price?.tax_behavior !== 'inclusive';
     let charge: string | null = null;
     try {
       const preview = await stripe.invoices.createPreview({
@@ -4784,11 +4788,7 @@ export class StripeService extends PaymentProviderAbstract {
       }
       charge = usd(preview.amount_due);
     } catch (err) {
-      // An inclusive price already holds its VAT (`PRICE_TAX_BEHAVIOR`); one
-      // made before adds it on top.
       const amount = this.planAmountOf(subscription);
-      const taxAdded =
-        subscription.items?.data?.[0]?.price?.tax_behavior !== 'inclusive';
       charge =
         amount === null
           ? null
@@ -4830,7 +4830,13 @@ export class StripeService extends PaymentProviderAbstract {
             rows: [
               ['Plan', `${plan}, billed ${billed}`],
               ['Trial ends', date],
-              ['First charge', charge || 'The plan’s price, plus any tax'],
+              [
+                'First charge',
+                charge ||
+                  (taxAdded
+                    ? 'The plan’s price, plus any tax'
+                    : 'The plan’s price'),
+              ],
             ],
           },
           {
@@ -5444,6 +5450,9 @@ export class StripeService extends PaymentProviderAbstract {
         amount: invoice.amount_paid,
         currency: invoice.currency,
         tax: (invoice.total_taxes || []).reduce((sum, t) => sum + t.amount, 0),
+        taxIncluded: (invoice.total_taxes || []).some(
+          (t) => t.amount > 0 && t.tax_behavior === 'inclusive'
+        ),
         discount: (invoice.total_discount_amounts || []).reduce(
           (sum, d) => sum + d.amount,
           0
@@ -5499,6 +5508,13 @@ export class StripeService extends PaymentProviderAbstract {
         amount: session.amount_total,
         currency: session.currency || 'usd',
         tax: session.total_details?.amount_tax || 0,
+        // A session says no tax behaviour; tax inside the price is tax the
+        // total does not add to the subtotal.
+        taxIncluded:
+          !!session.total_details?.amount_tax &&
+          session.amount_total ===
+            (session.amount_subtotal || 0) -
+              (session.total_details?.amount_discount || 0),
         discount: session.total_details?.amount_discount || 0,
         fee: await this.feeOfPayment(paymentIntent, session.currency || 'usd'),
         business: !!session.customer_details?.tax_ids?.length,
