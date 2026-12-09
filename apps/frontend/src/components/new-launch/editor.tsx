@@ -75,13 +75,6 @@ import {
   DelayIcon,
 } from '@gitroom/frontend/components/ui/icons';
 import { DelayComponent } from '@gitroom/frontend/components/new-launch/delay.component';
-import { PostComment } from '@gitroom/frontend/components/new-launch/providers/post-comment.enum';
-import {
-  AddCommentTrigger,
-  ComposeFirstComment,
-  editorHtmlToPlain,
-  plainToEditorHtml,
-} from '@gitroom/frontend/components/new-launch/compose.first.comment';
 
 const MAX_UPLOAD_SIZE = 1024 * 1024 * 1024; // 1 GB
 
@@ -367,24 +360,18 @@ export const EditorWrapper: FC<{
           },
         ]);
       }
-      // Comments sit above Settings in `#social-content`. Do not send the
-      // write column to the last settings card when a comment is added.
+      // Comments sit above Settings in `#social-content`. Bring the new one
+      // into view without sending the column to the last settings card.
       setTimeout(() => {
         const pane = document.querySelector('#social-content');
         if (!(pane instanceof HTMLElement)) {
           return;
         }
-        const comments = pane.querySelectorAll(
-          '[data-pq="composer-first-comment"]'
-        );
-        const last = comments[comments.length - 1];
-        if (!(last instanceof HTMLElement)) {
-          return;
+        const items = pane.querySelectorAll('[data-pq="composer-thread-item"]');
+        const added = items[index + 1];
+        if (added instanceof HTMLElement) {
+          added.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         }
-        last.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-        last
-          .querySelector('textarea')
-          ?.focus({ preventScroll: true });
       }, 20);
     },
     [current, global, internal]
@@ -415,109 +402,8 @@ export const EditorWrapper: FC<{
     [current, global, internal, t]
   );
 
-  const firstCommentMode = canEdit;
-  const lastVisibleIndex = firstCommentMode ? 0 : items.length - 1;
-  const [commentDraftOpen, setCommentDraftOpen] = useState(false);
-  const showComments = commentDraftOpen || items.length > 1;
-
-  const removeComment = useCallback(
-    (index: number) => () => {
-      if (internal) {
-        deleteInternalValue(current, index);
-      } else {
-        deleteGlobalValue(index);
-      }
-      if (items.length <= 2) {
-        setCommentDraftOpen(false);
-      }
-    },
-    [current, deleteGlobalValue, deleteInternalValue, internal, items.length]
-  );
-
-  const setCommentText = useCallback(
-    (index: number) => (text: string) => {
-      const html = text.trim() ? plainToEditorHtml(text) : '';
-      const comment = items[index];
-      if (!comment) {
-        if (!html) {
-          return;
-        }
-        const next = [
-          {
-            delay: 0,
-            content: html,
-            id: makeId(10),
-            media: [] as { id: string; path: string; thumbnail?: string }[],
-          },
-        ];
-        if (internal) {
-          addInternalValue(0, current, next);
-          return;
-        }
-        addGlobalValue(0, next);
-        return;
-      }
-      if (
-        !html &&
-        index === 1 &&
-        items.length === 2 &&
-        !(comment.media && comment.media.length) &&
-        !comment.delay
-      ) {
-        if (internal) {
-          deleteInternalValue(current, 1);
-          return;
-        }
-        deleteGlobalValue(1);
-        return;
-      }
-      if (internal) {
-        setInternalValueText(current, index, html);
-        return;
-      }
-      setGlobalValueText(index, html);
-    },
-    [
-      addGlobalValue,
-      addInternalValue,
-      current,
-      deleteGlobalValue,
-      deleteInternalValue,
-      internal,
-      items,
-      setGlobalValueText,
-      setInternalValueText,
-    ]
-  );
-
-  const ensureFirstComment = useCallback(() => {
-    if (items[1]) {
-      return;
-    }
-    const next = [
-      {
-        delay: 0,
-        content: '',
-        id: makeId(10),
-        media: [] as { id: string; path: string; thumbnail?: string }[],
-      },
-    ];
-    if (internal) {
-      addInternalValue(0, current, next);
-      return;
-    }
-    addGlobalValue(0, next);
-  }, [addGlobalValue, addInternalValue, current, internal, items]);
-
-  const setCommentImages = useCallback(
-    (index: number) => (value: any[]) => {
-      if (index === 1 && !items[1]) {
-        ensureFirstComment();
-      }
-      changeImages(index)(value);
-    },
-    [changeImages, ensureFirstComment, items]
-  );
+  // Comments are written in the same editor as the post, as upstream's are.
+  const lastVisibleIndex = items.length - 1;
 
   if (!loaded || !loadedState) {
     return null;
@@ -527,8 +413,7 @@ export const EditorWrapper: FC<{
     <div
       className={clsx(
         'relative flex-col gap-[20px] flex-1',
-        (items.length === 1 || !canEdit || !comments || firstCommentMode) &&
-          'flex',
+        (items.length === 1 || !canEdit || !comments) && 'flex',
         ((!canEdit && !isCreateSet) || !comments) &&
           'bg-pqSettings rounded-[12px]'
       )}
@@ -617,26 +502,16 @@ export const EditorWrapper: FC<{
           <div className="absolute w-full h-full left-0 top-0 bg-pqPopup opacity-60 z-[100] rounded-[12px]" />
         </>
       )}
-      {items.map((g, index) => {
-        if (firstCommentMode && index >= 1) {
-          return null;
-        }
-        return (
+      {items.map((g, index) => (
         <div
           key={g.id}
+          data-pq="composer-thread-item"
           className={clsx(
-            'relative flex flex-col gap-[16px] flex-1',
+            'relative flex flex-col gap-[20px] flex-1 bg-pqSettings',
+            index === 0 && 'rounded-t-[12px]',
+            (index === items.length - 1 || !comments) && 'rounded-b-[12px]',
             !canEdit && !isCreateSet && 'blur-s',
             ((!canEdit && index > 0) || (!comments && index > 0)) && 'hidden'
-          )}
-        >
-        <div
-          className={clsx(
-            'relative flex flex-col flex-1 bg-pqSettings',
-            firstCommentMode ? 'gap-0' : 'gap-[20px]',
-            index === 0 && 'rounded-t-[12px]',
-            (index === items.length - 1 || !comments || firstCommentMode) &&
-              'rounded-b-[12px]'
           )}
         >
           <div className="flex gap-[5px] flex-1 w-full">
@@ -667,10 +542,7 @@ export const EditorWrapper: FC<{
                 selectedIntegration={selectedIntegration}
                 chars={chars}
                 trailing={
-                  comments &&
-                  canEdit &&
-                  index === lastVisibleIndex &&
-                  !firstCommentMode ? (
+                  comments && canEdit && index === lastVisibleIndex ? (
                     <AddPostButton
                       num={index}
                       onClick={addValue(index)}
@@ -706,7 +578,7 @@ export const EditorWrapper: FC<{
                 }
               />
             </div>
-            {comments && !(firstCommentMode && index === 0) && (
+            {comments && (
               <div className="flex flex-col items-center gap-[10px] pe-[12px]">
                 <UpDownArrow
                   isUp={index !== 0}
@@ -731,95 +603,7 @@ export const EditorWrapper: FC<{
             )}
           </div>
         </div>
-          {firstCommentMode && index === 0 ? (
-            <div
-              data-pq="composer-comment-thread"
-              className="flex flex-col px-[12px] pb-[12px]"
-            >
-              <div
-                className="ms-[20px] h-[14px] w-px bg-pqLine"
-                aria-hidden="true"
-              />
-              {showComments ? (
-              <div
-                data-pq="composer-comments"
-                className="flex flex-col"
-              >
-                {(items.length > 1
-                  ? items.slice(1)
-                  : [
-                      {
-                        id: 'comment-draft',
-                        content: '',
-                        media: [] as {
-                          id: string;
-                          path: string;
-                          thumbnail?: string;
-                        }[],
-                        delay: 0,
-                      },
-                    ]
-                ).map((comment, offset) => {
-                  const commentIndex = offset + 1;
-                  return (
-                    <div
-                      key={`comment-${commentIndex}`}
-                      className="flex flex-col"
-                    >
-                      {offset > 0 ? (
-                        <div
-                          data-pq="composer-comment-stem"
-                          className="ms-[20px] h-[14px] w-px bg-pqLine"
-                          aria-hidden="true"
-                        />
-                      ) : null}
-                      <ComposeFirstComment
-                        commentIndex={commentIndex}
-                        value={editorHtmlToPlain(comment.content || '')}
-                        onChange={setCommentText(commentIndex)}
-                        pictures={comment.media || []}
-                        setImages={setCommentImages(commentIndex)}
-                        delay={comment.delay || 0}
-                        comments={comments}
-                        dummy={dummy}
-                        allValues={items}
-                        onActivate={
-                          commentIndex === 1
-                            ? ensureFirstComment
-                            : () => undefined
-                        }
-                        chars={chars}
-                        totalAllowedChars={totalChars}
-                        onRemove={removeComment(commentIndex)}
-                      />
-                    </div>
-                  );
-                })}
-                {comments ? (
-                  <div className="mt-[10px] self-start">
-                    <AddPostButton
-                      num={0}
-                      onClick={addValue(items.length - 1)}
-                      postComment={postComment}
-                    />
-                  </div>
-                ) : null}
-              </div>
-              ) : (
-              <div className="self-start">
-                <AddCommentTrigger
-                  onClick={() => {
-                    setCommentDraftOpen(true);
-                    ensureFirstComment();
-                  }}
-                />
-              </div>
-              )}
-            </div>
-          ) : null}
-        </div>
-      );
-      })}
+      ))}
     </div>
   );
 };
@@ -844,7 +628,6 @@ export const Editor: FC<{
   dummy: boolean;
   chars: Record<string, number>;
   childButton?: React.ReactNode;
-  firstComment?: React.ReactNode;
   trailing?: React.ReactNode;
 }> = (props) => {
   const {
@@ -859,7 +642,6 @@ export const Editor: FC<{
     dummy,
     chars,
     childButton,
-    firstComment,
     trailing,
     comments,
   } = props;
@@ -1281,9 +1063,6 @@ export const Editor: FC<{
             </div>
           </div>
         </div>
-        {!!firstComment && (
-          <div className="mt-[12px] flex min-w-0 flex-col">{firstComment}</div>
-        )}
         <div>{childButton}</div>
       </div>
     </div>
