@@ -63,7 +63,7 @@ export class IntegrationsController {
     @Param('id') id: string,
     @Body() body: any
   ) {
-    return this._integrationService.saveProviderPage(
+    const saved = await this._integrationService.saveProviderPage(
       org.id,
       id,
       body,
@@ -72,6 +72,16 @@ export class IntegrationsController {
       // @ts-ignore
       org?.subscription?.totalChannels || pricing.FREE.channel
     );
+
+    // A picked page gets its automations' comments now, not at the daily
+    // subscription. Nothing happens unless comment automations are on.
+    for (const channelId of saved.ids) {
+      this._automationService
+        .subscribeIntegration(org.id, channelId)
+        .catch(() => {});
+    }
+
+    return saved;
   }
 
   // What the save above takes: how many pages that are not channels yet

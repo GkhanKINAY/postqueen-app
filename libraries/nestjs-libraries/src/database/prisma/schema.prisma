@@ -943,6 +943,10 @@ model AutomationRun {
   /// The id the person has in private messages: Facebook gives a different
   /// one than in comments, and a STOP arrives with this one
   recipientId    String?
+  /// Set just before the run's first call to the platform. A claimed run
+  /// that never recorded its outcome may have reached the platform, so it is
+  /// never sent again and leaves the channel's queue.
+  claimedAt      DateTime?
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
   automation     Automation          @relation(fields: [automationId], references: [id])

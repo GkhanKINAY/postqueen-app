@@ -947,7 +947,7 @@ Where ours differs from upstream's, on purpose (keep these in later syncs):
   say "Comment automations", because "Automations" alone already labels the
   Plugs panel here, and there is no rail item: the way in is Channels → a Facebook
   or Instagram channel → Automations, which links to `/automations`. Create,
-  edit, switch and delete need a workspace admin when billing is on. The quota
+  edit, switch and delete need a workspace admin, with billing on or off. The quota
   is per plan, `AUTOMATION_RUNS_PROPOSAL` (CREATOR 1,000, GROWTH 3,000, PRO
   10,000, ULTIMATE 30,000, FREE 0), a proposal the owner sets before switching
   on, gated on `isBillingEnabled()`. The cleanup workflow starts only under
@@ -987,10 +987,19 @@ Switched off until the owner turns them on:
      `instagram_manage_messages` and `instagram_business_manage_messages`.
      Instagram accounts allow access to messages (Connected tools) for
      private replies.
-  5. Set the real `automation_runs` per plan, then clear
+  5. Still in webhooks-only mode, check on a real account what the code
+     assumes: an Instagram channel connected through Facebook Login gets its
+     comment deliveries with its Page subscribed to `feed` alone; an
+     Instagram private reply is accepted at `/me/messages` with the Page
+     token (and with the Instagram Login token), not only at
+     `/<IG_ID>/messages`; the account's own top-level comment carries the
+     account's id in `from.id`, the check that keeps an automation from
+     answering the account itself; and a comment on a boosted post arrives
+     with `original_media_id` and reads back with the ad's media.
+  6. Set the real `automation_runs` per plan, then clear
      `AUTOMATIONS_WEBHOOKS_ONLY`. Existing channels reconnect to grant the new
      permissions; the Channels panel offers it.
-  6. The privacy policy and terms name replies and private messages sent on a
+  7. The privacy policy and terms name replies and private messages sent on a
      customer's behalf, the 90-day run log and the STOP opt-out.
 - **Pixels (#450).** Consent comes first: the app has no consent gate, the
   same as for the Meta pixel already here, and naming a pixel in the policy is

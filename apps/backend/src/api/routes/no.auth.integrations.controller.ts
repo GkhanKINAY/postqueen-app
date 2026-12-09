@@ -39,6 +39,7 @@ import { PlatformCallbackDto } from '@gitroom/nestjs-libraries/dtos/integrations
 import { PlatformCallbacksService } from '@gitroom/nestjs-libraries/database/prisma/platform-callbacks/platform-callbacks.service';
 import { ThrottlerRealIpGuard } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
 import { PermissionsService } from '@gitroom/backend/services/auth/permissions/permissions.service';
+import { AutomationService } from '@gitroom/nestjs-libraries/database/prisma/automations/automation.service';
 
 @ApiTags('Integrations')
 @Controller('/integrations')
@@ -49,7 +50,8 @@ export class NoAuthIntegrationsController {
     private _refreshIntegrationService: RefreshIntegrationService,
     private _organizationService: OrganizationService,
     private _platformCallbacksService: PlatformCallbacksService,
-    private _permissionsService: PermissionsService
+    private _permissionsService: PermissionsService,
+    private _automationService: AutomationService
   ) {}
 
   @Get('/')
@@ -461,6 +463,13 @@ export class NoAuthIntegrationsController {
         console.log(err);
       });
 
+    // A channel connected or reconnected here gets its automations' comments
+    // now, not at the daily subscription. A page still to be picked waits for
+    // the pick. Nothing happens unless comment automations are on.
+    this._automationService
+      .subscribeIntegration(org.id, createUpdate.id)
+      .catch(() => {});
+
     const webhookUrl = await ioRedis.get(`webhookUrl:${body.state}`);
     if (webhookUrl) {
       try {
@@ -590,13 +599,23 @@ export class NoAuthIntegrationsController {
     }
 
     // As on the signed-in route: every page past the first is counted
-    return this._integrationService.saveProviderPage(
+    const saved = await this._integrationService.saveProviderPage(
       org.id,
       id,
       body,
       () => this._permissionsService.channelsLeft(org.id),
       org.subscription?.totalChannels || pricing.FREE.channel
     );
+
+    // As on the signed-in route: the picked pages get their automations'
+    // comments now
+    for (const channelId of saved.ids) {
+      this._automationService
+        .subscribeIntegration(org.id, channelId)
+        .catch(() => {});
+    }
+
+    return saved;
   }
 
   // The page of a connect link (POST /public/v1/integrations/connect or the

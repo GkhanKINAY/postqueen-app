@@ -1,9 +1,12 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import dayjs from 'dayjs';
 import { AutomationService } from './automation.service.ts';
+import { AutomationRepository } from './automation.repository.ts';
 import { pricing } from '../subscriptions/pricing.ts';
+import { ioRedis } from '../../../redis/redis.service.ts';
+import { BadBody } from '../../../integrations/social.abstract.ts';
 
 const KEYS = [
   'AUTOMATIONS_VERIFY_TOKEN',
@@ -34,6 +37,19 @@ const untouched = (name: string) =>
     },
   );
 
+// Redis as the locks and the once-a-day notices use it: SET NX honoured
+const stubRedis = () => {
+  const store = new Map<string, string>();
+  mock.method(ioRedis, 'set', async (key: string, value: string, ...args: any[]) => {
+    if (args.includes('NX') && store.has(key)) {
+      return null;
+    }
+    store.set(key, value);
+    return 'OK';
+  });
+  mock.method(ioRedis, 'del', async (key: string) => (store.delete(key) ? 1 : 0));
+};
+
 const facebookType = {
   name: 'Facebook Page',
   identifier: 'facebook',
@@ -58,10 +74,10 @@ const service = (overrides: Record<string, any> = {}) =>
       getAllAutomations: () => [facebookType],
     }) as any,
     (overrides.integrations || untouched('integrations')) as any,
-    untouched('notifications') as any,
+    (overrides.notifications || untouched('notifications')) as any,
     (overrides.organizations || untouched('organizations')) as any,
     (overrides.subscriptions || untouched('subscriptions')) as any,
-    untouched('temporal') as any,
+    (overrides.temporal || untouched('temporal')) as any,
   );
 
 describe('Comment automations: keyword matching', () => {
@@ -273,5 +289,476 @@ describe('Comment automations: plan and monthly runs', () => {
       pricing.LEGACY_ULTIMATE.automation_runs,
       pricing.ULTIMATE.automation_runs,
     );
+  });
+});
+
+describe('Comment automations: sending a run', () => {
+  beforeEach(() => {
+    process.env.AUTOMATIONS_VERIFY_TOKEN = 'verify';
+    delete process.env.AUTOMATIONS_WEBHOOKS_ONLY;
+    delete process.env.STRIPE_PUBLISHABLE_KEY;
+    delete process.env.STRIPE_SECRET_KEY;
+    stubRedis();
+  });
+  afterEach(() => {
+    restore();
+    mock.restoreAll();
+  });
+
+  // A queued run of a reply automation (and a private message with `dm`) on
+  // a channel that may send both. Records every write to the run and every
+  // call to the platform, in order.
+  const sending = (
+    run: Record<string, unknown> = {},
+    options: {
+      claimed?: boolean;
+      dm?: boolean;
+      reply?: () => Promise<{ id: string }>;
+      store?: () => Promise<unknown>;
+    } = {}
+  ) => {
+    const steps: string[] = [];
+    const writes: Record<string, unknown>[] = [];
+    const notified: string[] = [];
+    const automations = service({
+      notifications: {
+        inAppNotification: async (_: string, __: string, message: string) => {
+          notified.push(message);
+        },
+      },
+      repository: {
+        getRun: async () => ({
+          id: 'run-1',
+          status: 'QUEUED',
+          claimedAt: null,
+          organizationId: 'org',
+          integrationId: 'channel',
+          platform: 'facebook',
+          accountId: 'page',
+          eventId: 'comment',
+          releaseId: 'post',
+          senderId: 'person',
+          automation: {
+            activated: true,
+            deletedAt: null,
+            data: JSON.stringify({
+              trigger: { match: 'any', keywords: [] },
+              reply: ['Thanks!'],
+              ...(options.dm ? { dm: ['Here is the link'] } : {}),
+            }),
+          },
+          ...run,
+        }),
+        isOptedOut: async () => 0,
+        recipientIds: async () => [],
+        claimRun: async () => {
+          steps.push('claim');
+          return options.claimed ?? true;
+        },
+        updateRun: async (_: string, data: Record<string, unknown>) => {
+          steps.push(`write ${data.status || Object.keys(data).join(',')}`);
+          writes.push(data);
+          return options.store ? options.store() : { id: 'run-1' };
+        },
+      },
+      manager: {
+        getAllAutomations: () => [
+          {
+            ...facebookType,
+            actions: facebookType.actions.map((action) => ({
+              ...action,
+              methodName:
+                action.type === 'reply' ? 'automationReply' : 'automationDm',
+            })),
+          },
+        ],
+        getAllowedSocialsIntegrations: () => [],
+        getSocialIntegration: () => ({
+          automationCommentExists: async () => true,
+          automationReply: async () => {
+            steps.push('reply');
+            return options.reply ? options.reply() : { id: 'reply-1' };
+          },
+          automationDm: async () => {
+            steps.push('dm');
+            return { id: 'message-1', recipientId: 'person-in-messages' };
+          },
+        }),
+      },
+      integrations: {
+        getIntegrationById: async () => ({
+          id: 'channel',
+          name: 'Page',
+          providerIdentifier: 'facebook',
+        }),
+        getGrantedScopes: () => [
+          'pages_manage_engagement',
+          'pages_manage_metadata',
+          'pages_messaging',
+        ],
+      },
+    });
+    return { automations, steps, writes, notified };
+  };
+
+  it('claims the run before the platform is called, and records what went out after', async () => {
+    const { automations, steps, writes } = sending();
+    await automations.runAutomation('run-1');
+    assert.deepEqual(steps, ['claim', 'reply', 'write SENT']);
+    assert.deepEqual(writes, [
+      { replyId: 'reply-1', status: 'SENT', reason: null },
+    ]);
+  });
+
+  // A claimed run that is not SENT then always has an action whose outcome
+  // is unknown: the private message here
+  it('closes the run with the write of its last action', async () => {
+    const { automations, steps, writes } = sending({}, { dm: true });
+    await automations.runAutomation('run-1');
+    assert.deepEqual(steps, ['claim', 'reply', 'write replyId', 'dm', 'write SENT']);
+    assert.deepEqual(writes[1], {
+      messageId: 'message-1',
+      recipientId: 'person-in-messages',
+      status: 'SENT',
+      reason: null,
+    });
+  });
+
+  // The attempt before claimed it and never recorded the outcome: it crashed,
+  // timed out or lost the database after the reply may have gone out
+  it('never sends a run that is claimed already, and closes it as unconfirmed', async () => {
+    const { automations, steps, writes } = sending({ claimedAt: new Date() });
+    await automations.runAutomation('run-1');
+    assert.deepEqual(steps, ['write FAILED']);
+    assert.match(String(writes[0].reason), /may have gone out/);
+  });
+
+  it('sends nothing when another attempt took the claim first', async () => {
+    const { automations, steps } = sending({}, { claimed: false });
+    await automations.runAutomation('run-1');
+    assert.deepEqual(steps, ['claim']);
+  });
+
+  // The run keeps its claim, so the channel's queue moves on without it and
+  // the next attempt closes it instead of replying again
+  it('never fails the run over an outcome it could not record', async () => {
+    const { automations, steps } = sending(
+      {},
+      {
+        store: async () => {
+          throw new Error('database gone');
+        },
+      }
+    );
+    // the writes are tried again a second apart
+    mock.timers.enable({ apis: ['setTimeout'] });
+    let settled: { failed?: unknown } | undefined;
+    try {
+      automations.runAutomation('run-1').then(
+        () => (settled = {}),
+        (failed: unknown) => (settled = { failed })
+      );
+      for (let waited = 0; !settled && waited < 60 * 1000; waited += 1000) {
+        await new Promise((resolve) => setImmediate(resolve));
+        mock.timers.tick(1000);
+      }
+    } finally {
+      mock.timers.reset();
+    }
+    assert.deepEqual(settled, {});
+    assert.equal(steps.filter((step) => step === 'reply').length, 1);
+  });
+
+  it('says a reply may have gone out when the platform never answered', async () => {
+    const { automations, writes, notified } = sending(
+      {},
+      {
+        reply: async () => {
+          throw new DOMException('The operation timed out.', 'TimeoutError');
+        },
+      }
+    );
+    await automations.runAutomation('run-1');
+    assert.equal(writes[0].status, 'FAILED');
+    assert.match(String(writes[0].reason), /may have gone out/);
+    assert.match(notified[0], /may have gone out/);
+  });
+
+  // The provider's mapping is what says a send may have gone out; Meta's own
+  // words for it are only "An unknown error occurred"
+  it("logs the provider's explanation of a refusal, and the platform's words when it had none", async () => {
+    const graph = JSON.stringify({
+      error: { message: 'An unknown error occurred', code: 1 },
+    });
+    const explained = sending(
+      {},
+      {
+        reply: async () => {
+          throw new BadBody(
+            'automation reply',
+            graph,
+            '',
+            'Instagram had a problem on its side while sending, and the reply or message may have gone out anyway.',
+          );
+        },
+      },
+    );
+    await explained.automations.runAutomation('run-1');
+    assert.match(String(explained.writes[0].reason), /may have gone out anyway/);
+
+    const unexplained = sending(
+      {},
+      {
+        reply: async () => {
+          throw new BadBody('automation reply', graph, '', 'Unmapped', true);
+        },
+      },
+    );
+    await unexplained.automations.runAutomation('run-1');
+    assert.equal(unexplained.writes[0].reason, 'An unknown error occurred');
+  });
+
+  it('closes a claimed run that ran out of attempts as unconfirmed', async () => {
+    const { automations, writes } = sending({ claimedAt: new Date() });
+    await automations.failRun('run-1', 'The automation could not run');
+    assert.match(String(writes[0].reason), /may have gone out/);
+
+    const unclaimed = sending();
+    await unclaimed.automations.failRun('run-1', 'The automation could not run');
+    assert.equal(unclaimed.writes[0].reason, 'The automation could not run');
+  });
+});
+
+describe('Comment automations: the automation a comment starts', () => {
+  beforeEach(() => {
+    process.env.AUTOMATIONS_VERIFY_TOKEN = 'verify';
+    delete process.env.AUTOMATIONS_WEBHOOKS_ONLY;
+    delete process.env.STRIPE_PUBLISHABLE_KEY;
+    delete process.env.STRIPE_SECRET_KEY;
+    stubRedis();
+  });
+  afterEach(() => {
+    restore();
+    mock.restoreAll();
+  });
+
+  const channel = {
+    id: 'channel',
+    name: 'Account',
+    organizationId: 'org',
+    providerIdentifier: 'instagram',
+  };
+  const anyComment = JSON.stringify({
+    trigger: { match: 'any', keywords: [] },
+    reply: ['Thanks!'],
+  });
+  const channelWide = {
+    id: 'channel-wide',
+    organizationId: 'org',
+    platform: 'instagram',
+    channels: ['channel'],
+    data: anyComment,
+  };
+
+  // The automation findAutomation picks for a comment on a post that carries
+  // `own` as its automation (null: deleted)
+  const found = (own: Record<string, unknown> | null) =>
+    (
+      service({
+        repository: {
+          getPostByReleaseIds: async () => ({
+            id: 'post',
+            organizationId: 'org',
+            integrationId: 'channel',
+            automationId: 'own',
+            releaseId: 'media',
+          }),
+          getPostAutomation: async () => own,
+          getChannelAutomations: async () => [channelWide],
+        },
+      }) as any
+    ).findAutomation([channel], ['media'], 'hello', (_: string, load: any) =>
+      load(),
+    );
+
+  it("runs the post's own automation first", async () => {
+    const match = await found({
+      id: 'own',
+      organizationId: 'org',
+      activated: true,
+      data: anyComment,
+    });
+    assert.equal(match.automation.id, 'own');
+  });
+
+  it("leaves a post whose automation is switched off without one", async () => {
+    assert.equal(
+      await found({
+        id: 'own',
+        organizationId: 'org',
+        activated: false,
+        data: anyComment,
+      }),
+      undefined,
+    );
+  });
+
+  it("gives a post whose automation was deleted its channel's automation", async () => {
+    const match = await found(null);
+    assert.equal(match.automation.id, 'channel-wide');
+    assert.equal(match.post.id, 'post');
+  });
+
+  // A comment on a boosted post names the ad's own media first and the post
+  // published here after it: the run belongs to that post and is confirmed
+  // against the media the comment is on
+  it('answers a comment on an ad as one on the post it was made from', async () => {
+    const asked: string[][] = [];
+    const runs: Record<string, unknown>[] = [];
+    const signals: unknown[] = [];
+    const instagram = {
+      identifier: 'instagram',
+      automationVerification: async () => true,
+      automationEvents: () => [
+        {
+          type: 'comment',
+          accountId: 'account',
+          postIds: ['ad-media', 'media'],
+          commentId: 'comment',
+          senderId: 'person',
+          text: 'hello',
+        },
+      ],
+    };
+    const automations = service({
+      manager: {
+        getAllAutomations: () => [],
+        getSocialIntegration: () => instagram,
+        isHiddenProvider: () => false,
+      },
+      repository: {
+        getIntegrationsByInternalId: async () => [channel],
+        countLiveAutomations: async () => 1,
+        getPostByReleaseIds: async (_: string[], releaseIds: string[]) => {
+          asked.push(releaseIds);
+          return {
+            id: 'post',
+            organizationId: 'org',
+            integrationId: 'channel',
+            automationId: 'own',
+            releaseId: 'media',
+          };
+        },
+        getPostAutomation: async () => ({
+          id: 'own',
+          organizationId: 'org',
+          activated: true,
+          data: anyComment,
+        }),
+        countSenderRuns: async () => 0,
+        hasRecentRun: async () => 0,
+        createRun: async (data: Record<string, unknown>) => {
+          runs.push(data);
+          return 'run-1';
+        },
+      },
+      temporal: {
+        client: {
+          getRawClient: () => ({
+            workflow: {
+              signalWithStart: async (...args: unknown[]) => {
+                signals.push(args);
+              },
+            },
+          }),
+        },
+      },
+    });
+
+    await automations.processWebhook('instagram', {});
+    assert.deepEqual(asked, [['ad-media', 'media']]);
+    assert.equal(runs.length, 1);
+    assert.equal(runs[0].postId, 'post');
+    assert.equal(runs[0].releaseId, 'ad-media');
+    assert.equal(signals.length, 1);
+  });
+});
+
+describe('Comment automations: the run log', () => {
+  // The writes a repository makes, with Prisma's models faked
+  const repository = () => {
+    const calls: { model: string; method: string; args: any }[] = [];
+    const model = (name: string, answer: any) => ({
+      model: {
+        [name]: new Proxy(
+          {},
+          {
+            get: (_, method) => async (args: any) => {
+              calls.push({ model: name, method: String(method), args });
+              return answer;
+            },
+          },
+        ),
+      },
+    });
+    const automations = new AutomationRepository(
+      model('automation', { count: 1 }) as any,
+      model('automationRun', { count: 1 }) as any,
+      model('automationOptOut', { count: 0 }) as any,
+      model('post', { count: 2 }) as any,
+      model('integration', []) as any,
+    );
+    return { automations, calls };
+  };
+
+  it("takes a run's claim with one conditional write", async () => {
+    const { automations, calls } = repository();
+    assert.equal(await automations.claimRun('run-1'), true);
+    assert.equal(`${calls[0].model}.${calls[0].method}`, 'automationRun.updateMany');
+    assert.deepEqual(calls[0].args.where, {
+      id: 'run-1',
+      status: 'QUEUED',
+      claimedAt: null,
+    });
+  });
+
+  it("leaves a claimed run out of the channel's queue", async () => {
+    const { automations, calls } = repository();
+    await automations.nextRun('channel');
+    assert.equal(`${calls[0].model}.${calls[0].method}`, 'automationRun.findFirst');
+    assert.deepEqual(calls[0].args.where, {
+      integrationId: 'channel',
+      status: 'QUEUED',
+      claimedAt: null,
+    });
+  });
+
+  it('closes a claimed run left behind as unconfirmed, and an unclaimed one as not run', async () => {
+    const { automations, calls } = repository();
+    await automations.failStuckRuns();
+    assert.deepEqual(
+      calls.map((call) => `${call.model}.${call.method}`),
+      ['automationRun.updateMany', 'automationRun.updateMany'],
+    );
+    assert.ok(calls[0].args.where.claimedAt.lt instanceof Date);
+    assert.match(calls[0].args.data.reason, /may have gone out/);
+    assert.equal(calls[1].args.where.claimedAt, null);
+    assert.equal(
+      calls[1].args.data.reason,
+      'The automation could not run, please try again later',
+    );
+  });
+
+  it('detaches a deleted automation from its posts', async () => {
+    const { automations, calls } = repository();
+    assert.equal(await automations.deleteAutomation('org', 'automation'), 1);
+    assert.deepEqual(
+      calls.map((call) => `${call.model}.${call.method}`),
+      ['automation.updateMany', 'post.updateMany'],
+    );
+    assert.deepEqual(calls[1].args, {
+      where: { organizationId: 'org', automationId: 'automation' },
+      data: { automationId: null },
+    });
   });
 });

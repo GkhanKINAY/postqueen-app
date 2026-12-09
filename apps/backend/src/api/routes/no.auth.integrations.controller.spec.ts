@@ -72,6 +72,14 @@ const planWithRoom = {
   channelsLeft: async () => 2,
 };
 
+// Comment automations: records the channels a save asks to subscribe
+const automations = (subscribed: string[] = []) => ({
+  subscribeIntegration: async (org: string, id: string) => {
+    subscribed.push(`${org}/${id}`);
+    return false;
+  },
+});
+
 // The arguments of createOrUpdateIntegration after the connect: the person
 // (platformUserId, 17th) and the login the channel belongs to from now on
 // (rootInternalId, 18th).
@@ -96,6 +104,7 @@ const attempt = async (
   const spent: string[] = [];
   const limitsAsked: any[][] = [];
   const filled: any[][] = [];
+  const subscribed: string[] = [];
   const controller = new NoAuthIntegrationsController(
     {
       getAllowedSocialsIntegrations: () => ['network'],
@@ -130,7 +139,8 @@ const attempt = async (
     },
     { getOrgById: async () => ({ id: 'org-1', isTrailing: false }) },
     {},
-    planWithRoom
+    planWithRoom,
+    automations(subscribed)
   );
 
   const result = await controller
@@ -141,7 +151,7 @@ const attempt = async (
     })
     .catch((err: unknown) => ({ failed: err }));
 
-  return { writes, result, spent, limitsAsked, filled };
+  return { writes, result, spent, limitsAsked, filled, subscribed };
 };
 
 const connect = async (
@@ -426,7 +436,8 @@ describe('a connect link', { skip: !canLoad }, () => {
         check: async () => ({
           can: () => extra.canCreateChannel ?? true,
         }),
-      }
+      },
+      automations()
     );
   };
 
@@ -510,6 +521,28 @@ describe('the link a connect came through', { skip: !canLoad }, () => {
   });
 });
 
+describe('the comment automations of a connected channel', { skip: !canLoad }, () => {
+  // Without it Meta sends a reconnected channel's comments only after the
+  // daily subscription; the call is a no-op while comment automations are off
+  it('subscribes the saved channel, a reconnect too', async () => {
+    for (const refresh of [null, 'account-1']) {
+      const { subscribed } = await attempt(
+        { isBetweenSteps: false, authenticate: login('account-1') },
+        refresh
+      );
+      assert.deepEqual(subscribed, ['org-1/channel-1'], String(refresh));
+    }
+  });
+
+  it('subscribes nothing when the sign-in saved no channel', async () => {
+    const { subscribed } = await attempt(
+      { isBetweenSteps: false, authenticate: async () => 'The user cancelled' },
+      null
+    );
+    assert.deepEqual(subscribed, []);
+  });
+});
+
 // POST /integrations/social-connect/:integration with whatever Redis holds
 // under the state, and the channel the workspace may already have under the
 // id the provider answers with
@@ -554,7 +587,8 @@ const connectAs = async (
     },
     { getOrgById: async () => ({ id: 'org-1', isTrailing: false }) },
     {},
-    planWithRoom
+    planWithRoom,
+    automations()
   );
   const result = await controller
     .connectSocialMedia(integration, {
@@ -746,7 +780,8 @@ const limited = (
             [...saved].filter((id) => !disconnected.includes(id)).length < slots,
         };
       },
-    }
+    },
+    automations()
   );
   const connect = (code = 'code') =>
     controller
@@ -954,7 +989,7 @@ describe("a connect link's page save", { skip: !canLoad }, () => {
       {
         saveProviderPage: async (...args: any[]) => {
           calls.push(args);
-          return { success: true };
+          return { success: true, id: 'row-1', ids: ['row-1'] };
         },
       },
       {},
@@ -970,7 +1005,8 @@ describe("a connect link's page save", { skip: !canLoad }, () => {
           counted.push(org);
           return 3;
         },
-      }
+      },
+      automations()
     );
 
     const body = { state: 'state-1', pages: [{ page: 'p1' }] };
@@ -982,13 +1018,16 @@ describe("a connect link's page save", { skip: !canLoad }, () => {
     assert.equal(calls[0][4], 7);
   });
 
-  const savingController = (calls: any[][]) =>
+  const savingController = (
+    calls: any[][],
+    automationService: Record<string, unknown> = automations()
+  ) =>
     new NoAuthIntegrationsController(
       {},
       {
         saveProviderPage: async (...args: any[]) => {
           calls.push(args);
-          return { success: true };
+          return { success: true, id: 'page-2', ids: ['row-1', 'page-2'] };
         },
       },
       {},
@@ -999,8 +1038,43 @@ describe("a connect link's page save", { skip: !canLoad }, () => {
         }),
       },
       {},
-      { channelsLeft: async () => 3 }
+      { channelsLeft: async () => 3 },
+      automationService
     );
+
+  // Without it Meta sends a page's comments only after the daily
+  // subscription; the call is a no-op while comment automations are off
+  it('subscribes every saved page to its comment automations', async () => {
+    ioRedis.get = async (key: string) =>
+      ({ 'organization:state-1': 'org-1' } as Record<string, string>)[key] ??
+      null;
+    const subscribed: string[] = [];
+
+    await savingController([], automations(subscribed)).saveProviderPage('row-1', {
+      state: 'state-1',
+      pages: [{ page: 'p1' }, { page: 'p2' }],
+    });
+    assert.deepEqual(subscribed, ['org-1/row-1', 'org-1/page-2']);
+  });
+
+  it('never fails a page save over the subscription', async () => {
+    ioRedis.get = async (key: string) =>
+      ({ 'organization:state-1': 'org-1' } as Record<string, string>)[key] ??
+      null;
+    const controller = savingController([], {
+      subscribeIntegration: async () => {
+        throw new Error('Meta is down');
+      },
+    });
+
+    assert.deepEqual(
+      await controller.saveProviderPage('row-1', {
+        state: 'state-1',
+        pages: [{ page: 'p1' }],
+      }),
+      { success: true, id: 'page-2', ids: ['row-1', 'page-2'] }
+    );
+  });
 
   it('refuses several pages for a link that allows one, before anything is asked or saved', async () => {
     ioRedis.get = async (key: string) =>

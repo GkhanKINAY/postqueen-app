@@ -632,7 +632,7 @@ export type AutomationEvent =
   | {
       type: 'comment';
       accountId: string; // The channel's internalId
-      postIds: string[]; // The releaseIds the commented post can be stored with
+      postIds: string[]; // The releaseIds the commented post can be stored with, the media the comment is on first
       commentId: string;
       senderId: string;
       senderName?: string;

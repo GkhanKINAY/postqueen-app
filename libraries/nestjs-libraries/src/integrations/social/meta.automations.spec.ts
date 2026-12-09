@@ -325,6 +325,98 @@ describe('Comment automations: Meta webhook events', () => {
     assert.equal(events[1].type, 'message');
     assert.equal(events[1].text, 'STOP');
   });
+
+  // A comment on an ad names the ad's own media and the post it was made
+  // from, so a boosted post's automation answers its ad's comments too:
+  // https://developers.facebook.com/documentation/instagram-platform/webhooks/examples
+  it('reads a comment on a boosted post as one on the post it was made from', () => {
+    const comment = (media: Record<string, unknown>) =>
+      new InstagramProvider().automationEvents({
+        object: 'instagram',
+        entry: [
+          {
+            id: '178',
+            changes: [
+              {
+                field: 'comments',
+                value: {
+                  id: '179',
+                  text: 'guide',
+                  from: { id: '180', username: 'ada' },
+                  media,
+                },
+              },
+            ],
+          },
+        ],
+      }) as any[];
+
+    assert.deepEqual(
+      comment({
+        id: '190',
+        ad_id: '191',
+        ad_title: 'Spring',
+        original_media_id: '181',
+      })[0].postIds,
+      ['190', '181'],
+    );
+    // an id that is not Meta's never reaches a lookup
+    assert.deepEqual(
+      comment({ id: '190', original_media_id: '181/../me' })[0].postIds,
+      ['190'],
+    );
+  });
+});
+
+describe('Comment automations: a reply or a message is never sent twice', () => {
+  const graph = 'https://graph.facebook.com/v25.0';
+  const unknown = JSON.stringify({
+    error: { message: 'An unknown error occurred', code: 1 },
+  });
+  const sorry = JSON.stringify({
+    error: { message: 'Sorry, something went wrong.', code: 1 },
+  });
+
+  // Both Instagram tiles answer through the same mapping
+  it('fails an Instagram reply or private reply for good on an unknown error, which may have gone out', () => {
+    for (const provider of [
+      new InstagramProvider(),
+      new InstagramStandaloneProvider(),
+    ]) {
+      for (const url of [
+        `${graph}/179/replies?message=Thanks&access_token=t`,
+        `${graph}/me/messages?access_token=t`,
+      ]) {
+        const handled = provider.handleErrors(unknown, 500, {
+          url,
+          method: 'POST',
+        });
+        assert.equal(handled?.type, 'bad-body', url);
+        assert.match(handled!.value, /may have gone out anyway/);
+      }
+      // anything else is asked again, as before
+      for (const request of [
+        { url: `${graph}/178/media?access_token=t`, method: 'POST' },
+        { url: `${graph}/179?fields=from&access_token=t`, method: 'GET' },
+      ]) {
+        assert.equal(
+          provider.handleErrors(unknown, 500, request)?.type,
+          'retry',
+          request.url,
+        );
+      }
+      assert.equal(provider.handleErrors(unknown, 500)?.type, 'retry');
+    }
+  });
+
+  it("fails a Facebook private reply for good when Facebook's side failed", () => {
+    const handled = new FacebookProvider().handleErrors(sorry, 500, {
+      url: `${graph}/me/messages?access_token=t`,
+      method: 'POST',
+    });
+    assert.equal(handled?.type, 'bad-body');
+    assert.match(handled!.value, /the message may have gone out anyway/);
+  });
 });
 
 describe('Comment automations: Instagram Login subscription', () => {

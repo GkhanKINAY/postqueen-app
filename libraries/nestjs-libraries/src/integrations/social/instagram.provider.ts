@@ -18,6 +18,7 @@ import dayjs from 'dayjs';
 import {
   BadBody,
   Disconnect,
+  FailedRequest,
   RefreshToken,
   SocialAbstract,
   stripQuery,
@@ -37,6 +38,10 @@ import {
 import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 import { storyVideoTooLong } from '@gitroom/helpers/utils/story.video.length';
+
+// The comment automation calls a person sees: a public reply under a comment
+// and a private reply. Sent twice, both show twice.
+const INSTAGRAM_AUTOMATION_SENDS = /\/(replies|messages)\?/;
 
 // A story refuses the post metrics as a whole ("does not support the saved,
 // likes, comments metric for this media product type") and has a set of its own.
@@ -336,7 +341,8 @@ export class InstagramProvider
 
   public override handleErrors(
     body: string,
-    status: number
+    status: number,
+    request?: FailedRequest
   ):
     | {
         type: 'refresh-token' | 'bad-body' | 'retry' | 'disconnect';
@@ -708,6 +714,18 @@ export class InstagramProvider
     // Broadest check last, so a known subcode sent with this generic message
     // keeps its own answer.
     if (body.indexOf('An unknown error occurred') > -1) {
+      // A reply or a private message may have gone out before the error, so
+      // it is not sent again; elsewhere it is asked again.
+      if (
+        request?.method === 'POST' &&
+        INSTAGRAM_AUTOMATION_SENDS.test(request.url)
+      ) {
+        return {
+          type: 'bad-body' as const,
+          value:
+            'Instagram had a problem on its side while sending, and the reply or message may have gone out anyway. PostQueen did not send it again, so it does not appear twice. Check the comment before answering again.',
+        };
+      }
       return {
         type: 'retry' as const,
         value: 'An unknown error occurred, please try again later',
@@ -2224,10 +2242,18 @@ export class InstagramProvider
         .map((change: any): AutomationEvent => {
           const value = change.value;
           const commentId = String(value.id || value.comment_id);
+          // A comment on an ad (a boosted post) names the ad's own media and,
+          // as original_media_id, the post it was made from, which is the
+          // post published here (Facebook Login deliveries only):
+          // https://developers.facebook.com/documentation/instagram-platform/webhooks/examples
+          const original = value.media.original_media_id;
           return {
             type: 'comment',
             accountId: String(entry.id),
-            postIds: [String(value.media.id)],
+            postIds: [
+              String(value.media.id),
+              ...(FacebookProvider.isMetaId(original) ? [String(original)] : []),
+            ],
             commentId,
             senderId: String(value.from.id),
             senderName: value.from?.username,
