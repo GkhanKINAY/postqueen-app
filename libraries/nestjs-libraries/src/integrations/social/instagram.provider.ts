@@ -1837,16 +1837,9 @@ export class InstagramProvider
     return analytics;
   }
 
-  music(accessToken: string, data: { q: string }) {
-    return this.fetch(
-      `https://graph.facebook.com/${META_GRAPH_API_VERSION}/music/search?q=${encodeURIComponent(
-        data.q
-      )}&access_token=${accessToken}`
-    );
-  }
-
   // https://developers.facebook.com/docs/instagram-platform/content-publishing/audio-api/
-  // empty search_query returns trending audio
+  // GET /ig_audio is the only audio search Meta documents (there is no
+  // /music/search edge); an empty search_query returns trending audio
   @Tool({
     description:
       'Search audio (music or original sounds) to attach to a Reel via the "audio" setting, an empty query returns trending audio',

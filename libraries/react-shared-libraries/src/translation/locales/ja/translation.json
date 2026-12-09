@@ -1134,5 +1134,6 @@
   "your_photo_will_be_labeled_paid_partnership": "あなたの写真には「有料パートナーシップ」とラベルが付きます。",
   "your_photo_will_be_labeled_promotional": "あなたの写真には「プロモーションコンテンツ」とラベルが付きます。",
   "this_cannot_be_changed_once_photo_posted": "写真を投稿すると、これは変更できません。",
-  "tiktok_processing_notice": "公開後、投稿が処理されてプロフィールに表示されるまで数分かかる場合があります。"
+  "tiktok_processing_notice": "公開後、投稿が処理されてプロフィールに表示されるまで数分かかる場合があります。",
+  "open_preview": "プレビューを開く"
 }

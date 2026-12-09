@@ -123,6 +123,8 @@ interface VariableContextInterface {
   extensionId: string;
   googleAdsId?: string;
   googleAdsTrialTracking?: string;
+  // DATAFAST_WEBSITE_ID, empty when DataFast is not configured
+  dataFastWebsiteId?: string;
 }
 const VariableContext = createContext({
   stripeClient: '',
@@ -146,6 +148,7 @@ const VariableContext = createContext({
   oauthLogoUrl: '',
   googleAdsId: '',
   googleAdsTrialTracking: '',
+  dataFastWebsiteId: '',
   oauthDisplayName: '',
   mcpUrl: '',
   overrideBackendUrl: '',

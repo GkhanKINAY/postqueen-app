@@ -16,13 +16,13 @@ import { FacebookComponent } from '@gitroom/frontend/components/layout/facebook.
 import { XPixelComponent } from '@gitroom/frontend/components/layout/x.pixel.component';
 import { LinkedInPixelComponent } from '@gitroom/frontend/components/layout/linkedin.pixel.component';
 import { GoogleTagManagerComponent } from '@gitroom/frontend/components/layout/gtm.component';
+import { DataFastComponent } from '@gitroom/frontend/components/layout/datafast.component';
 import { cookies } from 'next/headers';
 import {
   cookieName,
   fallbackLng,
 } from '@gitroom/react/translation/i18n.config';
 import { HtmlComponent } from '@gitroom/frontend/components/layout/html.component';
-import Script from 'next/script';
 import { ChangeDirClient } from '@gitroom/frontend/components/new-layout/change.dir.client';
 import {
   resolveTheme,
@@ -96,20 +96,6 @@ export const metadata: Metadata = {
   },
 };
 
-/**
- * Domain reported to DataFast. Taken from this deployment rather than
- * hardcoded: with a fixed value, a self-hosted install that configured its own
- * DataFast account reported its traffic under the vendor's domain instead of
- * its own.
- */
-function analyticsDomain(): string {
-  try {
-    return new URL(process.env.FRONTEND_URL || '').hostname;
-  } catch {
-    return '';
-  }
-}
-
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const cookieStore = await cookies();
   const language = cookieStore.get(cookieName)?.value || fallbackLng;
@@ -118,14 +104,6 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     <html>
       <head>
         <meta property="fb:app_id" content={FACEBOOK_OG_APP_ID} />
-        {!!process.env.DATAFAST_WEBSITE_ID && (
-          <Script
-            data-website-id={process.env.DATAFAST_WEBSITE_ID}
-            data-domain={analyticsDomain()}
-            src="https://datafa.st/js/script.js"
-            strategy="afterInteractive"
-          />
-        )}
       </head>
       <ChangeDirClient />
       <body
@@ -205,6 +183,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           extensionStoreUrl={process.env.EXTENSION_STORE_URL || ''}
           googleAdsId={process.env.NEXT_PUBLIC_GTM_ID}
           googleAdsTrialTracking={process.env.NEXT_PUBLIC_TRACKING_TRIAL}
+          dataFastWebsiteId={process.env.DATAFAST_WEBSITE_ID || ''}
           language={language}
         >
           <SentryComponent>
@@ -214,6 +193,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             <XPixelComponent />
             <LinkedInPixelComponent />
             <GoogleTagManagerComponent gtmId={process.env.NEXT_PUBLIC_GTM_ID} />
+            <DataFastComponent />
             <LayoutContext>
               <UtmSaver />
               {children}

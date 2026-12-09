@@ -19,7 +19,7 @@ import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import dynamic from 'next/dynamic';
 import { WalletUiProvider } from '@gitroom/frontend/components/auth/providers/placeholder/wallet.ui.provider';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
-import useCookie from 'react-use-cookie';
+import { getCookie } from 'react-use-cookie';
 import { AuthShell } from '@gitroom/frontend/components/auth/auth-shell';
 import { AuthModeFooter, authSubtitleClass, authTitleClass } from '@gitroom/frontend/components/auth/auth-chrome';
 const WalletProvider = dynamic(
@@ -103,7 +103,6 @@ export function RegisterAfter({
   const router = useRouter();
   const pixelsEnabled = usePixelsEnabled();
   const pixelEvent = usePixelEvent();
-  const [datafast_visitor_id] = useCookie('datafast_visitor_id');
   const isAfterProvider = useMemo(() => {
     return !!token && !!provider;
   }, [token, provider]);
@@ -139,7 +138,10 @@ export function RegisterAfter({
       method: 'POST',
       body: JSON.stringify({
         ...data,
-        datafast_visitor_id,
+        // Read when the form is sent, not when it mounted: DataFast's script
+        // runs after the page has loaded, so on a first visit that starts on
+        // this page its cookie did not exist yet when the form mounted.
+        datafast_visitor_id: getCookie('datafast_visitor_id'),
         ...(pixelsEnabled ? { trackSignup: true } : {}),
       }),
     })

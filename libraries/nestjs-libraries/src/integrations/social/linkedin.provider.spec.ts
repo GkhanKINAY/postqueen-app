@@ -585,7 +585,13 @@ describe('LinkedIn comments', () => {
     const sent: string[] = [];
     globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
       sent.push(String(init.body));
-      return new Response(JSON.stringify({ object: 'urn:li:comment:1' }), { status: 201 });
+      return new Response(
+        JSON.stringify({
+          commentUrn: 'urn:li:comment:(urn:li:activity:2,3)',
+          object: 'urn:li:activity:2',
+        }),
+        { status: 201 }
+      );
     }) as typeof fetch;
     for (const provider of [new LinkedinProvider(), new LinkedinPageProvider()]) {
       await provider.comment(
@@ -601,6 +607,35 @@ describe('LinkedIn comments', () => {
       assert.deepEqual(JSON.parse(body).message, {
         text: 'More at #launch (soon) - 50% off_today',
         attributes: [],
+      });
+    }
+  });
+
+  // https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/comments-api#create-a-comment
+  it("keep the comment's own URN, and link to the post it sits under", async () => {
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          commentUrn: 'urn:li:comment:(urn:li:activity:2,3)',
+          id: '3',
+          object: 'urn:li:activity:2',
+        }),
+        { status: 201, headers: { 'x-restli-id': '3' } }
+      )) as typeof fetch;
+    for (const provider of [new LinkedinProvider(), new LinkedinPageProvider()]) {
+      const [comment] = await provider.comment(
+        '111',
+        'urn:li:share:1',
+        undefined,
+        'token',
+        [{ id: 'c1', message: 'First comment', settings: {}, media: [] }] as any,
+        {} as any
+      );
+      assert.deepEqual(comment, {
+        status: 'posted',
+        id: 'c1',
+        postId: 'urn:li:comment:(urn:li:activity:2,3)',
+        releaseURL: 'https://www.linkedin.com/feed/update/urn:li:share:1',
       });
     }
   });
