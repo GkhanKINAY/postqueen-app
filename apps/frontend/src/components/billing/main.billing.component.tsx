@@ -70,7 +70,7 @@ type SubscriptionWithPlatform = Subscription & {
  * When the plan charges next (`GET /billing/renewal`): the trial's end while
  * trialing, else the end of the period. Unix seconds, or null when the
  * provider cannot tell. Only asked for a plan that renews. Also what the
- * provider charges: `amount`, the plan's own price each period before tax and
+ * provider charges: `amount`, the plan's own price each period before
  * discounts, and `nextCharge`, the next invoice's total. Those, not the
  * catalog, are what this subscriber pays.
  */

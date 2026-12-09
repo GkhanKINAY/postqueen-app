@@ -715,14 +715,22 @@ const PriceBreakdown: FC<{ coupon?: ReactNode }> = ({ coupon }) => {
   const unitAmount = lineItem?.unitAmount?.amount || '$0.00';
   const discountDisplay = hasDiscount ? discountAmounts[0] : null;
   const dueToday = checkout?.total?.total?.amount || '$0.00';
-  // Prices are tax-exclusive, so this is the amount added on top. Shown even
-  // when it is zero: "Tax $0.00" tells an American customer the tax was
-  // considered and does not apply to them, while no line at all next to a
-  // higher total reads as an arithmetic mistake — the same argument the trial
-  // credit line below is written for. It also drops to zero live when a
-  // business enters a valid VAT number and reverse charge applies, because
-  // `useCheckoutElements` recomputes the whole session.
-  const taxAmount = checkout?.total?.taxExclusive?.amount || '$0.00';
+  // Prices include VAT where it applies, so the tax is part of the total and
+  // this says how much of it: "$9.48 included". A price made before then adds
+  // its tax on top instead, and shows the amount added. Shown even when it is
+  // zero: "Tax $0.00" tells an American customer the tax was considered and
+  // does not apply to them, while no line at all reads as a question. It also
+  // drops to zero live when a business enters a valid VAT number and reverse
+  // charge applies, because `useCheckoutElements` recomputes the whole
+  // session.
+  const taxAdded = checkout?.total?.taxExclusive;
+  const taxIncluded = checkout?.total?.taxInclusive;
+  const taxAmount =
+    !taxAdded?.minorUnitsAmount && taxIncluded?.minorUnitsAmount
+      ? t('billing_tax_included_amount', '{{amount}} included', {
+          amount: taxIncluded.amount,
+        })
+      : taxAdded?.amount || '$0.00';
   const nextBillingTotal = recurring?.dueNext?.total?.amount;
   const nextBillingDate = recurring?.trial?.trialEnd
     ? newDayjs(recurring.trial.trialEnd * 1000).format(longDateNoWeekdayPattern())

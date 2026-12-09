@@ -126,6 +126,18 @@ const bodyMetadata = (body: BillingSubscribeDto) =>
   pick(body, BODY_METADATA_KEYS);
 
 /**
+ * Every price PostQueen lists includes VAT where it applies (owner,
+ * 2026-12-09): an EU consumer pays the listed price, with the VAT taken out
+ * of it; a business with a valid EU VAT number outside Estonia pays the same
+ * price with no VAT (reverse charge); where Stripe Tax collects nothing, the
+ * price is the price. Checked in test mode against 2026-11-18.endive. Prices
+ * made before were tax-exclusive, and the subscriptions on them keep them
+ * until they change plan: the plan prices are found by this behaviour, so a
+ * new one is made inclusive the first time it is needed.
+ */
+const PRICE_TAX_BEHAVIOR = 'inclusive' as const;
+
+/**
  * Written on a trialing subscription cancelled before anything was charged,
  * so `checkSubscription` can tell the checkout why it ended rather than
  * reporting a failed payment: the card already had a free trial on another
@@ -776,9 +788,11 @@ export class StripeService extends PaymentProviderAbstract {
   }
 
   /**
-   * What the subscription is priced at each period, in dollars, before tax
-   * and discounts: Stripe's own price, which is what the customer pays. The
-   * catalog can say otherwise for a subscription made before a price change.
+   * What the subscription is priced at each period, in dollars, before
+   * discounts: Stripe's own price, which is what the customer pays, with VAT
+   * included (`PRICE_TAX_BEHAVIOR`), or added on top for a price made before.
+   * The catalog can say otherwise for a subscription made before a price
+   * change.
    * Null when the item carries no flat amount.
    */
   private planAmountOf(subscription?: Stripe.Subscription) {
@@ -2529,7 +2543,7 @@ export class StripeService extends PaymentProviderAbstract {
     const findPrice =
       pricesList.data.find(
         (p) =>
-          p?.tax_behavior === 'exclusive' &&
+          p?.tax_behavior === PRICE_TAX_BEHAVIOR &&
           p?.recurring?.interval?.toLowerCase() ===
             (body.period === 'MONTHLY' ? 'month' : 'year') &&
           tierNames(body.billing).some(
@@ -2550,9 +2564,9 @@ export class StripeService extends PaymentProviderAbstract {
           (body.period === 'MONTHLY'
             ? priceData.month_price
             : priceData.year_price) * 100,
-        // Listed prices are pre-tax; automatic_tax adds it on top. A price with
-        // no tax_behavior makes Checkout fail once automatic tax is enabled.
-        tax_behavior: 'exclusive',
+        // See `PRICE_TAX_BEHAVIOR`. A price with no tax_behavior makes
+        // Checkout fail once automatic tax is enabled.
+        tax_behavior: PRICE_TAX_BEHAVIOR,
         recurring: {
           interval: body.period === 'MONTHLY' ? 'month' : 'year',
         },
@@ -3332,10 +3346,10 @@ export class StripeService extends PaymentProviderAbstract {
    * leaves every subscription made before the change on the old Stripe price
    * (PRO yearly went 470 -> 396 that way), and the screens that read the
    * catalog then quoted a price nobody was charged. `amount` is the plan's own
-   * price each period, before tax and discounts, so it compares with the
-   * catalog; `nextCharge` is what the next invoice will take, with VAT and
-   * any coupon, less any balance the customer has with Stripe, which is what
-   * "your first payment" really is. A preview Stripe refuses (no tax
+   * price each period, before discounts, so it compares with the catalog;
+   * `nextCharge` is what the next invoice will take, with VAT and any coupon,
+   * less any balance the customer has with Stripe, which is what "your first
+   * payment" really is. A preview Stripe refuses (no tax
    * location yet) is null, never a guess. `tier` and `period` say which plan
    * these are for: right after a plan change the screen may still hold the
    * old answer, and must not show it on the new plan.
@@ -3860,7 +3874,7 @@ export class StripeService extends PaymentProviderAbstract {
     const findPrice =
       pricesList.data.find(
         (p) =>
-          p?.tax_behavior === 'exclusive' &&
+          p?.tax_behavior === PRICE_TAX_BEHAVIOR &&
           p?.recurring?.interval?.toLowerCase() ===
             (body.period === 'MONTHLY' ? 'month' : 'year') &&
           p?.unit_amount ===
@@ -3878,9 +3892,9 @@ export class StripeService extends PaymentProviderAbstract {
           (body.period === 'MONTHLY'
             ? priceData.month_price
             : priceData.year_price) * 100,
-        // Listed prices are pre-tax; automatic_tax adds it on top. A price with
-        // no tax_behavior makes Checkout fail once automatic tax is enabled.
-        tax_behavior: 'exclusive',
+        // See `PRICE_TAX_BEHAVIOR`. A price with no tax_behavior makes
+        // Checkout fail once automatic tax is enabled.
+        tax_behavior: PRICE_TAX_BEHAVIOR,
         recurring: {
           interval: body.period === 'MONTHLY' ? 'month' : 'year',
         },
@@ -3939,7 +3953,7 @@ export class StripeService extends PaymentProviderAbstract {
     const findPrice =
       pricesList.data.find(
         (p) =>
-          p?.tax_behavior === 'exclusive' &&
+          p?.tax_behavior === PRICE_TAX_BEHAVIOR &&
           p?.recurring?.interval?.toLowerCase() ===
             (body.period === 'MONTHLY' ? 'month' : 'year') &&
           p?.unit_amount ===
@@ -3957,9 +3971,9 @@ export class StripeService extends PaymentProviderAbstract {
           (body.period === 'MONTHLY'
             ? priceData.month_price
             : priceData.year_price) * 100,
-        // Listed prices are pre-tax; automatic_tax adds it on top. A price with
-        // no tax_behavior makes Checkout fail once automatic tax is enabled.
-        tax_behavior: 'exclusive',
+        // See `PRICE_TAX_BEHAVIOR`. A price with no tax_behavior makes
+        // Checkout fail once automatic tax is enabled.
+        tax_behavior: PRICE_TAX_BEHAVIOR,
         recurring: {
           interval: body.period === 'MONTHLY' ? 'month' : 'year',
         },
@@ -4770,8 +4784,15 @@ export class StripeService extends PaymentProviderAbstract {
       }
       charge = usd(preview.amount_due);
     } catch (err) {
+      // An inclusive price already holds its VAT (`PRICE_TAX_BEHAVIOR`); one
+      // made before adds it on top.
       const amount = this.planAmountOf(subscription);
-      charge = amount === null ? null : `${usd(amount * 100)} plus any tax`;
+      const taxAdded =
+        subscription.items?.data?.[0]?.price?.tax_behavior !== 'inclusive';
+      charge =
+        amount === null
+          ? null
+          : `${usd(amount * 100)}${taxAdded ? ' plus any tax' : ''}`;
     }
 
     const { billing, period } = this.tierOfSubscription(subscription);
@@ -6319,7 +6340,7 @@ export class StripeService extends PaymentProviderAbstract {
             // default preset,
             // not as SaaS, and the listed price silently became tax-inclusive or
             // not depending on that preset rather than on this line.
-            tax_behavior: 'exclusive',
+            tax_behavior: PRICE_TAX_BEHAVIOR,
             product_data: {
               name: 'PostQueen — founding member',
               description:
@@ -6381,7 +6402,7 @@ export class StripeService extends PaymentProviderAbstract {
             currency: 'usd',
             unit_amount: pack.price * 100,
             // Taxed as the plans are (see createLifetimeCheckout).
-            tax_behavior: 'exclusive',
+            tax_behavior: PRICE_TAX_BEHAVIOR,
             product_data: {
               name: `PostQueen credits (${pack.credits})`,
               description: `${pack.credits} credits for AI images, videos and more, usable for ${CREDIT_PACK_MONTHS} months.`,
@@ -6649,7 +6670,7 @@ export class StripeService extends PaymentProviderAbstract {
           amount: opts.amountCents,
           currency: 'usd',
           description: opts.description,
-          tax_behavior: 'exclusive',
+          tax_behavior: PRICE_TAX_BEHAVIOR,
           tax_code: 'txcd_10103001',
         },
         { idempotencyKey: `${opts.idempotencyKey}-item` }
