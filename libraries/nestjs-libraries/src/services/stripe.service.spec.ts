@@ -4564,16 +4564,18 @@ describe('product news', () => {
     const buyer = { metadata: { service: 'postqueen', userId: 'user1' } };
     const paying = service() as any;
 
-    await paying.joinProductNews({ id: 'in_trial', amount_paid: 0 }, buyer);
-    await paying.joinProductNews({ id: 'in_other', amount_paid: 4900 }, {
+    await paying.joinProductNews({ id: 'in_trial', total: 0 }, buyer);
+    await paying.joinProductNews({ id: 'in_other', total: 4900 }, {
       metadata: { userId: 'user1' },
     });
     assert.equal(joined.mock.callCount(), 0);
 
-    await paying.joinProductNews({ id: 'in_first', amount_paid: 4900 }, buyer);
+    await paying.joinProductNews({ id: 'in_first', total: 4900, amount_paid: 4900 }, buyer);
+    // Settled from the customer's credit balance: no card charge, still a sale.
+    await paying.joinProductNews({ id: 'in_balance', total: 4900, amount_paid: 0 }, buyer);
     assert.deepEqual(
       joined.mock.calls.map((c) => c.arguments),
-      [['a@b.co']],
+      [['a@b.co'], ['a@b.co']],
     );
   });
 });

@@ -4113,7 +4113,9 @@ export class StripeService extends PaymentProviderAbstract {
 
     await this.resubscribeOnLatePayment(event.data.object, subscription);
     await this.useCardThatPaid(event.data.object, subscription);
-    await this.joinProductNews(event.data.object, subscription);
+    // In the background, as the conversion above: a slow mailing list must
+    // not hold the payment's webhook past Stripe's timeout.
+    this.joinProductNews(event.data.object, subscription).catch(() => {});
 
     return { ok: true };
   }
@@ -4130,8 +4132,10 @@ export class StripeService extends PaymentProviderAbstract {
     subscription: Stripe.Subscription
   ) {
     const userId = subscription.metadata?.userId;
+    // The total, as `hasPaidInvoice` reads it: one settled from the
+    // customer's credit balance paid nothing by card and is still a sale.
     if (
-      invoice.amount_paid <= 0 ||
+      invoice.total <= 0 ||
       subscription.metadata?.service !== SUBSCRIPTION_SERVICE_TAG ||
       !userId
     ) {
