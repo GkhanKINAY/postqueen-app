@@ -22,8 +22,10 @@ else
   echo "Keeping the .env that is already here"
 fi
 
-# corepack symlinks into /usr/local/bin, which needs root in this image.
-sudo corepack enable
+# Node stopped shipping corepack in 25, so pnpm is installed the way
+# Dockerfile.dev installs it. The image's npm prefix is writable by the node
+# user, so no sudo.
+npm --no-update-notifier --no-fund --global install pnpm@10.6.1
 
 # Docker creates named volumes owned by root, and we run as node. Hand the
 # node_modules mounts over before anything tries to write to them.

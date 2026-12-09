@@ -14,14 +14,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The check is named `build`, the name the main ruleset requires. It used to
+  # be a one-entry Node matrix, which put the version in the name
+  # (`build (22.23.4)`), so every Node bump renamed a required check and
+  # blocked every pull request until the ruleset was edited. The version now
+  # comes from .nvmrc; Dockerfile.dev takes the newest 26.x.
   build:
     runs-on: ubuntu-latest
-    
-
-    strategy:
-      matrix:
-        node-version: ['22.23.4']
-        # See supported Node.js release schedule at https://nodejs.org/en/about/releases/
 
     steps:
       - uses: actions/checkout@v4
@@ -34,10 +33,10 @@ jobs:
       - name: Workflow guard
         run: scripts/check-workflows.sh
 
-      - name: Use Node.js ${{ matrix.node-version }}
+      - name: Use Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node-version }}
+          node-version-file: '.nvmrc'
 
       - name: Install pnpm
         uses: pnpm/action-setup@v2
