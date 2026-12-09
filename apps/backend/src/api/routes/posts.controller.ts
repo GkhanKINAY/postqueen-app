@@ -171,9 +171,11 @@ export class PostsController {
     return this._postsService.getPostsMinified(org.id, query);
   }
 
+  // Create Post's default time: the workspace's next free posting-time slot,
+  // as upstream's. The slots are the channels' posting times.
   @Get('/find-slot')
   async findSlot(@GetOrgFromRequest() org: Organization) {
-    return { date: await this._postsService.findSoonDateTime(org.id) };
+    return { date: await this._postsService.findFreeDateTime(org.id) };
   }
 
   @Get('/find-slot/:id')

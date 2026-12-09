@@ -18,10 +18,13 @@ const service = readFileSync(
 );
 
 describe('Create Post find-slot', () => {
-  it('uses a 1–4 hour soon slot, not postingTimes 02:00', () => {
-    assert.match(controller, /findSoonDateTime\(org\.id\)/);
-    assert.match(service, /async findSoonDateTime/);
-    assert.match(service, /soonWindow/);
+  it("opens on the workspace's next free posting-time slot, as upstream does", () => {
+    assert.match(
+      controller,
+      /@Get\('\/find-slot'\)\s*async findSlot\(@GetOrgFromRequest\(\) org: Organization\) \{\s*return \{ date: await this\._postsService\.findFreeDateTime\(org\.id\) \};/
+    );
+    assert.doesNotMatch(controller, /findSoonDateTime/);
+    assert.doesNotMatch(service, /findSoonDateTime|soonWindow/);
   });
 
   it('keeps per-channel slots on the postingTimes grid', () => {
