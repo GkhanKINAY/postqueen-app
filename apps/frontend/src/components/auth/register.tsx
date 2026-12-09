@@ -1,5 +1,10 @@
 'use client';
 
+// CreateOrgUserDto nests SignupAttributionDto with class-transformer's @Type,
+// which reads decorator metadata when the class is defined: load the
+// polyfill before the DTO, as the other pages that import DTOs do.
+import 'reflect-metadata';
+
 import { FormProvider, SubmitHandler, useForm } from 'react-hook-form';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { Button } from '@gitroom/react/form/button';
