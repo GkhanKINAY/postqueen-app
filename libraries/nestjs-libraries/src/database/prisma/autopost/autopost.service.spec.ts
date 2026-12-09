@@ -8,6 +8,7 @@ import { validate } from 'class-validator';
 import { insufficientCredits } from '../credits/credits.repository.ts';
 import { AI_FIXED_CREDIT_COSTS_PROPOSAL } from '../subscriptions/pricing.ts';
 import { XDto } from '../../../dtos/posts/providers-settings/x.dto.ts';
+import { FacebookDto } from '../../../dtos/posts/providers-settings/facebook.dto.ts';
 
 // tsconfig maps file-type and mime to their type declarations for tsc, and
 // tsx follows that mapping at run time, so the storage would load a .d.ts.
@@ -85,11 +86,11 @@ const renewedUnpicked = {
   inBetweenSteps: false,
 };
 
-// X's settings DTO is the real one: it refuses a post that says nothing
-// about who can reply.
+// The settings DTOs are the real ones: X's refuses a post that says nothing
+// about who can reply, and Facebook's declares no defaults.
 const providers: Record<string, Record<string, unknown>> = {
   x: { dto: XDto },
-  facebook: { pageRequiredToPost: true },
+  facebook: { pageRequiredToPost: true, dto: FacebookDto },
 };
 
 let balance: number;

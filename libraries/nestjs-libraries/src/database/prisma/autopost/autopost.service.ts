@@ -325,9 +325,9 @@ export class AutopostService {
     return err instanceof HttpException && err.getStatus() === 402;
   }
 
-  // What the composer's form starts a channel's settings with: the defaults
-  // its provider's settings DTO declares, the same schema an agent is shown
-  // (X's "Who can reply" is everyone). A post built here never goes through
+  // The defaults a provider's settings DTO declares in its schema, the one an
+  // agent is shown, where it declares any: X's "Who can reply" is everyone,
+  // as the composer's form starts it. A post built here never goes through
   // the form, so a required setting left out failed validation.
   private settingsDefaults(
     schemas: ReturnType<typeof getValidationSchemas>,
