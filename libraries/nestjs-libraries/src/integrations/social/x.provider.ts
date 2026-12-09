@@ -51,6 +51,7 @@ import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorato
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 import { upgradeProfileImageUrl } from '@gitroom/nestjs-libraries/integrations/upgrade.profile.image.url';
 import { isAllowedUploadPath } from '@gitroom/helpers/utils/valid.url.path';
+import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashboard.function.decorator';
 
 // Travels through the workflow history between postPending, checkPostStatus
 // and finalizePost - keep it small JSON (media ids and the tweet content).
@@ -864,6 +865,7 @@ export class XProvider extends SocialAbstract implements SocialProvider {
    * and the caller can then explain *why* something is unavailable rather than
    * only that it is.
    */
+  @DashboardFunction()
   async subscriptionInfo(accessToken: string) {
     const client = this.getClient(accessToken);
     let data: any;

@@ -308,7 +308,9 @@ export class BillingController {
       uniqueId,
       org.id,
       user.id,
-      body,
+      // An email sign-up's checkout may run in another browser than its
+      // visit: the visit the sign-up form sent fills what this one lacks.
+      await this._usersService.withSignupAttribution(user.id, body),
       org.allowTrial
     );
   }
@@ -332,7 +334,8 @@ export class BillingController {
       uniqueId,
       org.id,
       user.id,
-      body,
+      // As in /embedded.
+      await this._usersService.withSignupAttribution(user.id, body),
       org.allowTrial
     );
   }

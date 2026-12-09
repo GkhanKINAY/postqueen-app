@@ -1135,5 +1135,7 @@
   "your_photo_will_be_labeled_promotional": "La tua foto sarà etichettata come \"Contenuto promozionale\".",
   "this_cannot_be_changed_once_photo_posted": "Questo non può essere modificato una volta che la foto è stata pubblicata.",
   "tiktok_processing_notice": "Dopo la pubblicazione, il tuo post potrebbe richiedere alcuni minuti per essere elaborato e comparire sul tuo profilo.",
-  "open_preview": "Apri anteprima"
+  "open_preview": "Apri anteprima",
+  "wrong_email_address": "Hai usato l'indirizzo sbagliato?",
+  "provider_email_not_verified": "Google o Apple non ha verificato l'email di quell'account, quindi non può farti accedere qui. Verificala con loro e riprova, oppure usa la tua email."
 }

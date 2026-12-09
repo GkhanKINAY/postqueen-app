@@ -8,6 +8,7 @@ import { Button } from '@gitroom/react/form/button';
 import { Input } from '@gitroom/react/form/input';
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import { useVariables } from '@gitroom/react/helpers/variable.context';
 
 type ResendInputs = {
   email: string;
@@ -24,6 +25,7 @@ export function Activate() {
   const [status, setStatus] = useState<ResendStatus>('idle');
   const [cooldown, setCooldown] = useState(0);
   const form = useForm<ResendInputs>();
+  const { disableRegistration } = useVariables();
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -143,6 +145,19 @@ export function Activate() {
             {t('sign_in', 'Sign In')}
           </Link>
         </p>
+        {/* Back to the sign-up form, as the auth footer links it, and only
+            where it takes sign-ups. */}
+        {!disableRegistration && (
+          <p className="mt-[8px] text-center text-[14px] text-textItemBlur">
+            {t('wrong_email_address', 'Used the wrong address?')}{' '}
+            <Link
+              href="/auth"
+              className="font-[500] text-newTextColor underline hover:font-bold"
+            >
+              {t('create_one', 'Create one')}
+            </Link>
+          </p>
+        )}
       </div>
     </div>
   );

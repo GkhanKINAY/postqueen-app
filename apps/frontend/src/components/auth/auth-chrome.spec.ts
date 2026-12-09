@@ -117,3 +117,63 @@ describe('terms agreement line', () => {
     assert.match(oidc, /<OauthProvider \/>[\s\S]*<AuthTermsNotice \/>/);
   });
 });
+
+describe('an email sign-up waiting on its activation link', () => {
+  const activate = readFileSync(
+    fileURLToPath(new URL('./activate.tsx', import.meta.url)),
+    'utf8'
+  );
+
+  it('sends the visit it came from, which the checkout may not find', () => {
+    // The checkout's own fields (first.billing.component.tsx), so the server
+    // can fill them in when the link is opened in another browser.
+    assert.match(register, /attribution: \{\s*\.\.\.readAttribution\(\),/);
+    assert.match(register, /\.\.\.\(dub \? \{ dub \} : \{\}\)/);
+    // The DataFast ids as a pair or not at all, as the checkout sends them.
+    assert.match(
+      register,
+      /getCookie\('datafast_visitor_id'\) &&\s*getCookie\('datafast_session_id'\)/
+    );
+  });
+
+  it('can send the email again, or go back for a mistyped address', () => {
+    assert.match(activate, /fetch\('\/auth\/resend-activation'/);
+    // Back to the sign-up form, as the auth footer links it, and only where
+    // it takes sign-ups.
+    assert.match(
+      activate,
+      /\{!disableRegistration && \([\s\S]*?t\('wrong_email_address', 'Used the wrong address\?'\)[\s\S]*?href="\/auth"[\s\S]*?t\('create_one', 'Create one'\)/
+    );
+    assert.doesNotMatch(activate, /'create_account'/);
+  });
+});
+
+describe('a Google or Apple address the provider did not verify', () => {
+  const login = readFileSync(
+    fileURLToPath(new URL('./login.tsx', import.meta.url)),
+    'utf8'
+  );
+  const otp = readFileSync(
+    fileURLToPath(new URL('./otp-email-step.tsx', import.meta.url)),
+    'utf8'
+  );
+
+  it('is said on the sign-in page, by a code rather than the text', () => {
+    assert.match(
+      register,
+      /message === UNVERIFIED_PROVIDER_EMAIL\s*\?\s*'\/auth\/login\?error=unverified_email'\s*:\s*'\/auth\/login'/
+    );
+    assert.match(
+      login,
+      /useSearchParams\(\)\?\.get\('error'\) === 'unverified_email'/
+    );
+    assert.match(login, /\{unverifiedEmail && \([\s\S]*?'provider_email_not_verified'/);
+  });
+
+  it('a refused code request solves a fresh captcha', () => {
+    // The token is spent once the server checked it, whatever the answer.
+    assert.match(otp, /setCaptchaToken\(''\);\s*if \(res\.status === 200\)/);
+    assert.match(otp, /setCaptchaRound\(\(round\) => round \+ 1\)/);
+    assert.match(otp, /<TurnstileWidget\s+key=\{captchaRound\}/);
+  });
+});

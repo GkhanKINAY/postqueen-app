@@ -132,11 +132,20 @@ export class AppleProvider extends AuthProviderAbstract {
         audience,
         issuer: 'https://appleid.apple.com',
       }
-    ) as unknown as { sub: string; email: string };
+    ) as unknown as {
+      sub: string;
+      email: string;
+      email_verified?: boolean | string;
+    };
 
+    // A string ("true"/"false") or a Boolean, and false for Sign in with
+    // Apple at Work & School users whose address Apple did not verify:
+    // https://developer.apple.com/documentation/signinwithapplerestapi/authenticating-users-with-sign-in-with-apple
     return {
       id: payload.sub,
       email: payload.email,
+      emailVerified:
+        payload.email_verified === true || payload.email_verified === 'true',
     };
   }
 }

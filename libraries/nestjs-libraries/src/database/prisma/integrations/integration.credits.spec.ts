@@ -140,6 +140,10 @@ const service = () =>
         ],
       }),
       getPlugMethodNames: () => ['autoRepostPost', 'repostPostUsers'],
+      // What the network marks @Tool or @DashboardFunction (specced in
+      // integration.manager.spec.ts); a plug marked by mistake included.
+      isDashboardCallable: (_provider: string, name: string) =>
+        ['mention', 'subscriptionInfo', 'autoRepostPost'].includes(name),
     },
     {
       inAppNotification: async (_org: string, subject: string) => {
@@ -279,17 +283,18 @@ describe(
   'Provider methods the app calls by name',
   { skip: !canLoadService },
   () => {
-    it('refuses the ones that publish, read analytics or run as plugs', () => {
+    it('runs only what the network marks, and never a plug', () => {
       for (const name of [
         'post',
         'comment',
         'analytics',
         'autoRepostPost',
         'revokeAccess',
+        'boards',
       ]) {
         assert.equal(service().isCallableFunction('x', name), false, name);
       }
-      for (const name of ['mention', 'subscriptionInfo', 'boards']) {
+      for (const name of ['mention', 'subscriptionInfo']) {
         assert.equal(service().isCallableFunction('x', name), true, name);
       }
     });

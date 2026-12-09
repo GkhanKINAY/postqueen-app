@@ -78,6 +78,43 @@ export const pickUserWithPassword = <
   rows.find((row) => hasPasswordHash(row.password)) ||
   null;
 
+/**
+ * The ways into an account that proving its address does not vouch for:
+ * its password, and the sign-ins linked to it but the provider it was made
+ * with (a LOCAL row also keeps a linked Google or Apple id on itself). On an
+ * account nobody had proven the inbox of, any of them may have been set up
+ * by someone other than the inbox's owner (UsersService.proveEmail).
+ */
+export const signInsBesidesInbox = <
+  T extends { provider: string }
+>(
+  user: {
+    providerName: string;
+    password?: string | null;
+    providerId?: string | null;
+    appleProviderId?: string | null;
+  },
+  identities: T[]
+) => {
+  const password = hasPasswordHash(user.password);
+  const linked = identities.filter((row) => row.provider !== user.providerName);
+  const linkedIds =
+    (user.providerName === 'LOCAL' && !!user.providerId) ||
+    (user.providerName !== 'APPLE' && !!user.appleProviderId);
+  const others = linked.length > 0 || linkedIds;
+  return { password, identities: linked, others, any: password || others };
+};
+
+/**
+ * What `/auth/oauth/:provider/exists` answers when Google or Apple did not
+ * verify the address and no account is linked to that sign-in. The sign-up
+ * page matches it to send the person to sign-in with
+ * `?error=unverified_email`, never with the text itself, so a link cannot
+ * put words on that page.
+ */
+export const UNVERIFIED_PROVIDER_EMAIL =
+  'Your account has no verified email, please verify it with the provider and try again';
+
 export const sessionsNotBeforeFrom = (nowMs = Date.now()) =>
   new Date(Math.floor(nowMs / 1000) * 1000);
 

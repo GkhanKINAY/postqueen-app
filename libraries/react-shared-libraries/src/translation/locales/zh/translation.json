@@ -1135,5 +1135,7 @@
   "your_photo_will_be_labeled_promotional": "您的照片将被标记为“推广内容”。",
   "this_cannot_be_changed_once_photo_posted": "照片发布后此项不可更改。",
   "tiktok_processing_notice": "发布后，您的帖子可能需要几分钟才能处理完成并显示在您的个人主页上。",
-  "open_preview": "打开预览"
+  "open_preview": "打开预览",
+  "wrong_email_address": "地址填错了？",
+  "provider_email_not_verified": "Google 或 Apple 尚未验证该账户的邮箱，因此无法在这里登录。请先在他们那里完成验证后重试，或使用你的邮箱登录。"
 }

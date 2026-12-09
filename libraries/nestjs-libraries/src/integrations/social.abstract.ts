@@ -24,6 +24,7 @@ import sharp from 'sharp';
 import { createReadStream, statSync } from 'fs';
 import { resolve, sep } from 'path';
 import { Readable } from 'stream';
+import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashboard.function.decorator';
 
 export const stripQuery = (url: string) => {
   try {
@@ -1132,6 +1133,7 @@ export abstract class SocialAbstract {
     );
   }
 
+  @DashboardFunction()
   public async mention(
     token: string,
     d: { query: string },

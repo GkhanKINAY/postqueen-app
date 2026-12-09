@@ -8,6 +8,7 @@ export type GuardAction =
   | 'login'
   | 'register'
   | 'forgot'
+  | 'resend_activation'
   | 'password_change'
   | 'email_change'
   | 'identity_link'
@@ -30,7 +31,22 @@ interface ActionLimit {
   ip: number;
 }
 
+// https://developers.cloudflare.com/turnstile/get-started/server-side-validation/
 const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+// "Set reasonable timeouts. Do not wait indefinitely for Siteverify
+// responses." Someone is waiting on the sign-in page for the answer.
+const SITEVERIFY_TIMEOUT_MS = 10_000;
+
+// The host the widget is served on: the app's own pages (the sign-in code
+// and the public preview's comments). The answer names the host the
+// challenge was solved on, and one solved anywhere else is refused.
+const widgetHostname = () => {
+  try {
+    return new URL(process.env.FRONTEND_URL || '').hostname || undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 function int(name: string, def: number): number {
   const raw = process.env[name];
@@ -97,6 +113,10 @@ export class AbuseGuardService {
       forgot: {
         email: int('GUARD_FORGOT_EMAIL', 5),
         ip: int('GUARD_FORGOT_IP', 20),
+      },
+      resend_activation: {
+        email: int('GUARD_RESEND_ACTIVATION_EMAIL', 5),
+        ip: int('GUARD_RESEND_ACTIVATION_IP', 20),
       },
       password_change: {
         email: int('GUARD_PASSWORD_CHANGE_EMAIL', 5),
@@ -205,16 +225,35 @@ export class AbuseGuardService {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body,
+        signal: AbortSignal.timeout(SITEVERIFY_TIMEOUT_MS),
       });
 
       if (!res.ok) {
         return false;
       }
 
-      const data = (await res.json()) as { success?: boolean };
-      return data.success === true;
+      const data = (await res.json()) as {
+        success?: boolean;
+        hostname?: string;
+      };
+      if (data.success !== true) {
+        return false;
+      }
+
+      // "Validate the action and hostname when specified." The widget sets
+      // no action, so the hostname is the one to compare.
+      const hostname = widgetHostname();
+      if (hostname && data.hostname !== hostname) {
+        this._logger.warn(
+          `Turnstile answer solved on another host: ${data.hostname}`
+        );
+        return false;
+      }
+
+      return true;
     } catch {
-      // Any failure (network, non-2xx, malformed token) counts as unverified.
+      // Any failure (network, timeout, non-2xx, malformed token) counts as
+      // unverified.
       return false;
     }
   }
@@ -225,23 +264,16 @@ export class AbuseGuardService {
     const now = Date.now();
     const limit = this.limits[input.action];
 
-    if (limit) {
-      if (input.email && limit.email > 0) {
-        const key = `${input.action}:email:${input.email.toLowerCase()}`;
-        if (!(await this.hitAndCheck(key, limit.email, now))) {
-          this._logger.warn(
-            `Rate limited ${input.action} by email ${this.digest(input.email)}`
-          );
-          return { allow: false, reason: 'rate_limited' };
-        }
-      }
-
-      if (input.ip && limit.ip > 0) {
-        const key = `${input.action}:ip:${input.ip}`;
-        if (!(await this.hitAndCheck(key, limit.ip, now))) {
-          this._logger.warn(`Rate limited ${input.action} by ip ${input.ip}`);
-          return { allow: false, reason: 'rate_limited' };
-        }
+    // The sender's own address first, then the captcha, and only then the
+    // address the request names. Counted the other way round, requests that
+    // never solved a captcha filled the bucket of whatever address they
+    // named, so a handful of them every 15 minutes kept that person from
+    // getting a sign-in code at all.
+    if (limit && input.ip && limit.ip > 0) {
+      const key = `${input.action}:ip:${input.ip}`;
+      if (!(await this.hitAndCheck(key, limit.ip, now))) {
+        this._logger.warn(`Rate limited ${input.action} by ip ${input.ip}`);
+        return { allow: false, reason: 'rate_limited' };
       }
     }
 
@@ -259,6 +291,16 @@ export class AbuseGuardService {
 
       if (!valid) {
         return { allow: false, reason: 'captcha_failed' };
+      }
+    }
+
+    if (limit && input.email && limit.email > 0) {
+      const key = `${input.action}:email:${input.email.toLowerCase()}`;
+      if (!(await this.hitAndCheck(key, limit.email, now))) {
+        this._logger.warn(
+          `Rate limited ${input.action} by email ${this.digest(input.email)}`
+        );
+        return { allow: false, reason: 'rate_limited' };
       }
     }
 

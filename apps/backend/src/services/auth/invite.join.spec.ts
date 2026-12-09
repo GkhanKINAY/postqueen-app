@@ -96,6 +96,9 @@ const makeAuthService = (join: Join, joins: unknown[][]) => {
     ensureIdentity: async () => undefined,
     activateUser: async () => undefined,
     attachProviderId: async () => undefined,
+    proveEmail: async (user: any) => user,
+    markEmailVerified: async () => undefined,
+    keepSignupAttribution: async () => undefined,
   };
   const organizations = {
     acceptInvite: async (userId: string, joined: any) => {
@@ -123,7 +126,11 @@ const makeAuthService = (join: Join, joins: unknown[][]) => {
       getUser: async (code: string) =>
         code === 'existing'
           ? { id: 'gh-existing', email: '' }
-          : { id: 'google-new', email: 'new.person@example.com' },
+          : {
+              id: 'google-new',
+              email: 'new.person@example.com',
+              emailVerified: true,
+            },
     }),
   };
   const otp = {

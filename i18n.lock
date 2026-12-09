@@ -968,3 +968,5 @@ checksums:
     open_preview: 7f98324c04776f08f52db03ebf3dca94
     ft_declined_trial_kept_body: fd9c7086c592d63a2a79a374d6541a62
     ft_pay_with_another_card: c67596c6bfd3efcae88a268811dd2efd
+    wrong_email_address: d3badb299ec52fb0b2df3f5a947956fe
+    provider_email_not_verified: 658ab69e7436c50e44cde3f7fd29db59

@@ -20,6 +20,7 @@ import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorato
 import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 import { string } from 'yup';
 import mime from 'mime-types';
+import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashboard.function.decorator';
 
 const WORDPRESS_USER_AGENT = 'PostQueen/1.0 (+https://postqueen.ai)';
 
@@ -373,6 +374,7 @@ export class WordpressProvider
   // with context=edit. Every status when they cannot be read, as before.
   // https://developer.wordpress.org/rest-api/reference/users/
   // https://wordpress.org/documentation/article/roles-and-capabilities/
+  @DashboardFunction()
   async publishStatuses(token: string) {
     const me = await this.wpGet(
       token,

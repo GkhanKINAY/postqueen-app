@@ -20,6 +20,9 @@ import dynamic from 'next/dynamic';
 import { WalletUiProvider } from '@gitroom/frontend/components/auth/providers/placeholder/wallet.ui.provider';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { getCookie } from 'react-use-cookie';
+import { readAttribution } from '@gitroom/helpers/utils/utm.saver';
+import { UNVERIFIED_PROVIDER_EMAIL } from '@gitroom/helpers/auth/account-security';
+import { useDubClickId } from '@gitroom/frontend/components/layout/dubAnalytics';
 import { AuthShell } from '@gitroom/frontend/components/auth/auth-shell';
 import { AuthModeFooter, authSubtitleClass, authTitleClass } from '@gitroom/frontend/components/auth/auth-chrome';
 const WalletProvider = dynamic(
@@ -57,7 +60,14 @@ export function Register() {
       },
     );
     if (!res.ok) {
-      router.replace('/auth/login');
+      // Google or Apple did not verify the address: the sign-in page says
+      // so. Any other refusal goes back there as before.
+      const message = await res.text().catch(() => '');
+      router.replace(
+        message === UNVERIFIED_PROVIDER_EMAIL
+          ? '/auth/login?error=unverified_email'
+          : '/auth/login',
+      );
       return;
     }
     const body = await res.json();
@@ -102,6 +112,7 @@ export function RegisterAfter({
   const [loading, setLoading] = useState(false);
   const router = useRouter();
   const pixelsEnabled = usePixelsEnabled();
+  const dub = useDubClickId();
   const pixelEvent = usePixelEvent();
   const isAfterProvider = useMemo(() => {
     return !!token && !!provider;
@@ -143,6 +154,21 @@ export function RegisterAfter({
         // this page its cookie did not exist yet when the form mounted.
         datafast_visitor_id: getCookie('datafast_visitor_id'),
         ...(pixelsEnabled ? { trackSignup: true } : {}),
+        // The visit this sign-up came from, as the checkout sends it. The
+        // server keeps it while the activation link is opened, which may be
+        // in another browser that has none of it.
+        attribution: {
+          ...readAttribution(),
+          ...(dub ? { dub } : {}),
+          // A pair or neither, as the checkout sends them.
+          ...(getCookie('datafast_visitor_id') &&
+          getCookie('datafast_session_id')
+            ? {
+                datafast_visitor_id: getCookie('datafast_visitor_id'),
+                datafast_session_id: getCookie('datafast_session_id'),
+              }
+            : {}),
+        },
       }),
     })
       .then(async (response) => {

@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { Button } from '@gitroom/react/form/button';
 import { Input } from '@gitroom/react/form/input';
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { classValidatorResolver } from '@hookform/resolvers/class-validator';
 import { LoginUserDto } from '@gitroom/nestjs-libraries/dtos/auth/login.user.dto';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
@@ -31,6 +32,10 @@ export function Login() {
   const [notActivated, setNotActivated] = useState(false);
   const [withCode, setWithCode] = useState(false);
   const { walletLogin, passwordlessLogin, emailEnabled } = useVariables();
+  // Sent back here by the sign-up page (register.tsx) when Google or Apple
+  // did not verify the address.
+  const unverifiedEmail =
+    useSearchParams()?.get('error') === 'unverified_email';
   const resolver = useMemo(() => {
     return classValidatorResolver(LoginUserDto);
   }, []);
@@ -166,6 +171,14 @@ export function Login() {
                   }
                 />
               </div>
+              {unverifiedEmail && (
+                <p className="rounded-[10px] bg-pqAmberSoft p-[12px_14px] text-[14px] text-pqText ring-1 ring-inset ring-pqAmberLine">
+                  {t(
+                    'provider_email_not_verified',
+                    'Google or Apple has not verified the email on that account, so it cannot sign you in here. Verify it with them and try again, or use your email.',
+                  )}
+                </p>
+              )}
               {notActivated && (
                 <div className="bg-amber-500/10 border border-amber-500/30 rounded-[10px] p-4 mb-4">
                   <p className="text-amber-500 text-sm mb-2">

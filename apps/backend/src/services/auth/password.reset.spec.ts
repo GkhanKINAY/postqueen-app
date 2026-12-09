@@ -43,6 +43,9 @@ after(() => {
 // one step, as the database does.
 let row: any;
 let writes: number;
+// The accounts whose inbox a reset proved (UsersService.proveEmail, run in
+// inbox.proof.spec.ts).
+let proven: string[];
 beforeEach(() => {
   row = {
     id: 'user-1',
@@ -51,6 +54,7 @@ beforeEach(() => {
     sessionsNotBefore: null,
   };
   writes = 0;
+  proven = [];
 });
 
 const makeService = () => {
@@ -87,6 +91,11 @@ const makeService = () => {
   const users = {
     resetPassword: (id: string, password: string, linkIssuedAt: Date) =>
       repository.resetPassword(id, password, linkIssuedAt),
+    getUserById: async (id: string) => (id === row.id ? { ...row } : null),
+    proveEmail: async (user: any, proof: string) => {
+      proven.push(`${user.id} ${proof}`);
+      return user;
+    },
   };
   return new AuthService(users, {}, {}, {}, {}, {}, {});
 };
@@ -115,6 +124,16 @@ describe('a password reset link', () => {
     assert.notEqual(row.password, 'old-hash');
     assert.ok(row.sessionsNotBefore instanceof Date);
     assert.ok(Date.now() - row.sessionsNotBefore.getTime() < 5_000);
+  });
+
+  it('proves the inbox it was sent to, and only when it sets the password', async () => {
+    const service = makeService();
+    const token = link();
+    assert.ok(await reset(service, token));
+    assert.deepEqual(proven, [`${row.id} reset`]);
+
+    assert.equal(await reset(service, token), false);
+    assert.deepEqual(proven, [`${row.id} reset`]);
   });
 
   it('works once', async () => {

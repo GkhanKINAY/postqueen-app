@@ -6,7 +6,9 @@ import { IsDefined, IsIn, IsString } from 'class-validator';
  * (boards, channels, communities, a TikTok creator's limits, ...). The route
  * calls the method named in the request and answers with whatever it
  * returns, so nothing else on a provider may be reachable this way. A new
- * lookup a settings component calls goes on this list.
+ * lookup a settings component calls goes on this list, and the provider's
+ * method is marked @Tool or @DashboardFunction (`isDashboardCallable`): a
+ * name here is callable only on the providers whose method is marked.
  */
 export const CALLABLE_PROVIDER_FUNCTIONS = [
   'audioSearch',
