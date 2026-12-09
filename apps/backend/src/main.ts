@@ -1,5 +1,7 @@
 import { initializeSentry } from '@gitroom/nestjs-libraries/sentry/initialize.sentry';
 initializeSentry('backend', true);
+import { keepFetchOnHttp1 } from '@gitroom/helpers/utils/http1.fetch';
+keepFetchOnHttp1();
 import compression from 'compression';
 
 import { loadSwagger } from '@gitroom/helpers/swagger/load.swagger';
