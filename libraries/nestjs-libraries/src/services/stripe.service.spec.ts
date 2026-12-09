@@ -214,7 +214,7 @@ const service = () =>
     organizationService as any,
     { getUserById: async () => ({ email: 'a@b.co' }) } as any,
     {} as any,
-    { inAppNotification: async () => ({}) } as any,
+    { inAppNotification: record('inAppNotification', () => ({})) } as any,
     { announce: async () => false } as any,
   );
 
@@ -2971,6 +2971,10 @@ describe('a full refund', () => {
     ]);
     assert.equal(called('revokeLocalSubscription').length, 1);
     assert.equal(result.revoked, true);
+    // Told in the app; Stripe emails the refund receipt.
+    const [told] = called('inAppNotification');
+    assert.equal(told[1], 'Your PostQueen payment was refunded');
+    assert.equal(told[3], false);
   });
 
   it('ends a plan whose trial was ended early from Billing', async () => {
@@ -4360,16 +4364,23 @@ describe('a subscription made for a renewal paid late', () => {
     assert.equal(called('deleteSubscription').length, 1);
   });
 
-  it('tells the customer a renewal failed, not that PostQueen is paused', async () => {
+  it('tells the customer a renewal failed, not that PostQueen is paused, in the app only', async () => {
     const said: string[] = [];
+    const emailed: boolean[] = [];
     const notifying = new StripeService(
       subscriptionService as any,
       organizationService as any,
       { getUserById: async () => ({ email: 'a@b.co' }) } as any,
       {} as any,
       {
-        inAppNotification: async (_org: string, subject: string) => {
+        inAppNotification: async (
+          _org: string,
+          subject: string,
+          _message: string,
+          sendEmail?: boolean,
+        ) => {
           said.push(subject);
+          emailed.push(!!sendEmail);
         },
       } as any,
       { announce: async () => false } as any,
@@ -4392,6 +4403,8 @@ describe('a subscription made for a renewal paid late', () => {
       'We couldn’t charge your card',
       'PostQueen is paused until your first payment goes through',
     ]);
+    // Stripe emails the decline ("Send emails when card payments fail").
+    assert.deepEqual(emailed, [false, false]);
   });
 
   it('writes at the first failure, not at every retry, nor for a declined upgrade', async () => {
@@ -4500,14 +4513,21 @@ describe('a subscription made for a renewal paid late', () => {
 
   it('asks to confirm with the bank, not to update the card, when the bank wants a check', async () => {
     const said: string[] = [];
+    const emailed: boolean[] = [];
     const notifying = new StripeService(
       subscriptionService as any,
       organizationService as any,
       { getUserById: async () => ({ email: 'a@b.co' }) } as any,
       {} as any,
       {
-        inAppNotification: async (_org: string, subject: string, message: string) => {
+        inAppNotification: async (
+          _org: string,
+          subject: string,
+          message: string,
+          sendEmail?: boolean,
+        ) => {
           said.push(`${subject}: ${message}`);
+          emailed.push(!!sendEmail);
         },
       } as any,
       { announce: async () => false } as any,
@@ -4550,18 +4570,27 @@ describe('a subscription made for a renewal paid late', () => {
     );
     assert.ok(said[0].includes('nothing is cancelled yet'));
     assert.ok(said[1].includes('PostQueen is paused until it is confirmed'));
+    // Stripe emails its own confirmation link.
+    assert.deepEqual(emailed, [false, false]);
   });
 
-  it('says the subscription is cancelled when Stripe ends it for a payment, and only then', async () => {
+  it('says the subscription is cancelled when Stripe ends it for a payment, and only then, in the app', async () => {
     const said: string[] = [];
+    const emailed: boolean[] = [];
     const notifying = new StripeService(
       subscriptionService as any,
       organizationService as any,
       { getUserById: async () => ({ email: 'a@b.co' }) } as any,
       {} as any,
       {
-        inAppNotification: async (_org: string, subject: string, message: string) => {
+        inAppNotification: async (
+          _org: string,
+          subject: string,
+          message: string,
+          sendEmail?: boolean,
+        ) => {
           said.push(`${subject}: ${message}`);
+          emailed.push(!!sendEmail);
         },
       } as any,
       { announce: async () => false } as any,
@@ -4593,6 +4622,7 @@ describe('a subscription made for a renewal paid late', () => {
     subscriptionInvoices = [{ id: 'in_paid', total: 4_900, status: 'paid' }];
     await ended('payment_failed');
     assert.match(said[0], /: We could not take the payment for your PostQueen subscription/);
+    assert.ok(emailed.every((e) => e === false));
   });
 });
 
