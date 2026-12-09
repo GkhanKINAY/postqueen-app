@@ -4700,6 +4700,40 @@ describe('an upgrade paid after the plan change returned', () => {
     assert.equal(called('createOrUpdateSubscription').at(-1)![7], null);
   });
 
+  it('makes the card that paid the upgrade the subscription’s as it lifts', async () => {
+    const methods = Object.getPrototypeOf(probe.paymentMethods).retrieve;
+    fake(probe.invoices, {
+      retrieve: record('invoices.retrieve', (id) => ({
+        id,
+        status: 'paid',
+        billing_reason: 'subscription_update',
+        created: 600,
+        payments: {
+          data: [
+            {
+              payment: {
+                payment_intent: { status: 'succeeded', payment_method: 'pm_new' },
+              },
+            },
+          ],
+        },
+      })),
+    });
+    fake(probe.paymentMethods, {
+      retrieve: async (id: string) => ({ id, customer: 'cus_1' }),
+    });
+    try {
+      subs = [upgraded({ default_payment_method: 'pm_declined' } as any)];
+      await service().updateSubscription(applied());
+    } finally {
+      fake(probe.paymentMethods, { retrieve: methods });
+    }
+
+    assert.deepEqual(called('subscriptions.update'), [
+      ['sub_up', { cancel_at_period_end: false, default_payment_method: 'pm_new' }],
+    ]);
+  });
+
   it('keeps a cancellation asked for after the upgrade', async () => {
     subs = [upgraded({ canceled_at: 700 })];
     await service().updateSubscription(applied());
@@ -4908,10 +4942,21 @@ describe('the card that pays a charge Stripe was retrying', () => {
     ]);
   });
 
-  it('is asked for on every past_due update, and not otherwise', async (t) => {
+  it('is asked for on every past_due update or pending update, and not otherwise', async (t) => {
     subscriptionInvoices = [{ id: 'in_zero', total: 0, status: 'paid' }];
-    for (const status of ['past_due', 'active'] as const) {
-      subs = [sub('sub_late', 100, { status })];
+    for (const [status, pending] of [
+      ['past_due', false],
+      ['active', false],
+      // An upgrade, or an "End free trial", the card declined.
+      ['active', true],
+      ['trialing', true],
+    ] as const) {
+      subs = [
+        sub('sub_late', 100, {
+          status,
+          ...(pending ? { pending_update: { expires_at: 1_900_000_000 } as any } : {}),
+        }),
+      ];
       const checked = new StripeService(
         subscriptionService as any,
         { ...organizationService, endTrial: async () => ({}) } as any,
@@ -4921,8 +4966,14 @@ describe('the card that pays a charge Stripe was retrying', () => {
         { announce: async () => false } as any,
       ) as any;
       const kept = t.mock.method(checked, 'keepCardOfOpenInvoices', async () => {});
+      // The trial card rules are tested on their own.
+      t.mock.method(checked, 'refuseTrialCard', async () => false);
       await checked.updateSubscription(updated('sub_late', { status }));
-      assert.equal(kept.mock.callCount(), status === 'past_due' ? 1 : 0, status);
+      assert.equal(
+        kept.mock.callCount(),
+        status === 'past_due' || pending ? 1 : 0,
+        `${status}${pending ? ' pending' : ''}`,
+      );
     }
   });
 

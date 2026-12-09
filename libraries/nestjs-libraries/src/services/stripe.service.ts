@@ -1674,9 +1674,14 @@ export class StripeService extends PaymentProviderAbstract {
     const { uniqueId } = event.data.object.metadata as { uniqueId: string };
     const { billing, period } = this.tierOfSubscription(event.data.object);
 
-    // A charge Stripe is retrying: whoever pays it on the invoice page keeps
-    // the card that paid. In the background, as in `deleteSubscription`.
-    if (event.data.object.status === 'past_due') {
+    // A charge Stripe is retrying, or one a pending update waits on (an
+    // upgrade or an "End free trial" the card declined, which leaves the
+    // subscription active or trialing): whoever pays it on the invoice page
+    // keeps the card that paid. In the background, as in `deleteSubscription`.
+    if (
+      event.data.object.status === 'past_due' ||
+      event.data.object.pending_update
+    ) {
       this.keepCardOfOpenInvoices(event.data.object.id).catch(() => {});
     }
 
@@ -1864,6 +1869,12 @@ export class StripeService extends PaymentProviderAbstract {
    * invoice is a paid `subscription_update`, and the cancellation was asked for
    * before that invoice. The subscription as updated, or undefined when there
    * is nothing to lift. A failure throws, for Stripe to redeliver the event.
+   *
+   * The card that paid becomes the subscription's in the same update.
+   * `useCardThatPaid` leaves a plan set to end alone, and its
+   * `invoice.paid` can arrive before the cancellation is lifted here, so
+   * without this the renewal the lift brings back would go to the card that
+   * declined the upgrade.
    */
   private async liftCancelForPaidUpgrade(
     event: Stripe.CustomerSubscriptionUpdatedEvent
@@ -1900,8 +1911,20 @@ export class StripeService extends PaymentProviderAbstract {
     ) {
       return undefined;
     }
+    const customer =
+      typeof subscription.customer === 'string'
+        ? subscription.customer
+        : subscription.customer?.id;
+    const card = customer
+      ? await this.getCardKeptByInvoice(invoiceId, customer)
+      : undefined;
+    const current =
+      typeof subscription.default_payment_method === 'string'
+        ? subscription.default_payment_method
+        : subscription.default_payment_method?.id;
     return stripe.subscriptions.update(subscription.id, {
       cancel_at_period_end: false,
+      ...(card && card !== current ? { default_payment_method: card } : {}),
     });
   }
 
@@ -2136,14 +2159,16 @@ export class StripeService extends PaymentProviderAbstract {
 
   /**
    * The open invoices of a subscription Stripe is still retrying (`past_due`)
-   * can be paid on the hosted invoice page: by a trial locked after its first
-   * charge failed ("Update card and pay"), or by a customer in the retry
-   * window. As for an ended one above, the page keeps the paying card only on
-   * request, so it is flagged here, and `useCardThatPaid` then makes it the
-   * subscription's card. Every open one: a trial that ends naturally is
-   * billed as `subscription_cycle`, one ended by "Finish trial" as
-   * `subscription_update` (both checked in test mode, 2026-12-09). Never
-   * throws.
+   * or whose pending update waits on a payment can be paid on the hosted
+   * invoice page: by a trial locked after its first charge failed ("Update
+   * card and pay"), by a customer in the retry window, or with another card
+   * after an upgrade or "End free trial" was declined. As for an ended one
+   * above, the page keeps the paying card only on request, so it is flagged
+   * here, and `useCardThatPaid` (or `liftCancelForPaidUpgrade`, for a plan
+   * set to end) then makes it the subscription's card. Every open one: a
+   * trial that ends naturally is billed as `subscription_cycle`, one ended by
+   * "Finish trial" as `subscription_update` (both checked in test mode,
+   * 2026-12-09). Never throws.
    */
   private async keepCardOfOpenInvoices(subscriptionId: string) {
     try {
