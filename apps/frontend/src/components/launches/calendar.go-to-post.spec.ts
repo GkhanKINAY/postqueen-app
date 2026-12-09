@@ -41,3 +41,53 @@ describe('Go to post on published calendar cards', () => {
     assert.match(calendar, /<Preview /);
   });
 });
+
+describe('which cards offer Go to post and Statistics, as upstream decides', () => {
+  const goTo = calendar.slice(
+    calendar.indexOf('export const goToPostURL'),
+    calendar.indexOf('export const postStatisticsAction')
+  );
+  const stats = calendar.slice(
+    calendar.indexOf('export const postStatisticsAction'),
+    calendar.indexOf('export const GoToLivePostButton')
+  );
+
+  it('opens the post only once it went out (or failed after) and does not repeat', () => {
+    assert.match(
+      goTo,
+      /\(post\.state === 'PUBLISHED' \|\| post\.state === 'ERROR'\) && !post\.intervalInDays\s*\? post\.releaseURL\s*: null/
+    );
+    // every button and sheet row reads the rule, none the raw link
+    assert.doesNotMatch(calendar, /releaseURL=\{post\.releaseURL\}/);
+    assert.doesNotMatch(panel, /releaseURL=\{post\.releaseURL\}/);
+    assert.equal((calendar.match(/releaseURL=\{goToPostURL\(post\)\}/g) || []).length, 5);
+    assert.equal((panel.match(/releaseURL=\{goToPostURL\(post\)\}/g) || []).length, 2);
+  });
+
+  it('offers Statistics on every published post, even when the window is empty', () => {
+    assert.match(stats, /!post\.releaseId \|\|/);
+    assert.match(stats, /\(post\.state !== 'PUBLISHED' && post\.state !== 'ERROR'\)/);
+    assert.match(stats, /post\.integration\.providerIdentifier === 'x' && options\.disableXAnalytics/);
+    assert.match(stats, /post\.releaseId === 'missing'\s*\? options\.missingRelease\s*: options\.statistics/);
+    // no longer hidden for a network without post statistics and no shortener
+    assert.doesNotMatch(calendar, /noStatistics/);
+    assert.doesNotMatch(calendar, /postStatistics === false/);
+  });
+
+  it('is on week cards, month chips and list rows, and their sheets', () => {
+    assert.equal((calendar.match(/postStatisticsAction\(post, \{/g) || []).length, 2);
+    assert.match(calendar, /const CalendarItem: FC/);
+    const item = calendar.slice(
+      calendar.indexOf('const CalendarItem: FC'),
+      calendar.indexOf('export const ListItem: FC')
+    );
+    const month = item.slice(
+      item.indexOf("if (props.display === 'month')"),
+      item.indexOf("if (props.display === 'day')")
+    );
+    assert.match(month, /\{onStatistics && \(\s*<PostCardActions/);
+    // week card hover icons and the shared touch sheet
+    assert.equal((item.match(/onClick=\{onStatistics\}/g) || []).length, 2);
+    assert.match(item, /onStatistics\(\);\s*\}\}\s*>\s*\{t\('post_statistics', 'Post Statistics'\)\}/);
+  });
+});

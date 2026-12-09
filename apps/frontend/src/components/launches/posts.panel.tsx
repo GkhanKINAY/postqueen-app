@@ -14,6 +14,7 @@ import {
   Duplicate,
   EditPost,
   GoToLivePostButton,
+  goToPostURL,
   isClientDemoPost,
   useDemoPostAction,
   usePostActions,
@@ -573,11 +574,11 @@ const QueueCard: FC<{
             >
               {t('duplicate_post', 'Duplicate Post')}
             </PostActionRow>
-            {!!post.releaseURL && (
+            {!!goToPostURL(post) && (
               <div onClick={api.close}>
                 <GoToLivePostButton
                   postId={post.id}
-                  releaseURL={post.releaseURL}
+                  releaseURL={goToPostURL(post)}
                   className={clsx(postActionRowClass, 'text-pqText')}
                   label={t('go_to_post', 'Go to post')}
                   demo={demo}
@@ -617,7 +618,7 @@ const QueueCard: FC<{
         </button>
         <GoToLivePostButton
           postId={post.id}
-          releaseURL={post.releaseURL}
+          releaseURL={goToPostURL(post)}
           className={actionButton}
           demo={demo}
           demoTooltip={demoTooltip}
