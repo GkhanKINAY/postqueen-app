@@ -729,9 +729,9 @@ describe('Instagram media_publish refused with 2207085', () => {
     },
   };
   const unlinked =
-    'Instagram refused to publish the video. This Instagram account is no longer connected to its Facebook Page, and videos will not publish until it is connected again in Meta Business Suite (Settings, Accounts, Instagram accounts). Photos still publish in the meantime.';
+    'Instagram refused to publish the post, and this Instagram account is no longer connected to its Facebook Page. Check in Meta Business Suite that the Instagram account is linked to its Page. Then reconnect the channel and allow all permissions.';
   const internal =
-    'Instagram accepted the video but refused to publish it, reporting an internal error. Please try again later.';
+    'Instagram accepted the post but refused to publish it, reporting an internal error. Please try again later.';
   const integration = { internalId: 'ig-1', profile: 'creator' } as any;
 
   // `page` is what the Page answers about its Instagram account, or what its
@@ -771,6 +771,32 @@ describe('Instagram media_publish refused with 2207085', () => {
       );
     return { err, publishes, pageReads };
   };
+
+  it('asks no Page when the publish goes through', async () => {
+    const pageReads: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      const href = String(url);
+      if (href.includes('/me?fields=instagram_business_account')) {
+        pageReads.push(href);
+      }
+      return new Response(
+        JSON.stringify(
+          href.includes('/media_publish')
+            ? { id: 'media-1' }
+            : { permalink: 'https://www.instagram.com/p/abc/' }
+        )
+      );
+    }) as typeof fetch;
+    assert.deepEqual(
+      await new InstagramProvider().finalizePost(
+        'page___user',
+        { type: 'graph.facebook.com', postType: 'single', story: false, containers: ['container-1'] } as any,
+        integration
+      ),
+      { status: 'completed', postId: 'media-1', releaseURL: 'https://www.instagram.com/p/abc/' }
+    );
+    assert.deepEqual(pageReads, []);
+  });
 
   it('says the account lost its Facebook Page when the Page no longer has it', async () => {
     for (const answer of [

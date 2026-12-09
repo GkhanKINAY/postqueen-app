@@ -244,7 +244,7 @@ describe('Instagram error mapping', () => {
         {
           type: 'bad-body',
           value:
-            'Instagram accepted the video but refused to publish it, reporting an internal error. Please try again later.',
+            'Instagram accepted the post but refused to publish it, reporting an internal error. Please try again later.',
         },
         name
       );

@@ -663,7 +663,7 @@ export class InstagramProvider
 
     // 2207085 is not on Meta's list of error codes. On media_publish it comes
     // as "Fatal" with "Generic Internal Error" for a container that already
-    // FINISHED: Instagram took the video, so the file is not the reason
+    // FINISHED: Instagram took the media, so the file is not the reason
     // (igMediaPublish asks the Page whether it still has the account). In a
     // container's status it is a processing failure that names no cause.
     if (/\b2207085\b/.test(body)) {
@@ -671,7 +671,7 @@ export class InstagramProvider
         return {
           type: 'bad-body' as const,
           value:
-            'Instagram accepted the video but refused to publish it, reporting an internal error. Please try again later.',
+            'Instagram accepted the post but refused to publish it, reporting an internal error. Please try again later.',
         };
       }
       return {
@@ -1118,11 +1118,11 @@ export class InstagramProvider
   }
 
   // Publishes a container Instagram has finished. A 2207085 refusal here
-  // comes after Instagram took the video, and has been seen on reels of
-  // accounts whose Facebook Page had lost its link to them, which photos do
-  // not need. So on the Facebook-login tile the Page is asked, and when the
-  // link is gone the refusal says so. Either answer stays a bad body: nothing
-  // is published again.
+  // comes after Instagram took the media, and has been seen on reels of
+  // accounts whose Facebook Page had lost its link to them. So on the
+  // Facebook-login tile the Page is asked, and when the link is gone the
+  // refusal says so, worded as the (#10) answer in handleErrors is. Either
+  // answer stays a bad body: nothing is published again.
   private async igMediaPublish(
     creationId: string,
     igId: string,
@@ -1161,7 +1161,7 @@ export class InstagramProvider
           this.identifier,
           json,
           '{}',
-          'Instagram refused to publish the video. This Instagram account is no longer connected to its Facebook Page, and videos will not publish until it is connected again in Meta Business Suite (Settings, Accounts, Instagram accounts). Photos still publish in the meantime.'
+          'Instagram refused to publish the post, and this Instagram account is no longer connected to its Facebook Page. Check in Meta Business Suite that the Instagram account is linked to its Page. Then reconnect the channel and allow all permissions.'
         );
       }
       throw err;

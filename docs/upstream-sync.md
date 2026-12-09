@@ -1727,16 +1727,17 @@ No workflow file and no activity parameter changed.
   to "please check the video format, duration and resolution". On
   `media_publish` it comes as "Fatal" with "Generic Internal Error" for a
   container that already FINISHED, so the file is not the reason, and it has
-  been seen on reels of accounts whose Facebook Page lost its link to them
-  (photos do not need the link). Ours says Instagram accepted the video and
-  refused to publish it with an internal error. On the Facebook-login tile
-  `igMediaPublish` first asks the Page once, with the Page token
-  (`igPageLinked`, `/me?fields=instagram_business_account`), and when the
-  Page no longer has the account the refusal says to connect it again in
-  Meta Business Suite and that photos still publish. Both stay a bad body,
-  so nothing is published again. In a container's status 2207085 reads
-  "could not process the video", without blaming the file. If upstream
-  rewords its 2207085 line, keep ours.
+  been seen on reels of accounts whose Facebook Page lost its link to them.
+  Ours says Instagram accepted the post and refused to publish it with an
+  internal error ("the post": 2207085 is undocumented and `pendingData` does
+  not record the media type). On the Facebook-login tile `igMediaPublish`
+  first asks the Page once, with the Page token (`igPageLinked`,
+  `/me?fields=instagram_business_account`), and when the Page no longer has
+  the account the refusal is worded as the (#10) answer: check in Meta
+  Business Suite that the account is linked to its Page, then reconnect the
+  channel. Both stay a bad body, so nothing is published again. In a
+  container's status 2207085 reads "could not process the video", without
+  blaming the file. If upstream rewords its 2207085 line, keep ours.
 - **2207053** says what Meta documents, an unknown upload error to try
   again, with Instagram's limits only as what to check if it keeps failing.
   Upstream says the video may be over the limits.
