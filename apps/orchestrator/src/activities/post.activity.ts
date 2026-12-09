@@ -458,7 +458,8 @@ export class PostActivity {
   // checkPostStatus first, where a provider that arms and confirms its create
   // finds its own confirmed attempt and stops with a "may have already
   // published" warning for a post that was never created. When the token
-  // cannot be refreshed the error goes to the workflow like before.
+  // cannot be refreshed the error goes to the workflow like before, unless
+  // the network did not answer the renewal (below).
   private async refreshAndRepeat<T>(
     integration: Integration,
     func: (integration: Integration) => Promise<T>
@@ -475,10 +476,33 @@ export class PostActivity {
       }
 
       setHeartbeatDetails(`${integration.providerIdentifier}: refresh token`);
+      // false when the renewal was refused or not answered, undefined when it
+      // threw
       const refresh = await this._refreshIntegrationService
         .refresh(integration, err.message || '')
-        .catch(() => false as const);
+        .catch(() => undefined);
       if (!refresh || !refresh.accessToken) {
+        // Not answered (RefreshUnavailable): the channel was not flagged, and
+        // the refusal proves the call created nothing. The post fails here
+        // with our own line, through the workflow's refusal branch (one
+        // ordinary notice, credits back). Handed over as a refresh_token, the
+        // workflow would renew again, then either end it as unconfirmed with
+        // a "reconnect" line or, when that renewal worked, go back to
+        // checkPostStatus, which finds the confirmed attempt and says "may
+        // have already published".
+        if (
+          refresh === false &&
+          !(await this._integrationService
+            .waitsForReconnect(integration.organizationId, integration.id)
+            .catch(() => true))
+        ) {
+          throw new BadBody(
+            integration.providerIdentifier,
+            JSON.stringify({}),
+            Buffer.from('{}'),
+            SIGN_IN_NOT_ANSWERED
+          );
+        }
         throw err;
       }
 

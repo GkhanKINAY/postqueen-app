@@ -18,6 +18,8 @@ let stored: { err?: unknown; reason?: string };
 let notified: number;
 // the notices sent: subject and email preheader
 let notices: string[];
+// the same notices whole: in-app text and email
+let sent: { message: string; content?: unknown }[];
 // the post's channel as changeState reads it, when a test gives one
 let channel: Record<string, unknown> | undefined;
 // the refusals handed to the alerts channel check, by network
@@ -71,7 +73,7 @@ const activity = (provider: Record<string, unknown> = commentingProvider) =>
       inAppNotification: async (
         _org: string,
         subject: string,
-        _message: string,
+        message: string,
         _email: boolean,
         _digest: boolean,
         _type: string,
@@ -80,6 +82,7 @@ const activity = (provider: Record<string, unknown> = commentingProvider) =>
       ) => {
         notified++;
         notices.push(`${subject} | ${content?.preheader}`);
+        sent.push({ message, content });
       },
     },
     {
@@ -111,6 +114,7 @@ beforeEach(() => {
   stored = {};
   notified = 0;
   notices = [];
+  sent = [];
   channel = undefined;
   alerted = [];
 });
@@ -228,15 +232,72 @@ describe('Publish credits in the post activities', () => {
     assert.equal(notified, 0);
   });
 
-  it('keeps the credits when the token failed while checking an accepted post', async () => {
-    await activity().changeState(
-      'p1',
-      'ERROR',
-      failed('checkPostStatus', 'refresh_token'),
-      thread
+  // A reply is sent by postComment, which renews nothing itself: the
+  // workflow renews, and one it could not ends the reply here.
+  it('says the same of a reply whose renewal the network did not answer', async () => {
+    channel = {
+      name: 'Brand',
+      providerIdentifier: 'x',
+      refreshNeeded: false,
+      inBetweenSteps: false,
+      deletedAt: null,
+    };
+    const err = failed(
+      'postComment',
+      'refresh_token',
+      'X rejected the connected account, please reconnect your account'
     );
-    assert.equal(stored.reason, 'Activity task failed');
-    assert.ok(!calls.some(([what]) => what === 'release'));
+    await activity().changeState('p2', 'ERROR', err, thread);
+    assert.deepEqual(stored, { err, reason: SIGN_IN_NOT_ANSWERED });
+    assert.deepEqual(calls.at(-1), ['release', 'p2', ['p1', 'p2', 'p3']]);
+    assert.equal(notified, 1);
+    assert.ok(notices[0].endsWith(`| ${SIGN_IN_NOT_ANSWERED}`), notices[0]);
+    assert.doesNotMatch(JSON.stringify(sent), /reconnect|confirm|may have already/i);
+  });
+
+  // finalizePost fails a create whose renewal the network did not answer as
+  // a refusal (finalize.refresh.spec.ts), and the frozen workflow's bad-body
+  // branch runs these two: the post's state, then its one notice.
+  it('fails a create whose renewal the network did not answer with one ordinary notice', async () => {
+    channel = {
+      id: 'i1',
+      name: 'Brand',
+      providerIdentifier: 'x',
+      refreshNeeded: false,
+      inBetweenSteps: false,
+      deletedAt: null,
+    };
+    const err = failed('finalizePost', 'bad_body', SIGN_IN_NOT_ANSWERED);
+    const a = activity();
+    await a.changeState('p1', 'ERROR', err, thread);
+    await a.publishingNotice('org-1', 'p1', 'bad_body', SIGN_IN_NOT_ANSWERED);
+
+    assert.deepEqual(stored, { err, reason: SIGN_IN_NOT_ANSWERED });
+    assert.deepEqual(calls.at(-1), ['release', 'p1', ['p1', 'p2', 'p3']]);
+    assert.equal(notified, 1);
+    // our own line, not something X said, and nothing that asks to look
+    // for a post a refused token proves was never created
+    assert.equal(
+      notices[0],
+      `Your post to X didn’t go out | ${SIGN_IN_NOT_ANSWERED}`
+    );
+    assert.doesNotMatch(JSON.stringify(sent), /reconnect|confirm|may have already|X said/i);
+  });
+
+  // A refused renewal flagged the channel, and finalizePost hands that to
+  // the workflow (finalize.refresh.spec.ts), which ends the post as before.
+  it('keeps the credits when the token failed while checking or finalizing, as before', async () => {
+    for (const activityType of ['checkPostStatus', 'finalizePost']) {
+      calls = [];
+      await activity().changeState(
+        'p1',
+        'ERROR',
+        failed(activityType, 'refresh_token'),
+        thread
+      );
+      assert.equal(stored.reason, 'Activity task failed');
+      assert.ok(!calls.some(([what]) => what === 'release'), activityType);
+    }
   });
 
   it('shows our own line for a bug, and keeps the raw error for the Errors row', async () => {
