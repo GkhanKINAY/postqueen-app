@@ -44,6 +44,8 @@ export const GmbContinue = withContinueProvider<GmbItem, GmbSelection>({
       text: 'Please close this dialog, delete the integration and try again.',
     },
   ],
+  // several pages in one save, as the provider's multiAdd takes them
+  multiple: true,
   getItemId: (item) => item.id,
   getSelectionValue: (item) => ({
     id: item.id,

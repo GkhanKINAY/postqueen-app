@@ -238,6 +238,7 @@ export class PostMetricsService {
         await this._repository.listPublishedPostsForSync(
           integration.id,
           provider.analyticsLookbackDays || LOOKBACK_DAYS,
+          provider.analyticsMaxPosts,
         ),
         provider.postMetricsAvailable?.bind(provider),
       ).filter((post) => !read.has(post.id)).length;
@@ -513,6 +514,7 @@ export class PostMetricsService {
       await this._repository.listPublishedPostsForSync(
         integrationId,
         provider.analyticsLookbackDays || LOOKBACK_DAYS,
+        provider.analyticsMaxPosts,
       ),
       provider.postMetricsAvailable?.bind(provider),
     );

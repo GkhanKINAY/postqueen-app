@@ -54,6 +54,7 @@ export class LinkedinPageProvider
   category = 'social' as const;
   override name = 'LinkedIn Page';
   override isBetweenSteps = true;
+  multiAdd = true;
   pageRequiredToPost = true;
   override refreshWait = true;
   override maxConcurrentJob = 2; // LinkedIn Page has professional posting limits

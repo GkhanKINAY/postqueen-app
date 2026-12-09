@@ -198,11 +198,12 @@ export class TiktokBusinessProvider
     }
 
     // A reason of the status check: the creator revoked the app while the
-    // media was uploading. TikTok says not to retry, and the reconnect is the
-    // user's to make.
+    // media was uploading. TikTok says not to retry, and the token is gone,
+    // so the channel is flagged for a reconnect (Disconnect fails the post as
+    // a bad body, never resent). Upstream reads it as a refresh-token error.
     if (body.indexOf('auth_removed') > -1) {
       return {
-        type: 'bad-body' as const,
+        type: 'disconnect' as const,
         value:
           "The TikTok account removed PostQueen's access while the post was uploading. Reconnect the channel, then schedule the post again.",
       };
@@ -613,6 +614,14 @@ export class TiktokBusinessProvider
       const handleError = this.handleErrors(
         `${reason || ''} ${JSON.stringify(post)}`
       );
+      if (handleError?.type === 'disconnect') {
+        throw new Disconnect(
+          'tiktok-business-error-upload',
+          JSON.stringify(post),
+          '{}',
+          handleError.value
+        );
+      }
       throw new BadBody(
         'tiktok-business-error-upload',
         JSON.stringify(post),

@@ -6,7 +6,7 @@ import {
   classifyTikTokPostId,
 } from './tiktok.provider.ts';
 import { TiktokBusinessProvider } from './tiktok.business.provider.ts';
-import { BadBody, RefreshToken } from '../social.abstract.ts';
+import { BadBody, Disconnect, RefreshToken } from '../social.abstract.ts';
 
 const pictures = (count: number, ext = 'jpg') =>
   Array.from({ length: count }, (_, i) => ({ path: `https://cdn.test/${i}.${ext}` }));
@@ -874,12 +874,12 @@ describe('TikTok error mapping', () => {
     );
   });
 
-  it('names a revoked app during the upload, and does not retry it', () => {
+  it('names a revoked app during the upload, and asks for a reconnect without a retry', () => {
     for (const answer of [
       new TiktokProvider().handleErrors(contentPostingFailed('auth_removed')),
       new TiktokBusinessProvider().handleErrors(businessFailed('auth_removed')),
     ]) {
-      assert.equal(answer?.type, 'bad-body');
+      assert.equal(answer?.type, 'disconnect');
       assert.match(String(answer?.value), /removed PostQueen's access/);
     }
   });
@@ -1017,6 +1017,58 @@ describe('TikTok status check FAILED', () => {
     await assert.rejects(
       check(new FailedTiktokProvider('frame_rate_check_failed')),
       (err: any) => err instanceof BadBody && /23 and 60/.test(err.message)
+    );
+  });
+
+  // The post activity flags the channel for a reconnect on a Disconnect and
+  // fails the post as a bad body, which the workflow never resends.
+  it('flags the channel for a reconnect when the creator removed the access', async () => {
+    await assert.rejects(
+      check(new FailedTiktokProvider('auth_removed')),
+      (err: any) =>
+        err instanceof Disconnect && /removed PostQueen's access/.test(err.message)
+    );
+  });
+});
+
+class FailedTiktokBusinessProvider extends TiktokBusinessProvider {
+  constructor(private readonly reason: string) {
+    super();
+  }
+
+  override async fetch() {
+    return new Response(
+      JSON.stringify({
+        code: 0,
+        message: 'OK',
+        data: { status: 'FAILED', reason: this.reason },
+      })
+    );
+  }
+}
+
+describe('TikTok Business status check FAILED', () => {
+  const check = (provider: TiktokBusinessProvider) =>
+    provider.checkPostStatus(
+      'token',
+      { publishId: 'v_pub_file~v2-1.111' },
+      { profile: 'creator', internalId: 'business-1' } as any
+    );
+
+  it('flags the channel for a reconnect when the creator removed the access', async () => {
+    await assert.rejects(
+      check(new FailedTiktokBusinessProvider('auth_removed')),
+      (err: any) =>
+        err instanceof Disconnect && /removed PostQueen's access/.test(err.message)
+    );
+  });
+
+  it('fails any other reason as a bad body', async () => {
+    await assert.rejects(
+      check(new FailedTiktokBusinessProvider('something_new')),
+      (err: any) =>
+        err instanceof BadBody &&
+        err.message === 'TikTok did not publish the post (something_new)'
     );
   });
 });

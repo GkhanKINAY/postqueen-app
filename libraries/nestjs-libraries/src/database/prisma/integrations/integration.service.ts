@@ -1854,6 +1854,15 @@ export class IntegrationService implements OnModuleInit {
       );
     }
 
+    // Several pages at once only where the provider takes them (multiAdd),
+    // as upstream allows it; everywhere else one page per save.
+    if (selections.length > 1 && !provider.multiAdd) {
+      throw new HttpException(
+        `Select one page or account to connect. ${provider.name} adds one per sign-in.`,
+        HttpStatus.BAD_REQUEST
+      );
+    }
+
     if (selections.length > MAX_PAGES_PER_SAVE) {
       throw new HttpException(
         `Select at most ${MAX_PAGES_PER_SAVE} pages or accounts at a time.`,

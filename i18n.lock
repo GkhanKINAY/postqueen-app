@@ -409,6 +409,7 @@ checksums:
     label_media: f1cc01bf9a5ec0eb41ba765d4f3d7487
     label_delay: 1f5555aa1c03494d035b6a15df6989c8
     label_post_type: ce0cc8bdc8765a3a3ce919b78374d5ac
+    label_post_type_post_reel: 05eea6c1e4793857e63e8bccfa0dec88
     label_collaborators: 1579997a43c473cb2aceb2d8b3a22dc8
     label_community: aa83f4456d11185e5e72dba3260bf00b
     label_search_community: 025dce1149e1a445615bf53f9d83b376
@@ -813,6 +814,7 @@ checksums:
     youtube_description_is_post_text: 0948f6da11be24f138ed3f3d8c97e16d
     label_made_with_ai: 2802faf2fece45bea413db4008f61bb1
     facebook_made_with_ai: ec14128e3b4ab3994911459d13af5488
+    facebook_embedded_url: 35fa97fcebab244f6e444f9f4cbf1bf2
     youtube_made_with_ai: c855dc83c510abfb1f773a0ee7c4d15e
     youtube_paid_promotion: b8449e68c2177b2f818fcbdea4d39673
     youtube_made_for_kids_default: 23b00f76cc6e9c42b497da423f4a8e47
