@@ -945,13 +945,16 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
         }
       }
 
-      // A new post whose time has passed goes out the moment it is saved, and
-      // a network that bills each post spends its credits then. The default
-      // time can be minutes away and pass while the post is written, so the
-      // save asks first, as it does for a saved post moved into the past.
+      // A new post, or a draft on one channel, whose time has passed goes out
+      // the moment it is scheduled, and a network that bills each post spends
+      // its credits then. The default time can be minutes away and pass while
+      // the post is written, so the save asks first, as it does for a
+      // scheduled post moved into the past. A draft saved with other
+      // channels says it in its channel checklist ("will be posted now").
       if (
         type === 'schedule' &&
-        !existingData.integration &&
+        (!existingData.integration ||
+          (existingData.posts?.[0]?.state === 'DRAFT' && !hasSiblings)) &&
         !addEditSets &&
         !dummy &&
         dayjs().isAfter(date)
@@ -1427,17 +1430,21 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
               t('saved_as_draft', 'Saved as draft'),
               'success'
             );
+          } else if (
+            savedType === 'now' ||
+            (savedType === 'schedule' && dayjs().isAfter(publishAt))
+          ) {
+            // a time that has passed goes out at once, whichever button
+            toaster.show(
+              t('publishing_now', 'Publishing now…'),
+              'success'
+            );
           } else if (savedType === 'schedule') {
             toaster.show(
               t('scheduled_for_when', 'Scheduled for {when}').replace(
                 '{when}',
                 formatShortWeekdayTime(publishAt.local())
               ),
-              'success'
-            );
-          } else if (savedType === 'now') {
-            toaster.show(
-              t('publishing_now', 'Publishing now…'),
               'success'
             );
           } else {

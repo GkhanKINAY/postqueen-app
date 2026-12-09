@@ -372,18 +372,22 @@ export const MediaComponentInner: FC<{
       path = (await uploaded.json()).path;
     }
 
+    // No thumbnail chosen: none is sent, so the library row keeps its
+    // automatic poster (an empty one wiped it), and the post gets only the
+    // thumbnail chosen here, not the row's poster.
     const response = await newFetch('/media/information', {
       method: 'POST',
       body: JSON.stringify({
         id: props.media.id,
         alt: altText,
-        thumbnail: path,
+        ...(path ? { thumbnail: path } : {}),
         thumbnailTimestamp: thumbnailTimestamp,
       }),
     });
 
     if (response.ok) {
-      onSelect(await response.json());
+      const saved = await response.json();
+      onSelect({ ...saved, thumbnail: path || undefined });
       toaster.show(t('alt_text_saved', 'Alt text saved'));
       onClose();
       return;

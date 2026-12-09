@@ -1670,9 +1670,12 @@ is named.
 - **Drafts of published posts:** never. Upstream lets a `draft` save turn a
   published post back into a draft; ours refuses it in createPost ("use type
   'update'"), and neither the composer nor the Copilot card offers it.
-- **A new post whose time has passed** asks before it goes out at once, with
-  the dialog a saved post moved into the past already showed (ours; upstream
-  publishes it without a word, and an X post spends credits).
+- **A new post, or a one-channel draft, whose time has passed** asks before
+  it goes out at once, with the dialog a saved post moved into the past
+  already showed (ours; upstream publishes it without a word, and an X post
+  spends credits), and its toast says Publishing now. Saving media settings
+  without choosing a thumbnail sends none, so the library row keeps its
+  poster and the post gets no thumbnail.
 - **A signed-out visit** lands on `/auth` (sign-up), and `/` shows sign-up.
   Ours keeps the OAuth consent page going to Sign in with its `returnUrl`.
 

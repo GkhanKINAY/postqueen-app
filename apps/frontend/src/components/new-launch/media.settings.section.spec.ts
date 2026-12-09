@@ -59,7 +59,7 @@ describe('Saving the media settings', () => {
   it('says saved only when the media library saved it', () => {
     assert.match(
       settingsDialog,
-      /if \(response\.ok\) \{\s*onSelect\(await response\.json\(\)\);\s*toaster\.show\(t\('alt_text_saved'/
+      /if \(response\.ok\) \{\s*const saved = await response\.json\(\);\s*onSelect\(\{ \.\.\.saved, thumbnail: path \|\| undefined \}\);\s*toaster\.show\(t\('alt_text_saved'/
     );
     // an attachment that is no library row is set on the post, and the toast
     // says the file is not in the library
@@ -68,5 +68,15 @@ describe('Saving the media settings', () => {
     // a failed upload of the picked frame stops before anything is saved
     assert.match(settingsDialog, /if \(!uploaded\.ok\) \{\s*failed\(\);\s*return;/);
     assert.match(settingsDialog, /maxLength=\{1000\}/);
+  });
+});
+
+describe('saving media settings without choosing a thumbnail', () => {
+  it("keeps the library row's poster and hands the post only the chosen thumbnail", () => {
+    // an empty thumbnail wiped the row's automatic poster
+    assert.match(settingsDialog, /\.\.\.\(path \? \{ thumbnail: path \} : \{\}\),/);
+    assert.doesNotMatch(settingsDialog, /thumbnail: path,\n/);
+    // the row's answer may carry that poster: the post gets the chosen one
+    assert.match(settingsDialog, /onSelect\(\{ \.\.\.saved, thumbnail: path \|\| undefined \}\);/);
   });
 });

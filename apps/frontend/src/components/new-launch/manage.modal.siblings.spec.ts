@@ -146,7 +146,7 @@ describe('composer: closing and the customer selector', () => {
   });
 });
 
-describe('composer: a new post whose time has passed', () => {
+describe('composer: a new post or a draft whose time has passed', () => {
   it('asks Post now or Cancel before it goes out at once', () => {
     const ask = manage.slice(
       manage.indexOf("id: 'post-date-passed'") - 900,
@@ -154,7 +154,7 @@ describe('composer: a new post whose time has passed', () => {
     );
     assert.match(
       ask,
-      /type === 'schedule' &&\s*!existingData\.integration &&\s*!addEditSets &&\s*!dummy &&\s*dayjs\(\)\.isAfter\(date\)/
+      /type === 'schedule' &&\s*\(!existingData\.integration \|\|\s*\(existingData\.posts\?\.\[0\]\?\.state === 'DRAFT' && !hasSiblings\)\) &&\s*!addEditSets &&\s*!dummy &&\s*dayjs\(\)\.isAfter\(date\)/
     );
     assert.match(ask, /'post_date_passed_post_now_warning'/);
     assert.match(ask, /t\('cancel', 'Cancel'\)/);
@@ -164,6 +164,20 @@ describe('composer: a new post whose time has passed', () => {
     assert.ok(
       manage.indexOf("id: 'post-date-passed'") <
         manage.indexOf('setLoading(true);\n\n      // Backstop for everything below.')
+    );
+  });
+});
+
+describe('composer: the toast after a save that goes out at once', () => {
+  it('says publishing now, not "Scheduled for" a time that has passed', () => {
+    assert.match(
+      manage,
+      /\} else if \(\s*savedType === 'now' \|\|\s*\(savedType === 'schedule' && dayjs\(\)\.isAfter\(publishAt\)\)\s*\) \{[\s\S]{0,160}t\('publishing_now', 'Publishing now…'\)/
+    );
+    // checked before the Scheduled for toast
+    assert.ok(
+      manage.indexOf("(savedType === 'schedule' && dayjs().isAfter(publishAt))") <
+        manage.indexOf("t('scheduled_for_when', 'Scheduled for {when}')")
     );
   });
 });
