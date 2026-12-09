@@ -3,7 +3,6 @@ import {
   ThirdPartyAbstract,
 } from '@gitroom/nestjs-libraries/3rdparties/thirdparty.interface';
 import { OpenaiService } from '@gitroom/nestjs-libraries/openai/openai.service';
-import { timer } from '@gitroom/helpers/utils/timer';
 import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashboard.function.decorator';
 import { AI_FIXED_CREDIT_COSTS_PROPOSAL } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 
@@ -12,6 +11,12 @@ import { AI_FIXED_CREDIT_COSTS_PROPOSAL } from '@gitroom/nestjs-libraries/databa
 const HEYGEN_API = 'https://api.heygen.com';
 // The most pages of looks read for the picker: 500 avatars.
 const HEYGEN_MAX_PAGES = 10;
+
+// HeyGen's Idempotency-Key: 1 to 255 characters of [A-Za-z0-9_:.-]
+// (https://developers.heygen.com/docs/reference/create-video.md).
+const HEYGEN_IDEMPOTENCY_KEY = /^[A-Za-z0-9_:.-]{1,255}$/;
+// Marks a job whose video was asked for with captions.
+const CAPTIONED = ':captioned';
 
 const heygenHeaders = (apiKey: string) => ({
   accept: 'application/json',
@@ -149,6 +154,30 @@ export class HeygenProvider extends ThirdPartyAbstract<{
     }));
   }
 
+  // The engine a look renders with. v2 rendered a video avatar as a Digital
+  // Twin and a photo as a Photo Avatar, which v3 calls Avatar III; left out,
+  // v3 picks Avatar IV, so the same form made a different video. A look
+  // whose engines leave Avatar III out keeps HeyGen's default
+  // (https://developers.heygen.com/docs/reference/create-video.md, `engine`;
+  // a look's engines: https://developers.heygen.com/docs/reference/get-avatar-look.md).
+  private async engine(apiKey: string, lookId: string) {
+    const engines = await heygenGet(
+      apiKey,
+      `/v3/avatars/looks/${encodeURIComponent(lookId)}`
+    )
+      .then((body) => body?.data?.supported_api_engines)
+      .catch((): undefined => undefined);
+    return Array.isArray(engines) && !engines.includes('avatar_iii')
+      ? {}
+      : { engine: { type: 'avatar_iii' } };
+  }
+
+  // Starts the video and answers its id: a render takes minutes, so the
+  // browser asks checkData for it until it is done instead of holding one
+  // request open. HeyGen answers a request whose Idempotency-Key it saw in the
+  // last 24 hours with the first one's video, so a retry of a request whose
+  // answer was lost renders nothing twice
+  // (https://developers.heygen.com/docs/reference/create-video.md).
   async sendData(
     apiKey: string,
     data: {
@@ -160,14 +189,16 @@ export class HeygenProvider extends ThirdPartyAbstract<{
       // Was the v2 character type. v3 takes any look's id as an avatar, so
       // it is no longer read; kept so the form's payload stays valid.
       type: 'talking_photo' | 'avatar';
-    }
-  ): Promise<string> {
+    },
+    idempotencyKey?: string
+  ): Promise<{ jobId: string }> {
     const captions = data.captions === 'yes';
     const created = await fetch(`${HEYGEN_API}/v3/videos`, {
       method: 'POST',
       body: JSON.stringify({
         type: 'avatar',
         avatar_id: data.avatar,
+        ...(await this.engine(apiKey, data.avatar)),
         script: data.voice,
         voice_id: data.selectedVoice,
         // HeyGen asks for the engine on every request, or it picks one at
@@ -184,6 +215,10 @@ export class HeygenProvider extends ThirdPartyAbstract<{
       headers: {
         ...heygenHeaders(apiKey),
         'content-type': 'application/json',
+        // 1 to 255 of [A-Za-z0-9_:.-]; anything else is not sent.
+        ...(idempotencyKey && HEYGEN_IDEMPOTENCY_KEY.test(idempotencyKey)
+          ? { 'Idempotency-Key': idempotencyKey }
+          : {}),
       },
     });
     const createdBody = await created.json().catch(() => ({}));
@@ -192,36 +227,41 @@ export class HeygenProvider extends ThirdPartyAbstract<{
       throw new Error(heygenError(createdBody, 'Video generation failed'));
     }
 
-    let attempts = 0;
-    const maxAttempts = 180; // ~9 minutes at 3s interval
-    while (true) {
-      if (attempts++ >= maxAttempts) {
-        throw new Error('Video generation timed out');
-      }
+    // The captions choice travels with the id: the finished video is the
+    // captioned file when they were asked for.
+    return { jobId: `${videoId}${captions ? CAPTIONED : ''}` };
+  }
 
-      const res = await fetch(
-        `${HEYGEN_API}/v3/videos/${encodeURIComponent(videoId)}`,
-        { headers: heygenHeaders(apiKey) }
-      );
-      // A status read that fails this time is asked again on the next turn,
-      // until the deadline: the video is still being made.
-      const body = res.ok ? await res.json().catch(() => ({})) : {};
-      const video = body?.data || {};
+  // One read of a video sendData started: its file once HeyGen has finished
+  // it, its reason when HeyGen failed it, and nothing while it is still being
+  // made or when the read itself failed, so the browser asks again
+  // (https://developers.heygen.com/docs/reference/get-video.md).
+  async checkData(
+    apiKey: string,
+    jobId: string
+  ): Promise<{ url?: string; error?: string }> {
+    const captions = jobId.endsWith(CAPTIONED);
+    const videoId = captions ? jobId.slice(0, -CAPTIONED.length) : jobId;
+    const res = await fetch(
+      `${HEYGEN_API}/v3/videos/${encodeURIComponent(videoId)}`,
+      { headers: heygenHeaders(apiKey) }
+    ).catch((): undefined => undefined);
+    const body = res?.ok ? await res.json().catch(() => ({})) : {};
+    const video = body?.data || {};
 
-      if (video.status === 'completed') {
-        return (captions && video.captioned_video_url) || video.video_url;
-      } else if (video.status === 'failed') {
-        throw new Error(
-          video.failure_message
-            ? `Video generation failed: ${String(video.failure_message).slice(
-                0,
-                280
-              )}`
-            : 'Video generation failed'
-        );
-      }
-
-      await timer(3000);
+    if (video.status === 'completed') {
+      return { url: (captions && video.captioned_video_url) || video.video_url };
     }
+    if (video.status === 'failed') {
+      return {
+        error: video.failure_message
+          ? `Video generation failed: ${String(video.failure_message).slice(
+              0,
+              280
+            )}`
+          : 'Video generation failed',
+      };
+    }
+    return {};
   }
 }

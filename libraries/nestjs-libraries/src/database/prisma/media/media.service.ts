@@ -9,7 +9,11 @@ import {
   ImageOrientation,
   OpenaiService,
 } from '@gitroom/nestjs-libraries/openai/openai.service';
-import { generationError } from '@gitroom/nestjs-libraries/openai/generation.error';
+import {
+  aiVendorOutage,
+  generationError,
+} from '@gitroom/nestjs-libraries/openai/generation.error';
+import { OpsAlertService } from '@gitroom/nestjs-libraries/track/ops.alert.service';
 import { Organization } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import { SaveMediaInformationDto } from '@gitroom/nestjs-libraries/dtos/media/save.media.information.dto';
 import type { MediaListType } from '@gitroom/nestjs-libraries/dtos/media/get.media.dto';
@@ -115,8 +119,21 @@ export class MediaService {
     private _videoManager: VideoManager,
     private _temporalService: TemporalService,
     private _ffmpeg: FfmpegService,
-    private _creditsService: CreditsService
+    private _creditsService: CreditsService,
+    private _opsAlertService: OpsAlertService
   ) {}
+
+  // A generation that failed because an AI vendor refused PostQueen's own
+  // account (aiVendorOutage): the alerts channel hears of it, the same
+  // warning at most once an hour. Never holds up or fails the answer.
+  private alertVendorOutage(err: unknown) {
+    const outage = aiVendorOutage(err);
+    if (outage) {
+      this._opsAlertService
+        .alertOnce(outage.key, 60 * 60, outage.text)
+        .catch(() => false);
+    }
+  }
 
   async deleteMedia(org: string, id: string) {
     return this._mediaRepository.deleteMedia(org, id);
@@ -172,16 +189,22 @@ export class MediaService {
         },
         async () => {
           if (generatePromptFirst) {
-            prompt = await this._openAi.generatePromptForPicture(prompt);
+            prompt = await this._openAi.generatePromptForPicture(
+              prompt,
+              org.id
+            );
           }
           return this._openAi.generateImage(
             prompt,
             orientation,
-            quality || (isBillingEnabled() ? 'medium' : undefined)
+            quality || (isBillingEnabled() ? 'medium' : undefined),
+            undefined,
+            org.id
           );
         }
       );
     } catch (err) {
+      this.alertVendorOutage(err);
       throw generationError(err);
     }
   }
@@ -318,16 +341,26 @@ export class MediaService {
    * The row for a file that has just landed in storage. A video is handed to
    * the normalizer and comes back as `processing`; the uploader then waits
    * on `getMediaStatus` until the row is `ready` (or `failed`). Anything
-   * else is ready at once, the way `saveFile` always was.
+   * else is ready at once, the way `saveFile` always was. `aiGenerated` marks
+   * a file a generator made, as `saveGeneratedFile` does.
    */
   async saveUploadedFile(
     org: string,
     fileName: string,
     filePath: string,
     originalName?: string,
-    fileSize?: number
+    fileSize?: number,
+    aiGenerated = false
   ) {
-    const media = await this.saveFile(org, fileName, filePath, originalName, fileSize);
+    const media = await this._mediaRepository.saveFile(
+      org,
+      fileName,
+      filePath,
+      originalName,
+      fileSize,
+      undefined,
+      aiGenerated
+    );
     const ext = extname(fileName || '').toLowerCase();
     if (!PROCESSABLE_EXTENSIONS.has(ext)) {
       return media;
@@ -750,7 +783,8 @@ export class MediaService {
           const produced = await video.instance.process(
             body.output,
             body.customParams,
-            creditPricing
+            creditPricing,
+            org.id
           );
           // A provider's own URL is downloaded beside a file the generator
           // rendered here; either is brought to the rules and given a poster
@@ -791,6 +825,7 @@ export class MediaService {
         }
       );
     } catch (err) {
+      this.alertVendorOutage(err);
       throw generationError(err);
     }
   }

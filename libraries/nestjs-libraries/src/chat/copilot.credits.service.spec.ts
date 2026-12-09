@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { beforeEach, describe, it } from 'node:test';
 import { HttpException } from '@nestjs/common';
 import { Agent } from '@mastra/core/agent';
@@ -310,7 +311,7 @@ describe('Copilot runs are charged by the tokens of each model call', () => {
     );
   });
 
-  it('asks every model call for low reasoning effort and no summary, streamed or not', async () => {
+  it('asks every model call for low reasoning effort and no summary, streamed or not, for the hashed organization', async () => {
     await agentFor(turn()).generate('Schedule it', {
       requestContext: appContext({ id: 'org-1' }),
     });
@@ -324,6 +325,7 @@ describe('Copilot runs are charged by the tokens of each model call', () => {
       assert.deepEqual(options.providerOptions?.openai, {
         reasoningEffort: 'low',
         reasoningSummary: null,
+        safetyIdentifier: createHash('sha256').update('org-1').digest('hex'),
       });
     }
   });

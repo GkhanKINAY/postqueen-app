@@ -18,6 +18,7 @@ import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import slugify from 'slugify';
 import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
+import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 
 @Rules(
   'ListMonk sends the content as an email: pictures go inside the content as <img src="..."> where they should appear, the src must be a picture from the media library (upload it with uploadFromUrlTool first), attachments are not sent'
@@ -45,6 +46,37 @@ export class ListmonkProvider extends SocialAbstract implements SocialProvider {
 
   maxLength() {
     return 100000000;
+  }
+
+  // ListMonk refuses an API user it does not know with 403 "invalid API
+  // credentials", and one whose role lacks a permission with 403
+  // "permission denied: <permission>"
+  // (https://github.com/knadh/listmonk/blob/master/internal/auth/auth.go).
+  override handleErrors(
+    body: string,
+    status: number
+  ): { type: 'refresh-token' | 'bad-body'; value: string } | undefined {
+    if (status !== 403) {
+      return undefined;
+    }
+
+    if (body.includes('invalid API credentials')) {
+      return {
+        type: 'refresh-token',
+        value:
+          'ListMonk refused the API user or token. Reconnect the channel with current credentials.',
+      };
+    }
+
+    const permission = body.match(/permission denied: ([\w:]+)/)?.[1];
+    if (permission) {
+      return {
+        type: 'bad-body',
+        value: `The ListMonk API user's role does not have the ${permission} permission. Add it to the role in ListMonk.`,
+      };
+    }
+
+    return undefined;
   }
 
   inlineImages() {
@@ -109,24 +141,40 @@ export class ListmonkProvider extends SocialAbstract implements SocialProvider {
         'base64'
       );
 
-      const { data } = await (
-        await this.fetch(body.url + '/api/settings', {
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-            Authorization: 'Basic ' + basic,
-          },
-        })
-      ).json();
+      const settings = await fetch(body.url + '/api/settings', {
+        // @ts-ignore - undici-only option; blocks SSRF to internal IPs
+        dispatcher: getSsrfSafeDispatcher(),
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: 'Basic ' + basic,
+        },
+      });
+      const answer = await settings.text();
+
+      // The site name and logo are settings, which need the settings:get
+      // permission (https://listmonk.app/docs/roles-and-permissions/). Posting
+      // does not, so an API user without it is connected too, named after
+      // the instance's address: ListMonk checks the credentials before the
+      // permission, so "permission denied" means they are valid
+      // (https://github.com/knadh/listmonk/blob/master/internal/auth/auth.go).
+      if (
+        !settings.ok &&
+        !(settings.status === 403 && answer.includes('permission denied'))
+      ) {
+        return 'Invalid credentials';
+      }
+      const data = settings.ok ? JSON.parse(answer).data || {} : {};
+      const name = data['app.site_name'] || new URL(body.url).host;
 
       return {
         refreshToken: basic,
         expiresIn: dayjs().add(100, 'years').unix() - dayjs().unix(),
         accessToken: basic,
         id: Buffer.from(body.url).toString('base64'),
-        name: data['app.site_name'],
+        name,
         picture: data['app.logo_url'] || '',
-        username: data['app.site_name'],
+        username: name,
       };
     } catch (e) {
       console.log(e);
@@ -150,8 +198,10 @@ export class ListmonkProvider extends SocialAbstract implements SocialProvider {
       'base64'
     );
 
+    // Every list at once: a page holds 20 by default, and the picker has no
+    // paging (https://listmonk.app/docs/apis/lists/).
     const postTypes = await (
-      await this.fetch(`${body.url}/api/lists`, {
+      await this.fetch(`${body.url}/api/lists?per_page=all`, {
         headers: {
           Authorization: `Basic ${auth}`,
         },
@@ -254,7 +304,12 @@ export class ListmonkProvider extends SocialAbstract implements SocialProvider {
 `;
 
     const {
-      data: { uuid: postId, id: campaignId },
+      data: {
+        uuid: postId,
+        id: campaignId,
+        archive,
+        archive_slug: archiveSlug,
+      },
     } = await (
       await this.fetch(body.url + '/api/campaigns', {
         method: 'POST',
@@ -264,11 +319,15 @@ export class ListmonkProvider extends SocialAbstract implements SocialProvider {
           Authorization: `Basic ${auth}`,
         },
         body: JSON.stringify({
-          name: slugify(postDetails[0].settings.subject, {
-            lower: true,
-            strict: true,
-            trim: true,
-          }),
+          // ListMonk requires a name (https://listmonk.app/docs/apis/campaigns/),
+          // and the slug of a subject in a script slugify does not know, such
+          // as Chinese, is empty.
+          name:
+            slugify(postDetails[0].settings.subject, {
+              lower: true,
+              strict: true,
+              trim: true,
+            }) || postDetails[0].settings.subject,
           type: 'regular',
           content_type: 'html',
           subject: postDetails[0].settings.subject,
@@ -293,11 +352,19 @@ export class ListmonkProvider extends SocialAbstract implements SocialProvider {
       }),
     });
 
+    // The campaign's preview needs a ListMonk login, so it is no link to
+    // share. Its public page is /archive/<slug or uuid>, and only for a
+    // campaign in the public archive
+    // (https://listmonk.app/docs/archives/,
+    // https://github.com/knadh/listmonk/blob/master/cmd/campaigns.go), which
+    // a campaign is not unless asked for.
     return [
       {
         id: postDetails[0].id,
         status: 'completed',
-        releaseURL: `${body.url}/api/campaigns/${campaignId}/preview`,
+        releaseURL: archive
+          ? `${body.url}/archive/${archiveSlug || postId}`
+          : '',
         postId,
       },
     ];

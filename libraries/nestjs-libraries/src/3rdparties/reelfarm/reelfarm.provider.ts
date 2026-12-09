@@ -3,8 +3,14 @@ import {
   ThirdPartyAbstract,
 } from '@gitroom/nestjs-libraries/3rdparties/thirdparty.interface';
 import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashboard.function.decorator';
+import { HttpException } from '@nestjs/common';
 
 const BASE_URL = 'https://reel.farm/api/v1';
+// The kinds of video that come with a file: a slideshow has slide images only
+// (https://reel.farm/api-docs, GET /videos).
+const VIDEO_TYPES = ['ugc', 'greenscreen'] as const;
+// Of each kind, on one page of the library.
+const PER_TYPE = 10;
 
 @ThirdParty({
   identifier: 'reelfarm',
@@ -35,6 +41,11 @@ export class ReelFarmProvider extends ThirdPartyAbstract {
     };
   }
 
+  // One page shows up to 10 of each kind that has a file, UGC and greenscreen,
+  // so neither hides the other, and counts its pages from the `total` Reel.Farm
+  // answers for each. Two reads a page, under the 20 requests a minute every
+  // endpoint shares; a refusal says so instead of showing an empty library
+  // (https://reel.farm/api-docs).
   @DashboardFunction()
   async listMedia(
     apiKey: string,
@@ -49,15 +60,13 @@ export class ReelFarmProvider extends ThirdPartyAbstract {
     }[];
     pages: number;
   }> {
-    const page = data?.page || 1;
-    const limit = 20;
-    const offset = (page - 1) * limit;
+    const page = Math.max(1, Math.floor(Number(data?.page) || 1));
+    const offset = (page - 1) * PER_TYPE;
 
-    const allVideos = [];
-
-    for (const videoType of ['ugc', 'greenscreen']) {
+    const lists = [];
+    for (const videoType of VIDEO_TYPES) {
       const res = await fetch(
-        `${BASE_URL}/videos?video_type=${videoType}&status=completed&limit=${limit}&offset=${offset}`,
+        `${BASE_URL}/videos?video_type=${videoType}&status=completed&limit=${PER_TYPE}&offset=${offset}`,
         {
           headers: {
             Authorization: `Bearer ${apiKey}`,
@@ -65,32 +74,42 @@ export class ReelFarmProvider extends ThirdPartyAbstract {
         }
       );
 
-      if (res.ok) {
-        const body = await res.json();
-        const videos = body.videos || body.data || [];
-        console.log(body);
-        allVideos.push(
-          ...videos.map((v: any) => ({
-            ...v,
-            _video_type: videoType,
-          }))
+      if (res.status === 429) {
+        const wait = Number(res.headers.get('retry-after')) || 60;
+        throw new HttpException(
+          `Reel.Farm takes 20 requests a minute. Try again in ${wait} seconds.`,
+          429
         );
       }
+      if (!res.ok) {
+        throw new HttpException('Reel.Farm did not list the videos.', 502);
+      }
+
+      const body = await res.json();
+      lists.push({
+        videoType,
+        videos: (body.videos || []) as any[],
+        total: Number(body.total) || 0,
+      });
     }
 
-    const total = allVideos.length;
-
-    console.log(allVideos);
-
     return {
-      results: allVideos.slice(0, limit).map((v: any) => ({
-        id: String(v.id || v.video_id),
-        url: v.video_url || v.url || v.download_url || '',
-        thumbnail: v.thumbnail_url || v.thumbnail || v.preview_url || '',
-        name: `${v._video_type}`,
-        type: 'video' as const,
-      })),
-      pages: Math.max(1, Math.ceil(total / limit)),
+      results: lists.flatMap(({ videoType, videos }) =>
+        videos
+          .filter((v) => v.video_url)
+          .map((v) => ({
+            // The list documents no id; the file's address is unique too.
+            id: String(v.id || v.video_id || v.video_url),
+            url: v.video_url,
+            thumbnail: v.thumbnail_url || v.thumbnail || v.preview_url || '',
+            name: videoType,
+            type: 'video' as const,
+          }))
+      ),
+      pages: Math.max(
+        1,
+        ...lists.map(({ total }) => Math.ceil(total / PER_TYPE))
+      ),
     };
   }
 

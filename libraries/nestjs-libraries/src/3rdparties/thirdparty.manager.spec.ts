@@ -98,6 +98,8 @@ describe('the third-party methods the dashboard may run', () => {
       for (const name of [
         'checkConnection',
         'sendData',
+        'checkData',
+        'engine',
         'importMedia',
         'constructor',
         'toString',

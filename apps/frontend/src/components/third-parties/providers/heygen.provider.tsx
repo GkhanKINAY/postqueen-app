@@ -197,12 +197,23 @@ const HeygenProviderComponent = () => {
     setHideVoiceGenerator(true);
   }, [thirdParty, form, load, t, toaster]);
 
+  // A press after a request that never got an answer asks HeyGen for the
+  // video it already started, not a second one (useThirdPartySubmit).
   const submit: SubmitHandler<HeygenForm> = useCallback(
     async (params) => {
-      thirdParty.onChange(await send(params));
+      const result = await send(params);
+      if (!result?.media) {
+        toaster.show(
+          result?.error ||
+            t('ai_generation_failed', 'AI generation failed, please try again later.'),
+          'warning'
+        );
+        return;
+      }
+      thirdParty.onChange(result.media);
       thirdParty.close();
     },
-    [send, thirdParty]
+    [send, thirdParty, toaster, t]
   );
 
   return (

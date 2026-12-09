@@ -10,15 +10,4 @@ export class Empty implements ShortLinking {
   async convertLinkToShortLink(link: string) {
     return '';
   }
-
-  async convertShortLinkToLink(shortLink: string) {
-    return '';
-  }
-
-  getAllLinksStatistics(
-    id: string,
-    page: number
-  ): Promise<{ short: string; original: string; clicks: string }[]> {
-    return Promise.resolve([]);
-  }
 }

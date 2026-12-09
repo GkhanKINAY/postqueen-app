@@ -1,4 +1,5 @@
 import { HttpException } from '@nestjs/common';
+import OpenAI from 'openai';
 
 // e.g. "400 Your request was rejected by the safety system, safety_violations=[sexual]"
 const SAFETY_VIOLATIONS_REGEX = /safety_violations=\[([^\]]*)\]/i;
@@ -44,4 +45,98 @@ export function generationError(err: any): HttpException {
   // The real reason (a quota, a bad key, ...) is only useful to the operator, so log it
   console.error('AI generation failed:', message);
   return new HttpException('AI generation failed, please try again later.', 500);
+}
+
+/**
+ * A refusal from an AI vendor called over plain HTTP (fal, ElevenLabs,
+ * EvoLink, HeyGen), thrown where the status is known so `aiVendorOutage`
+ * can tell PostQueen's own account failing from a refusal of the request.
+ * The message stays what it was, for the logs and the person.
+ */
+export class AiVendorError extends Error {
+  constructor(
+    public readonly vendor: string,
+    public readonly status: number,
+    message: string,
+    public readonly code?: string
+  ) {
+    super(message);
+    this.name = 'AiVendorError';
+  }
+}
+
+// What PostQueen's own account with a vendor answers when it cannot be used:
+// OpenAI's billing codes (credit_balance_exhausted, the spend and usage
+// limits, all 429s of type insufficient_quota,
+// https://developers.openai.com/api/docs/guides/error-codes), ElevenLabs'
+// quota_exceeded, fal's "Exhausted balance" (a 403), and a key the vendor
+// does not take. A 401 or 402 from any of them is the key or the balance.
+const OUTAGE_REASON =
+  /insufficient_quota|credit_balance_exhausted|\w+_(?:spend|usage)_limit_exceeded|billing_hard_limit|quota_exceeded|exhausted balance|insufficient[ _](?:balance|credit|funds)|invalid[ _]api[ _]key|payment[ _]required/i;
+
+const vendorRefusal = (
+  err: any
+):
+  | { vendor: string; status?: number; code?: string; type?: string }
+  | undefined => {
+  if (err instanceof AiVendorError) {
+    return { vendor: err.vendor, status: err.status, code: err.code };
+  }
+  // The OpenAI SDK's errors, and the ones @langchain/openai rethrows from its
+  // own copy of the SDK, which it marks with lc_error_code.
+  if (
+    err instanceof OpenAI.APIError ||
+    typeof err?.lc_error_code === 'string'
+  ) {
+    return {
+      vendor: 'OpenAI',
+      status: typeof err.status === 'number' ? err.status : undefined,
+      code: err.code || err.error?.code || undefined,
+      type: err.type || err.error?.type || undefined,
+    };
+  }
+  return undefined;
+};
+
+/**
+ * When a generation failed because an AI vendor refused PostQueen's own
+ * account (no balance left, a key it no longer takes), the alerts channel's
+ * key and text for it. The person only reads "try again later" and gets the
+ * credits back, so without the alert nobody would know every generation on
+ * that vendor fails. Undefined for anything else, a refusal of the request
+ * included. Follows `cause`, as an error a wrapper rethrows keeps it.
+ */
+export function aiVendorOutage(
+  err: unknown
+): { key: string; text: string } | undefined {
+  for (
+    let cause: any = err, depth = 0;
+    cause && depth < 5;
+    cause = cause.cause, depth++
+  ) {
+    const refusal = vendorRefusal(cause);
+    if (!refusal) {
+      continue;
+    }
+    const message = String(cause.message || '').slice(0, 1000);
+    const matched = [refusal.code, refusal.type, message]
+      .filter(Boolean)
+      .join(' ')
+      .match(OUTAGE_REASON)?.[0];
+    if (refusal.status !== 401 && refusal.status !== 402 && !matched) {
+      return undefined;
+    }
+    const reason = (matched || refusal.code || String(refusal.status))
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_');
+    return {
+      key: `ai-vendor:${refusal.vendor.toLowerCase()}:${reason}`,
+      text: `${refusal.vendor} refused PostQueen's own account (${reason}, HTTP ${
+        refusal.status ?? 'unknown'
+      }). Every AI generation that needs ${
+        refusal.vendor
+      } fails until the balance or the API key is fixed; people get their credits back.`,
+    };
+  }
+  return undefined;
 }

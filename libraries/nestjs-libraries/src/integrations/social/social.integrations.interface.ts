@@ -469,6 +469,19 @@ export interface SocialProvider
     token: string
   ): Promise<AuthTokenDetails | 'refused' | 'later' | 'stop'>;
   /**
+   * For a platform whose terms ask an app to check the tokens it keeps on a
+   * schedule (Twitch: when it starts and hourly after). The hourly run asks
+   * it for every live channel of the provider whose token has not expired:
+   * false means the platform no longer accepts the token, and the channel
+   * goes through the usual refresh, which renews it or asks its person to
+   * reconnect. A check that could not be made answers true: it says nothing
+   * about the token. Omit it when the platform asks for no such check.
+   */
+  validateSession?(
+    accessToken: string,
+    integration: Integration
+  ): Promise<boolean>;
+  /**
    * Whether postAnalytics reads without the channel's token (with the app's
    * own key), so a token past its stored expiry is not refreshed before a
    * post's statistics are read: the refresh would only rotate the token, and

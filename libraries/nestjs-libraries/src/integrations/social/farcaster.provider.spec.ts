@@ -30,11 +30,11 @@ describe('Farcaster casts', () => {
     );
   });
 
-  it('take up to 4 images as embeds', async () => {
-    assert.equal(await cast('hi', images(4)), true);
+  it('take up to 2 images as embeds, as Neynar publishes', async () => {
+    assert.equal(await cast('hi', images(2)), true);
     assert.equal(
-      await cast('hi', images(5)),
-      'Farcaster casts can have up to 4 images'
+      await cast('hi', images(3)),
+      'Farcaster casts can have up to 2 images'
     );
   });
 
@@ -109,5 +109,95 @@ describe('Farcaster connect', () => {
       provider.createSigner(),
       /Request failed with status code 500/
     );
+  });
+});
+
+describe('Farcaster sign-in', () => {
+  const realLookup = NeynarAPIClient.prototype.lookupSigner;
+  afterEach(() => {
+    NeynarAPIClient.prototype.lookupSigner = realLookup;
+  });
+
+  const code = (fid: number) =>
+    Buffer.from(
+      JSON.stringify({ signer_uuid: 's-1', fid, username: 'ada', display_name: 'Ada' })
+    ).toString('base64');
+  const signer = (status: string, fid: number) => {
+    const asked: string[] = [];
+    NeynarAPIClient.prototype.lookupSigner = (async ({ signerUuid }: any) => {
+      asked.push(signerUuid);
+      return { status, fid, signer_uuid: signerUuid, public_key: '0x' };
+    }) as any;
+    return asked;
+  };
+
+  it('connects an approved signer of the account the code names', async () => {
+    const asked = signer('approved', 7);
+    const auth: any = await provider.authenticate({ code: code(7), codeVerifier: '' });
+    assert.deepEqual(asked, ['s-1']);
+    assert.equal(auth.id, '7');
+    assert.equal(auth.accessToken, 's-1');
+  });
+
+  it('refuses a signer that is not approved, or acts for another account', async () => {
+    signer('pending_approval', 7);
+    assert.match(
+      String(await provider.authenticate({ code: code(7), codeVerifier: '' })),
+      /not approved/
+    );
+    signer('approved', 8);
+    assert.match(
+      String(await provider.authenticate({ code: code(7), codeVerifier: '' })),
+      /not approved/
+    );
+  });
+});
+
+describe('Farcaster publish', () => {
+  const realPublish = NeynarAPIClient.prototype.publishCast;
+  afterEach(() => {
+    NeynarAPIClient.prototype.publishCast = realPublish;
+  });
+
+  const publish = () => {
+    const sent: any[] = [];
+    NeynarAPIClient.prototype.publishCast = (async (params: any) => {
+      sent.push(params);
+      return { success: true, cast: { hash: `0x${sent.length}`, author: { username: 'ada' } } };
+    }) as any;
+    return sent;
+  };
+  const post = (message: string, channels: string[] = []) =>
+    [
+      {
+        id: 'p1',
+        message,
+        media: [],
+        settings: { subreddit: channels.map((id) => ({ value: { id } })) },
+      },
+    ] as any;
+
+  it('sends the same 16 character idem when a cast is published again', async () => {
+    const sent = publish();
+    await provider.post('7', 's-1', post('gm', ['a', 'b']));
+    await provider.post('7', 's-1', post('gm', ['a', 'b']));
+    assert.equal(sent.length, 4);
+    assert.match(sent[0].idem, /^[0-9a-f]{16}$/);
+    // the same channel again: the same key; another channel: another key
+    assert.equal(sent[2].idem, sent[0].idem);
+    assert.notEqual(sent[1].idem, sent[0].idem);
+  });
+
+  it('gives an edited post and each reply its own idem', async () => {
+    const sent = publish();
+    await provider.post('7', 's-1', post('gm'));
+    await provider.post('7', 's-1', post('gm!'));
+    await provider.comment('7', '0xa,0xb', undefined, 's-1', post('reply'), {} as any);
+    assert.notEqual(sent[1].idem, sent[0].idem);
+    assert.deepEqual(
+      sent.slice(2).map((cast) => cast.parent),
+      ['0xa', '0xb']
+    );
+    assert.notEqual(sent[3].idem, sent[2].idem);
   });
 });

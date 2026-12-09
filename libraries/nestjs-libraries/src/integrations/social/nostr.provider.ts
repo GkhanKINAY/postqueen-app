@@ -8,9 +8,16 @@ import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import dayjs from 'dayjs';
 import {
   BadBody,
+  RefreshToken,
   SocialAbstract,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
-import { getPublicKey, Relay, finalizeEvent, SimplePool } from 'nostr-tools';
+import {
+  getPublicKey,
+  Relay,
+  finalizeEvent,
+  nip19,
+  SimplePool,
+} from 'nostr-tools';
 
 import WebSocket from 'ws';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
@@ -29,6 +36,13 @@ const list = [
 
 const pool = new SimplePool();
 
+// How long a relay gets to open its connection. Without it a relay that never
+// answers held the publish until the activity timed out.
+const RELAY_CONNECT_TIMEOUT_MS = 5000;
+
+const KEY_FORMAT =
+  'Enter your Nostr private key as nsec1... or as 64 hex characters.';
+
 export class NostrProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 5;
   identifier = 'nostr';
@@ -37,22 +51,36 @@ export class NostrProvider extends SocialAbstract implements SocialProvider {
   isBetweenSteps = false;
   scopes = [] as string[];
   editor = 'normal' as const;
-  toolTip = 'Make sure you provide your Nostr private key in HEX form, you can get it from websites like iris.to'
+  toolTip = 'Paste your Nostr private key, as nsec1... or as 64 hex characters.';
 
   maxLength() {
     return 100000;
   }
 
   /**
-   * The key is stored as the hex string the user typed, but nostr-tools takes
+   * The key is stored as the string the user typed, but nostr-tools takes
    * bytes: finalizeEvent hands the key straight to @noble/curves, which rejects
    * a string with "expected Uint8Array, got type=string". authenticate() has
    * always converted; post() and comment() passed the raw string through an
    * `as any`, so every publish threw.
+   *
+   * A private key is shown as bech32 `nsec1...` or as 32 bytes of hex
+   * (https://github.com/nostr-protocol/nips/blob/master/19.md). Anything else
+   * used to be read as hex anyway, into a key nobody owns.
    */
-  private secretKeyBytes(hex: string): Uint8Array {
+  private secretKeyBytes(key: string): Uint8Array {
+    const trimmed = key.trim();
+    if (trimmed.toLowerCase().startsWith('nsec1')) {
+      const decoded = nip19.decode(trimmed.toLowerCase());
+      if (decoded.type === 'nsec') {
+        return decoded.data;
+      }
+    }
+    if (!/^[0-9a-f]{64}$/i.test(trimmed)) {
+      throw new Error(KEY_FORMAT);
+    }
     return Uint8Array.from(
-      (hex.match(/.{1,2}/g) || []).map((byte) => parseInt(byte, 16))
+      (trimmed.match(/.{2}/g) || []).map((byte) => parseInt(byte, 16))
     );
   }
 
@@ -130,8 +158,10 @@ export class NostrProvider extends SocialAbstract implements SocialProvider {
     const refusals: string[] = [];
     for (const relay of list) {
       try {
-        const relayInstance = await Relay.connect(relay);
+        // Relay.connect takes no timeout, connect() does.
+        const relayInstance = new Relay(relay);
         try {
+          await relayInstance.connect({ timeout: RELAY_CONNECT_TIMEOUT_MS });
           await relayInstance.publish(event as any);
           accepted++;
         } finally {
@@ -163,7 +193,13 @@ export class NostrProvider extends SocialAbstract implements SocialProvider {
     try {
       const body = JSON.parse(Buffer.from(params.code, 'base64').toString());
 
-      const pubkey = getPublicKey(this.secretKeyBytes(body.password));
+      let secretKey: Uint8Array;
+      try {
+        secretKey = this.secretKeyBytes(body.password);
+      } catch {
+        return KEY_FORMAT;
+      }
+      const pubkey = getPublicKey(secretKey);
 
       const user = await this.findRelayInformation(pubkey);
 
@@ -201,6 +237,22 @@ export class NostrProvider extends SocialAbstract implements SocialProvider {
     }
   }
 
+  // The key a note is signed with. A channel connected before keys were
+  // checked can hold one in neither form: it is reconnected, not published
+  // again and again into the same refusal.
+  private signingKey(accessToken: string): Uint8Array {
+    try {
+      return this.secretKeyBytes(this.getPassword(accessToken));
+    } catch {
+      throw new RefreshToken(
+        this.identifier,
+        '{}',
+        '{}',
+        `${KEY_FORMAT} Reconnect the channel with it.`
+      );
+    }
+  }
+
   private buildContent(post: PostDetails): string {
     const mediaContent = post.media?.map((m) => m.path).join('\n\n') || '';
     return mediaContent
@@ -213,7 +265,7 @@ export class NostrProvider extends SocialAbstract implements SocialProvider {
     accessToken: string,
     postDetails: PostDetails[]
   ): Promise<PostResponse[]> {
-    const password = this.getPassword(accessToken);
+    const secretKey = this.signingKey(accessToken);
     const [firstPost] = postDetails;
 
     const textEvent = finalizeEvent(
@@ -223,7 +275,7 @@ export class NostrProvider extends SocialAbstract implements SocialProvider {
         tags: [],
         created_at: Math.floor(Date.now() / 1000),
       },
-      this.secretKeyBytes(password)
+      secretKey
     );
 
     const eventId = await this.publish(textEvent);
@@ -246,21 +298,27 @@ export class NostrProvider extends SocialAbstract implements SocialProvider {
     postDetails: PostDetails[],
     integration: Integration
   ): Promise<PostResponse[]> {
-    const password = this.getPassword(accessToken);
+    const secretKey = this.signingKey(accessToken);
     const [commentPost] = postDetails;
-    const replyToId = lastCommentId || postId;
+
+    // NIP-10 (https://github.com/nostr-protocol/nips/blob/master/10.md): a
+    // reply marks the thread's first note as "root" and the note it answers
+    // as "reply"; a direct reply to the first note has the "root" tag alone.
+    // A reply that named only its parent was shown out of its thread.
+    const tags = [['e', postId, '', 'root', id]];
+    if (lastCommentId && lastCommentId !== postId) {
+      tags.push(['e', lastCommentId, '', 'reply', id]);
+    }
+    tags.push(['p', id]);
 
     const textEvent = finalizeEvent(
       {
         kind: 1, // Text note
         content: this.buildContent(commentPost),
-        tags: [
-          ['e', replyToId, '', 'reply'],
-          ['p', id],
-        ],
+        tags,
         created_at: Math.floor(Date.now() / 1000),
       },
-      this.secretKeyBytes(password)
+      secretKey
     );
 
     const eventId = await this.publish(textEvent);

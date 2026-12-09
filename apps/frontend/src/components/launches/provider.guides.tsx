@@ -307,12 +307,12 @@ export const useProviderGuides = (): {
         ),
         requirement: t(
           'guide_nostr_req',
-          'The key must be in HEX form. An nsec1… key has to be converted first — a client such as iris.to will show you the hex version.'
+          'Paste the key as nsec1… or as 64 hex characters. Either form works.'
         ),
         fields: {
           password: t(
             'guide_nostr_f_key',
-            'Your private key in HEX. It is stored encrypted, but treat it as you would any key that can post as you.'
+            'Your private key, as nsec1… or 64 hex characters. It is stored encrypted, but treat it as you would any key that can post as you.'
           ),
         },
       },

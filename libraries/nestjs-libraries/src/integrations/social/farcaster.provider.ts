@@ -18,6 +18,7 @@ import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
 import { mnemonicToAccount } from 'viem/accounts';
 import { toDataURL } from 'qrcode';
+import { createHash } from 'crypto';
 
 const client = new NeynarAPIClient({
   apiKey: process.env.NEYNAR_SECRET_KEY || '00000000-000-0000-000-000000000000',
@@ -46,6 +47,18 @@ const neynarError = (err: any): never => {
   }
   throw err;
 };
+
+// Neynar's idempotency key for a cast: "Use the same idem key on retry
+// attempts", 16 characters recommended
+// (https://docs.neynar.com/reference/publish-cast). Built from the post, where
+// it goes (a channel, or the cast it answers) and its text, so a publish run
+// again after an unknown outcome comes back as the cast already made, while
+// an edited post or another channel never matches an old one.
+const castIdem = (postId: string, target: string, text: string) =>
+  createHash('sha256')
+    .update(`${postId}\n${target}\n${text}`)
+    .digest('hex')
+    .slice(0, 16);
 
 @Rules(
   'Farcaster/Warpcast can only accept pictures'
@@ -83,9 +96,11 @@ export class FarcasterProvider
     ) {
       return 'Farcaster casts can include pictures but not videos.';
     }
-    // Every image is an embed, and a cast takes at most 4 (engine V20).
-    if (list?.some((item) => (item?.length ?? 0) > 4)) {
-      return 'Farcaster casts can have up to 4 images';
+    // Every image is an embed, and Neynar, which PostQueen publishes
+    // through, takes at most 2 a cast (publish-cast `embeds`, maxItems 2:
+    // https://docs.neynar.com/reference/publish-cast).
+    if (list?.some((item) => (item?.length ?? 0) > 2)) {
+      return 'Farcaster casts can have up to 2 images';
     }
     if (texts.some((text) => Buffer.byteLength(text, 'utf8') > 1024)) {
       return 'Farcaster casts can be at most 1,024 bytes, and accented letters, emoji and non-Latin scripts take 2 to 4 bytes each';
@@ -220,6 +235,21 @@ export class FarcasterProvider
     refresh?: string;
   }) {
     const data = JSON.parse(Buffer.from(params.code, 'base64').toString());
+
+    // The code comes back from the browser, so the signer is looked up again:
+    // it must be approved, and act for the account the code names
+    // (https://docs.neynar.com/reference/lookup-signer: status is generated,
+    // pending_approval, approved or revoked).
+    const signer = await client
+      .lookupSigner({ signerUuid: data.signer_uuid })
+      .catch(neynarError);
+    if (
+      signer.status !== 'approved' ||
+      String(signer.fid) !== String(data.fid)
+    ) {
+      return 'This Farcaster sign-in was not approved. Scan the code again and approve it in the Farcaster app.';
+    }
+
     return {
       id: String(data.fid),
       name: data.display_name,
@@ -259,6 +289,11 @@ export class FarcasterProvider
         signerUuid: accessToken,
         text: firstPost.message,
         ...(channel?.value?.id ? { channelId: channel?.value?.id } : {}),
+        idem: castIdem(
+          firstPost.id,
+          channel?.value?.id || '',
+          firstPost.message
+        ),
       }), this.identifier);
 
       ids.push({
@@ -301,6 +336,7 @@ export class FarcasterProvider
         signerUuid: accessToken,
         text: commentPost.message,
         parent: parentHash,
+        idem: castIdem(commentPost.id, parentHash, commentPost.message),
       }), this.identifier);
 
       ids.push({

@@ -50,8 +50,8 @@ export class ThirdPartyManager {
 
   // POST /third-party/function runs a provider method by name with the
   // decrypted API key as its first argument, so only the methods marked
-  // @DashboardFunction may be run that way: not checkConnection, sendData or
-  // importMedia, which have routes of their own.
+  // @DashboardFunction may be run that way: not checkConnection, sendData,
+  // checkData or importMedia, which have routes of their own.
   isDashboardCallable(instance: ThirdPartyAbstract, methodName: string) {
     return !!getDashboardFunction(instance, methodName);
   }

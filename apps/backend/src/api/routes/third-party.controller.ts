@@ -5,6 +5,7 @@ import {
   HttpException,
   Param,
   Post,
+  Query,
   Delete,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
@@ -21,6 +22,15 @@ import {
   AuthorizationActions,
   Sections,
 } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
+
+// A job id as a provider's checkData reads it, safe in the path it came in.
+const JOB_ID = /^[A-Za-z0-9_:.-]{1,200}$/;
+// How long a finished job answers with the file it saved, and how long one
+// reader may take to save it before another may try.
+const JOB_RESULT_SECONDS = 24 * 60 * 60;
+const JOB_SAVING_SECONDS = 10 * 60;
+const JOB_SAVING = 'saving';
 
 @ApiTags('Third Party')
 @Controller('/third-party')
@@ -80,11 +90,18 @@ export class ThirdPartyController {
     return this._thirdPartyManager.deleteIntegration(organization.id, id);
   }
 
+  // Answers the saved file when the provider has it at once, or the job it
+  // started (a video rendering for minutes), which the browser asks about
+  // on the route below until it is done: a request held open that long was
+  // cut by proxies, and a retry rendered the video twice.
   @Post('/:id/submit')
   async generate(
     @GetOrgFromRequest() organization: Organization,
     @Param('id') id: string,
-    @Body() data: any
+    @Body() data: any,
+    // A query parameter rather than the Idempotency-Key header, which a
+    // browser on another origin may not send without a CORS change.
+    @Query('idempotencyKey') idempotencyKey?: string
   ) {
     const thirdParty = await this._thirdPartyManager.getIntegrationById(
       organization.id,
@@ -103,16 +120,105 @@ export class ThirdPartyController {
       throw new HttpException('Invalid identifier', 400);
     }
 
-    const loadedData = await thirdPartyInstance?.instance?.sendData(
-      AuthService.fixedDecryption(thirdParty.apiKey),
-      data
+    let loadedData: string | { jobId: string };
+    try {
+      loadedData = await thirdPartyInstance.instance.sendData(
+        AuthService.fixedDecryption(thirdParty.apiKey),
+        data,
+        typeof idempotencyKey === 'string'
+          ? idempotencyKey.trim() || undefined
+          : undefined
+      );
+    } catch (err) {
+      // The provider's own reason (HeyGen refusing the video on the
+      // account's own key), not a bare 500.
+      throw new HttpException(
+        (err as Error)?.message || 'Generation failed',
+        400
+      );
+    }
+
+    if (typeof loadedData !== 'string') {
+      return { jobId: loadedData.jobId };
+    }
+
+    return this.saveGenerated(organization.id, loadedData);
+  }
+
+  // A job the route above started: pending while the provider makes it, then
+  // the saved file. The first reader to see it finished saves it; any other,
+  // or a later read, answers with that same file, so it is never saved twice.
+  @Get('/:id/submit/:jobId')
+  async generateStatus(
+    @GetOrgFromRequest() organization: Organization,
+    @Param('id') id: string,
+    @Param('jobId') jobId: string
+  ) {
+    if (!JOB_ID.test(jobId)) {
+      throw new HttpException('Job not found', 404);
+    }
+
+    const thirdParty = await this._thirdPartyManager.getIntegrationById(
+      organization.id,
+      id
     );
 
-    const file = await this.storage.uploadSimple(loadedData);
+    if (!thirdParty) {
+      throw new HttpException('Integration not found', 404);
+    }
+
+    const instance = this._thirdPartyManager.getThirdPartyByName(
+      thirdParty.identifier
+    )?.instance;
+
+    if (!instance?.checkData) {
+      throw new HttpException('Invalid identifier', 400);
+    }
+
+    const slot = `third-party-job:${organization.id}:${id}:${jobId}`;
+    const stored = await ioRedis.get(slot);
+    if (stored) {
+      return stored === JOB_SAVING ? { status: 'pending' } : JSON.parse(stored);
+    }
+
+    const { url, error } = await instance.checkData(
+      AuthService.fixedDecryption(thirdParty.apiKey),
+      jobId
+    );
+    if (error) {
+      return { status: 'failed', error };
+    }
+    if (!url) {
+      return { status: 'pending' };
+    }
+
+    if (!(await ioRedis.set(slot, JOB_SAVING, 'EX', JOB_SAVING_SECONDS, 'NX'))) {
+      return { status: 'pending' };
+    }
+    try {
+      const answer = {
+        status: 'completed',
+        media: await this.saveGenerated(organization.id, url),
+      };
+      await ioRedis.set(slot, JSON.stringify(answer), 'EX', JOB_RESULT_SECONDS);
+      return answer;
+    } catch (err) {
+      await ioRedis.del(slot);
+      throw err;
+    }
+  }
+
+  // What a provider made, copied to storage and saved as made with AI, so a
+  // post it goes on can carry the platform's "Made with AI" label.
+  private async saveGenerated(org: string, url: string) {
+    const file = await this.storage.uploadSimple(url);
     return this._mediaService.saveUploadedFile(
-      organization.id,
-      file.split('/').pop(),
-      file
+      org,
+      file.split('/').pop()!,
+      file,
+      undefined,
+      undefined,
+      true
     );
   }
 

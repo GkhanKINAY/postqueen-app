@@ -19,6 +19,7 @@ import {
 import { Type } from 'class-transformer';
 import { JSONSchema } from 'class-validator-jsonschema';
 import { BadRequestException } from '@nestjs/common';
+import { AiVendorError } from '@gitroom/nestjs-libraries/openai/generation.error';
 import {
   CreditPricing,
   SEEDANCE_CREDIT_COSTS,
@@ -169,8 +170,16 @@ export class Seedance extends VideoAbstract<SeedanceParams> {
       customParams,
       creditPricing
     );
-    const value = await (
-      await fetch('https://api.evolink.ai/v1/videos/generations', {
+    // EvoLink takes no idempotency key on a create and lists no tasks; a task
+    // is read only by the id the create answers
+    // (https://evolink.ai/docs/en/api-manual/video-series/seedance/seedance-2.0/seedance-2.0-text-to-video,
+    // https://evolink.ai/docs/en/api-manual/task-management/get-task-detail).
+    // So a create that timed out cannot be looked up, and it is never sent
+    // again: the job makes one attempt (generate.video.workflow), and the
+    // person's credits go back with the failure.
+    const created = await fetch(
+      'https://api.evolink.ai/v1/videos/generations',
+      {
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${process.env.EVOLINK_API_KEY}`,
@@ -190,15 +199,19 @@ export class Seedance extends VideoAbstract<SeedanceParams> {
           quality: resolution,
           generate_audio: audio,
         }),
-      })
-    ).json();
+      }
+    );
+    const value = await created.json().catch(() => undefined);
 
     const taskId = value?.id;
     if (!taskId) {
-      throw new Error(
+      throw new AiVendorError(
+        'EvoLink',
+        created.status,
         value?.error
           ? `${value.error.code}: ${value.error.message}`
-          : `Failed to generate video`
+          : `Failed to generate video`,
+        value?.error?.code
       );
     }
 

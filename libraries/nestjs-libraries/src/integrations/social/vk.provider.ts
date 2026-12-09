@@ -1,6 +1,7 @@
 import {
   AnalyticsData,
   AuthTokenDetails,
+  MediaContent,
   PostDetails,
   PostResponse,
   SocialProvider,
@@ -21,11 +22,25 @@ import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 
 // The VK API version every method call names, in one place so it moves at
-// once (https://dev.vk.com/en/reference/versions).
-const VK_API_VERSION = '5.251';
+// once. 5.199 is the newest one VK documents
+// (https://dev.vk.ru/ru/reference/versions).
+const VK_API_VERSION = '5.199';
+
+// What posting needs: wall.post and wall.createComment the wall right,
+// photos.getWallUploadServer and photos.saveWallPhoto the photos right, and
+// video.save the video right. VK grants each of them to an app only in
+// exceptional cases, on request to devsupport@corp.vk.com
+// (https://dev.vk.ru/ru/method/wall.post,
+// https://dev.vk.ru/ru/method/photos.getWallUploadServer,
+// https://dev.vk.ru/ru/method/video.save).
+const POSTING_RIGHTS = ['wall', 'photos', 'video'];
+const POSTING_RIGHTS_MISSING =
+  'VK did not grant the wall, photos and video access PostQueen needs to post for this account. VK gives apps this access only on request, so contact PostQueen support.';
 
 export class VkProvider extends SocialAbstract implements SocialProvider {
-  override maxConcurrentJob = 5; // VK limits are per user token
+  // VK limits are per user token: 3 requests a second
+  // (https://dev.vk.ru/ru/api/api-requests).
+  override maxConcurrentJob = 5;
   identifier = 'vk';
   category = 'social' as const;
   name = 'VK';
@@ -158,6 +173,17 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
       })
     ).json();
 
+    // The answer lists the rights VK granted in `scope`, space-separated
+    // (https://id.vk.ru/about/business/go/docs/ru/vkid/latest/vk-id/connection/api-integration/api-description).
+    // A channel without the posting rights would fail every post, so it is
+    // not connected. An answer without the list is not refused.
+    if (typeof scope === 'string' && scope) {
+      const granted = decodeURIComponent(scope).split(/[\s,]+/);
+      if (!POSTING_RIGHTS.every((right) => granted.includes(right))) {
+        return POSTING_RIGHTS_MISSING;
+      }
+    }
+
     const newFormData = new FormData();
     newFormData.append('client_id', process.env.VK_ID!);
     newFormData.append('access_token', access_token);
@@ -182,76 +208,87 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
     };
   }
 
+  // One file at a time: each takes two or three calls, and a user token gets
+  // 3 requests a second (https://dev.vk.ru/ru/api/api-requests), so ten
+  // files sent at once ran into error 6.
   private async uploadMedia(
     userId: string,
     accessToken: string,
     post: PostDetails
   ): Promise<{ id: string; type: string }[]> {
-    return await Promise.all(
-      (post?.media || []).map(async (media) => {
-        const isVideo = hasExtension(media.path, 'mp4');
-        const all = await this.vkCall(() =>
-          this.fetch(
-            isVideo
-              ? `https://api.vk.ru/method/video.save?access_token=${accessToken}&v=${VK_API_VERSION}`
-              : `https://api.vk.ru/method/photos.getWallUploadServer?owner_id=${userId}&access_token=${accessToken}&v=${VK_API_VERSION}`
-          )
-        );
+    const uploaded: { id: string; type: string }[] = [];
+    for (const media of post?.media || []) {
+      uploaded.push(await this.uploadFile(userId, accessToken, media));
+    }
+    return uploaded;
+  }
 
-        const { data } = await this.getSsrfSafeAxios().get(media.path!, {
-          responseType: 'stream',
-        });
-
-        const slash = media.path.split('/').at(-1);
-
-        // video.save's upload_url takes the file as `video_file`; only the
-        // wall photo server takes `photo`. Videos were sent as `photo`.
-        const formData = new FormDataNew();
-        formData.append(isVideo ? 'video_file' : 'photo', data, {
-          filename: slash,
-          contentType: mime.lookup(slash!) || '',
-        });
-        const value = (
-          await this.getSsrfSafeAxios().post(
-            all.response.upload_url,
-            formData,
-            {
-              headers: {
-                ...formData.getHeaders(),
-              },
-            }
-          )
-        ).data;
-
-        if (isVideo) {
-          return {
-            id: all.response.video_id,
-            type: 'video',
-          };
-        }
-
-        const formSend = new FormData();
-        formSend.append('photo', value.photo);
-        formSend.append('server', value.server);
-        formSend.append('hash', value.hash);
-
-        const saved = await this.vkCall(() =>
-          fetch(
-            `https://api.vk.ru/method/photos.saveWallPhoto?access_token=${accessToken}&v=${VK_API_VERSION}`,
-            {
-              method: 'POST',
-              body: formSend,
-            }
-          )
-        );
-        const { id } = saved.response[0];
-
-        return {
-          id,
-          type: 'photo',
-        };
-      })
+  private async uploadFile(
+    userId: string,
+    accessToken: string,
+    media: MediaContent
+  ): Promise<{ id: string; type: string }> {
+    const isVideo = hasExtension(media.path, 'mp4');
+    const all = await this.vkCall(() =>
+      this.fetch(
+        isVideo
+          ? `https://api.vk.ru/method/video.save?access_token=${accessToken}&v=${VK_API_VERSION}`
+          : `https://api.vk.ru/method/photos.getWallUploadServer?owner_id=${userId}&access_token=${accessToken}&v=${VK_API_VERSION}`
+      )
     );
+
+    const { data } = await this.getSsrfSafeAxios().get(media.path!, {
+      responseType: 'stream',
+    });
+
+    const slash = media.path.split('/').at(-1);
+
+    // video.save's upload_url takes the file as `video_file`; only the
+    // wall photo server takes `photo`. Videos were sent as `photo`.
+    const formData = new FormDataNew();
+    formData.append(isVideo ? 'video_file' : 'photo', data, {
+      filename: slash,
+      contentType: mime.lookup(slash!) || '',
+    });
+    const value = (
+      await this.getSsrfSafeAxios().post(
+        all.response.upload_url,
+        formData,
+        {
+          headers: {
+            ...formData.getHeaders(),
+          },
+        }
+      )
+    ).data;
+
+    if (isVideo) {
+      return {
+        id: all.response.video_id,
+        type: 'video',
+      };
+    }
+
+    const formSend = new FormData();
+    formSend.append('photo', value.photo);
+    formSend.append('server', value.server);
+    formSend.append('hash', value.hash);
+
+    const saved = await this.vkCall(() =>
+      fetch(
+        `https://api.vk.ru/method/photos.saveWallPhoto?access_token=${accessToken}&v=${VK_API_VERSION}`,
+        {
+          method: 'POST',
+          body: formSend,
+        }
+      )
+    );
+    const { id } = saved.response[0];
+
+    return {
+      id,
+      type: 'photo',
+    };
   }
 
   // Too many requests per second (6) means VK did not run the call, so it is
@@ -279,6 +316,17 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
     const message = all.error.error_msg || 'VK rejected the request';
     if (all.error.error_code === 5) {
       throw new RefreshToken(this.identifier, json, Buffer.from('{}'), message);
+    }
+    // Access denied (15, https://dev.vk.ru/ru/reference/errors): for a post
+    // on the user's own wall, the token lacks a right VK grants only on
+    // request.
+    if (all.error.error_code === 15) {
+      throw new BadBody(
+        this.identifier,
+        json,
+        Buffer.from('{}'),
+        `VK refused access (${message}). ${POSTING_RIGHTS_MISSING}`
+      );
     }
     // Too many requests per second (6), still there after vkCall's retries.
     if (all.error.error_code === 6) {

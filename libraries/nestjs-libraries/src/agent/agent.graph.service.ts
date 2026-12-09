@@ -15,9 +15,16 @@ import { z } from 'zod';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 import { GeneratorDto } from '@gitroom/nestjs-libraries/dtos/generator/generator.dto';
-import { generationError } from '@gitroom/nestjs-libraries/openai/generation.error';
+import {
+  aiVendorOutage,
+  generationError,
+} from '@gitroom/nestjs-libraries/openai/generation.error';
+import { OpsAlertService } from '@gitroom/nestjs-libraries/track/ops.alert.service';
 import { CreditsService } from '@gitroom/nestjs-libraries/database/prisma/credits/credits.service';
-import { OpenaiService } from '@gitroom/nestjs-libraries/openai/openai.service';
+import {
+  OpenaiService,
+  safetyIdentifier,
+} from '@gitroom/nestjs-libraries/openai/openai.service';
 import { isBillingEnabled } from '@gitroom/helpers/utils/billing.enabled';
 import { AI_FIXED_CREDIT_COSTS_PROPOSAL } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
@@ -27,16 +34,23 @@ const tools = !process.env.TAVILY_API_KEY
   : [new TavilySearch({ maxResults: 3 })];
 const toolNode = new ToolNode(tools);
 
-const model = new ChatOpenAI({
-  apiKey: process.env.OPENAI_API_KEY || 'sk-proj-',
-  model: 'gpt-6.2-sol',
-  // gpt-6 models only call tools (the research step) through the Responses API
-  useResponsesApi: true,
-  // A fixed price pays for the run (`generator`), so its reasoning is kept
-  // low. Sent as a model kwarg: @langchain/openai only sends its own
-  // `reasoning` option to the o-series and gpt-5 models it knows by name.
-  modelKwargs: { reasoning: { effort: 'low' } },
-});
+// One model per organization, which OpenAI is told the run is for
+// (`safetyIdentifier`): @langchain/openai sends that field only as a model
+// kwarg.
+const model = (organizationId: string) =>
+  new ChatOpenAI({
+    apiKey: process.env.OPENAI_API_KEY || 'sk-proj-',
+    model: 'gpt-6.2-sol',
+    // gpt-6 models only call tools (the research step) through the Responses API
+    useResponsesApi: true,
+    // A fixed price pays for the run (`generator`), so its reasoning is kept
+    // low. Sent as a model kwarg: @langchain/openai only sends its own
+    // `reasoning` option to the o-series and gpt-5 models it knows by name.
+    modelKwargs: {
+      reasoning: { effort: 'low' },
+      safety_identifier: safetyIdentifier(organizationId),
+    },
+  });
 
 interface WorkflowChannelsState {
   messages: BaseMessage[];
@@ -118,8 +132,21 @@ export class AgentGraphService {
     private _postsService: PostsService,
     private _mediaService: MediaService,
     private _creditsService: CreditsService,
-    private _openaiService: OpenaiService
+    private _openaiService: OpenaiService,
+    private _opsAlertService: OpsAlertService
   ) {}
+
+  // A run that failed because OpenAI refused PostQueen's own account
+  // (aiVendorOutage): the alerts channel hears of it, the same warning at
+  // most once an hour. Never holds up or fails the answer.
+  private alertVendorOutage(err: unknown) {
+    const outage = aiVendorOutage(err);
+    if (outage) {
+      this._opsAlertService
+        .alertOnce(outage.key, 60 * 60, outage.text)
+        .catch(() => false);
+    }
+  }
   static state = () =>
     new StateGraph<WorkflowChannelsState>({
       channels: {
@@ -145,7 +172,7 @@ export class AgentGraphService {
     });
 
   async startCall(state: WorkflowChannelsState) {
-    const runTools = model.bindTools(tools);
+    const runTools = model(state.orgId).bindTools(tools);
     const response = await ChatPromptTemplate.fromTemplate(
       `
     Today is ${dayjs().format()}, You are an assistant that gets a social media post or requests for a social media post.
@@ -175,7 +202,7 @@ export class AgentGraphService {
     if (allCategories.length === 0) {
       return { category: null };
     }
-    const structuredOutput = model.withStructuredOutput(category);
+    const structuredOutput = model(state.orgId).withStructuredOutput(category);
     const { category: outputCategory } = await ChatPromptTemplate.fromTemplate(
       `
         You are an assistant that gets a text that will be later summarized into a social media post
@@ -205,7 +232,7 @@ export class AgentGraphService {
       return { topic: null };
     }
 
-    const structuredOutput = model.withStructuredOutput(topic);
+    const structuredOutput = model(state.orgId).withStructuredOutput(topic);
     const { topic: outputTopic } = await ChatPromptTemplate.fromTemplate(
       `
         You are an assistant that gets a text that will be later summarized into a social media post
@@ -236,7 +263,7 @@ export class AgentGraphService {
   }
 
   async generateHook(state: WorkflowChannelsState) {
-    const structuredOutput = model.withStructuredOutput(hook);
+    const structuredOutput = model(state.orgId).withStructuredOutput(hook);
     const { hook: outputHook } = await ChatPromptTemplate.fromTemplate(
       `
         You are an assistant that gets content for a social media post, and generate only the hook.
@@ -278,7 +305,7 @@ export class AgentGraphService {
   }
 
   async generateContent(state: WorkflowChannelsState) {
-    const structuredOutput = model.withStructuredOutput(
+    const structuredOutput = model(state.orgId).withStructuredOutput(
       contentZod(!!state.isPicture, state.format)
     );
     const { content: outputContent } = await ChatPromptTemplate.fromTemplate(
@@ -373,7 +400,9 @@ export class AgentGraphService {
               const image = await this._openaiService.generateImage(
                 p.prompt!,
                 'square',
-                isBillingEnabled() ? 'medium' : undefined
+                isBillingEnabled() ? 'medium' : undefined,
+                undefined,
+                state.orgId
               );
               return {
                 ...p,
@@ -392,6 +421,7 @@ export class AgentGraphService {
       if (err instanceof HttpException && err.getStatus() === 402) {
         return {};
       }
+      this.alertVendorOutage(err);
       throw generationError(err);
     }
   }
@@ -489,6 +519,7 @@ export class AgentGraphService {
     try {
       yield* this.run(orgId, creditKey, body);
     } catch (err) {
+      this.alertVendorOutage(err);
       // A key that was never charged hands back nothing. A refund that
       // cannot be written is logged, and the run's own error is the answer.
       for (const key of [creditKey, `${creditKey}:pictures`]) {

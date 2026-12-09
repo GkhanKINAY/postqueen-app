@@ -1,10 +1,11 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import OpenAI from 'openai';
 import { shuffle } from 'lodash';
+import pLimit from 'p-limit';
 import { zodResponseFormat } from 'openai/helpers/zod';
 import { z } from 'zod';
 import { ImageQuality } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
-import { CreditsService } from '@gitroom/nestjs-libraries/database/prisma/credits/credits.service';
+import { createHash } from 'crypto';
 
 /**
  * The model declined to write the slides. Worded so `generationError` reads
@@ -20,6 +21,22 @@ class SlidesRefusal extends Error {
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY || 'sk-proj-',
 });
+
+/**
+ * Who a request is for, as OpenAI asks every request to say so that it can
+ * act on the one account misusing PostQueen rather than on PostQueen's key:
+ * a stable id per end user, hashed so nothing personal is sent, at most 128
+ * characters. Chat completions, Responses and Images take it as
+ * `safety_identifier`
+ * (https://developers.openai.com/api/docs/guides/safety-best-practices#safety-identifiers).
+ * The organization stands for the user: it is the account that pays and
+ * posts, and every AI call here is made for one.
+ */
+export const safetyIdentifier = (organizationId: string) =>
+  createHash('sha256').update(organizationId).digest('hex');
+
+const forOrganization = (organizationId?: string) =>
+  organizationId ? { safety_identifier: safetyIdentifier(organizationId) } : {};
 
 // Sent as strict structured outputs (zodResponseFormat), which refuse a
 // property left out of `required` and a length bound on a string
@@ -53,6 +70,17 @@ export const SeparatePostPrompt = z.object({
   post: z.string(),
 });
 
+/**
+ * One fixed price pays for a whole thread split, so the shrinking it may need
+ * is held to a budget: a model that answers twenty parts too long must not
+ * turn one charge into eighty calls. Parts are shrunk a few at a time, and a
+ * part still too long once the budget is spent is kept as it is, as one is
+ * after its own tries.
+ */
+const SHRINK_CALLS = 10;
+const SHRINK_TRIES = 4;
+const SHRINK_AT_ONCE = 3;
+
 export const SlidesPrompt = z.object({
   slides: z
     .array(
@@ -66,190 +94,67 @@ export const SlidesPrompt = z.object({
     .describe('an array of slides'),
 });
 
+export const WordProblemAnswer = z.object({
+  answer: z.number().nullable(),
+});
+
+/**
+ * The number an arithmetic word problem asks for, the problem written to be
+ * hard for a script to read (mixed case, stray symbols, broken words), as a
+ * platform asks an automated account to answer before it shows what the
+ * account posted. A few hundred tokens, so nobody is charged for it.
+ * Undefined when the model finds no problem to answer.
+ */
+export const solveWordProblem = async (
+  problem: string,
+  organizationId?: string
+): Promise<number | undefined> => {
+  const { answer } =
+    (
+      await openai.chat.completions.parse(
+        {
+          model: 'gpt-6.2-sol',
+          // A wrong answer counts against the account, so the model is given
+          // room to read the problem rather than the lowest effort.
+          reasoning_effort: 'medium',
+          messages: [
+            {
+              role: 'system',
+              content:
+                'The text is a short arithmetic word problem with two numbers and one operation (+, -, *, /), disguised with mixed case, stray symbols and words split apart. Read it as plain words, work out the result and answer only that number. Answer null if the text holds no such problem.',
+            },
+            {
+              role: 'user',
+              content: problem.slice(0, 2000),
+            },
+          ],
+          response_format: zodResponseFormat(
+            WordProblemAnswer,
+            'wordProblemAnswer'
+          ),
+          ...forOrganization(organizationId),
+        },
+        { timeout: 60 * 1000, maxRetries: 1 }
+      )
+    ).choices[0].message.parsed || {};
+  return typeof answer === 'number' && Number.isFinite(answer)
+    ? answer
+    : undefined;
+};
+
 /** The three sizes gpt-image renders: square feeds, portrait stories, landscape links. */
 export type ImageOrientation = 'square' | 'portrait' | 'landscape';
 
-export interface OpenAiUsage {
-  id: string;
-  model?: string;
-  /** The whole prompt, the cached part included. */
-  inputTokens: number;
-  /** The part of the prompt OpenAI served from its cache. */
-  cachedInputTokens: number;
-  outputTokens: number;
-}
-
-/**
- * What a finished OpenAI call used, from its body or from the stream event
- * that carries it: a Responses API `response.completed` (the usage is on
- * `response`), or the last chat completions chunk. Anything else, including
- * the Responses events sent before the end (`usage: null`), is nothing.
- */
-export const openAiUsage = (payload: any): OpenAiUsage | null => {
-  const body = payload?.response ?? payload;
-  const usage = body?.usage;
-  if (!usage || typeof body?.id !== 'string') {
-    return null;
-  }
-  const inputTokens = usage.input_tokens ?? usage.prompt_tokens;
-  const outputTokens = usage.output_tokens ?? usage.completion_tokens;
-  if (typeof inputTokens !== 'number' || typeof outputTokens !== 'number') {
-    return null;
-  }
-  // The Responses API and chat completions name the cached part differently.
-  const cached =
-    usage.input_tokens_details?.cached_tokens ??
-    usage.prompt_tokens_details?.cached_tokens;
-  return {
-    id: body.id,
-    model: body.model,
-    inputTokens,
-    cachedInputTokens: typeof cached === 'number' ? cached : 0,
-    outputTokens,
-  };
-};
-
-// A streamed chat completion only reports its usage when asked to, as one
-// last chunk with no choices. The Responses API always does.
-const withStreamUsage = (url: string, init?: RequestInit) => {
-  if (!url.endsWith('/chat/completions') || typeof init?.body !== 'string') {
-    return init;
-  }
-  try {
-    const body = JSON.parse(init.body);
-    if (!body?.stream) {
-      return init;
-    }
-    return {
-      ...init,
-      body: JSON.stringify({
-        ...body,
-        stream_options: { ...body.stream_options, include_usage: true },
-      }),
-    };
-  } catch {
-    return init;
-  }
-};
-
-// Passes the stream through untouched and reads its `data:` lines on the
-// side, across chunk boundaries.
-const usageTap = (report: (usage: OpenAiUsage) => void) => {
-  const decoder = new TextDecoder();
-  let buffer = '';
-  const read = (line: string) => {
-    const data = line.startsWith('data:') ? line.slice(5).trim() : '';
-    if (!data || data === '[DONE]') {
-      return;
-    }
-    try {
-      const usage = openAiUsage(JSON.parse(data));
-      if (usage) {
-        report(usage);
-      }
-    } catch {
-      /** not JSON, not ours **/
-    }
-  };
-  return new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      controller.enqueue(chunk);
-      buffer += decoder.decode(chunk, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
-      lines.forEach(read);
-    },
-    flush() {
-      read(buffer + decoder.decode());
-    },
-  });
-};
-
-/**
- * A `fetch` for the OpenAI SDK that hands `report` the usage of every call
- * that completes, streamed or not. The answer passes through as it came; a
- * streamed chat completion only gains the usage chunk it now asks for, one
- * with no choices, which the SDK and CopilotKit's adapter both skip.
- */
-export const meteredFetch =
-  (
-    report: (usage: OpenAiUsage) => void,
-    base: typeof fetch = fetch
-  ): typeof fetch =>
-  async (input, init) => {
-    const url =
-      typeof input === 'string'
-        ? input
-        : input instanceof URL
-        ? input.href
-        : input.url;
-    const response = await base(input, withStreamUsage(url, init));
-    if (!response.ok || !response.body) {
-      return response;
-    }
-    const type = response.headers.get('content-type') || '';
-    if (type.includes('text/event-stream')) {
-      return new Response(response.body.pipeThrough(usageTap(report)), {
-        status: response.status,
-        statusText: response.statusText,
-        headers: response.headers,
-      });
-    }
-    if (type.includes('application/json')) {
-      response
-        .clone()
-        .json()
-        .then((payload) => {
-          const usage = openAiUsage(payload);
-          if (usage) {
-            report(usage);
-          }
-        })
-        .catch(() => undefined);
-    }
-    return response;
-  };
-
 @Injectable()
 export class OpenaiService {
-  private readonly logger = new Logger(OpenaiService.name);
-
-  constructor(private _creditsService: CreditsService) {}
-
-  /**
-   * An OpenAI client whose every call is charged to the organization by the
-   * tokens it used, keyed by the response id so a call is charged once. For a
-   * caller that runs the SDK itself, such as a CopilotKit adapter.
-   */
-  meteredClient(organizationId: string, action: string) {
-    return new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY || 'sk-proj-',
-      fetch: meteredFetch((usage) => {
-        this._creditsService
-          .chargeLlm(organizationId, {
-            key: `llm:${usage.id}`,
-            model: usage.model,
-            inputTokens: usage.inputTokens,
-            cachedInputTokens: usage.cachedInputTokens,
-            outputTokens: usage.outputTokens,
-            action,
-          })
-          .catch((err) =>
-            this.logger.error(
-              `Could not charge ${usage.id} to ${organizationId}: ${err}`
-            )
-          );
-      }),
-    });
-  }
-
   // The model answers with line numbers and not times, so a clip can only
   // start and end where the transcript really has a boundary
   async pickClips(
     title: string,
     language: string,
     segments: { start: number; end: number; text: string }[],
-    maxClips: number
+    maxClips: number,
+    organizationId?: string
   ) {
     const { clips } = (
       await openai.chat.completions.parse(
@@ -281,6 +186,7 @@ Clips must not overlap. Write the title and the post in this language, whatever 
             },
           ],
           response_format: zodResponseFormat(ClipsPrompt, 'clipsPrompt'),
+          ...forOrganization(organizationId),
         },
         // shorter than the activity: an attempt that was given up on must not
         // still be running, and storing clips, when its retry gets there
@@ -296,7 +202,8 @@ Clips must not overlap. Write the title and the post in this language, whatever 
     orientation: ImageOrientation = 'square',
     quality?: ImageQuality,
     // For a caller with a deadline of its own, as `pickClips` has.
-    request?: { timeout: number; maxRetries: number }
+    request?: { timeout: number; maxRetries: number },
+    organizationId?: string
   ) {
     // gpt-image models always return base64 (b64_json) and do not accept the
     // `response_format` parameter, unlike the deprecated dall-e-3. Left out,
@@ -318,7 +225,10 @@ Clips must not overlap. Write the title and the post in this language, whatever 
               : orientation === 'landscape'
               ? '1536x1024'
               : '1024x1024',
-        },
+          // The Images API takes it as well; openai 7.4's types only know
+          // the `user` it replaces.
+          ...forOrganization(organizationId),
+        } as OpenAI.Images.ImageGenerateParamsNonStreaming,
         request
       )
     ).data[0];
@@ -330,7 +240,7 @@ Clips must not overlap. Write the title and the post in this language, whatever 
     return generate.b64_json;
   }
 
-  async generatePromptForPicture(prompt: string) {
+  async generatePromptForPicture(prompt: string, organizationId?: string) {
     return (
       (
         await openai.chat.completions.parse({
@@ -347,12 +257,13 @@ Clips must not overlap. Write the title and the post in this language, whatever 
             },
           ],
           response_format: zodResponseFormat(PicturePrompt, 'picturePrompt'),
+          ...forOrganization(organizationId),
         })
       ).choices[0].message.parsed?.prompt || ''
     );
   }
 
-  async generateVoiceFromText(prompt: string) {
+  async generateVoiceFromText(prompt: string, organizationId?: string) {
     return (
       (
         await openai.chat.completions.parse({
@@ -369,6 +280,7 @@ Clips must not overlap. Write the title and the post in this language, whatever 
             },
           ],
           response_format: zodResponseFormat(VoicePrompt, 'voice'),
+          ...forOrganization(organizationId),
         })
       ).choices[0].message.parsed?.voice || ''
     );
@@ -444,7 +356,7 @@ Clips must not overlap. Write the title and the post in this language, whatever 
     return this.generatePosts(articleContent!);
   }
 
-  async separatePosts(content: string, len: number) {
+  async separatePosts(content: string, len: number, organizationId?: string) {
     // At low effort gpt-6.2-sol now and then answers an empty list instead of
     // a thread, most often when the parts cannot all reach a minimum length,
     // so the prompt asks for parts as full as the context allows rather than
@@ -473,6 +385,7 @@ Clips must not overlap. Write the title and the post in this language, whatever 
               SeparatePostsPrompt,
               'separatePosts'
             ),
+            ...forOrganization(organizationId),
           })
         ).choices[0].message.parsed?.posts || [];
     }
@@ -481,51 +394,57 @@ Clips must not overlap. Write the title and the post in this language, whatever 
       throw new Error('The post could not be split into a thread');
     }
 
+    let budget = SHRINK_CALLS;
+    const shrinking = pLimit(SHRINK_AT_ONCE);
     return {
       posts: await Promise.all(
-        posts.map(async (post: any) => {
-          if (post.length <= len) {
-            return post;
-          }
-
-          let retries = 4;
-          while (retries) {
-            try {
-              const shrunk =
-                (
-                  await openai.chat.completions.parse({
-                    model: 'gpt-6.2-sol',
-                    reasoning_effort: 'low',
-                    messages: [
-                      {
-                        role: 'system',
-                        content: `You are an assistant that take a social media post and shrink it to be maximum ${len} characters, keeping the exact wording and break lines`,
-                      },
-                      {
-                        role: 'user',
-                        content: post,
-                      },
-                    ],
-                    response_format: zodResponseFormat(
-                      SeparatePostPrompt,
-                      'separatePost'
-                    ),
-                  })
-                ).choices[0].message.parsed?.post || '';
-              // the length the schema's .max() used to check, which strict
-              // structured outputs refuse: a part still too long is asked
-              // again
-              if (shrunk.length > len) {
-                throw new Error('Still too long');
-              }
-              return shrunk;
-            } catch (e) {
-              retries--;
+        posts.map((post: any) =>
+          shrinking(async () => {
+            if (post.length <= len) {
+              return post;
             }
-          }
 
-          return post;
-        })
+            let retries = SHRINK_TRIES;
+            while (retries && budget > 0) {
+              budget--;
+              try {
+                const shrunk =
+                  (
+                    await openai.chat.completions.parse({
+                      model: 'gpt-6.2-sol',
+                      reasoning_effort: 'low',
+                      messages: [
+                        {
+                          role: 'system',
+                          content: `You are an assistant that take a social media post and shrink it to be maximum ${len} characters, keeping the exact wording and break lines`,
+                        },
+                        {
+                          role: 'user',
+                          content: post,
+                        },
+                      ],
+                      response_format: zodResponseFormat(
+                        SeparatePostPrompt,
+                        'separatePost'
+                      ),
+                      ...forOrganization(organizationId),
+                    })
+                  ).choices[0].message.parsed?.post || '';
+                // the length the schema's .max() used to check, which strict
+                // structured outputs refuse: a part still too long is asked
+                // again
+                if (shrunk.length > len) {
+                  throw new Error('Still too long');
+                }
+                return shrunk;
+              } catch (e) {
+                retries--;
+              }
+            }
+
+            return post;
+          })
+        )
       ),
     };
   }
@@ -538,7 +457,7 @@ Clips must not overlap. Write the title and the post in this language, whatever 
    * thrown, so the person reads OpenAI's reason (a safety refusal is mapped
    * by `generationError`) instead of "no slides".
    */
-  async generateSlidesFromText(text: string) {
+  async generateSlidesFromText(text: string, organizationId?: string) {
     let lastError: unknown;
     for (let i = 0; i < 3; i++) {
       try {
@@ -558,6 +477,7 @@ Clips must not overlap. Write the title and the post in this language, whatever 
               },
             ],
             response_format: zodResponseFormat(SlidesPrompt, 'slides'),
+            ...forOrganization(organizationId),
           })
         ).choices[0].message;
         if (answer.refusal) {

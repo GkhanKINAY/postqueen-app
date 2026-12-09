@@ -70,6 +70,10 @@ const MANUAL_ANALYTICS_TTL_SECONDS = 90 * 24 * 60 * 60;
 const ERASE_PER_RUN = 50;
 const ERASE_RUN_BUDGET_MS = 2 * 60 * 1000;
 const REVOKE_TIMEOUT_MS = 10 * 1000;
+// The time one hourly run may spend checking channel tokens
+// (validateChannelSessions) beside the reads and erases, well inside the
+// listing activity's 10-minute limit.
+const VALIDATE_RUN_BUDGET_MS = 90 * 1000;
 
 // What a workspace at its plan's channel limit is told, wherever a channel is
 // added.
@@ -1010,6 +1014,49 @@ export class IntegrationService implements OnModuleInit {
         Logger.log(
           `[erase] provider=${identifier} removed=${counts.removed} disconnected=${counts.disconnected} unfinished=${counts.unfinished}`
         );
+      }
+    }
+  }
+
+  // A provider with validateSession asks for the tokens PostQueen keeps to be
+  // checked every hour. The hourly run asks for each live channel whose token
+  // has not expired (an expired one is renewed when it is next used); one the
+  // platform no longer accepts goes through the usual refresh, which renews
+  // it or flags the channel and asks its person to reconnect. A channel whose
+  // check throws is left for the next run.
+  async validateChannelSessions() {
+    const stopAt = Date.now() + VALIDATE_RUN_BUDGET_MS;
+    for (const identifier of this._integrationManager.getAllowedSocialsIntegrations()) {
+      const provider = this._integrationManager.getSocialIntegration(identifier);
+      if (!provider?.validateSession) {
+        continue;
+      }
+
+      const channels =
+        await this._integrationRepository.listProfileRefreshCandidates(identifier);
+      let refused = 0;
+      for (const channel of channels) {
+        if (Date.now() > stopAt) {
+          return;
+        }
+        if (this._refreshIntegrationService.isExpired(channel)) {
+          continue;
+        }
+        try {
+          if (await provider.validateSession(channel.token, channel)) {
+            continue;
+          }
+          refused++;
+          await this._refreshIntegrationService.refresh(channel);
+        } catch (err) {
+          Logger.warn(
+            `[validate] channel=${channel.id} failed: ${(err as Error).message}`
+          );
+        }
+      }
+
+      if (refused) {
+        Logger.log(`[validate] provider=${identifier} refused=${refused}`);
       }
     }
   }
