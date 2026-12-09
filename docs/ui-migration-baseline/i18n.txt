@@ -2303,6 +2303,7 @@ open_channel
 open_claim_page
 open_connections
 open_link
+open_preview
 open_wizard
 or
 or_wait_unlocks_on_date

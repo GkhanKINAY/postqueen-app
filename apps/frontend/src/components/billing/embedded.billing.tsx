@@ -9,8 +9,8 @@ import {
   PaymentElement,
   ExpressCheckoutElement,
   TaxIdElement,
-  CheckoutProvider,
-  useCheckout,
+  CheckoutElementsProvider,
+  useCheckoutElements,
 } from '@stripe/react-stripe-js/checkout';
 import { modeEmitter } from '@gitroom/frontend/components/layout/mode.component';
 import useCookie from 'react-use-cookie';
@@ -147,7 +147,7 @@ export const EmbeddedBilling: FC<{
           </div>
         </div>
       ) : (
-        <CheckoutProvider
+        <CheckoutElementsProvider
           stripe={stripe}
           options={{
             clientSecret: secret,
@@ -225,14 +225,14 @@ export const EmbeddedBilling: FC<{
             fallbackAllowTrial={fallbackAllowTrial}
             onSubmit={onSubmit}
           />
-        </CheckoutProvider>
+        </CheckoutElementsProvider>
       )}
     </div>
   );
 };
 
 const CheckoutSessionStatus: FC = () => {
-  const checkoutState = useCheckout();
+  const checkoutState = useCheckoutElements();
   const t = useT();
 
   if (checkoutState.type === 'loading') {
@@ -319,7 +319,7 @@ const FormWrapper: FC<{
   fallbackAllowTrial = true,
   onSubmit,
 }) => {
-  const checkoutState = useCheckout();
+  const checkoutState = useCheckoutElements();
   const toaster = useToaster();
   const t = useT();
   const [loading, setLoading] = useState(false);
@@ -389,7 +389,7 @@ const FormWrapper: FC<{
  * Moves the order summary into `#pq-order-summary` (bottom of the right column).
  *
  * The summary reads checkout state, so it has to render inside the
- * CheckoutProvider — which lives in the payment form. Same portal pattern as
+ * CheckoutElementsProvider — which lives in the payment form. Same portal pattern as
  * header-slot.tsx.
  */
 const OrderSummarySlot: FC<{ children: ReactNode }> = ({ children }) => {
@@ -413,7 +413,7 @@ const OrderSummarySlot: FC<{ children: ReactNode }> = ({ children }) => {
  * buyer's device. When none qualifies the row and its divider stay hidden.
  */
 const ExpressPay: FC<{ onSubmit?: () => void }> = ({ onSubmit }) => {
-  const checkoutState = useCheckout();
+  const checkoutState = useCheckoutElements();
   const toaster = useToaster();
   const t = useT();
   const [walletsVisible, setWalletsVisible] = useState(false);
@@ -479,7 +479,7 @@ const StripeInputs: FC<{
   suppressCheckoutChrome = false,
   onSubmit,
 }) => {
-  const checkout = useCheckout();
+  const checkout = useCheckoutElements();
   const t = useT();
   // Stripe hides the tax ID fields itself where the billing country has no
   // supported type, and our heading sits outside its iframe — so it would be
@@ -693,7 +693,7 @@ export const SubmitBarFallback: FC<{
  * while its state stays in CouponInput.
  */
 const PriceBreakdown: FC<{ coupon?: ReactNode }> = ({ coupon }) => {
-  const checkoutState = useCheckout();
+  const checkoutState = useCheckoutElements();
   const t = useT();
   const { longDateNoWeekdayPattern } = useDateFormat();
 
@@ -718,7 +718,7 @@ const PriceBreakdown: FC<{ coupon?: ReactNode }> = ({ coupon }) => {
   // higher total reads as an arithmetic mistake — the same argument the trial
   // credit line below is written for. It also drops to zero live when a
   // business enters a valid VAT number and reverse charge applies, because
-  // `useCheckout` recomputes the whole session.
+  // `useCheckoutElements` recomputes the whole session.
   const taxAmount = checkout?.total?.taxExclusive?.amount || '$0.00';
   const nextBillingTotal = recurring?.dueNext?.total?.amount;
   const nextBillingDate = recurring?.trial?.trialEnd
@@ -989,7 +989,7 @@ const AppliedCouponDisplay: FC<{
 export const CouponInput: FC<{ autoApplyCoupon?: string }> = ({
   autoApplyCoupon,
 }) => {
-  const checkoutState = useCheckout();
+  const checkoutState = useCheckoutElements();
   const t = useT();
   const toaster = useToaster();
   const [couponCode, setCouponCode] = useState('');
@@ -1168,7 +1168,7 @@ export const CouponInput: FC<{ autoApplyCoupon?: string }> = ({
 };
 
 const SubmitBar: FC<{ loading: boolean }> = ({ loading }) => {
-  const checkoutState = useCheckout();
+  const checkoutState = useCheckoutElements();
   const t = useT();
   const user = useUser();
   if (checkoutState.type === 'loading' || checkoutState.type === 'error') {

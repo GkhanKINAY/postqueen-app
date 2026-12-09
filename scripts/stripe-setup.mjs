@@ -82,8 +82,11 @@ if (LIVE && !has('live-confirm')) {
 }
 
 // Pinned for the same reason stripe.service.ts is: an SDK bump should not
-// quietly change what this script writes to a live account.
-const stripe = new Stripe(key, { apiVersion: '2026-02-25.clover' });
+// quietly change what this script writes to a live account. The webhook
+// endpoint is created on the same version, so the events it sends have the
+// shape the code reads rather than whatever the account default is.
+const API_VERSION = '2026-11-18.endive';
+const stripe = new Stripe(key, { apiVersion: API_VERSION });
 const results = [];
 const say = (step, state, detail) => {
   results.push({ step, state });
@@ -241,6 +244,15 @@ if (!hookUrl) {
   const mine = hooks.data.find((h) => h.url === hookUrl);
   if (mine) {
     const missing = EVENTS.filter((e) => !mine.enabled_events.includes(e));
+    if (mine.api_version !== API_VERSION) {
+      // Stripe never changes an endpoint's version after it is created: moving
+      // to a new one means a second endpoint and a new signing secret.
+      say(
+        'webhook endpoint version',
+        'WARN',
+        `${hookUrl} sends events on ${mine.api_version || 'the account default'}, the code reads ${API_VERSION}`
+      );
+    }
     if (!missing.length) {
       say('webhook endpoint', 'SKIP', `${hookUrl} already carries every event`);
     } else if (DRY) {
@@ -260,6 +272,7 @@ if (!hookUrl) {
     const created = await stripe.webhookEndpoints.create({
       url: hookUrl,
       enabled_events: EVENTS,
+      api_version: API_VERSION,
     });
     say('webhook endpoint', 'DONE', `${hookUrl} created`);
     console.log(`\n    STRIPE_SIGNING_KEY="${created.secret}"\n`);

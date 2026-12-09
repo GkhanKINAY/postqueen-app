@@ -1001,6 +1001,17 @@ describe('Instagram (Facebook login) token choice', () => {
     assert.equal((answer as any).unavailable, true);
     assert.match((answer as any).message, /Posts still publish/);
   });
+
+  // https://developers.facebook.com/docs/instagram-platform/content-publishing/audio-api/
+  it('searches audio only on the ig_audio edge Meta documents', async () => {
+    const { provider, calls } = run(() => false, () => ({ audio: [] }));
+    await provider.audioSearch('page___user', { q: 'song' }, 'ig-1');
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].path, /^\/v[\d.]+\/ig_audio$/);
+    // The old music() was dead code that asked /music/search, an edge Meta
+    // does not document.
+    assert.equal((provider as any).music, undefined);
+  });
 });
 
 // The container calls a post makes, with every Graph call answered here.
