@@ -544,14 +544,21 @@ export const ChannelPickerButton: FC = () => {
 
 /** Per card, per group: what the person did with a Post Preview. */
 export type ThreadCardOutcomes = Record<string, Record<string, unknown>>;
+/**
+ * A media library item on a Post Preview card. `thumbnail` is a video's
+ * poster, which the calendar draws; `aiGenerated` marks media our generators
+ * made, which ticks the platform's "Made with AI" label when the card opens
+ * in Create Post.
+ */
+export type AgentDraftMedia = {
+  id: string;
+  path: string;
+  thumbnail?: string;
+  aiGenerated?: boolean;
+};
+
 /** Per card, per group: the attachments put on it after it was drawn. */
-export type ThreadCardMedia = Record<
-  string,
-  Record<
-    string,
-    { id: string; path: string; thumbnail?: string; aiGenerated?: boolean }[]
-  >
->;
+export type ThreadCardMedia = Record<string, Record<string, AgentDraftMedia[]>>;
 
 /**
  * One per-card, per-group map kept with the thread (`metadata.pq[key]`):
@@ -631,7 +638,7 @@ export const PropertiesContext = createContext<{
   setCardMedia: (
     cardId: string,
     groupKey: string,
-    attachments: { id: string; path: string; aiGenerated?: boolean }[]
+    attachments: AgentDraftMedia[]
   ) => void;
 }>({
   properties: [],
@@ -710,7 +717,7 @@ const useThreadSync = (
     save
   );
   const { value: media, set: setCardMedia } = useThreadCardMap<
-    { id: string; path: string; aiGenerated?: boolean }[]
+    AgentDraftMedia[]
   >(routeId, state?.media as ThreadCardMedia | undefined, 'media', save);
 
   // The title arriving is the one moment a write may have been lost.

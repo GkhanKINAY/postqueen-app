@@ -4,7 +4,10 @@ import { FC, useContext, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import { FormProvider, useForm } from 'react-hook-form';
-import { PropertiesContext } from '@gitroom/frontend/components/agents/agent';
+import {
+  AgentDraftMedia,
+  PropertiesContext,
+} from '@gitroom/frontend/components/agents/agent';
 import { Integrations } from '@gitroom/frontend/components/launches/calendar.context';
 import { channelNameWithHandle } from '@gitroom/frontend/components/channels/channel-handle';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
@@ -41,17 +44,6 @@ export type AgentDraftItem = {
   }[];
 };
 
-/**
- * A media library item on a card. `thumbnail` is a video's poster, which the
- * calendar draws; `aiGenerated` marks media our generators made, which ticks
- * the platform's "Made with AI" label when the card opens in Create Post.
- */
-export type AgentDraftMedia = {
-  id: string;
-  path: string;
-  thumbnail?: string;
-  aiGenerated?: boolean;
-};
 
 export type AgentDraftPost = {
   content: string;

@@ -1615,7 +1615,8 @@ export class PostsService {
     );
 
     // Across the channels of the request: the same text on two accounts of
-    // a network that forbids it is that channel's error, after its own.
+    // a network that forbids it is that channel's error, after its own, with
+    // the way to fix it in Create Post, which shows it before saving.
     const repeated = this.repeatedTextChannels(
       results.map((result, index) => ({
         id: result.id,
@@ -1626,7 +1627,10 @@ export class PostsService {
     );
     return results.map((result) =>
       result.errors === true && repeated.has(result.id)
-        ? { ...result, errors: repeated.get(result.id)! }
+        ? {
+            ...result,
+            errors: `${repeated.get(result.id)} In Create Post, select this channel and choose "Write a separate version".`,
+          }
         : result
     );
   }
@@ -1682,7 +1686,7 @@ export class PostsService {
         } else if (first !== post.id && !refused.has(post.id)) {
           refused.set(
             post.id,
-            `${provider.name} does not allow the same text on more than one account. Give each ${provider.name} account its own version: in Create Post, select this channel and choose "Write a separate version".`
+            `${provider.name} does not allow the same text on more than one account. Give each ${provider.name} account its own text.`
           );
         }
       }

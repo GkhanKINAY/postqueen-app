@@ -272,7 +272,7 @@ describe('AI Copilot draft preview card', () => {
     // never in the outcome slot (whose presence marks a group as done).
     assert.match(dto, /media\?: Record<string, unknown>/);
     assert.match(service, /if \(body\.media !== undefined\)/);
-    assert.match(agent, /useThreadCardMap<\s*\{ id: string; path: string; aiGenerated\?: boolean \}\[\]\s*>\(routeId, state\?\.media/);
+    assert.match(agent, /useThreadCardMap<\s*AgentDraftMedia\[\]\s*>\(routeId, state\?\.media/);
     // The overlay is applied after grouping (the key hashes the arguments),
     // the registry keeps a card's groups current, and the tool takes a JSON
     // string (an open object would reach the model as additionalProperties: false).

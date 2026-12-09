@@ -437,7 +437,7 @@ export class XProvider extends SocialAbstract implements SocialProvider {
       return {
         type: 'bad-body',
         value:
-          "PostQueen's X API balance ran out, so nothing was published. Please try again later, and contact support if it keeps happening.",
+          "PostQueen's X API balance ran out, so nothing was published. Please contact support.",
       };
     }
 
@@ -1034,11 +1034,11 @@ export class XProvider extends SocialAbstract implements SocialProvider {
   }
 
   // The person's alt text on a picture or GIF, set before the post that
-  // carries it is created (POST /2/media/metadata, up to 1,000 characters,
-  // https://docs.x.com/x-api/media/create-media-metadata). Best-effort: a
-  // refusal is logged with what it means and the post goes out without it.
+  // carries it is created (POST /2/media/metadata, up to 1,000 characters
+  // as MediaDto holds it, https://docs.x.com/x-api/media/create-media-metadata).
+  // Best-effort: X refusing it is logged and the post goes out without it.
   private async setAltText(client: TwitterApi, mediaId: string, alt?: string) {
-    const text = (alt || '').trim().slice(0, 1000);
+    const text = (alt || '').trim();
     if (!text) {
       return;
     }
@@ -1047,14 +1047,10 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     try {
       await client.v2.createMediaMetadata(mediaId, { alt_text: { text } });
     } catch (err: any) {
-      console.log(
-        `[x] alt text not set on media ${mediaId}: ${
-          this.handleErrors(JSON.stringify(err?.data || {}))?.value ||
-          platformMessage(err?.data) ||
-          err?.code ||
-          'no answer'
-        }`,
-      );
+      console.warn('X did not add the alt text to the media', {
+        mediaId,
+        x: platformMessage(err?.data) || err?.code,
+      });
     }
   }
 

@@ -834,7 +834,7 @@ describe(
       settings: { __type: type },
     });
 
-    it('is refused before anything is saved, naming the way out', async () => {
+    it('is refused before anything is saved', async () => {
       await assert.rejects(
         withRule().createPost(
           'org-1',
@@ -848,10 +848,8 @@ describe(
         ),
         (err: unknown) =>
           err instanceof BadRequestException &&
-          /X does not allow the same text on more than one account/.test(
-            err.message
-          ) &&
-          /Write a separate version/.test(err.message)
+          err.message ===
+            'X does not allow the same text on more than one account. Give each X account its own text.'
       );
       await settle();
       assert.deepEqual(writes, []);

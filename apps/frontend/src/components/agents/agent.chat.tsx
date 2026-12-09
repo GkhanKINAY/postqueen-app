@@ -33,6 +33,7 @@ import {
   useCopilotReadable,
 } from '@copilotkit/react-core';
 import {
+  AgentDraftMedia,
   ChannelPickerButton,
   MediaPortal,
   PropertiesContext,
@@ -53,7 +54,6 @@ import {
   AgentDraftCardState,
   AgentDraftGroup,
   AgentDraftItem,
-  AgentDraftMedia,
   AgentDraftOutcome,
   AgentExistingPost,
   groupDraftItems,

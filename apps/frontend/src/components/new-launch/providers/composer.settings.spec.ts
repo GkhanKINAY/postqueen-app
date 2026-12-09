@@ -295,3 +295,19 @@ describe('YouTube settings in Create Post', () => {
     );
   });
 });
+
+describe("YouTube's made for kids answer in a channel's publishing options", () => {
+  // It is where the composer starts, not a rule every video follows, so it
+  // does not get the generic "Applies to every post on this channel." line.
+  it('has words of its own', () => {
+    const modal = read('../../launches/settings.modal.tsx');
+    assert.match(
+      modal,
+      /if \(option\.title === YOUTUBE_CHANNEL_MADE_FOR_KIDS\) \{/
+    );
+    assert.match(
+      modal,
+      /t\(\s*'youtube_made_for_kids_default_hint',\s*'Where Create Post starts each new video\.'\s*\)/
+    );
+  });
+});

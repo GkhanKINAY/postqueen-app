@@ -101,9 +101,10 @@ describe('validatePosts and the same text on two accounts', () => {
       validate,
       /const repeated = this\.repeatedTextChannels\(\s*results\.map\(\(result, index\) => \(\{\s*id: result\.id,\s*identifier: result\.identifier,\s*settings: posts\[index\]\?\.settings,\s*value: posts\[index\]\?\.value,/
     );
+    // with the way to fix it in Create Post, which shows it before saving
     assert.match(
       validate,
-      /result\.errors === true && repeated\.has\(result\.id\)\s*\? \{ \.\.\.result, errors: repeated\.get\(result\.id\)! \}/
+      /result\.errors === true && repeated\.has\(result\.id\)\s*\? \{\s*\.\.\.result,\s*errors: `\$\{repeated\.get\(result\.id\)\} In Create Post, select this channel and choose "Write a separate version"\.`,/
     );
   });
 });

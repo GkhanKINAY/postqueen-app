@@ -123,9 +123,10 @@ const service = () =>
     {},
     {
       getSocialIntegration: () => provider,
+      // A re-poster plug of a network that bills it (X has none any more)
       getInternalPlugs: () => ({
         internalPlugs: [
-          { identifier: 'x-repost-post-users', methodName: 'repostPostUsers' },
+          { identifier: 'net-repost-post-users', methodName: 'repostPostUsers' },
         ],
       }),
       getPlugMethodNames: () => ['autoRepostPost', 'repostPostUsers'],
@@ -145,7 +146,7 @@ const internal = () =>
     post: 'x-100',
     originalIntegration: 'ch-1',
     integration: 'ch-2',
-    plugName: 'x-repost-post-users',
+    plugName: 'net-repost-post-users',
     orgId: 'org-1',
     delay: 0,
     information: {},
