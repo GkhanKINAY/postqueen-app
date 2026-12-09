@@ -469,14 +469,26 @@ describe('resending a failed request', () => {
         );
       }
     }
-    // A read, a delete, a write it may resend and a 503 that said it was not
-    // taken keep the old line, and the network's own reason wins either way.
+    // A keyed write too: a 504 on it is never resent, and the first copy may
+    // still have gone through.
+    for (const status of [500, 504]) {
+      assert.equal(
+        await failed(status, {
+          method: 'POST',
+          headers: { 'Idempotency-Key': 'abc' },
+        }),
+        SERVER_ERROR_MAY_BE_LIVE,
+        `keyed ${status}`
+      );
+    }
+    // A read, a delete, a token request and a 503 that said it was not taken
+    // keep the old line, and the network's own reason wins either way.
     assert.equal(await failed(500, {}), statusMessage(500));
     assert.equal(await failed(500, { method: 'DELETE' }), statusMessage(500));
     assert.equal(
       await failed(500, {
         method: 'POST',
-        headers: { 'Idempotency-Key': 'abc' },
+        body: 'grant_type=refresh_token&refresh_token=x',
       }),
       statusMessage(500)
     );

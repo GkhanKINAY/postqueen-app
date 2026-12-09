@@ -2088,11 +2088,13 @@ export class PostsService {
 
       // An update starts nothing, unless it moved a queued post (see
       // guardUpdateTargets): its run is re-armed for the new time. Read on the
-      // saved row: a post its run published while this request was on its
-      // way is not queued any more, and must not be restarted.
+      // saved row: a post its run published, or that was deleted, while this
+      // request was on its way must not be restarted.
       if (
         body.type !== 'update' ||
-        (moved.has(posts[0].id) && posts[0].state === 'QUEUE')
+        (moved.has(posts[0].id) &&
+          posts[0].state === 'QUEUE' &&
+          !posts[0].deletedAt)
       ) {
         // The row is already written, so a failure here does not undo the post:
         // it leaves it in QUEUE with nothing scheduled to publish it. Swallowing

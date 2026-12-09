@@ -170,7 +170,7 @@ describe("continue picker within the plan's room", () => {
     );
     assert.match(
       dialogSource,
-      /mutate\(`\/integrations\/provider\/\$\{continueId\}\/limits`, undefined, \{/,
+      /void mutate\(`\/integrations\/provider\/\$\{continueId\}\/limits`, undefined, \{\s*revalidate: true,/,
     );
     // asked again on every opening, never an earlier opening's count
     assert.match(dialogSource, /revalidateOnMount: true,/);

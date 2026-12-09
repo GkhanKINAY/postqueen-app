@@ -52,7 +52,7 @@ export class ConfigurationChecker {
   isReachable() {
     try {
       const { hostname } = new URL(this.get('FRONTEND_URL') || '');
-      return !['localhost', '127.0.0.1'].includes(hostname);
+      return !['localhost', '127.0.0.1', '[::1]', '0.0.0.0'].includes(hostname);
     } catch {
       return false;
     }

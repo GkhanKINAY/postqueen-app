@@ -74,8 +74,8 @@ const ReviewAskCard: FC = () => {
       const response = await fetch('/user/review-ask', {
         method: 'POST',
         body: JSON.stringify({ action }),
-      });
-      if (response.ok) {
+      }).catch((): Response | undefined => undefined);
+      if (response?.ok) {
         mutate({ show: false }, { revalidate: false });
       }
     },

@@ -63,7 +63,12 @@ describe('ENCRYPTION_KEY', () => {
   });
 
   it('is not asked for on this machine, where nobody else is', () => {
-    for (const url of ['http://localhost:4007', 'http://127.0.0.1:4200']) {
+    for (const url of [
+      'http://localhost:4007',
+      'http://127.0.0.1:4200',
+      'http://[::1]:4007',
+      'http://0.0.0.0:4007',
+    ]) {
       assert.deepEqual(
         issues({ ...without('ENCRYPTION_KEY'), FRONTEND_URL: url }),
         []

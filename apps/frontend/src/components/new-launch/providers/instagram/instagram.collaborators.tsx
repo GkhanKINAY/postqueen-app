@@ -13,6 +13,7 @@ import { InstagramDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-set
 import { InstagramCollaboratorsTags } from '@gitroom/frontend/components/new-launch/providers/instagram/instagram.tags';
 import { InstagramAudioSelector } from '@gitroom/frontend/components/new-launch/providers/instagram/instagram.audio';
 import { useIntegration } from '@gitroom/frontend/components/launches/helpers/use.integration';
+import { useExistingData } from '@gitroom/frontend/components/launches/helpers/use.existing.data';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { InstagramPreview } from '@gitroom/frontend/components/new-launch/providers/instagram/instagram.preview';
 import { useStoryVideoSeconds } from '@gitroom/frontend/components/new-launch/providers/use.story.video.seconds';
@@ -39,6 +40,7 @@ const InstagramCollaborators: FC<{
   const t = useT();
   const { watch, register, setValue, getValues, control } = useSettings();
   const { integration, value } = useIntegration();
+  const existingData = useExistingData();
   const postCurrentType = watch('post_type');
   const isTrialReel = watch('is_trial_reel');
   const audio = watch('audio');
@@ -53,13 +55,18 @@ const InstagramCollaborators: FC<{
   // A single video sent as a post is published as a Reel, and a post made
   // through the API or by an agent can carry the Reel-only settings that way.
   // When the composer opens on one, it shows as the Reel it is instead of
-  // losing them. That happens once for the channel's form, when its media is
-  // first a single video: after that the type is the person's to choose,
-  // and switching tabs and back does not choose it again.
+  // losing them. Only for a post opened for editing (as the Made with AI
+  // tick in high.order.provider), and once for the channel's form, when its
+  // media is first a single video: after that the type is the person's to
+  // choose, and switching tabs and back does not choose it again.
   useEffect(() => {
     if (singleVideo && !reelDefaultSettled.has(control)) {
       reelDefaultSettled.add(control);
-      if (postCurrentType === 'post' && (isTrialReel || audio?.id)) {
+      if (
+        existingData.integration &&
+        postCurrentType === 'post' &&
+        (isTrialReel || audio?.id)
+      ) {
         setValue('post_type', 'reel', { shouldDirty: false });
         return;
       }
@@ -76,6 +83,7 @@ const InstagramCollaborators: FC<{
     postCurrentType,
     singleVideo,
     control,
+    existingData.integration,
     getValues,
     setValue,
   ]);

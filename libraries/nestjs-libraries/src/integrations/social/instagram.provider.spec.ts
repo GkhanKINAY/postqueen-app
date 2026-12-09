@@ -1175,7 +1175,7 @@ describe('Instagram Trial Reels', () => {
     // afterwards Post stays the person's choice, remounts included
     assert.match(
       component,
-      /if \(singleVideo && !reelDefaultSettled\.has\(control\)\) \{\s*reelDefaultSettled\.add\(control\);\s*if \(postCurrentType === 'post' &&/
+      /if \(singleVideo && !reelDefaultSettled\.has\(control\)\) \{\s*reelDefaultSettled\.add\(control\);\s*if \(\s*existingData\.integration &&\s*postCurrentType === 'post' &&/
     );
   });
 });

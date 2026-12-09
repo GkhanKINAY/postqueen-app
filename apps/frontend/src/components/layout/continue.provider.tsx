@@ -73,12 +73,13 @@ const usePagePickerLimits = (continueId: string) => {
   );
   // Asked again each time the dialog opens: a count from an earlier opening
   // may be out of date, so it leaves the cache when the dialog closes, and
-  // the next opening waits for its own.
+  // the next opening waits for its own (`revalidate` also drops a request
+  // still on its way; with the dialog closed nothing is asked).
   const { mutate } = useSWRConfig();
   useEffect(
     () => () => {
-      mutate(`/integrations/provider/${continueId}/limits`, undefined, {
-        revalidate: false,
+      void mutate(`/integrations/provider/${continueId}/limits`, undefined, {
+        revalidate: true,
       });
     },
     [continueId, mutate]

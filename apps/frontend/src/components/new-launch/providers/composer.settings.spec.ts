@@ -40,6 +40,11 @@ describe('composer channel settings controls', () => {
       instagram,
       /if \(singleVideo && !reelDefaultSettled\.has\(control\)\) \{\s*reelDefaultSettled\.add\(control\);/
     );
+    // only for a post opened for editing: a new one is the person's own
+    assert.match(
+      instagram,
+      /if \(\s*existingData\.integration &&\s*postCurrentType === 'post' &&/
+    );
     assert.doesNotMatch(instagram, /useRef/);
   });
 

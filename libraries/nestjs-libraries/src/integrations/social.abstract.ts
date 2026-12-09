@@ -546,19 +546,24 @@ export abstract class SocialAbstract {
     );
   }
 
-  // An unmapped server error that was not resent because the call may have
-  // posted: a write (not a delete) that none of the rules above lets through,
-  // and not a 503 whose Retry-After says the request was not taken.
+  // An unmapped server error on a write (not a delete) that may have posted:
+  // not an OAuth token request or a write the provider names as unseen
+  // (resendsServerError), and not a 503 whose Retry-After says the request
+  // was not taken. A write with an Idempotency-Key counts: a 504 on it is
+  // never resent, and the first copy may still have gone through.
   private serverErrorMayBeLive(
     status: number,
     retryAfter: string | null,
-    request: { url?: string; method?: string; headers?: unknown; body?: unknown }
+    request: { url?: string; method?: string; body?: unknown }
   ) {
+    const method = (request.method || 'GET').toUpperCase();
+    const url = request.url || '';
     return (
       status >= 500 &&
       !(status === 503 && retryAfter !== null) &&
-      WRITE_METHODS.includes((request.method || 'GET').toUpperCase()) &&
-      !this.mayResendServerError(request)
+      WRITE_METHODS.includes(method) &&
+      !isTokenRequest(url, request.body) &&
+      !this.resendsServerError(url, method, request.body)
     );
   }
 
@@ -1096,7 +1101,6 @@ export abstract class SocialAbstract {
             this.serverErrorMayBeLive(status, retryAfter, {
               url: err.config?.url,
               method: err.config?.method || 'POST',
-              headers: err.config?.headers,
               body: err.config?.data,
             })
           ),
@@ -1298,7 +1302,6 @@ export abstract class SocialAbstract {
           this.serverErrorMayBeLive(request.status, retryAfter, {
             url,
             method: options.method,
-            headers: options.headers,
             body: options.body,
           })
         ),

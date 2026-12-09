@@ -122,8 +122,10 @@ export class OrganizationService {
         ? dayjs(invite.timeLimit).diff(dayjs(), 'second')
         : INVITE_LIFETIME_SECONDS
     );
+    // The claim keeps who made it: the person who joined with the link and
+    // opens it again is not told it was used by someone else.
     if (!(await ioRedis.set(key, userId, 'EX', ttl, 'NX'))) {
-      return 'used';
+      return (await ioRedis.get(key)) === userId ? false : 'used';
     }
 
     try {

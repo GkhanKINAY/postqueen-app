@@ -64,7 +64,7 @@ describe("the Configure Channel dialog's page count", () => {
   it('is asked again on the next opening instead of read from this one', () => {
     assert.match(
       hook,
-      /\(\) => \(\) => \{\s*mutate\(`\/integrations\/provider\/\$\{continueId\}\/limits`, undefined, \{\s*revalidate: false,\s*\}\);\s*\}/
+      /\(\) => \(\) => \{\s*void mutate\(`\/integrations\/provider\/\$\{continueId\}\/limits`, undefined, \{\s*revalidate: true,\s*\}\);\s*\}/
     );
     assert.match(hook, /revalidateOnMount: true,/);
   });

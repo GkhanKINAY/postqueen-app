@@ -400,7 +400,7 @@ export class AuthService {
     user: { id: string; email: string },
     addToOrg?: InviteToOrg,
   ) {
-    const joined = await this.acceptInvite(user, addToOrg);
+    const joined = await this.joinInvite(user, addToOrg);
     return typeof joined === 'string' ? (false as const) : joined;
   }
 
@@ -419,14 +419,14 @@ export class AuthService {
     if (!invite) {
       return { id: null, reason: 'expired' };
     }
-    const joined = await this.acceptInvite(user, invite);
+    const joined = await this.joinInvite(user, invite);
     if (typeof joined === 'string') {
       return { id: null, reason: joined };
     }
     return { id: joined ? joined.organizationId : null };
   }
 
-  private async acceptInvite(
+  private async joinInvite(
     user: { id: string; email: string },
     addToOrg?: InviteToOrg,
   ) {

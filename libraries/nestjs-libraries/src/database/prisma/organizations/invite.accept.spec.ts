@@ -59,6 +59,7 @@ beforeEach(() => {
     return 'OK';
   });
   mock.method(ioRedis, 'del', async (key: string) => (store.delete(key) ? 1 : 0));
+  mock.method(ioRedis, 'get', async (key: string) => store.get(key)?.value ?? null);
 });
 
 const service = () =>
@@ -136,6 +137,12 @@ describe('an invite link', () => {
       members.map((m) => m.userId),
       ['user-a']
     );
+  });
+
+  it('is not "used" for the person who joined with it and opens it again', async () => {
+    await service().acceptInvite('user-a', link);
+    assert.equal(await service().acceptInvite('user-a', link), false);
+    assert.equal(await service().acceptInvite('user-b', link), 'used');
   });
 
   it('is marked used for as long as the link lives', async () => {
