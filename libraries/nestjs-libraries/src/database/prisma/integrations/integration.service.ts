@@ -709,16 +709,7 @@ export class IntegrationService implements OnModuleInit {
     // A connect, not a renewal: the lookups of the channel start afresh, and
     // of every channel a oneTimeToken connect gave its tokens to
     if (expectedRootInternalId === undefined && saved?.id) {
-      const login =
-        oneTimeToken && saved.rootInternalId
-          ? await this._integrationRepository.getLoginChannelIds(
-              provider,
-              saved.rootInternalId
-            )
-          : [];
-      await this.forgetFunctionAnswers(
-        uniq([saved.id, ...login.map((channel) => channel.id)])
-      );
+      await this.forgetFunctionAnswers(saved, provider, oneTimeToken);
     }
 
     return saved;
@@ -750,21 +741,38 @@ export class IntegrationService implements OnModuleInit {
     return (await ioRedis.get(key)) || '';
   }
 
-  async forgetFunctionAnswers(integrationIds: string[]) {
+  // The channel saved first, then the others of its login. The connect is
+  // done by now: a failure here is logged, never the connect's.
+  async forgetFunctionAnswers(
+    channel: { id: string; rootInternalId: string | null },
+    provider: string,
+    oneTimeToken: boolean
+  ) {
+    const startAfresh = (id: string) =>
+      ioRedis.set(
+        this.functionConnectionKey(id),
+        randomBytes(8).toString('hex'),
+        'EX',
+        FUNCTION_CONNECTION_SECONDS
+      );
     try {
-      for (const id of integrationIds) {
-        await ioRedis.set(
-          this.functionConnectionKey(id),
-          randomBytes(8).toString('hex'),
-          'EX',
-          FUNCTION_CONNECTION_SECONDS
+      await startAfresh(channel.id);
+      if (oneTimeToken && channel.rootInternalId) {
+        const login = await this._integrationRepository.getLoginChannelIds(
+          provider,
+          channel.rootInternalId
         );
+        for (const { id } of login) {
+          if (id !== channel.id) {
+            await startAfresh(id);
+          }
+        }
       }
     } catch (err) {
       Logger.warn(
-        `Could not start the lookups of channel(s) ${integrationIds.join(
-          ', '
-        )} afresh: ${(err as Error)?.message || String(err)}`,
+        `Could not start the lookups of channel ${channel.id} and its login afresh: ${
+          (err as Error)?.message || String(err)
+        }`,
         'IntegrationService'
       );
     }

@@ -427,6 +427,46 @@ describe(
       assert.equal(runs, 2);
     });
 
+    // The connect is saved by then: a failed read of the login's other
+    // channels is logged, and the channel itself still starts afresh.
+    it('finishes a connect whose login could not be read, and still asks again for its channel', async () => {
+      let runs = 0;
+      const call = () =>
+        service().withFunctionCredits(
+          'org-1',
+          { id: 'ch-renewed', providerIdentifier: 'x', internalId: 'x-user-7' },
+          'mention',
+          { query: 'post' },
+          async () => {
+            runs++;
+            return [{ id: 'postqueen', label: 'PostQueen', image: '' }];
+          }
+        );
+      await call();
+      const s = service();
+      s._integrationRepository.getLoginChannelIds = async () => {
+        throw new Error('database went away');
+      };
+      assert.deepEqual(
+        await s.createOrUpdateIntegration(
+          undefined,
+          true,
+          'org-1',
+          'Brand on X',
+          undefined,
+          'social',
+          'x-user-7',
+          'x',
+          'access-1',
+          'refresh-1',
+          7200
+        ),
+        { id: 'ch-renewed', rootInternalId: 'x-user-9' }
+      );
+      await call();
+      assert.equal(runs, 2);
+    });
+
     // Lost from Redis, the connection is a new one: never the answer from
     // before a reconnect.
     it('asks again rather than answer from a connection it no longer knows', async () => {
