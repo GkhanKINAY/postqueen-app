@@ -58,23 +58,31 @@ export const useTrack = () => {
         return;
       }
       try {
-        const { track: uq } = await (
-          await fetch(user ? `/user/t` : `/public/t`, {
-            method: 'POST',
-            credentials: 'include',
-            headers: {
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              tt: track,
-              ...(additional
-                ? {
-                    additional,
-                  }
-                : {}),
-            }),
-          })
-        ).json();
+        const response = await fetch(user ? `/user/t` : `/public/t`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            tt: track,
+            ...(additional
+              ? {
+                  additional,
+                }
+              : {}),
+          }),
+        });
+        // A refused event (the hourly cap's 429, a server error) has no id,
+        // and the server sent nothing: the pixels would count an event of
+        // their own with no id to match it to.
+        if (!response.ok) {
+          return;
+        }
+        const { track: uq } = await response.json();
+        if (!uq) {
+          return;
+        }
         pixelEvent(track, additional, uq);
       } catch (e) {
         console.log(e);

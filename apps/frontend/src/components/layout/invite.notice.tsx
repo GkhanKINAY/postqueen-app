@@ -6,9 +6,9 @@ import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 
 /**
- * Says why opening an invite link joined nothing: it was emailed to another
- * address (proxy.ts hands `?invite=other_email` on from /user/join-org).
- * Shown once, and the flag leaves the address so a reload does not repeat it.
+ * Says why opening an invite link joined nothing (proxy.ts hands the reason
+ * on from /user/join-org as `?invite=`). Shown once, and the flag leaves the
+ * address so a reload does not repeat it.
  */
 export const InviteNotice: FC = () => {
   const searchParams = useSearchParams();
@@ -20,17 +20,41 @@ export const InviteNotice: FC = () => {
   const invite = searchParams.get('invite');
 
   useEffect(() => {
-    if (invite !== 'other_email' || shown.current) {
+    const notice = new Map([
+      [
+        'other_email',
+        t(
+          'invite_for_other_email',
+          'This invitation was sent to another email address. Sign in with that address to join the workspace.'
+        ),
+      ],
+      [
+        'expired',
+        t(
+          'invite_expired',
+          'This invitation has expired or the link is not valid. Ask the workspace admin to send you a new one.'
+        ),
+      ],
+      [
+        'used',
+        t(
+          'invite_already_used',
+          'This invitation was already used. Ask the workspace admin to send you a new one.'
+        ),
+      ],
+      [
+        'no_team_seats',
+        t(
+          'invite_no_team_seats',
+          "This workspace's plan does not include team members, so you could not join it. Ask the workspace admin to upgrade the plan."
+        ),
+      ],
+    ]).get(invite || '');
+    if (!notice || shown.current) {
       return;
     }
     shown.current = true;
-    toaster.show(
-      t(
-        'invite_for_other_email',
-        'This invitation was sent to another email address. Sign in with that address to join the workspace.'
-      ),
-      { kind: 'warning', duration: 12000 }
-    );
+    toaster.show(notice, { kind: 'warning', duration: 12000 });
     const params = new URLSearchParams(searchParams.toString());
     params.delete('invite');
     const rest = params.toString();

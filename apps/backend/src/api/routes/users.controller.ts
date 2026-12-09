@@ -559,28 +559,13 @@ export class UsersController {
     @Body('org') org: string,
     @Res({ passthrough: true }) response: Response
   ) {
-    const getOrgFromCookie = this._authService.getOrgFromCookie(org);
-
-    if (!getOrgFromCookie) {
-      return response.status(200).json({ id: null });
-    }
-
     // The same join as signing in with the invite: an emailed invite joins
     // only the account it was sent to, and a refused join is `id: null`.
-    // Saying which refusal it was lets the app tell the person to sign in
-    // with the invited address.
-    if (this._authService.isInviteForAnotherAddress(user, getOrgFromCookie)) {
-      return response.status(200).json({ id: null, reason: 'other_email' });
-    }
-
-    const addedOrg = await this._authService.joinInvitedOrg(
-      user,
-      getOrgFromCookie
-    );
-
-    response.status(200).json({
-      id: typeof addedOrg !== 'boolean' ? addedOrg.organizationId : null,
-    });
+    // Saying which refusal it was lets the app tell the person what to do
+    // (sign in with the invited address, ask for a new invite, ...).
+    response
+      .status(200)
+      .json(await this._authService.joinInviteLink(user, org));
   }
 
   @Get('/organizations')

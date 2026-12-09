@@ -109,7 +109,7 @@ describe("type 'update' only changes a post that exists", () => {
 
   it('refuses a first entry that names no live main post, before writing', () => {
     const check = createPost.search(
-      /if \(body\.type === 'update'\) \{\s*await this\.guardUpdateTargets\(orgId, body\.posts\);/
+      /body\.type === 'update'\s*\? await this\.guardUpdateTargets\(orgId, body\)/
     );
     assert.ok(check > -1);
     assert.ok(check < createPost.indexOf('createOrUpdatePost('));

@@ -25,6 +25,13 @@ export enum AuthorizationActions {
 
 export class SubscriptionException extends HttpException {
   constructor(message: { section: Sections; action: AuthorizationActions }) {
-    super(message, HttpStatus.PAYMENT_REQUIRED);
+    // ADMIN is the member's role, not the plan: nothing paying would change,
+    // so it is a 403, and the app does not open its Payment Required dialog.
+    super(
+      message,
+      message.section === Sections.ADMIN
+        ? HttpStatus.FORBIDDEN
+        : HttpStatus.PAYMENT_REQUIRED
+    );
   }
 }

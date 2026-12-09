@@ -41,7 +41,10 @@ import {
   RefreshToken,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { isBillingEnabled } from '@gitroom/helpers/utils/billing.enabled';
-import { extractPostErrorMessage } from '@gitroom/helpers/utils/post.error.message';
+import {
+  extractPostErrorMessage,
+  isUnconfirmedPostError,
+} from '@gitroom/helpers/utils/post.error.message';
 import { publishNoticeReleaseUrl } from '@gitroom/helpers/utils/post.publish.notice';
 import {
   EmailContent,
@@ -1076,6 +1079,55 @@ export class PostActivity {
         // PostQueen's own line (a media read that failed, a request that never
         // got an answer), not something the network said
         const ours = OWN_FAILURE_MESSAGES.includes(detail);
+        // The network failed on its side after taking it, and it was not sent
+        // again (NOT_SENT_AGAIN in the reason): it may be out anyway, so the
+        // person is asked to look before posting it again, as for a post
+        // that was never confirmed.
+        if (!live && isUnconfirmedPostError(detail)) {
+          const title = comment
+            ? `Check the comment on ${network} before you add it again`
+            : `Check ${network} before you post again`;
+          n = {
+            subject: title,
+            message: `An error occurred while posting${
+              comment ? ' comments ' : ' '
+            }on ${id}: ${detail}`,
+            type: 'fail',
+            sendEmail: true,
+            link: '/launches',
+            email: {
+              stream: 'notifications',
+              category: 'Check your account',
+              preheader: detail,
+              tone: 'warn',
+              icon: 'help',
+              title,
+              lead: comment
+                ? `Your post is live on ${network}. ${network} had a problem on its side while a comment in its thread was being sent, and the comment may be there anyway.`
+                : `We sent your post from ${account} to ${network}, and ${network} had a problem on its side before it answered. The post may be live anyway.`,
+              blocks: [
+                { type: 'reason', label: 'What happened', text: detail },
+                {
+                  type: 'rows',
+                  rows: [postRow({ label: 'May be live', tone: 'warn' })],
+                },
+                {
+                  type: 'callout',
+                  text: comment
+                    ? `Look at the post on ${network} before you add the comment again. If it is there, do not add it again.`
+                    : `Look at ${account} on ${network} before you post it again. If it is there, do not post it again.`,
+                },
+                {
+                  type: 'button',
+                  link: { label: 'Open the post', url: '/launches' },
+                },
+              ],
+              footer: 'failure',
+            },
+            row: summary(detail, { label: 'Open', url: '/launches' }),
+          };
+          break;
+        }
         const title = comment
           ? ours
             ? `A comment on your post to ${network} didn’t go out`

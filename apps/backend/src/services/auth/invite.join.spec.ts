@@ -261,6 +261,9 @@ describe('joining an invite on sign-in', () => {
   for (const [name, join] of [
     ['a member with the same address already there', alreadyInOrg],
     ['a database error', databaseDown],
+    // the refusals a signed-in visit names (POST /user/join-org)
+    ['a link used already', async () => 'used'],
+    ['a plan without team members', async () => 'no_team_seats'],
   ] as const) {
     it(`signs in anyway after ${name}`, async () => {
       const service = makeAuthService(join, []);

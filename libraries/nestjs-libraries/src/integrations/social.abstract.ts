@@ -1,4 +1,5 @@
 import { timer } from '@gitroom/helpers/utils/timer';
+import { NOT_SENT_AGAIN } from '@gitroom/helpers/utils/post.error.message';
 import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import {
   AnalyticsBreakdown,
@@ -156,6 +157,13 @@ export const OWN_FAILURE_MESSAGES = [
   MEDIA_SIZE_UNKNOWN,
   REQUEST_NOT_COMPLETED,
 ];
+
+// A server error on a write that was not sent again (see
+// mayResendServerError): the platform may have acted on it before it failed,
+// and "try again" would post it twice. Worded like the mapped Facebook,
+// LinkedIn and Pinterest cases, and carrying NOT_SENT_AGAIN, which the
+// failure email and Create Post read it by.
+export const SERVER_ERROR_MAY_BE_LIVE = `The network had a problem on its side while the post was being sent, and it may be live anyway. ${NOT_SENT_AGAIN} Check the channel before posting again.`;
 
 /** What the user is told when the platform gave no reason of its own. */
 export function statusMessage(status: number): string {
@@ -456,6 +464,9 @@ export function retryWait(
 // DELETE as idempotent too, but the platforms' PUTs here include publish
 // calls, so only reads count).
 const SAFE_METHODS = ['GET', 'HEAD'];
+// The calls that create or change what is on the network, as opposed to a
+// read or a delete.
+const WRITE_METHODS = ['POST', 'PUT', 'PATCH'];
 
 // The call a refusal answered, as handleErrors is told it.
 export type FailedRequest = { url: string; method: string; body?: unknown };
@@ -533,6 +544,27 @@ export abstract class SocialAbstract {
       hasHeader(request.headers, 'idempotency-key') ||
       isTokenRequest(url, request.body) ||
       this.resendsServerError(url, method, request.body)
+    );
+  }
+
+  // An unmapped server error on a write (not a delete) that may have posted:
+  // not an OAuth token request or a write the provider names as unseen
+  // (resendsServerError), and not a 503 whose Retry-After says the request
+  // was not taken. A write with an Idempotency-Key counts: a 504 on it is
+  // never resent, and the first copy may still have gone through.
+  private serverErrorMayBeLive(
+    status: number,
+    retryAfter: string | null,
+    request: { url?: string; method?: string; body?: unknown }
+  ) {
+    const method = (request.method || 'GET').toUpperCase();
+    const url = request.url || '';
+    return (
+      status >= 500 &&
+      !(status === 503 && retryAfter !== null) &&
+      WRITE_METHODS.includes(method) &&
+      !isTokenRequest(url, request.body) &&
+      !this.resendsServerError(url, method, request.body)
     );
   }
 
@@ -1063,7 +1095,16 @@ export abstract class SocialAbstract {
         identifier,
         json,
         '{}',
-        handleError?.value || this.failureMessage(json, status),
+        handleError?.value ||
+          this.failureMessage(
+            json,
+            status,
+            this.serverErrorMayBeLive(status, retryAfter, {
+              url: err.config?.url,
+              method: err.config?.method || 'POST',
+              body: err.config?.data,
+            })
+          ),
         !handleError?.value
       );
     }
@@ -1072,9 +1113,12 @@ export abstract class SocialAbstract {
   // What the user is told when no handleErrors mapping explains a refusal:
   // the platform's own reason, or what the status means. Not prefixed with
   // the network's name: the failure notice already reads "<network> said: ...",
-  // the same as for a mapped message.
-  protected failureMessage(body: unknown, status: number) {
-    return platformMessage(body) || statusMessage(status);
+  // the same as for a mapped message. `mayBeLive`: see serverErrorMayBeLive.
+  protected failureMessage(body: unknown, status: number, mayBeLive = false) {
+    return (
+      platformMessage(body) ||
+      (mayBeLive ? SERVER_ERROR_MAY_BE_LIVE : statusMessage(status))
+    );
   }
 
   public async mention(
@@ -1253,7 +1297,15 @@ export abstract class SocialAbstract {
       options.body!,
       handleError?.value ||
         message ||
-        this.failureMessage(json, request.status),
+        this.failureMessage(
+          json,
+          request.status,
+          this.serverErrorMayBeLive(request.status, retryAfter, {
+            url,
+            method: options.method,
+            body: options.body,
+          })
+        ),
       !handleError?.value && !message
     );
   }

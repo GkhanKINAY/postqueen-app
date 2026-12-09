@@ -53,6 +53,8 @@ const matches = (row: any, where: any): boolean =>
   Object.entries(where).every(([field, cond]: [string, any]) =>
     field === 'OR'
       ? cond.some((c: any) => matches(row, c))
+      : field === 'AND'
+      ? cond.every((c: any) => matches(row, c))
       : field === 'NOT'
       ? (Array.isArray(cond) ? cond : [cond]).every((c: any) => !matches(row, c))
       : test(row[field], cond)
@@ -145,7 +147,29 @@ describe('media library list', () => {
     // The same filter for the page count as for the page.
     assert.equal(wheres.length, 2);
     assert.deepEqual(wheres[0].OR, wheres[1].OR);
-    assert.deepEqual(wheres[0].originalName, wheres[1].originalName);
+    assert.deepEqual(wheres[0].AND, wheres[1].AND);
+  });
+
+  // A generated file has no name of its own: the library shows the stored
+  // one, and a search for it found nothing.
+  it('finds a file by the name the library shows, generated ones included', async () => {
+    const generated = {
+      ...rows[3],
+      id: 'ai-1',
+      path: 'https://cdn.example/x7Kq2.png',
+      name: 'x7Kq2.png',
+      originalName: null,
+    };
+    // an upload whose stored name happens to match is found by its own name
+    const uploaded = { ...rows[4], id: 'up-1', name: 'x7Kq2-copy.jpg' };
+    const { repository } = repositoryOver([...rows, generated, uploaded]);
+    const { results } = await repository.getMedia('org-1', 1, 'X7KQ2');
+    assert.deepEqual(
+      results.map((row: any) => row.id),
+      ['ai-1']
+    );
+    // and the box shows that name
+    assert.match(box, /const name = media\.originalName \|\| media\.name \|\| media\.path;/);
   });
 
   it('lists every file when no kind is asked for, as before', async () => {

@@ -1763,11 +1763,16 @@ export class PostsService {
   // published it. Only the first entry is checked: a comment added while
   // editing is new, and the composer gives it an id of its own making. Every
   // post is checked before any is written, so a refusal writes nothing.
-  private async guardUpdateTargets(
-    orgId: string,
-    posts: CreatePostDto['posts']
-  ) {
-    for (const post of posts) {
+  //
+  // An update writes the date it is given, and a scheduled post waits in a
+  // workflow that read its date when it started (see changeDate): the card
+  // moved while the post still went out at the old time. Answers the queued
+  // posts the update moves to another minute, whose runs are re-armed once
+  // saved; like changeDate's `update`, it refuses to move one into the past,
+  // which re-arming would publish at once.
+  private async guardUpdateTargets(orgId: string, body: CreatePostDto) {
+    const moved = new Set<string>();
+    for (const post of body.posts) {
       const id = post.value?.[0]?.id;
       const existing = id
         ? await this._postRepository.getPostById(id, orgId)
@@ -1777,7 +1782,21 @@ export class PostsService {
           `type 'update' changes an existing post: value[0].id must be the id of a post in this workspace (the main post, not a comment). To create a post, use type 'draft', 'schedule' or 'now'.`
         );
       }
+      const date = dayjs.utc(post.date || body.date);
+      if (
+        existing.state !== 'QUEUE' ||
+        date.isSame(dayjs.utc(existing.publishDate), 'minute')
+      ) {
+        continue;
+      }
+      if (date.isBefore(dayjs.utc())) {
+        throw new BadRequestException(
+          "A scheduled post cannot be moved to a date that already passed. To publish it now, use type 'now', or 'schedule' with that date."
+        );
+      }
+      moved.add(existing.id);
     }
+    return moved;
   }
 
   /**
@@ -1820,9 +1839,10 @@ export class PostsService {
     // An out-of-band update of an existing post (see createOrUpdatePost)
     inPlace = false
   ): Promise<any[]> {
-    if (body.type === 'update') {
-      await this.guardUpdateTargets(orgId, body.posts);
-    }
+    const moved =
+      body.type === 'update'
+        ? await this.guardUpdateTargets(orgId, body)
+        : new Set<string>();
 
     // Every caller lands here (the composer, the public API, MCP, Copilot
     // cards, Auto Post), so the same text going out on two accounts of a
@@ -2066,7 +2086,16 @@ export class PostsService {
         await this.syncAfterSave(orgId, rootId);
       }
 
-      if (body.type !== 'update') {
+      // An update starts nothing, unless it moved a queued post (see
+      // guardUpdateTargets): its run is re-armed for the new time. Read on the
+      // saved row: a post its run published, or that was deleted, while this
+      // request was on its way must not be restarted.
+      if (
+        body.type !== 'update' ||
+        (moved.has(posts[0].id) &&
+          posts[0].state === 'QUEUE' &&
+          !posts[0].deletedAt)
+      ) {
         // The row is already written, so a failure here does not undo the post:
         // it leaves it in QUEUE with nothing scheduled to publish it. Swallowing
         // that made an unreachable Temporal look exactly like a successful

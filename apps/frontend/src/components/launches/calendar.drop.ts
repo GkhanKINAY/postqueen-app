@@ -59,15 +59,21 @@ export function isPastSlot(slot: Dayjs, now: Dayjs): boolean {
 }
 
 /**
- * Whether a drop may offer "Just update the post details" (`update`). The
- * server refuses to move a scheduled post to a time already past with
- * `update`, since re-arming it there would publish at once; a published
- * post's date is only a record and may move anywhere.
+ * Whether a drop, or a save in Create Post, may offer "Just update the post
+ * details" (`update`). The server refuses to move a scheduled post to a time
+ * already past with `update`, since re-arming it there would publish at once;
+ * a published post's date is only a record and may move anywhere. A save
+ * that keeps the post's own time (`saved`, to the minute) moves nothing.
  */
 export function canJustUpdateDate(
   state: string | undefined,
   target: Dayjs,
-  now: Dayjs
+  now: Dayjs,
+  saved?: Dayjs
 ): boolean {
-  return state === 'PUBLISHED' || !target.isBefore(now);
+  return (
+    state === 'PUBLISHED' ||
+    !target.isBefore(now) ||
+    !!saved?.isSame(target, 'minute')
+  );
 }

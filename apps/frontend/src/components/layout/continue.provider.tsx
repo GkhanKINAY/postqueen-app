@@ -72,12 +72,27 @@ const usePagePickerLimits = (continueId: string) => {
     [fetch]
   );
   // Asked again each time the dialog opens: a count from an earlier opening
-  // may be out of date
+  // may be out of date, so it leaves the cache when the dialog closes, and
+  // the next opening waits for its own (`revalidate` also drops a request
+  // still on its way; with the dialog closed nothing is asked).
+  const { mutate } = useSWRConfig();
+  useEffect(
+    () => () => {
+      void mutate(`/integrations/provider/${continueId}/limits`, undefined, {
+        revalidate: true,
+      });
+    },
+    [continueId, mutate]
+  );
   return useSWR(`/integrations/provider/${continueId}/limits`, load, {
     revalidateOnFocus: false,
     revalidateOnReconnect: false,
     revalidateIfStale: false,
     revalidateOnMount: true,
+    // A retry put the spinner back over the picker and lost what was picked,
+    // again and again while the server kept refusing. One answer is enough:
+    // without it the save still checks the plan.
+    shouldRetryOnError: false,
   });
 };
 
@@ -93,15 +108,11 @@ const ModalContent: FC<{
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   // Without the count the picker takes any number and the save still refuses
-  // what the plan does not, so a failed load only drops the cap. A second
-  // opening for the same channel has the first opening's count cached: the
-  // picker waits for the fresh one too (the hook asks again only on mount).
-  const {
-    data: limits,
-    isLoading: limitsFirstLoad,
-    isValidating: limitsRefetching,
-  } = usePagePickerLimits(continueId);
-  const limitsLoading = limitsFirstLoad || limitsRefetching;
+  // what the plan does not, so a failed load only drops the cap, and says
+  // so. Once either answer is in, the picker stays.
+  const { data: limits, error: limitsError } =
+    usePagePickerLimits(continueId);
+  const limitsLoading = !limits && !limitsError;
 
   // A refused save keeps the dialog open with the server's message, as the
   // picker of the connect page does: the channel still waits for its page,
@@ -177,6 +188,17 @@ const ModalContent: FC<{
           className="mb-[16px] rounded-pqMd bg-pqDangerSoft px-[14px] py-[12px] text-[13.5px] text-pqDanger shadow-[inset_0_0_0_1px_var(--dangerLine)]"
         >
           {errorMessage}
+        </div>
+      )}
+      {limitsError && (
+        <div
+          role="status"
+          className="mb-[16px] rounded-pqSm bg-pqAmberSoft p-[12px] text-[12.5px] leading-[1.55] text-pqText"
+        >
+          {t(
+            'page_limits_load_failed',
+            'Could not check how many more channels your plan allows. Saving still checks it.'
+          )}
         </div>
       )}
       <IntegrationContext.Provider

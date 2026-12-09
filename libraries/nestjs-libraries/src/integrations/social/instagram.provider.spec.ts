@@ -1171,8 +1171,12 @@ describe('Instagram Trial Reels', () => {
       'utf8'
     );
     assert.match(component, /setValue\('post_type', 'reel', \{ shouldDirty: false \}\)/);
-    // once, when the composer opens: afterwards Post stays the person's choice
-    assert.match(component, /opening &&\s+postCurrentType === 'post'/);
+    // once per channel form, when its media is first a single video:
+    // afterwards Post stays the person's choice, remounts included
+    assert.match(
+      component,
+      /if \(singleVideo && !reelDefaultSettled\.has\(control\)\) \{\s*reelDefaultSettled\.add\(control\);\s*if \(\s*existingData\.integration &&\s*postCurrentType === 'post' &&/
+    );
   });
 });
 
