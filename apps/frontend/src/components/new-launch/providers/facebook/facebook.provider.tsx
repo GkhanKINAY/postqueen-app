@@ -19,6 +19,7 @@ import { FacebookPreview } from '@gitroom/frontend/components/new-launch/provide
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useEffect } from 'react';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
+import { useStoryVideoSeconds } from '@gitroom/frontend/components/new-launch/providers/use.story.video.seconds';
 
 const postType = [
   {
@@ -42,9 +43,18 @@ export const FacebookSettings = () => {
 
   // Facebook background presets only render on text-only Page posts (no media).
   const hasMedia = !!value?.some((p) => !!p.image?.length);
-  // Facebook takes the AI label on text, link and photo posts only; a video
-  // post goes out without it.
+  // Facebook takes the AI label on text, link and photo posts (an edit after
+  // publishing) and on video stories (the finish call). A video post and a
+  // photo story go out without it, so the box is not offered there, as
+  // Instagram does for a story: a disabled box could still show ticked.
   const isVideo = hasExtension(value?.[0]?.image?.[0]?.path, 'mp4');
+  const storyHasVideo = !!value?.[0]?.image?.some((p) =>
+    hasExtension(p?.path, 'mp4')
+  );
+  const aiLabelApplies =
+    postCurrentType === 'story' ? storyHasVideo : !isVideo;
+  // A story video over 60 seconds is refused before it is scheduled.
+  useStoryVideoSeconds(postCurrentType === 'story');
   const presetAvailable = postCurrentType !== 'story' && !hasMedia;
   const selectedBg = getPresetBackground(preset);
 
@@ -76,17 +86,16 @@ export const FacebookSettings = () => {
             label={t('facebook_video_title', 'Video title (only for video posts)')}
             {...register('title')}
           />
-          <Checkbox
-            icon="ai"
-            label={t(
-              'facebook_made_with_ai',
-              'Made with AI (only for text and photo posts)'
-            )}
-            disabled={isVideo}
-            defaultValue={false}
-            {...register('made_with_ai')}
-          />
         </>
+      )}
+
+      {aiLabelApplies && (
+        <Checkbox
+          icon="ai"
+          label={t('label_made_with_ai', 'Made with AI')}
+          defaultValue={false}
+          {...register('made_with_ai')}
+        />
       )}
 
       {presetAvailable && (

@@ -177,7 +177,9 @@ describe('composer channel settings controls', () => {
   });
 
   // Only where Meta documents the label: Instagram posts, reels and
-  // carousels (not stories), Facebook text, link and photo posts (edit, v27.0).
+  // carousels (not stories), Facebook text, link and photo posts (edit, v27.0)
+  // and video stories (the finish call). Never a disabled box, which the AI
+  // media tick could still show ticked.
   it('offers Made with AI only where the network documents its label', () => {
     const instagram = read('./instagram/instagram.collaborators.tsx');
     const facebook = read('./facebook/facebook.provider.tsx');
@@ -185,8 +187,34 @@ describe('composer channel settings controls', () => {
       instagram,
       /\{postCurrentType !== 'story' && \(\s*<Checkbox\s+icon="ai"/
     );
-    assert.match(facebook, /disabled=\{isVideo\}/);
-    assert.match(facebook, /'facebook_made_with_ai'/);
+    assert.match(
+      facebook,
+      /postCurrentType === 'story' \? storyHasVideo : !isVideo/
+    );
+    assert.match(facebook, /\{aiLabelApplies && \(\s*<Checkbox\s+icon="ai"/);
+    assert.doesNotMatch(facebook, /disabled=\{isVideo\}/);
+  });
+
+  // The server keeps no video length, so the composer measures each story
+  // video and the server refuses one over 60 seconds before scheduling.
+  it('measures story videos on Facebook and Instagram', () => {
+    for (const file of [
+      './facebook/facebook.provider.tsx',
+      './instagram/instagram.collaborators.tsx',
+    ]) {
+      assert.match(
+        read(file),
+        /useStoryVideoSeconds\(postCurrentType === 'story'\)/,
+        file
+      );
+    }
+    const hook = read('./use.story.video.seconds.ts');
+    assert.match(hook, /video\.preload = 'metadata';/);
+    assert.match(hook, /Number\.isFinite\(video\.duration\)/);
+    assert.match(hook, /video\.onloadedmetadata = null;/);
+    assert.match(hook, /setValue\(\s*STORY_VIDEO_SECONDS_SETTING,/);
+    assert.match(hook, /\}, \[videos\]\);/);
+    assert.match(hook, /\}, \[seconds, setValue\]\);/);
   });
 
   // Media our generators made ticks the platform's own label, named by the

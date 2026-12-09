@@ -24,7 +24,7 @@ describe('TikTok privacy comes from creator_info', () => {
   it('asks for it in a dropdown with nothing preselected', () => {
     // Guideline 2b: a dropdown, no default value. Just this Select, not the
     // posting-method one after it, which carries defaultValue="DIRECT_POST".
-    const start = component.indexOf("label_who_can_see_this_video',\n                  'Who can see this video?'");
+    const start = component.indexOf('label={whoCanSee}');
     const block = component.slice(start, component.indexOf('</Select>', start));
     assert.ok(start > -1, 'privacy Select not found');
     assert.match(block, /\{\.\.\.register\('privacy_level'\)\}/);
@@ -165,13 +165,10 @@ describe('TikTok interactions and disclosure follow the guidelines', () => {
     assert.ok(component.indexOf('{accountDisabledNotice && (', comments) > comments);
   });
 
-  it('shows the AI label on TikTok photo posts, and on TikTok Business videos only', () => {
-    // A photo carries is_aigc on the TikTok tile, so a box left ticked from a
-    // video must stay in sight; TikTok Business photos have no such field.
-    assert.match(
-      component,
-      /className=\{clsx\(\s*isTitle && isBusiness && 'invisible h-0 overflow-hidden'\s*\)\}\s*>\s*<FormSection/
-    );
+  it('shows the AI label on photo and video posts, on both tiles', () => {
+    // A photo carries is_aigc on the TikTok tile and post_info.is_ai_generated
+    // on TikTok Business, so a box left ticked from a video stays in sight.
+    assert.doesNotMatch(component, /isTitle && isBusiness && 'invisible/);
     const ai = component.indexOf('icon="ai"');
     const block = component.slice(ai, component.indexOf('/>', ai));
     assert.match(block, /isTitle\s*\?\s*t\('label_made_with_ai', 'Made with AI'\)/);
@@ -191,6 +188,9 @@ describe('TikTok interactions and disclosure follow the guidelines', () => {
   it('labels the post by what was chosen, and refuses a disclosure without one', () => {
     assert.match(component, /your_video_will_be_labeled_paid_partnership/);
     assert.match(component, /your_video_will_be_labeled_promotional/);
+    // guideline 3a words it for a photo too: "Your photo/video will be labeled as"
+    assert.match(component, /your_photo_will_be_labeled_paid_partnership/);
+    assert.match(component, /your_photo_will_be_labeled_promotional/);
     assert.match(component, /tiktok_disclose_choose_brand/);
     assert.match(component, /trigger\('disclose'\)/);
   });
@@ -216,6 +216,13 @@ describe('TikTok interactions and disclosure follow the guidelines', () => {
       component.indexOf("'branded_content_policy'", consent) <
         component.indexOf("'music_usage_confirmation'", consent)
     );
+  });
+
+  it('says a post may take a few minutes to show on the profile', () => {
+    // Guideline 5d, right under the consent line.
+    const consent = component.indexOf("'by_posting_you_agree_to_tiktoks'");
+    const notice = component.indexOf("'tiktok_processing_notice'");
+    assert.ok(notice > consent, 'processing notice follows the consent line');
   });
 });
 

@@ -147,6 +147,11 @@ const TikTokSettings: FC<{
 
   const hasMedia = (value?.[0]?.image?.length ?? 0) > 0;
   const isVideo = hasMedia && !isTitle;
+  // TikTok's guidelines word the prompts for what is posted: a photo post or
+  // a video.
+  const whoCanSee = isTitle
+    ? t('label_who_can_see_this_post', 'Who can see this post?')
+    : t('label_who_can_see_this_video', 'Who can see this video?');
 
   const disclose = watch('disclose');
   const autoAddMusic = watch('autoAddMusic');
@@ -450,7 +455,7 @@ const TikTokSettings: FC<{
             <div className="flex flex-col gap-[6px]">
               <div className="flex items-center gap-[8px] text-[13px] font-[500] text-pqMuted">
                 <FormIcon name="visibility" size={15} className="text-pqSoft" />
-                {t('label_who_can_see_this_video', 'Who can see this video?')}
+                {whoCanSee}
               </div>
               <div className="text-[12px] leading-[1.45] text-pqMuted text-balance">
                 {t(
@@ -481,7 +486,7 @@ const TikTokSettings: FC<{
             <div className="flex flex-col gap-[6px]">
               <div className="flex items-center gap-[8px] text-[13px] font-[500] text-pqMuted">
                 <FormIcon name="visibility" size={15} className="text-pqSoft" />
-                {t('label_who_can_see_this_video', 'Who can see this video?')}
+                {whoCanSee}
               </div>
               <div className="text-[12px] leading-[1.45] text-pqDanger text-balance">
                 {t(
@@ -504,7 +509,7 @@ const TikTokSettings: FC<{
             <div className="flex flex-col gap-[6px]">
               <div className="flex items-center gap-[8px] text-[13px] font-[500] text-pqMuted">
                 <FormIcon name="visibility" size={15} className="text-pqSoft" />
-                {t('label_who_can_see_this_video', 'Who can see this video?')}
+                {whoCanSee}
               </div>
               <div className="text-[12px] leading-[1.45] text-pqDanger text-balance">
                 {/* The daily cap on accounts posting through PostQueen is
@@ -532,10 +537,7 @@ const TikTokSettings: FC<{
               <Select
                 icon="visibility"
                 hideErrors
-                label={t(
-                  'label_who_can_see_this_video',
-                  'Who can see this video?'
-                )}
+                label={whoCanSee}
                 disabled={isUploadMode}
                 {...register('privacy_level')}
               >
@@ -581,7 +583,7 @@ const TikTokSettings: FC<{
             <div className="flex flex-col gap-[6px]">
               <div className="flex items-center gap-[8px] text-[13px] font-[500] text-pqMuted">
                 <FormIcon name="visibility" size={15} className="text-pqSoft" />
-                {t('label_who_can_see_this_video', 'Who can see this video?')}
+                {whoCanSee}
               </div>
               <div className="text-[12px] leading-[1.45] text-pqDanger text-balance">
                 {brandedNotPrivate
@@ -691,67 +693,60 @@ const TikTokSettings: FC<{
           </FormSection>
         </div>
         {/* Duet and Stitch do not exist for photo posts, so a photo post
-            shows no interaction but Allow Comments (guideline 2c). The AI
-            label exists for photos on the TikTok tile only: TikTok Business
-            has no such field, so there the whole section goes. Hidden, not
-            unmounted: TikTokDto requires duet and stitch, and these boxes are
+            shows no interaction but Allow Comments (guideline 2c) and the AI
+            label, which both tiles send for photos too. Duet and Stitch are
+            hidden, not unmounted: TikTokDto requires them, and these boxes are
             what registers them. */}
-        <div
-          className={clsx(
-            isTitle && isBusiness && 'invisible h-0 overflow-hidden'
-          )}
+        <FormSection
+          icon={isTitle ? undefined : 'post'}
+          title={
+            isTitle ? undefined : t('tiktok_video_features', 'Video features')
+          }
         >
-          <FormSection
-            icon={isTitle ? undefined : 'post'}
-            title={
-              isTitle ? undefined : t('tiktok_video_features', 'Video features')
-            }
-          >
-            <div className="flex flex-wrap gap-x-[20px] gap-y-[12px]">
-              <div
-                className={clsx(
-                  'flex flex-wrap gap-x-[20px] gap-y-[12px]',
-                  isTitle && 'hidden'
-                )}
-              >
-                <Checkbox
-                  variant="hollow"
-                  icon="duet"
-                  label={t('label_duet', 'Allow Duet')}
-                  disabled={isUploadMode || duetOff}
-                  defaultValue={false}
-                  {...register('duet', {
-                    value: false,
-                  })}
-                />
-                <Checkbox
-                  icon="stitch"
-                  label={t('label_stitch', 'Allow Stitch')}
-                  variant="hollow"
-                  disabled={isUploadMode || stitchOff}
-                  defaultValue={false}
-                  {...register('stitch', {
-                    value: false,
-                  })}
-                />
-              </div>
+          <div className="flex flex-wrap gap-x-[20px] gap-y-[12px]">
+            <div
+              className={clsx(
+                'flex flex-wrap gap-x-[20px] gap-y-[12px]',
+                isTitle && 'hidden'
+              )}
+            >
               <Checkbox
-                icon="ai"
-                label={
-                  isTitle
-                    ? t('label_made_with_ai', 'Made with AI')
-                    : t('video_made_with_ai', 'Video made with AI')
-                }
                 variant="hollow"
-                disabled={isUploadMode}
+                icon="duet"
+                label={t('label_duet', 'Allow Duet')}
+                disabled={isUploadMode || duetOff}
                 defaultValue={false}
-                {...register('video_made_with_ai', {
+                {...register('duet', {
+                  value: false,
+                })}
+              />
+              <Checkbox
+                icon="stitch"
+                label={t('label_stitch', 'Allow Stitch')}
+                variant="hollow"
+                disabled={isUploadMode || stitchOff}
+                defaultValue={false}
+                {...register('stitch', {
                   value: false,
                 })}
               />
             </div>
-          </FormSection>
-        </div>
+            <Checkbox
+              icon="ai"
+              label={
+                isTitle
+                  ? t('label_made_with_ai', 'Made with AI')
+                  : t('video_made_with_ai', 'Video made with AI')
+              }
+              variant="hollow"
+              disabled={isUploadMode}
+              defaultValue={false}
+              {...register('video_made_with_ai', {
+                value: false,
+              })}
+            />
+          </div>
+        </FormSection>
         <FormSection>
           <div className="flex flex-col gap-[14px]">
             <Checkbox
@@ -784,19 +779,34 @@ const TikTokSettings: FC<{
                   <FormIcon name="warn" className="mt-[2px] text-pqBrand" />
                   <div>
                     {brand_content_toggle
+                      ? isTitle
+                        ? t(
+                            'your_photo_will_be_labeled_paid_partnership',
+                            'Your photo will be labeled as "Paid partnership".'
+                          )
+                        : t(
+                            'your_video_will_be_labeled_paid_partnership',
+                            'Your video will be labeled as "Paid partnership".'
+                          )
+                      : isTitle
                       ? t(
-                          'your_video_will_be_labeled_paid_partnership',
-                          'Your video will be labeled "Paid partnership".'
+                          'your_photo_will_be_labeled_promotional',
+                          'Your photo will be labeled as "Promotional content".'
                         )
                       : t(
                           'your_video_will_be_labeled_promotional',
-                          'Your video will be labeled "Promotional Content".'
+                          'Your video will be labeled as "Promotional content".'
                         )}
                     <br />
-                    {t(
-                      'this_cannot_be_changed_once_posted',
-                      'This cannot be changed once your video is posted.'
-                    )}
+                    {isTitle
+                      ? t(
+                          'this_cannot_be_changed_once_photo_posted',
+                          'This cannot be changed once your photo is posted.'
+                        )
+                      : t(
+                          'this_cannot_be_changed_once_posted',
+                          'This cannot be changed once your video is posted.'
+                        )}
                   </div>
                 </div>
               ) : (
@@ -900,6 +910,14 @@ const TikTokSettings: FC<{
           >
             {t('music_usage_confirmation', 'Music Usage Confirmation')}
           </a>
+        </div>
+        {/* Guideline 5d: after publishing, a post can take a few minutes to
+            process before it shows on the profile. */}
+        <div className="text-[12px] leading-[1.45] text-pqMuted text-balance">
+          {t(
+            'tiktok_processing_notice',
+            'After it is published, your post may take a few minutes to process and appear on your profile.'
+          )}
         </div>
       </div>
     </div>

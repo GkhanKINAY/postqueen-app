@@ -750,8 +750,9 @@ describe(
 );
 
 // Which providers get the label set on the server: the ones where sending it
-// is safe for every account. Meta's labels went live recently and keep the
-// composer's tick only.
+// is safe for every account. Meta documents its labels for every API version
+// (Instagram and Threads on the container, Facebook as an edit after
+// publishing that never fails a post, and on a video story's finish call).
 describe('providers that set the Made with AI label on the server', () => {
   const provider = (name: string) =>
     readFileSync(
@@ -764,18 +765,18 @@ describe('providers that set the Made with AI label on the server', () => {
       'utf8'
     );
 
-  it('are X, YouTube, TikTok and TikTok Business', () => {
-    for (const name of ['x', 'youtube', 'tiktok', 'tiktok.business']) {
-      assert.match(provider(name), /\n  aiLabelAutoApply = true;\n/, name);
-    }
+  it('are X, YouTube, TikTok, TikTok Business and the Meta networks', () => {
     for (const name of [
+      'x',
+      'youtube',
+      'tiktok',
+      'tiktok.business',
       'facebook',
       'instagram',
       'instagram.standalone',
       'threads',
     ]) {
-      assert.match(provider(name), /\n  aiLabelSetting = 'made_with_ai';\n/, name);
-      assert.doesNotMatch(provider(name), /aiLabelAutoApply/, name);
+      assert.match(provider(name), /\n  aiLabelAutoApply = true;\n/, name);
     }
   });
 });

@@ -21,6 +21,10 @@ const images = (count: number, ext = 'jpg') =>
   width: 1080,
   height: 1080,
 });
+// A story video's size is read with a HEAD; every file here is small unless
+// a test says otherwise.
+let videoBytes = 1024;
+(InstagramProvider.prototype as any).mediaSize = async () => videoBytes;
 
 const tiles = [
   ['Facebook login', new InstagramProvider()],
@@ -186,6 +190,55 @@ describe('Instagram post analytics, media by media', () => {
       } finally {
         restore();
       }
+    });
+  }
+});
+
+// The account panel: new followers per day are asked on their own, so a
+// refusal (an account under 100 followers, a retired name) never takes reach
+// and the rest of the panel down with it.
+describe('Instagram account statistics', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+  const answer = (refuseFollowers: boolean) => {
+    globalThis.fetch = (async (url: string) => {
+      const metric = new URL(String(url)).searchParams.get('metric');
+      if (metric === 'follower_count') {
+        return refuseFollowers
+          ? new Response(
+              JSON.stringify({ error: { message: '(#100) metric[0] must be one of the following values', code: 100 } }),
+              { status: 400 }
+            )
+          : new Response(
+              JSON.stringify({
+                data: [{ name: 'follower_count', values: [{ value: 3, end_time: '2026-12-08T08:00:00+0000' }] }],
+              })
+            );
+      }
+      if (metric === 'reach') {
+        return new Response(
+          JSON.stringify({
+            data: [{ name: 'reach', values: [{ value: 40, end_time: '2026-12-08T08:00:00+0000' }] }],
+          })
+        );
+      }
+      return new Response(JSON.stringify({ data: [] }));
+    }) as typeof fetch;
+  };
+
+  for (const [name, provider] of tiles) {
+    it(`${name}: shows new followers beside reach`, async () => {
+      answer(false);
+      const labels = (await provider.analytics('ig', 'token', 7)).map((a) => a.label);
+      assert.deepEqual(labels.slice(0, 2), ['New Followers', 'Average Daily Reach']);
+    });
+
+    it(`${name}: keeps reach when new followers are refused`, async () => {
+      answer(true);
+      const labels = (await provider.analytics('ig', 'token', 7)).map((a) => a.label);
+      assert.deepEqual(labels, ['Average Daily Reach']);
     });
   }
 });
@@ -765,6 +818,189 @@ describe('Instagram (Facebook login) token renewal', () => {
       undefined
     );
   });
+
+  // The stored expiry is the user token's, about 60 days; the Page token the
+  // channel publishes with does not expire. The standalone tile's Instagram
+  // token does, and is renewed before then.
+  it('never expires on its stored date, the standalone tile still does', () => {
+    assert.equal(new InstagramProvider().tokenNeverExpires, true);
+    assert.equal(
+      (new InstagramStandaloneProvider() as { tokenNeverExpires?: boolean })
+        .tokenNeverExpires,
+      undefined
+    );
+  });
+});
+
+// The Facebook-login tile stores `page___user`. The user token expires after
+// about 60 days; the Page token it publishes with does not. Every read a post
+// makes goes to the Page token first, and to the user token only when the
+// Page token is refused, so a channel whose user token expired keeps posting
+// and nothing reads worse than with the user token alone.
+describe('Instagram (Facebook login) token choice', () => {
+  const expired = JSON.stringify({
+    error: { message: 'Error validating access token: Session has expired', code: 190 },
+  });
+  const refused = (body = expired) =>
+    new RefreshToken('instagram', body, '{}', 'refused');
+
+  const run = (
+    refuse: (token: string, url: string) => boolean,
+    answer: (url: string) => object
+  ) => {
+    const provider = new InstagramProvider();
+    const calls: Array<{ token: string; path: string }> = [];
+    (provider as any).fetch = async (url: string) => {
+      const parsed = new URL(url);
+      const token = parsed.searchParams.get('access_token') || '';
+      calls.push({ token, path: parsed.pathname });
+      if (refuse(token, url)) {
+        throw refused();
+      }
+      return new Response(JSON.stringify(answer(url)));
+    };
+    return { provider, calls };
+  };
+  const graph = (url: string) =>
+    url.includes('fields=status_code')
+      ? { status_code: 'PUBLISHED' }
+      : url.includes('/media_publish')
+      ? { id: 'media-1' }
+      : url.includes('/media?fields=id')
+      ? { data: [{ id: 'media-1' }] }
+      : { permalink: 'https://www.instagram.com/p/abc/' };
+  const integration = { internalId: 'ig-1', profile: 'creator' } as any;
+  const single = { type: 'graph.facebook.com', postType: 'single', containers: ['c-1'] };
+
+  it('reads and publishes with the Page token alone when it answers', async () => {
+    const { provider, calls } = run(() => false, graph);
+
+    assert.equal(
+      (await provider.checkPostStatus('page___user', single as any, integration)).status,
+      'completed'
+    );
+    assert.deepEqual(
+      await provider.finalizePost(
+        'page___user',
+        { ...single, story: false } as any,
+        integration
+      ),
+      {
+        status: 'completed',
+        postId: 'media-1',
+        releaseURL: 'https://www.instagram.com/p/abc/',
+      }
+    );
+    assert.ok(calls.length >= 3);
+    assert.deepEqual(
+      calls.filter((c) => c.token !== 'page'),
+      []
+    );
+  });
+
+  it('keeps publishing once the user token has expired', async () => {
+    const { provider, calls } = run((token) => token === 'user', graph);
+
+    const result = await provider.finalizePost(
+      'page___user',
+      { ...single, story: false } as any,
+      integration
+    );
+    assert.equal(result.status, 'completed');
+    assert.equal(calls.some((c) => c.token === 'user'), false);
+  });
+
+  it('asks again with the user token only when the Page token is refused', async () => {
+    const { provider, calls } = run((token, url) => token === 'page' && url.includes('fields=status_code'), graph);
+
+    assert.equal(
+      (await provider.checkPostStatus('page___user', single as any, integration)).status,
+      'completed'
+    );
+    assert.deepEqual(
+      calls.map((c) => c.token),
+      ['page', 'user']
+    );
+  });
+
+  it('gives the Page token\'s answer when the user token has expired too', async () => {
+    // A rate limit on the Page token must not become a reconnect request
+    // because the user token behind it expired.
+    const provider = new InstagramProvider();
+    (provider as any).fetch = async (url: string) => {
+      if (new URL(url).searchParams.get('access_token') === 'user') {
+        throw refused();
+      }
+      throw new BadBody('instagram', '{"error":{"code":4}}', '{}', 'Meta is limiting requests');
+    };
+
+    await assert.rejects(
+      provider.checkPostStatus('page___user', single as any, integration),
+      (err: Error) => err instanceof BadBody && !(err instanceof RefreshToken)
+    );
+  });
+
+  it('fails as it did with the user token when both are refused', async () => {
+    const { provider } = run(() => true, graph);
+
+    await assert.rejects(
+      provider.checkPostStatus('page___user', single as any, integration),
+      (err: Error) => err instanceof RefreshToken
+    );
+  });
+
+  it('makes one read with a token that has no user half', async () => {
+    for (const token of ['page', 'ig-login-token']) {
+      const { provider, calls } = run(() => true, graph);
+      await assert.rejects(
+        provider.checkPostStatus(token, single as any, integration),
+        (err: Error) => err instanceof RefreshToken
+      );
+      assert.deepEqual(calls.map((c) => c.token), [token]);
+    }
+  });
+
+  it('reads a comment permalink with the Page token first', async () => {
+    const { provider, calls } = run(
+      (token) => token === 'user',
+      (url) => (url.includes('/comments') ? { id: 'comment-1' } : graph(url))
+    );
+
+    const [comment] = await provider.comment(
+      'ig-1',
+      'media-1',
+      undefined,
+      'page___user',
+      [{ id: 'p', message: 'first comment', settings: {}, media: [] }] as any,
+      integration
+    );
+    assert.equal(comment.releaseURL, 'https://www.instagram.com/p/abc/');
+    assert.equal(calls.some((c) => c.token === 'user'), false);
+  });
+
+  it('searches audio with the user token, and says so softly once it expired', async () => {
+    const audio = {
+      audio: [{ audio_id: 'a-1', title: 'Song', display_artist: 'Band' }],
+    };
+    const live = run(() => false, () => audio);
+    const [track] = (await live.provider.audioSearch(
+      'page___user',
+      { q: 'song' },
+      'ig-1'
+    )) as any[];
+    assert.equal(track.id, 'a-1');
+    assert.deepEqual(live.calls.map((c) => c.token), ['user']);
+
+    // A RefreshToken here would flag the channel through the function call.
+    const lapsed = run((token) => token === 'user', () => audio);
+    const answer = await lapsed.provider.audioSearch(
+      'page___user',
+      { q: 'song' },
+      'ig-1'
+    );
+    assert.equal((answer as any).unavailable, true);
+    assert.match((answer as any).message, /Posts still publish/);
+  });
 });
 
 // The container calls a post makes, with every Graph call answered here.
@@ -861,6 +1097,49 @@ describe('Instagram Made with AI', () => {
     assert.match(container, /media_type=CAROUSEL/);
     assert.match(container, /is_ai_generated=true/);
   });
+});
+
+// Story videos: 60 seconds and 100 MB at most, refused by Instagram only
+// when it publishes.
+describe('Instagram story videos, on both tiles', () => {
+  const video = [{ path: 'https://cdn.test/clip.mp4' }];
+  afterEach(() => {
+    videoBytes = 1024;
+  });
+
+  for (const [name, provider] of tiles) {
+    it(`${name}: refuses a story video over 60 seconds, as the composer measured it`, async () => {
+      assert.equal(
+        await provider.checkValidity([video], {
+          post_type: 'story',
+          pq_story_video_seconds: { 'https://cdn.test/clip.mp4': 61 },
+        }, []),
+        'Story video 1 is 61 seconds long. Instagram stories take videos of up to 60 seconds. Trim it, or post it as a reel.'
+      );
+    });
+
+    it(`${name}: refuses a story video over 100 MB`, async () => {
+      videoBytes = 100 * 1024 ** 2 + 1;
+      assert.equal(
+        await provider.checkValidity([[...images(1), ...video]], { post_type: 'story' }, []),
+        'Story video 2 is larger than 100 MB, the most Instagram takes for a story. Use a smaller file, or post it as a reel.'
+      );
+    });
+
+    it(`${name}: takes a story video that fits, one whose size cannot be read, and a large reel`, async () => {
+      assert.equal(await provider.checkValidity([video], { post_type: 'story' }, []), true);
+      videoBytes = 0;
+      assert.equal(await provider.checkValidity([video], { post_type: 'story' }, []), true);
+      videoBytes = 200 * 1024 ** 2;
+      assert.equal(
+        await provider.checkValidity([video], {
+          post_type: 'reel',
+          pq_story_video_seconds: { 'https://cdn.test/clip.mp4': 90 },
+        }, []),
+        true
+      );
+    });
+  }
 });
 
 describe('Instagram Trial Reels', () => {

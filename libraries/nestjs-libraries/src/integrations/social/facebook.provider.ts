@@ -33,6 +33,7 @@ import {
 import { DribbbleDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/dribbble.dto';
 import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
+import { storyVideoTooLong } from '@gitroom/helpers/utils/story.video.length';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { createHmac, timingSafeEqual } from 'crypto';
 import {
@@ -102,8 +103,8 @@ const unpublishedPhoto = (body: unknown) => {
 @Rules(
   [
     "Facebook posts can be text only, or include photos or a video. If it's a story, it must have at least one attachment (photo or video), and each media is published as a separate story. Video posts (not stories) can carry an optional title.",
-    'If the content of the post (text or pictures) was made with AI, ask the user if they want to mark it as AI, and set made_with_ai to true only when they say yes.',
-    'made_with_ai applies to text, link and photo posts only - Facebook has no AI label for the video posts and stories published here, so it is discarded for those. Never tell the user that a video post or a story will be marked as AI.',
+    'If the content of the post (text, pictures or video) was made with AI, ask the user if they want to mark it as AI, and set made_with_ai to true only when they say yes. When made_with_ai is left out, PostQueen sets it to true for media its own generators made (aiGenerated in mediaListTool); send false only when the user wants that post unlabeled.',
+    'made_with_ai applies to text, link and photo posts (Facebook adds the label right after publishing, and a post is never failed over it) and to the videos of a story. Facebook has no AI label for video posts or for the photos of a story, so it is discarded for those. Never tell the user that a video post or a photo story will be marked as AI.',
   ].join(' ')
 )
 export class FacebookProvider extends SocialAbstract implements SocialProvider {
@@ -132,6 +133,10 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 500; // Facebook has reasonable rate limits
   editor = 'normal' as const;
   aiLabelSetting = 'made_with_ai';
+  // Media PostQueen's generators made is labeled unless the person unticks
+  // it. The label is an edit after publishing that never fails a post
+  // (markAsAiGenerated), or a parameter of the video story finish call.
+  aiLabelAutoApply = true;
   maxLength() {
     return 63206;
   }
@@ -145,7 +150,15 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
       if (!firstPost?.length) {
         return 'Story should have at least one media';
       }
-      return true;
+      // "A video story can not exceed 60 seconds", and Facebook says so only
+      // when it publishes: https://developers.facebook.com/docs/page-stories-api
+      return (
+        storyVideoTooLong(settings, firstPost, {
+          network: 'Facebook',
+          maxSeconds: 60,
+          instead: 'video post',
+        }) || true
+      );
     }
     // A video post uploads only the first file, and a photo post would send a
     // video to the photos endpoint, so a mix never publishes as composed.
@@ -785,6 +798,11 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
             items,
             publishedCount: 0,
             lastPostId: '',
+            // Read by finalizePost for the videos; a story armed before
+            // this field existed has none and goes out unlabeled, as then.
+            ...(this.assetBoolean(firstPost?.settings?.made_with_ai)
+              ? { madeWithAi: true }
+              : {}),
           },
         },
       ];
@@ -802,6 +820,7 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
       lastPostId: string;
       attempting?: number | null;
       confirmed?: boolean;
+      madeWithAi?: boolean;
     },
     integration: Integration
   ): Promise<PendingCheckResponse> {
@@ -850,6 +869,7 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
       lastPostId: string;
       attempting?: number | null;
       confirmed?: boolean;
+      madeWithAi?: boolean;
     },
     integration: Integration
   ): Promise<PendingCheckResponse> {
@@ -870,10 +890,15 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
 
     const item = pendingData.items[pendingData.publishedCount];
 
+    // The finish call of a video story takes is_ai_generated ("optional;
+    // defaults to false"); photo_stories takes only the photo.
+    // https://developers.facebook.com/docs/page-stories-api
     const { post_id: storyPostId } = await (
       await this.fetch(
         item.kind === 'video'
-          ? `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${integration.internalId}/video_stories?upload_phase=finish&video_id=${item.mediaId}&access_token=${accessToken}`
+          ? `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${integration.internalId}/video_stories?upload_phase=finish&video_id=${item.mediaId}${
+              pendingData.madeWithAi ? '&is_ai_generated=true' : ''
+            }&access_token=${accessToken}`
           : `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${integration.internalId}/photo_stories?photo_id=${item.mediaId}&access_token=${accessToken}`,
         {
           method: 'POST',
@@ -976,7 +1001,9 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
   }
 
   // The feed publish call has no AI parameter: Facebook only takes the AI
-  // self-disclosure as an edit of the published post. The post is live at this
+  // self-disclosure as an edit of the published post (v27.0 changelog, which
+  // names Page posts only, so a /videos post is left unlabeled rather than
+  // edited on a path Meta does not document). The post is live at this
   // point, so never fail (and risk re-publishing) it over the label - a call
   // that stalls would do the same through the activity timeout, hence the
   // deadline.

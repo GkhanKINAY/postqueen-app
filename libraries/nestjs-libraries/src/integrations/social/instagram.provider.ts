@@ -20,6 +20,7 @@ import {
   Disconnect,
   RefreshToken,
   SocialAbstract,
+  stripQuery,
   ValidityMedia,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { InstagramDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/instagram.dto';
@@ -35,6 +36,7 @@ import {
 } from '@gitroom/nestjs-libraries/integrations/automation.decorator';
 import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
+import { storyVideoTooLong } from '@gitroom/helpers/utils/story.video.length';
 
 // A story refuses the post metrics as a whole ("does not support the saved,
 // likes, comments metric for this media product type") and has a set of its own.
@@ -89,7 +91,7 @@ const INSTAGRAM_ACTION_SPLITS: Record<
 @Rules(
   [
     "Instagram should have at least one attachment, if it's a story, each attachment is published as its own separate story.",
-    'If the content of the post (text, pictures or video) was made with AI, ask the user if they want to mark it as AI, and set made_with_ai to true only when they say yes.',
+    'If the content of the post (text, pictures or video) was made with AI, ask the user if they want to mark it as AI, and set made_with_ai to true only when they say yes. When made_with_ai is left out, PostQueen sets it to true for media its own generators made (aiGenerated in mediaListTool); send false only when the user wants that post unlabeled.',
     'made_with_ai applies to posts, reels and carousels only - Instagram documents no AI label for stories, so it is discarded for those. Never tell the user that a story will be marked as AI.',
   ].join(' ')
 )
@@ -107,6 +109,13 @@ export class InstagramProvider
   pageRequiredToPost = true;
   // refreshToken below answers no token: there is nothing to renew with.
   cannotRefreshToken = true;
+  // The channel publishes with its Page token, which does not expire when it
+  // comes from a long-lived user token (Meta's access token guide), and
+  // every read a post makes tries it first (pageTokenRead). The user token
+  // stored beside it lasts about 60 days and is used alone only by
+  // audioSearch, which never flags the channel. So the stored expiry, the
+  // user token's, is no reason to ask for a reconnect.
+  tokenNeverExpires = true;
   toolTip = 'Instagram must be business and connected to a Facebook page';
   scopes = [
     'instagram_basic',
@@ -125,6 +134,10 @@ export class InstagramProvider
   convertToJPEG = true;
   editor = 'normal' as const;
   aiLabelSetting = 'made_with_ai';
+  // Media PostQueen's generators made is labeled unless the person unticks
+  // it. is_ai_generated is documented on a container for both logins; a
+  // story never carries it (postPending).
+  aiLabelAutoApply = true;
   dto = InstagramDto;
   // Creating a container, resent after an unmapped 500: a container stays
   // invisible until media_publish, and a spare one is never published.
@@ -143,18 +156,20 @@ export class InstagramProvider
    * and Instagram's caps of 30 hashtags and 20 @mentions per caption. A story
    * publishes each item as its own story and carries no caption, so neither
    * cap applies to it. Feed photos must also sit between 4:5 and 1.91:1,
-   * which stories and reels do not ask for.
+   * which stories and reels do not ask for. A story video takes at most 60
+   * seconds and 100 MB.
    */
   async checkMediaAndCaption(
     media: ValidityMedia[],
     caption = '',
-    postType?: string
+    postType?: string,
+    settings?: any
   ): Promise<string | true> {
     if (media.some((m) => hasExtension(m?.path, 'bmp'))) {
       return 'Instagram only accepts JPEG images and BMP files cannot be converted, please use a JPEG or PNG';
     }
     if (postType === 'story') {
-      return true;
+      return this.checkStoryVideos(media, settings);
     }
     // IG Media reference (v26.0): "Carousels can have up to 20 total
     // images, videos, or a mix".
@@ -206,6 +221,43 @@ export class InstagramProvider
     return true;
   }
 
+  // Story videos: "60 seconds maximum" and "File size: 100MB maximum"
+  // (https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media),
+  // refused by Instagram only when it publishes. The length is the one the
+  // composer measured (none for an API or agent post); the size is read
+  // with a HEAD capped at 30 seconds, as binary MB, and skipped when it
+  // cannot be read, so a file is never refused that Instagram would take.
+  private async checkStoryVideos(
+    media: ValidityMedia[],
+    settings?: any
+  ): Promise<string | true> {
+    const tooLong = storyVideoTooLong(settings, media, {
+      network: 'Instagram',
+      maxSeconds: 60,
+      instead: 'reel',
+    });
+    if (tooLong) {
+      return tooLong;
+    }
+    const sizes = await Promise.all(
+      media.map((m) =>
+        !hasExtension(m?.path, 'mp4')
+          ? 0
+          : Promise.race([
+              this.mediaSize(m.path).catch(() => 0),
+              new Promise<number>((resolve) =>
+                setTimeout(() => resolve(0), 30_000).unref()
+              ),
+            ])
+      )
+    );
+    const tooBig = sizes.findIndex((size) => size > 100 * 1024 ** 2);
+    if (tooBig > -1) {
+      return `Story video ${tooBig + 1} is larger than 100 MB, the most Instagram takes for a story. Use a smaller file, or post it as a reel.`;
+    }
+    return true;
+  }
+
   override async checkValidity(
     [firstPost]: Array<ValidityMedia[]>,
     settings: any,
@@ -218,7 +270,8 @@ export class InstagramProvider
     const shared = await this.checkMediaAndCaption(
       firstPost,
       caption,
-      settings?.post_type
+      settings?.post_type,
+      settings
     );
     if (shared !== true) {
       return shared;
@@ -917,22 +970,60 @@ export class InstagramProvider
     return handle.replace(/^@+/, '');
   }
 
+  // A read a post makes, with the stored token: `page___user` on the
+  // Facebook-login tile, one Instagram token on the standalone one. The
+  // Content Publishing guide names the Page token for Facebook Login
+  // (https://developers.facebook.com/docs/instagram-platform/instagram-api-with-facebook-login/content-publishing),
+  // the IG Container reference the user token
+  // (https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-container).
+  // So the Page token, which never expires, is tried first, and only when
+  // that read fails is it made with the user token, as every read was
+  // before: never worse than that, and a channel whose user token has
+  // expired keeps publishing. When the user token is refused too, the Page
+  // token's own answer is the one given: an expired user token must not turn
+  // a passing failure (a rate limit, a 500) into a request to reconnect.
+  private async pageTokenRead(
+    token: string,
+    url: (accessToken: string) => string
+  ): Promise<any> {
+    const [pageToken, userToken] = token.split('___');
+    try {
+      return await (
+        await this.fetch(url(pageToken), undefined, '', 0, true)
+      ).json();
+    } catch (err) {
+      if (!userToken || userToken === pageToken) {
+        throw err;
+      }
+      console.warn(
+        `[instagram] read refused with the Page token, asked with the user token: ${stripQuery(
+          url('')
+        )}`
+      );
+      try {
+        return await (
+          await this.fetch(url(userToken), undefined, '', 0, true)
+        ).json();
+      } catch (userErr) {
+        throw userErr instanceof RefreshToken || userErr instanceof Disconnect
+          ? err
+          : userErr;
+      }
+    }
+  }
+
   // Single, read-only status check of a media container - the polling loops
   // that used to live inside post() are now driven by the post workflow.
   private async igContainerStatus(
     containerId: string,
-    checkToken: string,
+    token: string,
     type: string
   ): Promise<string> {
-    const { status_code, status } = await (
-      await this.fetch(
-        `https://${type}/${META_GRAPH_API_VERSION}/${containerId}?access_token=${checkToken}&fields=status_code,status`,
-        undefined,
-        '',
-        0,
-        true
-      )
-    ).json();
+    const { status_code, status } = await this.pageTokenRead(
+      token,
+      (accessToken) =>
+        `https://${type}/${META_GRAPH_API_VERSION}/${containerId}?access_token=${accessToken}&fields=status_code,status`
+    );
 
     if (status_code === 'ERROR' || status_code === 'EXPIRED') {
       const handleError = this.handleErrors(status || '', 200);
@@ -962,26 +1053,18 @@ export class InstagramProvider
   private async igPublishedMediaId(
     containerId: string,
     igId: string,
-    checkToken: string,
+    token: string,
     type: string
   ): Promise<string> {
     try {
-      const status = await this.igContainerStatus(
-        containerId,
-        checkToken,
-        type
-      );
+      const status = await this.igContainerStatus(containerId, token, type);
       const { data } =
         status === 'PUBLISHED'
-          ? await (
-              await this.fetch(
-                `https://${type}/${META_GRAPH_API_VERSION}/${igId}/media?fields=id&limit=1&access_token=${checkToken}`,
-                undefined,
-                '',
-                0,
-                true
-              )
-            ).json()
+          ? await this.pageTokenRead(
+              token,
+              (accessToken) =>
+                `https://${type}/${META_GRAPH_API_VERSION}/${igId}/media?fields=id&limit=1&access_token=${accessToken}`
+            )
           : { data: [] };
       const mediaId = data?.[0]?.id || '';
       console.log(
@@ -1001,16 +1084,16 @@ export class InstagramProvider
   // re-publishing) a live post over it.
   private async igPermalink(
     mediaId: string,
-    checkToken: string,
+    token: string,
     type: string,
     integration: Integration
   ): Promise<string> {
     try {
-      const { permalink } = await (
-        await this.fetch(
-          `https://${type}/${META_GRAPH_API_VERSION}/${mediaId}?fields=permalink&access_token=${checkToken}`
-        )
-      ).json();
+      const { permalink } = await this.pageTokenRead(
+        token,
+        (accessToken) =>
+          `https://${type}/${META_GRAPH_API_VERSION}/${mediaId}?fields=permalink&access_token=${accessToken}`
+      );
       return permalink;
     } catch (err) {
       return `https://www.instagram.com/${integration.profile}`;
@@ -1184,14 +1267,11 @@ export class InstagramProvider
     },
     integration: Integration
   ): Promise<PendingCheckResponse> {
-    const [accessToken, userToken] = token.split('___');
-    const checkToken = userToken || accessToken;
-
     // the carousel container was already created: wait for it
     if (pendingData.carouselId) {
       const status = await this.igContainerStatus(
         pendingData.carouselId,
-        checkToken,
+        token,
         pendingData.type
       );
 
@@ -1215,7 +1295,7 @@ export class InstagramProvider
     for (const containerId of pendingData.containers) {
       const status = await this.igContainerStatus(
         containerId,
-        checkToken,
+        token,
         pendingData.type
       );
 
@@ -1253,8 +1333,7 @@ export class InstagramProvider
     },
     integration: Integration
   ): Promise<PendingCheckResponse> {
-    const [accessToken, userToken] = token.split('___');
-    const checkToken = userToken || accessToken;
+    const [accessToken] = token.split('___');
     const igId = integration.internalId;
 
     if (pendingData.postType === 'stories') {
@@ -1264,7 +1343,7 @@ export class InstagramProvider
       for (const mediaCreationId of pendingData.containers) {
         const status = await this.igContainerStatus(
           mediaCreationId,
-          checkToken,
+          token,
           pendingData.type
         );
         if (status === 'PUBLISHED') {
@@ -1289,7 +1368,7 @@ export class InstagramProvider
           ? `https://www.instagram.com/${integration.profile}`
           : await this.igPermalink(
               lastMediaId,
-              checkToken,
+              token,
               pendingData.type,
               integration
             ),
@@ -1361,7 +1440,7 @@ export class InstagramProvider
       mediaId = await this.igPublishedMediaId(
         creationId!,
         igId,
-        checkToken,
+        token,
         pendingData.type
       );
       if (!mediaId) {
@@ -1374,7 +1453,7 @@ export class InstagramProvider
       postId: mediaId,
       releaseURL: await this.igPermalink(
         mediaId,
-        checkToken,
+        token,
         pendingData.type,
         integration
       ),
@@ -1454,7 +1533,7 @@ export class InstagramProvider
     integration: Integration,
     type = 'graph.facebook.com'
   ): Promise<PostResponse[]> {
-    const [accessToken, userToken] = token.split('___');
+    const [accessToken] = token.split('___');
     const [commentPost] = postDetails;
 
     const { id: commentId } = await (
@@ -1469,13 +1548,11 @@ export class InstagramProvider
     ).json();
 
     // Get the permalink from the parent post
-    const { permalink } = await (
-      await this.fetch(
-        `https://${type}/${META_GRAPH_API_VERSION}/${postId}?fields=permalink&access_token=${
-          userToken || accessToken
-        }`
-      )
-    ).json();
+    const { permalink } = await this.pageTokenRead(
+      token,
+      (readToken) =>
+        `https://${type}/${META_GRAPH_API_VERSION}/${postId}?fields=permalink&access_token=${readToken}`
+    );
 
     return [
       {
@@ -1569,11 +1646,25 @@ export class InstagramProvider
     const since = end.subtract(date, 'day').unix();
 
     const firstResponse = await fetch(
-      `https://${type}/${META_GRAPH_API_VERSION}/${id}/insights?metric=follower_count,reach&access_token=${accessToken}&period=day&since=${since}&until=${until}`
+      `https://${type}/${META_GRAPH_API_VERSION}/${id}/insights?metric=reach&access_token=${accessToken}&period=day&since=${since}&until=${until}`
     );
     const first = await firstResponse.json();
     this.throwIfCannotFetch(first, firstResponse.status);
-    const { data } = first;
+    // New followers per day are asked on their own. The insights reference
+    // no longer lists follower_count among its metrics and says some are not
+    // available to accounts under 100 followers, and a refused name fails the
+    // whole request: asked with reach, it took the whole panel down.
+    // https://developers.facebook.com/docs/instagram-platform/api-reference/instagram-user/insights
+    const newFollowers: any[] = await fetch(
+      `https://${type}/${META_GRAPH_API_VERSION}/${id}/insights?metric=follower_count&access_token=${accessToken}&period=day&since=${since}&until=${until}`
+    )
+      .then((res) => res.json())
+      .then((res) => (Array.isArray(res?.data) ? res.data : []))
+      .catch(() => []);
+    const data = [
+      ...newFollowers,
+      ...(Array.isArray(first?.data) ? first.data : []),
+    ];
 
     const secondResponse = await fetch(
       `https://${type}/${META_GRAPH_API_VERSION}/${id}/insights?metric_type=total_value&metric=likes,views,comments,shares,saves,replies&access_token=${accessToken}&period=day&since=${since}&until=${until}`
@@ -1764,13 +1855,30 @@ export class InstagramProvider
     const audioType =
       data?.type === 'original_sound' ? 'original_sound' : 'music';
 
-    const { audio } = await (
-      await this.fetch(
-        `https://graph.facebook.com/${META_GRAPH_API_VERSION}/ig_audio?audio_type=${audioType}&user_id=${internalId}${
-          data?.q ? `&search_query=${encodeURIComponent(data.q)}` : ''
-        }&access_token=${userToken || accessToken}`
-      )
-    ).json();
+    // The Audio API asks for a user token, the one stored beside the Page
+    // token, which lasts about 60 days. Once Graph refuses it, the channel
+    // still publishes with its Page token, so the refusal is answered here
+    // and never flags the channel for a reconnect (a RefreshToken thrown
+    // through a function call would).
+    let audio: any[] | undefined;
+    try {
+      ({ audio } = await (
+        await this.fetch(
+          `https://graph.facebook.com/${META_GRAPH_API_VERSION}/ig_audio?audio_type=${audioType}&user_id=${internalId}${
+            data?.q ? `&search_query=${encodeURIComponent(data.q)}` : ''
+          }&access_token=${userToken || accessToken}`
+        )
+      ).json());
+    } catch (err) {
+      if (err instanceof RefreshToken || err instanceof Disconnect) {
+        return {
+          unavailable: true as const,
+          message:
+            "Instagram's music list is not available: the Facebook login this channel was connected with has expired. Posts still publish.",
+        };
+      }
+      throw err;
+    }
 
     return (audio || []).map((audio: any) => ({
       id: audio.audio_id,

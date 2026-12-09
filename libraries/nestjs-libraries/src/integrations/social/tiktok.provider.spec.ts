@@ -366,6 +366,101 @@ describe('TikTok creatorInfo', () => {
   });
 });
 
+// A Direct Post reads creator_info first and sends nothing TikTok would
+// refuse: a creator who cannot post now, or a privacy level the account is
+// not offered (privacy_level_option_mismatch counts against the app).
+describe('TikTok creator_info before a Direct Post', () => {
+  const photo = (settings: Record<string, unknown>) => [
+    {
+      id: 'p',
+      message: 'Caption',
+      media: [{ path: 'https://cdn.test/a.jpg' }],
+      settings: {
+        content_posting_method: 'DIRECT_POST',
+        privacy_level: 'FOLLOWER_OF_CREATOR',
+        comment: false,
+        ...settings,
+      },
+    },
+  ];
+  const publish = async (
+    creatorInfo: unknown | Error,
+    settings: Record<string, unknown> = {}
+  ) => {
+    const provider = new TiktokProvider();
+    const asked: string[] = [];
+    (provider as any).fetch = async (url: string) => {
+      asked.push(url.split('/v2/post/publish')[1]);
+      if (url.includes('/creator_info/')) {
+        if (creatorInfo instanceof Error) {
+          throw creatorInfo;
+        }
+        return new Response(JSON.stringify(creatorInfo));
+      }
+      return new Response(JSON.stringify({ data: { publish_id: 'p_pub_url~1' } }));
+    };
+    const result = await provider
+      .postPending('me', 'token', photo(settings) as any, {} as any)
+      .catch((err: Error) => err);
+    return { result, asked };
+  };
+  const offered = (options: string[]) => ({
+    data: { privacy_level_options: options },
+    error: { code: 'ok' },
+  });
+
+  it('publishes once creator_info offers the chosen privacy level', async () => {
+    const { result, asked } = await publish(
+      offered(['PUBLIC_TO_EVERYONE', 'FOLLOWER_OF_CREATOR', 'SELF_ONLY'])
+    );
+    assert.equal((result as any)[0].status, 'pending');
+    assert.deepEqual(asked, ['/creator_info/query/', '/content/init/']);
+  });
+
+  it('sends nothing with a privacy level the account is not offered', async () => {
+    const { result, asked } = await publish(offered(['SELF_ONLY']));
+    assert.ok(result instanceof BadBody);
+    assert.equal(
+      result.message,
+      'TikTok no longer offers the privacy level chosen for this post. Open the post, choose one of the privacy options shown, and schedule it again.'
+    );
+    assert.deepEqual(asked, ['/creator_info/query/']);
+  });
+
+  it('sends nothing while the creator cannot post, with the answer the publish would get', async () => {
+    const { result, asked } = await publish({
+      data: {},
+      error: { code: 'spam_risk_too_many_posts', message: '' },
+    });
+    assert.ok(result instanceof BadBody);
+    assert.match(result.message, /limit of about 15 posts a day/);
+    assert.deepEqual(asked, ['/creator_info/query/']);
+  });
+
+  it('leaves the decision to the publish call when creator_info cannot be read', async () => {
+    const { result, asked } = await publish(
+      new BadBody('tiktok', '{}', '{}', 'TikTok is not answering')
+    );
+    assert.equal((result as any)[0].status, 'pending');
+    assert.deepEqual(asked, ['/creator_info/query/', '/content/init/']);
+  });
+
+  it('asks for a new token when creator_info refuses this one', async () => {
+    const { result, asked } = await publish(
+      new RefreshToken('tiktok', '{}', '{}', 'refused')
+    );
+    assert.ok(result instanceof RefreshToken);
+    assert.deepEqual(asked, ['/creator_info/query/']);
+  });
+
+  it('does not ask for an upload to the inbox, which has no privacy level', async () => {
+    const { asked } = await publish(offered(['SELF_ONLY']), {
+      content_posting_method: 'UPLOAD',
+    });
+    assert.deepEqual(asked, ['/content/init/']);
+  });
+});
+
 // Answers each Business endpoint by its path, and keeps the URLs it was asked.
 class CreatorInfoTiktokBusinessProvider extends TiktokBusinessProvider {
   readonly asked: string[] = [];
@@ -538,19 +633,92 @@ describe('TikTok AI label', () => {
     assert.doesNotMatch(JSON.stringify(upload), /aigc/);
   });
 
-  it('has no AI field to send on a TikTok Business photo, only on a video', async () => {
+  // The Business photo endpoint takes is_ai_generated since 2026-11-27,
+  // "Supported value: true. Omit this field if you do not want to enable".
+  it('labels a TikTok Business photo in post_info, and only when asked', async () => {
     const provider = new TiktokBusinessProvider() as any;
     const photo = await provider.buildPhotoBody(
       'business-1',
       post('https://cdn.test/a.jpg', { video_made_with_ai: true }),
       'token'
     );
-    assert.doesNotMatch(JSON.stringify(photo), /ai_generated|aigc/);
+    assert.equal(photo.post_info.is_ai_generated, true);
+    for (const settings of [{ video_made_with_ai: false }, {}]) {
+      const plain = await provider.buildPhotoBody(
+        'business-1',
+        post('https://cdn.test/a.jpg', settings),
+        'token'
+      );
+      assert.doesNotMatch(JSON.stringify(plain), /ai_generated|aigc/);
+    }
+    const draft = await provider.buildPhotoBody(
+      'business-1',
+      post('https://cdn.test/a.jpg', {
+        content_posting_method: 'UPLOAD',
+        video_made_with_ai: true,
+      }),
+      'token'
+    );
+    assert.doesNotMatch(JSON.stringify(draft), /ai_generated/);
     const video = provider.buildVideoBody(
       'business-1',
       post('https://cdn.test/a.mp4', { video_made_with_ai: true })
     );
     assert.equal(video.post_info.is_ai_generated, true);
+  });
+});
+
+// The Business video endpoint publishes publicly and has no privacy field,
+// so a video an API or agent caller sent as private would go out public.
+describe('TikTok Business video privacy', () => {
+  const video = [{ path: 'https://cdn.test/clip.mp4' }];
+  const provider = new MeasuredTiktokBusinessProvider();
+  const refusal =
+    'TikTok Business publishes videos publicly. Choose Public, or use Upload to review it in the TikTok app first.';
+
+  it('refuses a Direct Post video that is not public', async () => {
+    for (const privacy_level of ['SELF_ONLY', 'FOLLOWER_OF_CREATOR', 'MUTUAL_FOLLOW_FRIENDS']) {
+      for (const method of [{ content_posting_method: 'DIRECT_POST' }, {}]) {
+        assert.equal(
+          await provider.checkValidity([video], { ...method, privacy_level }),
+          refusal
+        );
+      }
+    }
+  });
+
+  it('takes a public video, an Upload, and a private photo', async () => {
+    assert.equal(
+      await provider.checkValidity([video], {
+        content_posting_method: 'DIRECT_POST',
+        privacy_level: 'PUBLIC_TO_EVERYONE',
+      }),
+      true
+    );
+    assert.equal(
+      await provider.checkValidity([video], {
+        content_posting_method: 'UPLOAD',
+        privacy_level: 'SELF_ONLY',
+      }),
+      true
+    );
+    assert.equal(
+      await provider.checkValidity([pictures(2)], {
+        content_posting_method: 'DIRECT_POST',
+        privacy_level: 'SELF_ONLY',
+      }),
+      true
+    );
+  });
+
+  it('leaves the TikTok tile, which has a privacy field for videos, as it was', async () => {
+    assert.equal(
+      await new MeasuredTiktokProvider().checkValidity([video], {
+        content_posting_method: 'DIRECT_POST',
+        privacy_level: 'SELF_ONLY',
+      }),
+      true
+    );
   });
 });
 
@@ -997,35 +1165,25 @@ describe('TikTok video chunk upload', () => {
 });
 
 describe('TikTok access token expiry', () => {
-  // The token answer, then the profile read with the new token.
+  // The token answer; any other read fails, as a profile read can.
   const refreshed = async (t: TestContext, expires_in?: number) => {
     const calls: string[] = [];
     t.mock.method(globalThis, 'fetch', async (url: string) => {
       calls.push(String(url));
-      return new Response(
-        JSON.stringify(
-          String(url).includes('/oauth/token/')
-            ? {
-                access_token: 'act.new',
-                refresh_token: 'rft.new',
-                ...(expires_in === undefined ? {} : { expires_in }),
-              }
-            : {
-                data: {
-                  user: {
-                    open_id: 'open-id-1',
-                    avatar_url: '',
-                    display_name: 'Brand',
-                    username: 'brand',
-                  },
-                },
-              }
-        ),
-        { status: 200, headers: { 'content-type': 'application/json' } }
-      );
+      return String(url).includes('/oauth/token/')
+        ? new Response(
+            JSON.stringify({
+              access_token: 'act.new',
+              refresh_token: 'rft.new',
+              open_id: 'open-id-1',
+              ...(expires_in === undefined ? {} : { expires_in }),
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          )
+        : new Response('{}', { status: 500 });
     });
     const details = await new TiktokProvider().refreshToken('rft.old');
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 1);
     assert.equal(details.accessToken, 'act.new');
     return details.expiresIn;
   };
@@ -1037,6 +1195,63 @@ describe('TikTok access token expiry', () => {
 
   it('is 2 hours when TikTok answers none', async (t) => {
     assert.equal(await refreshed(t), 7200);
+  });
+});
+
+// Refresh tokens rotate: the one sent dies once the new one is issued
+// (https://developers.tiktok.com/doc/oauth-user-access-token-management).
+// A read after the exchange that failed used to throw the new pair away, and
+// the channel then needed a reconnect.
+describe('TikTok refresh token rotation, on both tiles', () => {
+  const answers: Record<string, object> = {
+    '/oauth/token/': {
+      access_token: 'act.new',
+      refresh_token: 'rft.new',
+      open_id: 'open-id-1',
+      expires_in: 7200,
+    },
+    '/tt_user/oauth2/refresh_token/': {
+      code: 0,
+      data: {
+        access_token: 'act.new',
+        refresh_token: 'rft.new',
+        open_id: 'open-id-1',
+      },
+    },
+  };
+
+  for (const [name, provider] of tiles) {
+    it(`${name}: returns the new tokens with no read after the exchange`, async (t) => {
+      const calls: string[] = [];
+      t.mock.method(globalThis, 'fetch', async (url: string) => {
+        calls.push(String(url));
+        const path = Object.keys(answers).find((p) => String(url).includes(p));
+        return path
+          ? new Response(JSON.stringify(answers[path]), { status: 200 })
+          : new Response('{"error":"profile read failed"}', { status: 500 });
+      });
+
+      const details = await provider.refreshToken('rft.old');
+
+      assert.equal(details.accessToken, 'act.new');
+      assert.equal(details.refreshToken, 'rft.new');
+      assert.equal(calls.length, 1);
+    });
+  }
+
+  it('TikTok: says why TikTok refused the refresh, rather than storing nothing', async (t) => {
+    t.mock.method(globalThis, 'fetch', async () =>
+      new Response(
+        JSON.stringify({
+          error: 'invalid_grant',
+          error_description: 'Refresh token is invalid or expired.',
+        }),
+        { status: 400 }
+      )
+    );
+    await assert.rejects(new TiktokProvider().refreshToken('rft.old'), {
+      message: 'invalid_grant: Refresh token is invalid or expired.',
+    });
   });
 });
 

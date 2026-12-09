@@ -211,7 +211,7 @@ checksums:
     this_feature_available_only_for_photos: 481e4c29e64017a374e37eb0deabae9a
     allow_user_to: e10ba849a3c17daff09d81d0b014f1cc
     tiktok_video_features: da5d90eeba8f233bd7335da8643c41fe
-    your_video_will_be_labeled_promotional: 0ce1af8d546489e29cace603b71b8a60
+    your_video_will_be_labeled_promotional: 434d26ed27f5757150e6f223583dd5e7
     this_cannot_be_changed_once_posted: 573c255b14e173e8ad2ed0b95d79a9f4
     turn_on_to_disclose_video_promotes: 6f81f5ae234fbe62256b8f35fea279ec
     you_are_promoting_yourself: c64e6e1bbe7fedbeeaf67846d3c5f76f
@@ -951,3 +951,9 @@ checksums:
     search_media_by_name: e4dc47eaa978bf96b31814e8f511c14b
     no_media_match_search: 15ce0bb9abf23f7c90b75e6759f996fd
     copilot_message_paste_cut: 425c4904ad9f21e38bd0846ac0bf4795
+    instagram_audio_login_expired: 60b50062f590ea78251b3bc99d3a45f3
+    label_who_can_see_this_post: 51b5603b2211915692cdc5f9c2657a15
+    your_photo_will_be_labeled_paid_partnership: 8f97e5c15c3abdf24a2d10c87f6b8f43
+    your_photo_will_be_labeled_promotional: faeae1bd4cfe5918bcc8d252a2d17036
+    this_cannot_be_changed_once_photo_posted: f8ac8641dd21fb7ce3fe154968c13d56
+    tiktok_processing_notice: ad29520e610ceb342c151c1ac89613c7

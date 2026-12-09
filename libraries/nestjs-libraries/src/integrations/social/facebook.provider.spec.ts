@@ -150,6 +150,95 @@ describe('Facebook Made with AI', () => {
     assert.equal(result[0].status, 'success');
     assert.equal(result[0].postId, 'post');
   });
+
+  // The video story finish call takes is_ai_generated; photo_stories takes
+  // only the photo (https://developers.facebook.com/docs/page-stories-api).
+  const storyPublishes = async (settings: Record<string, unknown>) => {
+    const provider = new FacebookProvider();
+    const urls: string[] = [];
+    (provider as any).fetch = async (url: string) => {
+      urls.push(url);
+      return new Response(
+        JSON.stringify(
+          url.includes('fields=status')
+            ? { status: { video_status: 'ready' } }
+            : { id: 'photo', video_id: 'video', upload_url: 'https://upload.test', post_id: 'story' }
+        )
+      );
+    };
+    const [pending] = await provider.postPending(
+      'page',
+      'token',
+      [
+        {
+          id: 'p',
+          message: 'hello',
+          settings: { post_type: 'story', ...settings },
+          media: [{ path: 'https://cdn.test/a.mp4' }, { path: 'https://cdn.test/b.jpg' }],
+        },
+      ] as any,
+      { internalId: 'page' } as any
+    );
+    let pendingData = pending.pendingData;
+    const integration = { internalId: 'page' } as any;
+    for (let step = 0; step < 10; step++) {
+      const check = await provider.checkPostStatus('token', pendingData as any, integration);
+      const result = await provider.finalizePost('token', (check as any).pendingData, integration);
+      if (result.status === 'completed') {
+        break;
+      }
+      pendingData = (result as any).pendingData;
+    }
+    return urls.filter((url) => /video_stories\?upload_phase=finish|photo_stories/.test(url));
+  };
+
+  it('labels the videos of a story on the finish call, never its photos', async () => {
+    const [video, photo] = await storyPublishes({ made_with_ai: true });
+    assert.match(video, /upload_phase=finish&video_id=video&is_ai_generated=true&/);
+    assert.match(photo, /photo_stories\?photo_id=photo&/);
+    assert.doesNotMatch(photo, /is_ai_generated/);
+  });
+
+  it('leaves a story without the setting as it was', async () => {
+    for (const settings of [{}, { made_with_ai: false }]) {
+      for (const url of await storyPublishes(settings)) {
+        assert.doesNotMatch(url, /is_ai_generated/);
+      }
+    }
+  });
+
+  // Media PostQueen's generators made is labeled unless unticked; the label
+  // never fails a post (an edit after publishing, or the finish call).
+  it('labels media PostQueen made unless the person unticks it', () => {
+    assert.equal(new FacebookProvider().aiLabelAutoApply, true);
+  });
+});
+
+// "A video story can not exceed 60 seconds"; the composer measured it.
+describe('Facebook story video length', () => {
+  const video = [{ path: 'https://cdn.test/clip.mp4' }];
+
+  it('refuses a story video over 60 seconds before scheduling', async () => {
+    assert.equal(
+      await new FacebookProvider().checkValidity([video], {
+        post_type: 'story',
+        pq_story_video_seconds: { 'https://cdn.test/clip.mp4': 75 },
+      }),
+      'Story video 1 is 75 seconds long. Facebook stories take videos of up to 60 seconds. Trim it, or post it as a video post.'
+    );
+  });
+
+  it('leaves a story that fits, or was never measured, to Facebook', async () => {
+    for (const seconds of [{ 'https://cdn.test/clip.mp4': 59.5 }, undefined]) {
+      assert.equal(
+        await new FacebookProvider().checkValidity([video], {
+          post_type: 'story',
+          pq_story_video_seconds: seconds,
+        }),
+        true
+      );
+    }
+  });
 });
 
 describe('Facebook post metrics availability', () => {

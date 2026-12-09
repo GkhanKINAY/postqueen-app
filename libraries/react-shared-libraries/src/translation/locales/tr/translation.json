@@ -1136,5 +1136,11 @@
   "invite_for_other_email": "Bu davet başka bir e-posta adresine gönderildi. Çalışma alanına katılmak için o adresle giriş yapın.",
   "search_media_by_name": "Dosya adıyla arayın",
   "no_media_match_search": "Aramanızla eşleşen medya yok",
-  "copilot_message_paste_cut": "AI Copilot mesajları en fazla 20.000 karakter olabilir, bu yüzden yapıştırdığınız metin kısaltıldı."
+  "copilot_message_paste_cut": "AI Copilot mesajları en fazla 20.000 karakter olabilir, bu yüzden yapıştırdığınız metin kısaltıldı.",
+  "instagram_audio_login_expired": "Instagram'ın müzik listesi kullanılamıyor: Bu kanalın bağlandığı Facebook oturumunun süresi doldu. Gönderiler yine yayınlanır.",
+  "label_who_can_see_this_post": "Bu gönderiyi kimler görebilir?",
+  "your_photo_will_be_labeled_paid_partnership": "Fotoğrafınız \"Ücretli ortaklık\" olarak etiketlenecek.",
+  "your_photo_will_be_labeled_promotional": "Fotoğrafınız \"Tanıtım İçeriği\" olarak etiketlenecek.",
+  "this_cannot_be_changed_once_photo_posted": "Fotoğrafınız paylaşıldıktan sonra bu değiştirilemez.",
+  "tiktok_processing_notice": "Yayınlandıktan sonra gönderinizin işlenip profilinizde görünmesi birkaç dakika sürebilir."
 }

@@ -51,6 +51,30 @@ describe('Threads text', () => {
     );
   });
 
+  it('counts a bare domain as a link, once with or without its scheme', async () => {
+    const links = (n: number) =>
+      Array.from({ length: n }, (_, i) => `https://site${i}.test/page`).join(' ');
+    assert.equal(
+      await text(`${links(5)} postqueen.ai`),
+      'Threads allows up to 5 links per post'
+    );
+    assert.equal(
+      await text('https://postqueen.ai, postqueen.ai and www.postqueen.ai/pricing.'),
+      true
+    );
+    // a file name or an abbreviation is not a link
+    assert.equal(await text(`${links(5)} notes.txt e.g. 3.14`), true);
+    // links written together or in quotes count once each: five here
+    assert.equal(
+      await text('https://a.com,https://b.com “https://c.com” www.d.com. e.com'),
+      true
+    );
+    assert.equal(
+      await text('https://a.com,https://b.com “https://c.com” www.d.com. e.com f.com'),
+      'Threads allows up to 5 links per post'
+    );
+  });
+
   it('leaves the length, in characters, to the generic too-long check', async () => {
     assert.equal(await text('a'.repeat(600)), true);
     assert.equal(await text('😀'.repeat(200)), true);
@@ -73,6 +97,90 @@ describe('Threads errors', () => {
     );
     assert.equal(answer?.type, 'bad-body');
     assert.match(String(answer?.value), /invalid link attachment/);
+  });
+
+  // Since 2025-12-22 a post with more than 5 links fails at the container.
+  it('names the link limit instead of an unknown error', () => {
+    const answer = new ThreadsProvider().handleErrors(
+      JSON.stringify({
+        error: {
+          message: 'THREADS_API__LINK_LIMIT_EXCEEDED',
+          type: 'THApiException',
+          code: 100,
+        },
+      })
+    );
+    assert.deepEqual(answer, {
+      type: 'bad-body',
+      value: 'Threads allows up to 5 links per post',
+    });
+  });
+
+  it('keeps the answer out of the logs', (t) => {
+    const log = t.mock.method(console, 'log', () => undefined);
+    new ThreadsProvider().handleErrors('{"error":{"message":"secret"}}');
+    assert.equal(log.mock.callCount(), 0);
+  });
+});
+
+describe('Threads account statistics', () => {
+  it('adds link clicks and followers, asked on their own', async (t) => {
+    const asked: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (url: string) => {
+      asked.push(String(url));
+      const metric = new URL(String(url)).searchParams.get('metric');
+      return new Response(
+        JSON.stringify(
+          metric === 'clicks'
+            ? {
+                data: [
+                  {
+                    name: 'clicks',
+                    link_total_values: [
+                      { value: 3, link_url: 'https://a.test' },
+                      { value: 4, link_url: 'https://b.test' },
+                    ],
+                  },
+                ],
+              }
+            : metric === 'followers_count'
+            ? { data: [{ name: 'followers_count', total_value: { value: 120 } }] }
+            : { data: [{ name: 'likes', total_value: { value: 9 } }] }
+        )
+      );
+    });
+
+    const rows = await new ThreadsProvider().analytics('me', 'token', 7);
+
+    assert.deepEqual(
+      rows.map((r) => [r.label, String(r.data[0].total), r.aggregation]),
+      [
+        ['Likes', '9', undefined],
+        ['Link Clicks', '7', undefined],
+        // a level, shown as the latest value rather than a period total
+        ['Followers', '120', 'latest'],
+      ]
+    );
+    const followers = asked.find((url) => url.includes('followers_count'))!;
+    assert.doesNotMatch(followers, /since=|until=/);
+
+    // an earlier window has no follower count of its own
+    asked.length = 0;
+    const previous = await new ThreadsProvider().analytics('me', 'token', 7, 7);
+    assert.deepEqual(previous.map((r) => r.label), ['Likes', 'Link Clicks']);
+    assert.equal(asked.some((url) => url.includes('followers_count')), false);
+  });
+
+  it('keeps the other metrics when those two are refused', async (t) => {
+    t.mock.method(globalThis, 'fetch', async (url: string) =>
+      /metric=(clicks|followers_count)/.test(String(url))
+        ? new Response('{"error":{"message":"(#100) metric"}}', { status: 400 })
+        : new Response(JSON.stringify({ data: [{ name: 'likes', total_value: { value: 9 } }] }))
+    );
+
+    const rows = await new ThreadsProvider().analytics('me', 'token', 7);
+
+    assert.deepEqual(rows.map((r) => r.label), ['Likes']);
   });
 });
 

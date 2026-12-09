@@ -40,8 +40,8 @@ const photoPrivacy = (settings?: { privacy_level?: string }) =>
     'TikTok Business can have one video or one picture or multiple pictures (up to 35), it cannot be without an attachment.',
     'content_posting_method=DIRECT_POST publishes the post to the account. content_posting_method=UPLOAD does NOT publish: it only saves the media as a draft in the user inbox of the TikTok app, where the user must manually complete and publish it. Use DIRECT_POST unless the user explicitly asks to review or edit the post inside the TikTok app first.',
     'With content_posting_method=UPLOAD, TikTok ignores every setting except the title / post content, and keeps those for photo posts only - a video arrives in the inbox without its caption (the description is empty or just a default hashtag), so the user has to type the caption in the TikTok app. Never tell the user that video_made_with_ai, privacy_level, duet, stitch, comment, autoAddMusic, brand_content_toggle or brand_organic_toggle will be applied in UPLOAD mode - they are silently discarded. If the user asks for any of those settings, tell them it requires DIRECT_POST.',
-    'video_made_with_ai, duet and stitch apply to video posts only. privacy_level and autoAddMusic apply to photo posts only - the TikTok Business API posts videos publicly and has no privacy field for them, so send privacy_level=PUBLIC_TO_EVERYONE with a video (the field is still required) and never tell the user a video will be private. For a photo post, ask the user who can see it (privacy_level, from the creatorInfo function) instead of choosing it for them.',
-    'TikTok Business has no AI-generated label for photo posts: its photo API has no such field, so video_made_with_ai is ignored on a photo and the post goes out unlabeled. Never tell the user a TikTok Business photo post will carry the AI label. When the photos are AI generated, say so before scheduling and let the user choose: a disclosure in the caption (for example "AI generated"), which TikTok accepts in place of the label; content_posting_method=UPLOAD, then turning on the AI-generated label in the TikTok app before publishing; or a video, where video_made_with_ai=true is applied. When video_made_with_ai is left out, PostQueen sets it to true for a video its own generators made (aiGenerated in mediaListTool); a photo still goes out unlabeled.',
+    'duet and stitch apply to video posts only. privacy_level and autoAddMusic apply to photo posts only - the TikTok Business API posts videos publicly and has no privacy field for them, so send privacy_level=PUBLIC_TO_EVERYONE with a video (the field is still required) and never tell the user a video will be private. A video sent with content_posting_method=DIRECT_POST and any other privacy_level is refused; when the user wants a video that is not public, use content_posting_method=UPLOAD so they choose its privacy in the TikTok app. For a photo post, ask the user who can see it (privacy_level, from the creatorInfo function) instead of choosing it for them.',
+    'video_made_with_ai=true labels a video or a photo post as AI generated (TikTok shows "Creator labeled as AI-generated", which cannot be removed later), and should be set whenever the media is AI generated. It is applied only with content_posting_method=DIRECT_POST. When it is left out, PostQueen sets it to true for media its own generators made (aiGenerated in mediaListTool).',
     'The music setting attaches a commercial music library track (found via the musicSearch function) to a video or photo post, and the location setting tags the post with a location (found via the locationSearch function). Both apply only with content_posting_method=DIRECT_POST. music.audio_volume / music.video_volume (0-100, default 50) apply to video posts only. For photos, autoAddMusic=yes attaches a RANDOM commercial music library track and overrides any music selection - use autoAddMusic=no when the user wants a specific track.',
     'Media is pulled by TikTok from its URL, so the media must be uploaded to PostQueen and the media domain must be a verified URL property of the TikTok Business app. When a post fails on URL ownership and its media came from another address, upload it with uploadFromUrlTool and use the new path; when the media was already on PostQueen, it is a PostQueen setting, not a problem with the post: do not retry, tell the user to contact support.',
   ].join(' ')
@@ -119,6 +119,22 @@ export class TiktokBusinessProvider
     // sharp cannot read a BMP, so it would reach TikTok unconverted.
     if (firstItems?.some((p) => hasExtension(p?.path, 'bmp'))) {
       return 'TikTok only accepts JPEG or WebP pictures and BMP files cannot be converted, please use a JPEG or PNG';
+    }
+
+    // The video endpoint is "Publish a public video post to an owned
+    // account" and has no privacy field, so a video an API or agent caller
+    // sent as private would go out public. Upload saves it as a draft in the
+    // TikTok app instead, where its privacy is chosen. The composer already
+    // sends public for a Business video.
+    // https://business-api.tiktok.com/portal/docs/publish-a-public-video-post-to-an-owned-account/v1.3
+    if (
+      firstItems?.length === 1 &&
+      hasExtension(firstItems[0]?.path, 'mp4') &&
+      settings?.content_posting_method !== 'UPLOAD' &&
+      settings?.privacy_level &&
+      settings.privacy_level !== 'PUBLIC_TO_EVERYONE'
+    ) {
+      return 'TikTok Business publishes videos publicly. Choose Public, or use Upload to review it in the TikTok app first.';
     }
 
     // The Business video endpoint caps a video at 1 GB. Read with a HEAD and
@@ -410,9 +426,10 @@ export class TiktokBusinessProvider
 
     const { access_token, refresh_token, open_id } = response.data;
 
-    const { display_name, profile_image, username } =
-      await this.fetchUserInformation(access_token, open_id);
-
+    // A refresh can hand back a new refresh token in place of the one sent,
+    // as TikTok's own OAuth does, so nothing is read after it that could
+    // fail and lose it. The callers store only the tokens and the expiry;
+    // the channel keeps its name and picture.
     return {
       refreshToken: refresh_token,
       expiresIn: dayjs().add(23, 'hours').unix() - dayjs().unix(),
@@ -420,9 +437,9 @@ export class TiktokBusinessProvider
       // open_id is stored verbatim: it doubles as the business_id parameter of
       // every Business API call, so it must not be normalized.
       id: open_id,
-      name: display_name,
-      picture: profile_image || '',
-      username: username,
+      name: '',
+      picture: '',
+      username: '',
     };
   }
 
@@ -737,6 +754,13 @@ export class TiktokBusinessProvider
           ? { is_draft: true }
           : {
               privacy_level: photoPrivacy(firstPost.settings),
+              // "Supported value: true. Omit this field if you do not want to
+              // enable the setting" (added 2026-11-27), so an unlabeled photo
+              // body stays as it was.
+              // https://business-api.tiktok.com/portal/docs/publish-a-photo-post-to-an-owned-account/v1.3
+              ...(this.assetBoolean(firstPost.settings.video_made_with_ai)
+                ? { is_ai_generated: true }
+                : {}),
               disable_comment: !this.assetBoolean(firstPost.settings.comment),
               // TikTok's own recommended-music flag is only a fallback for
               // when no track could be picked from the trending list.

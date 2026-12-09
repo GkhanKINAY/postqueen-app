@@ -1118,5 +1118,11 @@
   "invite_for_other_email": "이 초대는 다른 이메일 주소로 보내졌습니다. 워크스페이스에 참여하려면 그 주소로 로그인하세요.",
   "search_media_by_name": "파일 이름으로 검색",
   "no_media_match_search": "검색과 일치하는 미디어가 없습니다",
-  "copilot_message_paste_cut": "AI Copilot 메시지는 최대 20,000자까지 가능하므로 붙여넣은 텍스트가 잘렸습니다."
+  "copilot_message_paste_cut": "AI Copilot 메시지는 최대 20,000자까지 가능하므로 붙여넣은 텍스트가 잘렸습니다.",
+  "instagram_audio_login_expired": "Instagram 음악 목록을 사용할 수 없습니다. 이 채널을 연결할 때 사용한 Facebook 로그인이 만료되었습니다. 게시물은 계속 게시됩니다.",
+  "label_who_can_see_this_post": "이 게시물을 볼 수 있는 사람",
+  "your_photo_will_be_labeled_paid_partnership": "사진에 \"유료 파트너십\" 라벨이 표시됩니다.",
+  "your_photo_will_be_labeled_promotional": "사진에 \"프로모션 콘텐츠\" 라벨이 표시됩니다.",
+  "this_cannot_be_changed_once_photo_posted": "사진을 게시한 후에는 변경할 수 없습니다.",
+  "tiktok_processing_notice": "게시 후 게시물이 처리되어 프로필에 표시되기까지 몇 분 정도 걸릴 수 있습니다."
 }

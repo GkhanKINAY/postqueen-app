@@ -15,6 +15,7 @@ import { InstagramAudioSelector } from '@gitroom/frontend/components/new-launch/
 import { useIntegration } from '@gitroom/frontend/components/launches/helpers/use.integration';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { InstagramPreview } from '@gitroom/frontend/components/new-launch/providers/instagram/instagram.preview';
+import { useStoryVideoSeconds } from '@gitroom/frontend/components/new-launch/providers/use.story.video.seconds';
 
 const postType = [
   { value: 'post', label: 'Post', icon: 'post' as const },
@@ -41,6 +42,8 @@ const InstagramCollaborators: FC<{
   const isReel = postCurrentType === 'reel';
   const media = value?.[0]?.image ?? [];
   const singleVideo = media.length === 1 && hasExtension(media[0]?.path, 'mp4');
+  // A story video over 60 seconds is refused before it is scheduled.
+  useStoryVideoSeconds(postCurrentType === 'story');
 
   // A single video sent as a post is published as a Reel, and a post made
   // through the API or by an agent can carry the Reel-only settings that way.
