@@ -101,11 +101,11 @@ function LayoutContextInner(params: { children: ReactNode }) {
       }
 
       if (response?.headers?.get('reload')) {
-        // Login / register land on /auth*; reload would bounce through bare
-        // /launches and revive a stale Posts-list cookie. Always open Calendar.
+        // Login / register land on /auth*: open the calendar, on the view it
+        // was left on.
         if (window.location.pathname.startsWith('/auth')) {
           window.location.href = isGeneral
-            ? `/launches?display=week&now=${Date.now()}`
+            ? `/launches?now=${Date.now()}`
             : '/analytics';
         } else {
           window.location.reload();

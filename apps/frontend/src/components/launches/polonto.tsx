@@ -23,6 +23,7 @@ import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { loadVars } from '@gitroom/react/helpers/variable.context';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useLaunchStore } from '@gitroom/frontend/components/new-launch/store';
+import { useToaster } from '@gitroom/react/toaster/toaster';
 const store = createStore({
   get key() {
     return loadVars().plontoKey;
@@ -40,6 +41,7 @@ const ActionControls = ({ store }: any) => {
   const close = useContext(CloseContext);
   const [load, setLoad] = useState(false);
   const fetch = useFetch();
+  const toaster = useToaster();
   return (
     <div>
       <Button
@@ -51,12 +53,28 @@ const ActionControls = ({ store }: any) => {
           const blob = await store.toBlob();
           const formData = new FormData();
           formData.append('file', blob, 'media.png');
-          const data = await (
-            await fetch('/media/upload-simple', {
-              method: 'POST',
-              body: formData,
-            })
-          ).json();
+          // customFetch resolves a refusal (an export over the image limit,
+          // a storage error): say why, rather than attach a file that is not
+          // there.
+          const response = await fetch('/media/upload-simple', {
+            method: 'POST',
+            body: formData,
+          }).catch((): null => null);
+          const data = response?.ok
+            ? await response.json().catch((): null => null)
+            : null;
+          if (!data?.path) {
+            const { message } = response
+              ? await response.json().catch(() => ({ message: '' }))
+              : { message: '' };
+            toaster.show(
+              (typeof message === 'string' && message) ||
+                t('something_went_wrong', 'Something went wrong'),
+              'warning'
+            );
+            setLoad(false);
+            return;
+          }
           close.setMedia([
             {
               id: data.id,

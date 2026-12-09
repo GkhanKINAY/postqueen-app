@@ -61,10 +61,7 @@ import {
 } from '@gitroom/frontend/components/launches/calendar.drop';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import i18next from 'i18next';
-import {
-  AddEditModal,
-  AddEditModalProps,
-} from '@gitroom/frontend/components/new-launch/add.edit.modal';
+import { AddEditModal } from '@gitroom/frontend/components/new-launch/add.edit.modal';
 import { CreationMethodBadge } from '@gitroom/frontend/components/launches/creation.method.badge';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
@@ -367,12 +364,7 @@ export const usePostActions = (
   }, [reloadCalendarView, onMutate]);
 
   const editPost = useCallback(
-    (
-      loadPost: any,
-      isDuplicate?: boolean,
-      values?: AddEditModalProps['onlyValues']
-    ) =>
-    async () => {
+    (loadPost: any, isDuplicate?: boolean) => async () => {
       const post = {
         ...loadPost,
         publishDate: loadPost.actualDate || loadPost.publishDate,
@@ -437,7 +429,7 @@ export const usePostActions = (
             <AddEditModal
               {...(isDuplicate
                 ? {
-                    onlyValues: values?.length ? values : data.posts.map(
+                    onlyValues: data.posts.map(
                       ({ image, settings, content }: any) => ({
                         image,
                         settings,
@@ -448,11 +440,6 @@ export const usePostActions = (
                 : {})}
               allIntegrations={integrations.map((p) => ({ ...p }))}
               reopenModal={editPost(post)}
-              duplicatePost={
-                isDuplicate
-                  ? undefined
-                  : (current) => editPost(post, true, current)()
-              }
               mutate={mutate}
               onClose={onClose}
               integrations={
@@ -2029,8 +2016,11 @@ const CalendarItem: FC<{
     integrations,
     state: rawState,
     deletePost,
+    statistics,
+    missingRelease,
     lineClamp = 2,
   } = props;
+  const { disableXAnalytics } = useVariables();
   const state = displayPostState(rawState, post.publishDate);
   const {
     headerRef,
@@ -2050,6 +2040,13 @@ const CalendarItem: FC<{
     user?.impersonate &&
     post.creationMethod &&
     post.creationMethod !== 'UNKNOWN';
+  // On week and month cards too, as upstream's calendar has it.
+  const onStatistics = postStatisticsAction(post, {
+    demo,
+    disableXAnalytics,
+    statistics,
+    missingRelease,
+  });
   const preview = useCallback(() => {
     if (demo) {
       explainDemo();
@@ -2123,11 +2120,11 @@ const CalendarItem: FC<{
       >
         {t('duplicate_post', 'Duplicate Post')}
       </PostActionRow>
-      {!!post.releaseURL && (
+      {!!goToPostURL(post) && (
         <div onClick={api.close}>
           <GoToLivePostButton
             postId={post.id}
-            releaseURL={post.releaseURL}
+            releaseURL={goToPostURL(post)}
             className={clsx(postActionRowClass, 'text-pqText')}
             label={t('go_to_post', 'Go to post')}
             demo={demo}
@@ -2144,6 +2141,16 @@ const CalendarItem: FC<{
       >
         {t('preview_post', 'Preview Post')}
       </PostActionRow>
+      {onStatistics && (
+        <PostActionRow
+          onClick={() => {
+            api.close();
+            onStatistics();
+          }}
+        >
+          {t('post_statistics', 'Post Statistics')}
+        </PostActionRow>
+      )}
       <PostActionRow
         danger
         onClick={() => {
@@ -2200,6 +2207,12 @@ const CalendarItem: FC<{
 
   // Month view: compact 24px chips (prototype data-mpost), not full week cards.
   if (props.display === 'month') {
+    // On touch a published chip carries an actions button in its row, after
+    // the state label. A tablet's month cell is about 100 px, so the chip
+    // makes room: tighter gaps, the avatar alone (its fallback is the
+    // network icon), and no preview text or picture, while the time gives
+    // way first and "Published" stays whole.
+    const touchActions = !!onStatistics && (!canHover || touch);
     return (
       <div
         // @ts-ignore
@@ -2209,8 +2222,9 @@ const CalendarItem: FC<{
         data-mpost="1"
         onClick={onEdit}
         className={clsx(
-          'relative z-[2] flex h-[24px] w-full min-w-0 shrink-0 cursor-pointer items-center gap-[5px] overflow-hidden rounded-[6px] bg-pqPop pe-[6px] ps-[4px] text-start shadow-[inset_0_0_0_1px_var(--border)] transition-shadow hover:shadow-[inset_0_0_0_1px_var(--brand)]',
+          'group relative z-[2] flex h-[24px] w-full min-w-0 shrink-0 cursor-pointer items-center overflow-hidden rounded-[6px] bg-pqPop ps-[4px] text-start shadow-[inset_0_0_0_1px_var(--border)] transition-shadow hover:shadow-[inset_0_0_0_1px_var(--brand)]',
           brand && '@container',
+          touchActions ? 'gap-[3px] pe-[1px]' : 'gap-[5px] pe-[6px]',
           state === 'ERROR' && 'ring-1 ring-pqDanger',
           state === 'PUBLISHED' &&
             'shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--ok)_35%,var(--border))]'
@@ -2239,7 +2253,10 @@ const CalendarItem: FC<{
         ) : (
           <>
             <img
-              className="size-[13px] shrink-0 rounded-[4px] object-cover"
+              className={clsx(
+                'size-[13px] shrink-0 rounded-[4px] object-cover',
+                touchActions && 'hidden'
+              )}
               src={`/icons/platforms/${post.integration?.providerIdentifier}.png`}
               alt=""
             />
@@ -2258,8 +2275,17 @@ const CalendarItem: FC<{
         <span className="min-w-0 truncate text-[10px] font-[700] text-pqMuted">
           {timeLabel}
         </span>
-        <CalendarMediaThumb image={post.image} size="month" />
-        <span className="min-w-0 flex-1 truncate text-[10.5px] text-pqText">
+        <CalendarMediaThumb
+          image={post.image}
+          size="month"
+          className={touchActions ? 'hidden' : undefined}
+        />
+        <span
+          className={clsx(
+            'min-w-0 flex-1 truncate text-[10.5px] text-pqText',
+            touchActions && 'hidden'
+          )}
+        >
           {contentPreview}
         </span>
         {state === 'PUBLISHED' && (
@@ -2276,6 +2302,33 @@ const CalendarItem: FC<{
           <span className="ms-auto shrink-0 whitespace-nowrap text-[8px] font-[800] uppercase tracking-[0.04em] text-pqSoft">
             {t('draft', 'Draft')}
           </span>
+        )}
+        {/* The chip has no room for the week card's actions; Statistics is
+            the one a published post gets, as on upstream's month cards. */}
+        {onStatistics && (
+          <PostCardActions
+            clusterClassName="absolute end-[2px] top-1/2 z-[5] flex -translate-y-1/2 rounded-[5px] bg-pqSettings p-[1px] opacity-0 shadow-[inset_0_0_0_1px_var(--border)] transition-opacity focus-within:opacity-100 group-hover:opacity-100"
+            triggerClassName="relative z-[5] shrink-0"
+            triggerButtonClassName="h-[22px] w-[20px] rounded-[5px]"
+            sheet={(api) => (
+              <PostActionRow
+                onClick={() => {
+                  api.close();
+                  onStatistics();
+                }}
+              >
+                {t('post_statistics', 'Post Statistics')}
+              </PostActionRow>
+            )}
+          >
+            <button
+              type="button"
+              className={actionButton}
+              onClick={onStatistics}
+            >
+              <Statistics />
+            </button>
+          </PostCardActions>
         )}
       </div>
     );
@@ -2453,7 +2506,7 @@ const CalendarItem: FC<{
           </button>
           <GoToLivePostButton
             postId={post.id}
-            releaseURL={post.releaseURL}
+            releaseURL={goToPostURL(post)}
             className={dayAction}
             demo={demo}
             demoTooltip={demoTooltip}
@@ -2462,6 +2515,11 @@ const CalendarItem: FC<{
           <button type="button" className={dayAction} onClick={preview}>
             <Preview tooltip={demo ? demoTooltip : undefined} />
           </button>
+          {onStatistics && (
+            <button type="button" className={dayAction} onClick={onStatistics}>
+              <Statistics />
+            </button>
+          )}
           <button
             type="button"
             className={clsx(dayAction, 'hover:text-pqWarn')}
@@ -2641,8 +2699,8 @@ const CalendarItem: FC<{
           </div>
         </div>
       </div>
-      {/* Open (live URL) / Duplicate / Preview / Delete — no Statistics on
-          calendar cells. Controls appear over the card on hover. */}
+      {/* Edit / Duplicate / Go to post / Preview / Statistics / Delete.
+          Controls appear over the card on hover. */}
       <PostCardActions
         clusterClassName="absolute bottom-[3px] end-[3px] z-[5] flex gap-[1px] rounded-[6px] bg-pqSettings p-[2px] opacity-0 shadow-[inset_0_0_0_1px_var(--border)] transition-opacity focus-within:opacity-100 group-hover:opacity-100"
         triggerClassName="absolute top-[2px] end-[2px] z-[5]"
@@ -2674,7 +2732,7 @@ const CalendarItem: FC<{
         </button>
         <GoToLivePostButton
           postId={post.id}
-          releaseURL={post.releaseURL}
+          releaseURL={goToPostURL(post)}
           className={actionButton}
           demo={demo}
           demoTooltip={demoTooltip}
@@ -2683,6 +2741,11 @@ const CalendarItem: FC<{
         <button type="button" className={actionButton} onClick={preview}>
           <Preview tooltip={demo ? demoTooltip : undefined} />
         </button>
+        {onStatistics && (
+          <button type="button" className={actionButton} onClick={onStatistics}>
+            <Statistics />
+          </button>
+        )}
         <button
           type="button"
           className={clsx(actionButton, 'hover:text-pqWarn')}
@@ -2729,17 +2792,9 @@ export const ListItem: FC<{
     withDate,
     post,
   } = props;
-  const { disableXAnalytics, shortLinkEnabled } = useVariables();
+  const { disableXAnalytics } = useVariables();
   const { integrations } = useCalendar();
   const state = displayPostState(post.state, post.publishDate);
-  // Statistics shows the network's numbers for the post, or its short link
-  // clicks: with neither, the modal could only say it has nothing. A channel
-  // the list does not carry keeps the button, as before.
-  const statisticsChannel = integrations.find(
-    (integration) => integration.id === post.integration.id
-  );
-  const noStatistics =
-    statisticsChannel?.postStatistics === false && !shortLinkEnabled;
   const {
     headerRef,
     leadRef,
@@ -2785,15 +2840,12 @@ export const ListItem: FC<{
     }
     deletePost();
   }, [demo, deletePost, explainDemo]);
-  const onStatistics =
-    demo ||
-    (post.integration.providerIdentifier === 'x' && disableXAnalytics) ||
-    noStatistics ||
-    !post.releaseId
-      ? undefined
-      : post.releaseId === 'missing'
-        ? missingRelease
-        : statistics;
+  const onStatistics = postStatisticsAction(post, {
+    demo,
+    disableXAnalytics,
+    statistics,
+    missingRelease,
+  });
   const listSheet = (api: { close: () => void; openMove: () => void }) => (
     <>
       {copyDebugJson && !demo && (
@@ -2834,11 +2886,11 @@ export const ListItem: FC<{
       >
         {t('duplicate_post', 'Duplicate Post')}
       </PostActionRow>
-      {!!post.releaseURL && (
+      {!!goToPostURL(post) && (
         <div onClick={api.close}>
           <GoToLivePostButton
             postId={post.id}
-            releaseURL={post.releaseURL}
+            releaseURL={goToPostURL(post)}
             className={clsx(postActionRowClass, 'text-pqText')}
             label={t('go_to_post', 'Go to post')}
             demo={demo}
@@ -3091,7 +3143,7 @@ export const ListItem: FC<{
         </button>
         <GoToLivePostButton
           postId={post.id}
-          releaseURL={post.releaseURL}
+          releaseURL={goToPostURL(post)}
           className={actionButton}
           demo={demo}
           demoTooltip={demoTooltip}
@@ -3100,26 +3152,11 @@ export const ListItem: FC<{
         <button type="button" className={actionButton} onClick={preview}>
           <Preview tooltip={demo ? demoTooltip : undefined} />
         </button>
-        {!demo &&
-          !(
-            (post.integration.providerIdentifier === 'x' &&
-              disableXAnalytics) ||
-            noStatistics ||
-            !post.releaseId
-          ) &&
-          (post.releaseId === 'missing' && missingRelease ? (
-            <button
-              type="button"
-              className={actionButton}
-              onClick={missingRelease}
-            >
-              <Statistics />
-            </button>
-          ) : post.releaseId !== 'missing' ? (
-            <button type="button" className={actionButton} onClick={statistics}>
-              <Statistics />
-            </button>
-          ) : null)}
+        {onStatistics && (
+          <button type="button" className={actionButton} onClick={onStatistics}>
+            <Statistics />
+          </button>
+        )}
         <button
           type="button"
           className={clsx(actionButton, 'hover:text-pqWarn')}
@@ -3885,6 +3922,52 @@ export const GoToPost = ({ tooltip }: ActionIconProps = {}) => {
       />
     </svg>
   );
+};
+
+/**
+ * The address Go to post opens, offered as upstream offers it: on a post that
+ * went out, or failed after going out, and does not repeat. A repeating
+ * post's link is only one of its runs.
+ */
+export const goToPostURL = (post: {
+  state?: string | null;
+  intervalInDays?: number | null;
+  releaseURL?: string | null;
+}) =>
+  (post.state === 'PUBLISHED' || post.state === 'ERROR') && !post.intervalInDays
+    ? post.releaseURL
+    : null;
+
+/**
+ * Statistics, offered as upstream offers it: on a post that went out (or
+ * failed after going out) and has the network's id, or the "missing"
+ * placeholder, which asks for that id first. Shown even when the window has
+ * nothing to show yet. X only while its analytics are on.
+ */
+export const postStatisticsAction = (
+  post: {
+    state?: string | null;
+    releaseId?: string | null;
+    integration: { providerIdentifier: string };
+  },
+  options: {
+    demo?: boolean;
+    disableXAnalytics?: boolean;
+    statistics: () => void;
+    missingRelease?: () => void;
+  }
+) => {
+  if (
+    options.demo ||
+    !post.releaseId ||
+    (post.state !== 'PUBLISHED' && post.state !== 'ERROR') ||
+    (post.integration.providerIdentifier === 'x' && options.disableXAnalytics)
+  ) {
+    return undefined;
+  }
+  return post.releaseId === 'missing'
+    ? options.missingRelease
+    : options.statistics;
 };
 
 export const GoToLivePostButton: FC<{

@@ -416,9 +416,18 @@ export const CalendarWeekProvider: FC<{
   const pathname = usePathname();
   const [displaySaved, setDisplaySaved] = useCookie('calendar-display', 'week');
   const tourRunning = useTourRunning();
-  // Bare `/launches` (login, `/`, bookmarks) must open week calendar — never
-  // the Posts list cookie. List only when the URL says `display=list`.
-  const display = searchParams.get('display') || 'week';
+  // Bare `/launches` (login, `/`, the logo, bookmarks) opens the calendar on
+  // the view it was left on, as upstream's does. The Posts list is its own
+  // entry in the rail, so it is never saved here and never what opens.
+  // Only the calendar itself reads it: the provider also wraps Channels, the
+  // header's Create Post and the generator, which keep loading one week.
+  const savedView = (
+    pathname?.startsWith('/launches') &&
+    ['week', 'month', 'day'].includes(displaySaved)
+      ? displaySaved
+      : 'week'
+  ) as 'week' | 'month' | 'day';
+  const display = searchParams.get('display') || savedView;
 
   // List view state
   const [listPage, setListPage] = useState(0);
@@ -757,7 +766,9 @@ export const CalendarWeekProvider: FC<{
       display: 'week' | 'month' | 'day' | 'list';
       customer: string | null;
     }) => {
-      setDisplaySaved(newFilters.display);
+      if (newFilters.display !== 'list') {
+        setDisplaySaved(newFilters.display);
+      }
       setFilters(newFilters);
       setInternalData([]);
 
@@ -792,8 +803,11 @@ export const CalendarWeekProvider: FC<{
     }
 
     const fromUrl = searchParams.get('display');
-    // No `display` in the URL = Calendar home (week), not the last Posts visit.
-    const urlDisplay = (fromUrl || 'week') as typeof filters.display;
+    // No `display` in the URL = the calendar on its saved view, never Posts.
+    const urlDisplay = (fromUrl || savedView) as typeof filters.display;
+    // The logo and the rail's Calendar carry `now`: the current period, even
+    // when the view is already the one shown.
+    const toNow = !!searchParams.get('now');
     const urlStart = searchParams.get('startDate');
     const urlEnd = searchParams.get('endDate');
     const urlCustomer = searchParams.get('customer');
@@ -805,15 +819,18 @@ export const CalendarWeekProvider: FC<{
     // calendar steps, and writing that through would take somebody who lives on
     // the Posts list and leave them on the week view for a year afterwards. The
     // tour is supposed to outlive nothing.
-    if (fromUrl && fromUrl !== displaySaved && !tourRunning) {
+    if (
+      fromUrl &&
+      fromUrl !== 'list' &&
+      fromUrl !== displaySaved &&
+      !tourRunning
+    ) {
       setDisplaySaved(fromUrl);
-    }
-    if (!fromUrl && displaySaved !== 'week') {
-      setDisplaySaved('week');
     }
 
     setFilters((prev) => {
       if (
+        !(toNow && !urlStart) &&
         prev.display === urlDisplay &&
         (!urlStart || prev.startDate === urlStart) &&
         (!urlEnd || prev.endDate === urlEnd) &&
@@ -826,7 +843,7 @@ export const CalendarWeekProvider: FC<{
       const range =
         urlStart && urlEnd
           ? { startDate: urlStart, endDate: urlEnd }
-          : urlDisplay !== prev.display || !fromUrl
+          : urlDisplay !== prev.display || !fromUrl || toNow
           ? getDateRange(urlDisplay)
           : { startDate: prev.startDate, endDate: prev.endDate };
       return {
@@ -860,6 +877,7 @@ export const CalendarWeekProvider: FC<{
     pathname,
     searchParams,
     displaySaved,
+    savedView,
     setDisplaySaved,
     requestScrollToNow,
     tourRunning,
@@ -995,11 +1013,10 @@ export const CalendarWeekProvider: FC<{
         display: 'list' as const,
         customer: filters.customer,
       };
-      setDisplaySaved('list');
       setFilters(next);
       writeLaunchesUrl(next, range);
     },
-    [filters.customer, setDisplaySaved, writeLaunchesUrl]
+    [filters.customer, writeLaunchesUrl]
   );
 
   const setListRangeAndUrl = useCallback(

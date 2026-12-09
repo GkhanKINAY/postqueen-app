@@ -1622,6 +1622,63 @@ the `@DashboardFunction` allow-list, and the snapshot-only rule for X.
   subscriptions, and writes through `IntegrationService.fillScopes`. Keep it
   there when upstream changes it.
 
+## Back to upstream's behaviour: composer, calendar and media (parity batch C, 2026-12-09)
+
+The owner went through the audit item by item and chose upstream's
+behaviour for these. Take upstream's side on a later sync; what stays ours
+is named.
+
+- **A published post** opens editable, with the date picker, Update and Post
+  now: Update asks Just update or Republish. Ours keeps the republish guard
+  (`republish: true` is still required, `951cb5e45` above), never offers
+  Save as draft on a published post, and keeps Stop repeating, because a
+  repeating post's next run already waits and clearing Repeat would still
+  publish it once more.
+- **Comments** are entries of the thread in the full editor; the textarea
+  comment card is gone.
+- **Closing the composer** always asks, an empty one too. The delete checklist
+  of a post on several channels starts all ticked. The customer selector is
+  hidden on a saved post.
+- **Channel picker:** a channel that needs reconnecting is listed and can be
+  picked; its post fails at its time with the reconnect notice. Ours adds a
+  red badge and a card linking to Channels (owner's design).
+- **Create Post's default time** (`GET /posts/find-slot`) is
+  `findFreeDateTime`, the next free posting-time slot; `soon-slot.ts` is
+  removed.
+- **Calendar view** comes from the `calendar-display` cookie (week, month or
+  day). Ours never saves the Posts list there, since Posts is its own rail
+  entry, and keeps week as the first default on every width: the phone's
+  week is already a one-day agenda.
+- **Card actions:** Statistics on week cards and month chips too, on every
+  post that went out with a release id, even when the window would be
+  empty (X only while its analytics are on). Go to post only for a post
+  that went out, or failed after going out, and does not repeat.
+- **Media:** the picker deletes its selected files on a phone. A video's
+  automatic poster (the browser's frame or the normalizer's) stays on the
+  library row for display; a fresh upload and a generated video are handed
+  to the composer, the Copilot and the picker without a thumbnail, so
+  YouTube, Instagram and TikTok Business get none unless the person picks one
+  in the media settings. Left as it is: when the server remaps a post's video
+  path (`updateMedia`, and createPost's `uploadedPath` lookup for an API, MCP
+  or CLI post naming the uploaded file), it still copies the row's
+  thumbnail onto the post, since the row cannot tell an automatic poster from
+  a picked one without a flag. An image is stored up to 10 MB, and an API,
+  MCP, CLI or URL-import caller is told so ("This image is too large. Images
+  can be up to 10 MB."); the uploader takes 30 MB of an image it compresses
+  first, and 10 MB of any other, so nothing is uploaded only to be refused
+  (upstream's browser allows 30 MB of any image).
+- **Drafts of published posts:** never. Upstream lets a `draft` save turn a
+  published post back into a draft; ours refuses it in createPost ("use type
+  'update'"), and neither the composer nor the Copilot card offers it.
+- **A new post, or a one-channel draft, whose time has passed** asks before
+  it goes out at once, with the dialog a saved post moved into the past
+  already showed (ours; upstream publishes it without a word, and an X post
+  spends credits), and its toast says Publishing now. Saving media settings
+  without choosing a thumbnail sends none, so the library row keeps its
+  poster and the post gets no thumbnail.
+- **A signed-out visit** lands on `/auth` (sign-up), and `/` shows sign-up.
+  Ours keeps the OAuth consent page going to Sign in with its `returnUrl`.
+
 ## Where the sync currently stands
 
 Watermark: `2a4f078e5` (upstream head 2026-12-08, merged with `-s ours` in #457).

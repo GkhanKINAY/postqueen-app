@@ -129,14 +129,14 @@ export async function proxy(request: NextRequest) {
   if (!nextUrl.pathname.startsWith('/auth') && !authCookie) {
     // Logged-out `/` used to 307 with no HTML. Share crawlers scrape the
     // homepage URL and may read that first response. Rewrite so `/` is 200
-    // with the same og:* / fb:app_id head as login. `?org=` still 307s.
+    // with the sign-up page and its og:* / fb:app_id head. `?org=` still 307s.
     if (
       unauthenticatedRootNeedsShareHtml(nextUrl.pathname, {
         hasAuth: false,
         hasOrgQuery: !!org,
       })
     ) {
-      return NextResponse.rewrite(new URL('/auth/login', nextUrl.href), {
+      return NextResponse.rewrite(new URL('/auth', nextUrl.href), {
         request: { headers: requestHeaders },
       });
     }
@@ -154,8 +154,14 @@ export async function proxy(request: NextRequest) {
         )
       );
     }
+    // An OAuth sign-in that returns to /settings (GitHub, generic OIDC) or a
+    // Google address carries its `code`: the sign-up page exchanges it under
+    // that provider. Without a code it is a plain visit (an email's
+    // /settings link), and a provider would leave sign-up on its spinner.
     const providers = ['google', 'settings'];
-    const findIndex = providers.find((p) => nextUrl.href.indexOf(p) > -1);
+    const findIndex = nextUrl.searchParams.has('code')
+      ? providers.find((p) => nextUrl.href.indexOf(p) > -1)
+      : undefined;
     const additional = !findIndex
       ? ''
       : (url.indexOf('?') > -1 ? '&' : '?') +
@@ -165,8 +171,10 @@ export async function proxy(request: NextRequest) {
             : 'github'
           : findIndex
         ).toUpperCase()}`;
+    // A signed-out visit lands on the sign-up page, as upstream's does; it
+    // links to Sign in for an account that exists.
     return NextResponse.redirect(
-      new URL(`/auth/login${url}${additional}`, nextUrl.href)
+      new URL(`/auth${url}${additional}`, nextUrl.href)
     );
   }
 
@@ -235,7 +243,7 @@ export async function proxy(request: NextRequest) {
     if (nextUrl.pathname === '/') {
       const home = new URL(
         !!process.env.IS_GENERAL
-          ? `/launches?display=week&now=${Date.now()}`
+          ? `/launches?now=${Date.now()}`
           : `/analytics`,
         nextUrl.href
       );

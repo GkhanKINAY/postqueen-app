@@ -75,9 +75,9 @@ export const useMenuItem = () => {
           d2="M5.5 5.5h13a2.5 2.5 0 0 1 2.5 2.5v10.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 18.5V8a2.5 2.5 0 0 1 2.5-2.5Z"
         />
       ),
-      // Explicit display so the cookie left by Posts cannot keep the list view
-      // after the person clicks Calendar in the rail.
-      path: '/launches?display=week',
+      // No display: the calendar opens on the view it was left on. Posts is
+      // never saved as that view, so this is never the list.
+      path: '/launches',
       // A static href made this row inert: clicking Calendar from the week view
       // changed no query param, so nothing navigated and nothing re-centred.
       // Resolving it per click carries a fresh `now`, which is what scrolls the

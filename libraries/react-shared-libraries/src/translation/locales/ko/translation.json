@@ -1143,5 +1143,11 @@
   "tiktok_processing_notice": "게시 후 게시물이 처리되어 프로필에 표시되기까지 몇 분 정도 걸릴 수 있습니다.",
   "open_preview": "미리보기 열기",
   "wrong_email_address": "주소를 잘못 입력하셨나요?",
-  "provider_email_not_verified": "Google 또는 Apple에서 해당 계정의 이메일을 인증하지 않아 여기서 로그인할 수 없습니다. 그곳에서 인증한 후 다시 시도하거나 이메일을 사용하세요."
+  "provider_email_not_verified": "Google 또는 Apple에서 해당 계정의 이메일을 인증하지 않아 여기서 로그인할 수 없습니다. 그곳에서 인증한 후 다시 시도하거나 이메일을 사용하세요.",
+  "channel_reconnect_in_channels": "이 채널은 다시 연결해야 합니다. 채널 페이지에서 다시 연결하세요. 그렇지 않으면 게시물이 실패합니다.",
+  "go_to_channels": "채널로 이동",
+  "image_too_large": "이미지가 너무 큽니다. 이미지는 최대 {{size}}MB까지 가능합니다.",
+  "media_size_limits": "이미지 최대 30MB(GIF 최대 10MB), 동영상 최대 1GB",
+  "media_size_limits_no_compression": "이미지 최대 10MB, 동영상 최대 1GB",
+  "upload_images_or_video_or_drag_here": "이미지나 동영상을 업로드하거나 파일을 이 페이지로 바로 끌어다 놓으세요."
 }

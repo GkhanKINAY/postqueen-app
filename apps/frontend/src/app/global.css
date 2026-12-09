@@ -1902,21 +1902,6 @@ html[dir='rtl'] .lbox {
   box-shadow: none;
 }
 
-/* First Comment: the global `body *:focus-visible` 2px offset --ring oval
-   outranks Tailwind `outline-none` (unlayered vs @layer utilities). Keep the
-   same 1px inset the card already draws, brand only while the textarea is
-   focused — not a halo around the field. */
-[data-pq='composer-first-comment'] textarea:focus,
-[data-pq='composer-first-comment'] textarea:focus-visible {
-  outline: none !important;
-  outline-offset: 0;
-  box-shadow: none;
-}
-
-[data-pq='composer-first-comment']:has(textarea:focus-visible) {
-  box-shadow: inset 0 0 0 1px var(--brand);
-}
-
 html:has([data-pq-composer-max='1']) [data-pq-composer-shell] > div.max-w-\[1400px\] {
   max-width: 100% !important;
   width: 100% !important;

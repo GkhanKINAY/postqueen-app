@@ -18,7 +18,10 @@ import { useMediaDirectory } from '@gitroom/react/helpers/use.media.directory';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import clsx from 'clsx';
 import { VideoFrame } from '@gitroom/react/helpers/video.frame';
-import { useUppyUploader } from '@gitroom/frontend/components/media/new.uploader';
+import {
+  useMediaSizeLimits,
+  useUppyUploader,
+} from '@gitroom/frontend/components/media/new.uploader';
 import { DropFiles } from '@gitroom/frontend/components/layout/drop.files';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
@@ -31,7 +34,7 @@ import { Pagination } from '@gitroom/frontend/components/media/media.pagination'
 import { MediaComponentInner } from '@gitroom/frontend/components/launches/helpers/media.settings.component';
 import { useAnchoredPopover } from '@gitroom/frontend/components/layout/use.anchored.popover';
 import { NoChannelsArt } from '@gitroom/frontend/components/ui/no-channels-art';
-import { CloseIcon } from '@gitroom/frontend/components/ui/icons';
+import { CloseIcon, TrashIcon } from '@gitroom/frontend/components/ui/icons';
 import { Skeleton } from '@gitroom/react/ui/skeleton';
 import { EmptyState } from '@gitroom/react/ui/empty-state';
 import { Spinner } from '@gitroom/react/ui/spinner';
@@ -268,6 +271,7 @@ export const MediaBox: FC<{
   const toaster = useToaster();
   const t = useT();
   const { mobile, touch } = useViewport();
+  const sizeLimits = useMediaSizeLimits();
   const uploaderRef = useRef<HTMLInputElement>(null);
   const mediaDirectory = useMediaDirectory();
   const [loading, setLoading] = useState(false);
@@ -402,19 +406,18 @@ export const MediaBox: FC<{
       }
       // Auto-select fresh uploads (no hard picker cap — matches origin/main).
       setSelected((prevSelected) => {
-        const fresh = (
-          arr as Array<{ id: string; path: string; thumbnail?: string }>
-        ).filter(
+        const fresh = (arr as Array<{ id: string; path: string }>).filter(
           (a: { id: string; path: string }) =>
             !attachedIds.has(a.id) &&
             !prevSelected.some((p) => p.id === a.id)
         );
+        // No thumbnail: a fresh upload's is an automatic poster, for the
+        // library to show, not for the post to send (see withPosters).
         return [
           ...prevSelected,
-          ...fresh.map((a: { id: string; path: string; thumbnail?: string }) => ({
+          ...fresh.map((a: { id: string; path: string }) => ({
             id: a.id,
             path: a.path,
-            ...(a.thumbnail ? { thumbnail: a.thumbnail } : {}),
           })),
         ];
       });
@@ -648,8 +651,10 @@ export const MediaBox: FC<{
 
   // The same DELETE /media/:id the single delete sends, once per file, three
   // at a time. Files that fail stay selected so the next try is one click.
+  // /media deletes its own selection. The composer's picker deletes the files
+  // picked to add, as upstream's does on a phone, where no tile has a hover.
   const deleteSelected = useCallback(async () => {
-    const ids = bulkSelected;
+    const ids = standalone ? bulkSelected : selected.map((media) => media.id);
     if (!ids.length || bulkDeleting) return;
     confirmingRef.current = true;
     const confirmed = await deleteDialog(
@@ -699,8 +704,12 @@ export const MediaBox: FC<{
     const stillSelected = listed
       ? failed.filter((id) => listed.has(id))
       : failed;
-    setBulkSelected(stillSelected);
-    if (!stillSelected.length) setSelecting(false);
+    if (standalone) {
+      setBulkSelected(stillSelected);
+      if (!stillSelected.length) setSelecting(false);
+    } else {
+      setSelected((prev) => prev.filter((media) => stillSelected.includes(media.id)));
+    }
     // Emptying the last page leaves nothing to show on it.
     if (result?.pages && page >= result.pages) {
       setPage(Math.max(0, result.pages - 1));
@@ -726,7 +735,17 @@ export const MediaBox: FC<{
         : t('media_n_deleted', '{{count}} files deleted', { count: deleted }),
       'success'
     );
-  }, [bulkSelected, bulkDeleting, fetch, mutate, page, toaster, t]);
+  }, [
+    standalone,
+    bulkSelected,
+    selected,
+    bulkDeleting,
+    fetch,
+    mutate,
+    page,
+    toaster,
+    t,
+  ]);
 
   useEffect(() => {
     if (!selecting) return;
@@ -1244,10 +1263,7 @@ export const MediaBox: FC<{
                         'upload_progress_keep_open',
                         'Keep this window open until the upload finishes'
                       )
-                    : t(
-                        'maximum_size_allowed_1gb_images_video',
-                        'Maximum size allowed is 1 GB · images and video'
-                      )}
+                    : sizeLimits}
                 </span>
               </span>
             </button>
@@ -1344,14 +1360,11 @@ export const MediaBox: FC<{
                     </div>
                     <div className="text-[13.5px] leading-[1.55] text-pqMuted text-balance">
                       {mobile
-                        ? t(
-                            'maximum_size_allowed_1gb_images_video',
-                            'Maximum size allowed is 1 GB · images and video'
-                          )
-                        : t(
-                            'upload_images_or_video_or_drag',
-                            'Upload images or video, or drag files straight onto this page. Up\u00a0to 1 GB per upload.'
-                          )}
+                        ? sizeLimits
+                        : `${t(
+                            'upload_images_or_video_or_drag_here',
+                            'Upload images or video, or drag files straight onto this page.'
+                          )} ${sizeLimits}`}
                     </div>
                   </div>
                   <button
@@ -1729,6 +1742,32 @@ export const MediaBox: FC<{
       <div className="flex min-h-0 flex-1 flex-col gap-[8px]">
         <div className="flex shrink-0 flex-wrap items-center gap-[10px]">
           {filterTabs}
+          {/* Where /media keeps its Delete selected: beside the filters. */}
+          {mobile && selected.length > 0 && (
+            <button
+              type="button"
+              data-pq="media-picker-delete-selected"
+              onClick={deleteSelected}
+              disabled={bulkDeleting}
+              className="relative ms-auto flex h-[44px] shrink-0 items-center justify-center rounded-[10px] px-[8px] text-[13.5px] font-[600] text-pqDanger transition-colors hover:bg-pqHover disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {bulkDeleting && (
+                <span className="absolute inset-0 grid place-items-center">
+                  <Spinner width={14} height={14} />
+                </span>
+              )}
+              <span
+                className={clsx(
+                  'flex items-center gap-[6px]',
+                  bulkDeleting && 'invisible'
+                )}
+              >
+                <TrashIcon size={16} />
+                {t('delete_selected', 'Delete selected')}
+                <span className="tabular-nums">({selected.length})</span>
+              </span>
+            </button>
+          )}
         </div>
 
         <div
@@ -1764,9 +1803,10 @@ export const MediaBox: FC<{
                 </div>
                 <div className="text-[13px] leading-[1.55] text-pqMuted text-balance">
                   {t(
-                    'upload_images_or_video_or_drag',
-                    'Upload images or video, or drag files straight onto this page. Up\u00a0to 1 GB per upload.'
-                  )}
+                    'upload_images_or_video_or_drag_here',
+                    'Upload images or video, or drag files straight onto this page.'
+                  )}{' '}
+                  {sizeLimits}
                 </div>
               </div>
               <button

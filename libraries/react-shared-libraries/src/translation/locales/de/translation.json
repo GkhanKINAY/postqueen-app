@@ -1143,5 +1143,11 @@
   "tiktok_processing_notice": "Nach der Veröffentlichung kann es einige Minuten dauern, bis Ihr Beitrag verarbeitet ist und in Ihrem Profil erscheint.",
   "open_preview": "Vorschau öffnen",
   "wrong_email_address": "Falsche Adresse angegeben?",
-  "provider_email_not_verified": "Google oder Apple hat die E-Mail-Adresse dieses Kontos nicht bestätigt, daher ist die Anmeldung hier nicht möglich. Bestätige sie dort und versuche es erneut, oder melde dich mit deiner E-Mail an."
+  "provider_email_not_verified": "Google oder Apple hat die E-Mail-Adresse dieses Kontos nicht bestätigt, daher ist die Anmeldung hier nicht möglich. Bestätige sie dort und versuche es erneut, oder melde dich mit deiner E-Mail an.",
+  "channel_reconnect_in_channels": "Dieser Kanal muss neu verbunden werden. Verbinde ihn auf der Seite Kanäle neu, sonst schlagen seine Beiträge fehl.",
+  "go_to_channels": "Zu den Kanälen",
+  "image_too_large": "Dieses Bild ist zu groß. Bilder dürfen bis zu {{size}} MB groß sein.",
+  "media_size_limits": "Bilder bis 30 MB (GIFs bis 10 MB), Videos bis 1 GB",
+  "media_size_limits_no_compression": "Bilder bis 10 MB, Videos bis 1 GB",
+  "upload_images_or_video_or_drag_here": "Lade Bilder oder Videos hoch oder ziehe Dateien direkt auf diese Seite."
 }

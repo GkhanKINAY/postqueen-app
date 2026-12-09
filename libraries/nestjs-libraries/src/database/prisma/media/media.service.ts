@@ -27,6 +27,7 @@ import {
 } from '@gitroom/nestjs-libraries/upload/uploaded.file';
 import {
   getMaxSize,
+  tooLargeMessage,
   UPLOAD_ALLOWED_MIME,
 } from '@gitroom/nestjs-libraries/upload/custom.upload.validation';
 import {
@@ -267,7 +268,7 @@ export class MediaService {
         throw new BadRequestException('Unsupported file type.');
       }
       if (file.size > getMaxSize(detected.mime)) {
-        throw new BadRequestException('File is too large.');
+        throw new BadRequestException(tooLargeMessage(detected.mime));
       }
 
       const stored = await this.storage.uploadFile({

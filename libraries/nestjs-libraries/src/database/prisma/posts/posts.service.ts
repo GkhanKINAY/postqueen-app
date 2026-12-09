@@ -66,11 +66,6 @@ import {
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
-import {
-  daysSpanning,
-  quarterHourMinutesOnDay,
-  soonWindow,
-} from '@gitroom/nestjs-libraries/database/prisma/posts/soon-slot';
 import { stripLinks } from '@gitroom/helpers/utils/strip.links';
 import { validate } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
@@ -1967,16 +1962,25 @@ export class PostsService {
     // another, unless two channels name the same post, so the same requests
     // are refused, only before anything is saved.
     for (const post of body.posts) {
+      const queues = this.queuesPost(body.type);
       const existing =
-        this.queuesPost(body.type) && post.value?.[0]?.id
+        (queues || body.type === 'draft') && post.value?.[0]?.id
           ? await this._postRepository.getPostById(post.value[0].id, orgId)
           : null;
+      // A post that went out is never turned back into a draft: it is live
+      // on the network, and the composer never offers it. The Copilot card,
+      // the public API and MCP are told how to edit it instead.
+      if (body.type === 'draft' && existing?.state === 'PUBLISHED') {
+        throw new BadRequestException(
+          `This post was already published, so it cannot be saved as a draft. To edit it without publishing it again, use type 'update'.`
+        );
+      }
       // Whatever it asks for, a save never ends the run still sending a
       // failed post: the composer's own save would post it twice
-      if (existing) {
+      if (queues && existing) {
         await this.guardStillSending(existing);
       }
-      if (existing && !body.republish) {
+      if (queues && existing && !body.republish) {
         this.guardAgainstRepublish(existing, 'createPost');
         // A failed post itself is the composer's to decide, with its banner;
         // a draft that came from one shows nothing and is refused here
@@ -3306,55 +3310,6 @@ export class PostsService {
       times,
       dayjs.utc().startOf('day')
     );
-  }
-
-  /**
-   * Create Post's default "when to post" — 1–4 hours from now on a quarter
-   * hour, not the org postingTimes grid (02:00 / 06:40 UTC). Autopost and
-   * `/posts/find-slot/:id` keep `findFreeDateTime`.
-   */
-  async findSoonDateTime(orgId: string) {
-    const now = dayjs.utc();
-    const { start, end } = soonWindow(now);
-    const preferred = await this.firstFreeInRange(orgId, start, end);
-    if (preferred) {
-      return preferred;
-    }
-    const later = await this.firstFreeInRange(
-      orgId,
-      end.add(15, 'minute'),
-      now.add(48, 'hour')
-    );
-    if (later) {
-      return later;
-    }
-    return start.format('YYYY-MM-DDTHH:mm:00');
-  }
-
-  private async firstFreeInRange(
-    orgId: string,
-    from: dayjs.Dayjs,
-    to: dayjs.Dayjs
-  ): Promise<string | null> {
-    for (const day of daysSpanning(from, to)) {
-      const times = quarterHourMinutesOnDay(day, from, to);
-      if (!times.length) {
-        continue;
-      }
-      const free = await this._postRepository.getPostsCountsByDates(
-        orgId,
-        times,
-        day
-      );
-      if (!free.length) {
-        continue;
-      }
-      return day
-        .clone()
-        .add(Math.min(...free), 'minutes')
-        .format('YYYY-MM-DDTHH:mm:00');
-    }
-    return null;
   }
 
   async createPopularPosts(post: {

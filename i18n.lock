@@ -976,3 +976,9 @@ checksums:
     channels_after_checkout_some_disabled_body: a018ea18ad5a7327c9fe9879db14e642
     channels_after_checkout_enabled: 636241055a7d339ac16f1f4f7d72d194
     channels_after_checkout_enabled_body: 133a5b9c67cded31cb5c319740a13d59
+    channel_reconnect_in_channels: fae6b8a819fd46ce21bbf516e2f2a4b6
+    go_to_channels: 8f7943cca7af91d7c5208d44f7b47d25
+    image_too_large: 6890fde99b14d5fa7726a6ad3047d542
+    media_size_limits: f6e637f8ce0ce881a0443f561fa163db
+    media_size_limits_no_compression: 1d30e68e31c2121140d120ea3667b8d6
+    upload_images_or_video_or_drag_here: 93888acc0d02dcd138300f829bb8399e

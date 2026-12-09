@@ -259,6 +259,50 @@ describe(
       assert.deepEqual(started, []);
     });
 
+    it('writes nothing when a draft save names a published post, even with republish', async () => {
+      published = ['already-out'];
+      for (const extra of [{ type: 'draft' }, { type: 'draft', republish: true }]) {
+        const body = request(extra);
+        body.posts[1].value[0] = {
+          id: 'already-out',
+          content: '<p>second</p>',
+          image: [],
+        };
+
+        await assert.rejects(
+          service().createPost('org-1', body, 'API'),
+          (err: unknown) =>
+            err instanceof BadRequestException &&
+            /already published, so it cannot be saved as a draft/.test(
+              err.message
+            ) &&
+            /use type 'update'/.test(err.message)
+        );
+        await settle();
+
+        assert.deepEqual(writes, []);
+        assert.deepEqual(started, []);
+      }
+    });
+
+    it('still saves a draft of a post that is not published', async () => {
+      const body = request({ type: 'draft' });
+      body.posts[1].value[0] = {
+        id: 'not-out-yet',
+        content: '<p>second</p>',
+        image: [],
+      };
+
+      await service().createPost('org-1', body, 'API');
+      await settle();
+
+      assert.deepEqual(
+        writes.map((w) => w.integration),
+        ['first', 'second']
+      );
+      assert.deepEqual(started, []);
+    });
+
     it('still accepts the same request with republish, and writes both', async () => {
       published = ['already-out'];
       const body = request({ republish: true });
