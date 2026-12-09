@@ -320,14 +320,19 @@ describe('YouTube settings in Create Post', () => {
   });
 
   // With no answer the default is '', which is empty once written: writing
-  // it again on every render looped until React gave up (error #185).
-  it('writes an empty default once, not on every render', () => {
+  // it again on every render looped until React gave up (error #185). It is
+  // registered during render, and the effect leaves it alone, as Select's.
+  it('leaves an empty default to the render-time register', () => {
     const choice = read(
       '../../../../../../libraries/react-shared-libraries/src/form/form.choice.tsx'
     );
     assert.match(
       choice,
-      /if \(isEmptyFormValue\(now\) && now !== defaultValue\) \{\s*form\.setValue\(name, defaultValue,/
+      /form\.register\(name, initial === undefined \? undefined : \{ value: initial \}\);/
+    );
+    assert.match(
+      choice,
+      /useLayoutEffect\(\(\) => \{[\s\S]*?if \(defaultValue === undefined \|\| defaultValue === ''\) \{\s*return;\s*\}/
     );
   });
 

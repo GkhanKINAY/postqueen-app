@@ -66,6 +66,8 @@ export class PinterestProvider
   category = 'business' as const;
   name = 'Pinterest';
   isBetweenSteps = false;
+  // postPending only uploads a video: the pin is created by finalizePost.
+  pendingBeforeCreate = true;
   scopes = [
     'boards:read',
     'boards:write',

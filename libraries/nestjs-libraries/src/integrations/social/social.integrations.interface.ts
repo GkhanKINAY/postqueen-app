@@ -420,9 +420,9 @@ export interface SocialProvider
   // that cannot be repeated.
   refreshRepeat?: boolean;
   // postPending answers `pending` for every post before the network has the
-  // post itself, which finalizePost creates (X: only the media is uploaded
-  // first). Nothing has been accepted yet, so the publish activity sends no
-  // "accepted, still processing" notice while it waits.
+  // post itself, which finalizePost creates (the media, or an upload
+  // session, comes first). Nothing has been accepted yet, so the publish
+  // activity sends no "accepted, still processing" notice while it waits.
   pendingBeforeCreate?: boolean;
   convertToJPEG?: boolean;
   stripLinks?: () => boolean;

@@ -89,6 +89,9 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
   category = 'video' as const;
   name = 'YouTube';
   isBetweenSteps = true;
+  // postPending only opens the upload session: the video exists once
+  // finalizePost has sent its last byte.
+  pendingBeforeCreate = true;
   dto = YoutubeSettingsDto;
   // YouTube's developer policies (III.D.2.3, III.E.4) limit what PostQueen
   // keeps. A removed channel's data goes within 7 days; here within a day.

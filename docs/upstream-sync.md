@@ -1704,10 +1704,14 @@ activity parameter changed.
 - **A post marked published loses its stored error** (`updatePost`), so one
   the run published on its own retry no longer shows "we are trying again".
   Upstream keeps the column as it was.
-- **No "accepted, still processing" notice for X.** The notice is ours
-  (`publishingNotice('processing')`); a provider with `pendingBeforeCreate`
-  (X: `postPending` uploads the media, `finalizePost` creates the post) gets
-  none, since X has not been sent the post yet and may still refuse it.
+- **No "accepted, still processing" notice before the network has the
+  post.** The notice is ours (`publishingNotice('processing')`). A provider
+  with `pendingBeforeCreate` gets none: its `postPending` uploads only the
+  media or opens an upload session, `finalizePost` creates the post, and the
+  network may still refuse it. Set on X, LinkedIn (and LinkedIn Page),
+  Bluesky, Mastodon (and custom instances), Pinterest and YouTube. TikTok,
+  Instagram, Threads and Facebook stories keep the notice: their wait comes
+  after the network took the post.
 
 ## Where the sync currently stands
 

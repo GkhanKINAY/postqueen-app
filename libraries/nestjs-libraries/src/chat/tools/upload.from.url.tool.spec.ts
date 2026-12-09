@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { BadRequestException } from '@nestjs/common';
 import { UploadFromUrlTool } from './upload.from.url.tool.ts';
 
 const contextFor = (organizationId: string, ui?: string) => {
@@ -84,21 +85,26 @@ describe('MCP uploads from a URL that fail', () => {
     );
   };
 
-  // The URL was fetched: only its size was refused
-  it('passes a size refusal on as it is, without the URL hint', async () => {
-    for (const message of [
-      'This image is too large. Images can be up to 10 MB.',
-      'File is too large.',
+  // The URL was fetched: the file itself was refused
+  it('passes a refusal of the file on as it is, without the URL hint', async () => {
+    for (const err of [
+      new BadRequestException(
+        'This image is too large. Images can be up to 10 MB.'
+      ),
+      new BadRequestException('File is too large.', {
+        cause: new Error('The file is larger than the upload limit'),
+      }),
+      new BadRequestException('Unsupported file type.'),
     ]) {
-      assert.deepEqual(await failWith(new Error(message)), {
-        error: `Failed to upload media from URL: ${message}`,
+      assert.deepEqual(await failWith(err), {
+        error: `Failed to upload media from URL: ${err.message}`,
       });
     }
   });
 
   it('says which URLs work when the URL could not be fetched', async () => {
     const { error } = await failWith(
-      Object.assign(new Error('Failed to fetch URL'), {
+      new BadRequestException('Failed to fetch URL', {
         cause: new Error('Blocked IP'),
       })
     );

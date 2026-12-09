@@ -162,6 +162,9 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
   analyticsRetentionDays = 365;
   refreshWait = true;
   refreshRepeat = true;
+  // postPending only uploads the media: the post is created by finalizePost.
+  // The Page provider inherits it.
+  pendingBeforeCreate = true;
   editor = 'normal' as const;
   dto = LinkedinDto;
   maxLength() {

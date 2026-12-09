@@ -1,7 +1,7 @@
 import { AgentToolInterface } from '@gitroom/nestjs-libraries/chat/agent.tool.interface';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
 import { McpAllowance } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
@@ -105,9 +105,13 @@ A video is converted for the platforms in the background: an mp4 comes back with
           // lib typings this repo compiles against, hence the cast
           const message =
             err instanceof Error ? err.message : 'Unexpected error';
-          // A file refused for its size was fetched, so the hint about which
-          // URLs work is not for it, and the refusal ends its own sentence
-          if (/too large/i.test(message)) {
+          // The service refuses a file it fetched (too large, not a picture
+          // or a video) in a sentence of its own: the hint about which URLs
+          // work is only for a URL it could not fetch
+          if (
+            err instanceof BadRequestException &&
+            message !== 'Failed to fetch URL'
+          ) {
             return { error: `Failed to upload media from URL: ${message}` };
           }
           const causes: string[] = [];

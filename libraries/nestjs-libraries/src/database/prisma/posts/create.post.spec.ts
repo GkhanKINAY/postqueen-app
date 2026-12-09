@@ -967,6 +967,16 @@ describe(
           ]),
         ],
       });
+    // The composer's Save as draft of the same post
+    const saveAsDraft = () =>
+      request({
+        type: 'draft',
+        posts: [
+          channel('first', [
+            { id: 'post-1', content: '<p>first</p>', image: [] },
+          ]),
+        ],
+      });
 
     it('is not added to the calendar from drafts unless asked on purpose', async () => {
       for (const post of [
@@ -1012,20 +1022,10 @@ describe(
       );
     });
 
-    const draft = () =>
-      request({
-        type: 'draft',
-        posts: [
-          channel('first', [
-            { id: 'post-1', content: '<p>first</p>', image: [] },
-          ]),
-        ],
-      });
-
     // The composer's save of a failed post would end the run still sending
     // it, and so would its Save as draft: saving a draft terminates the run
     it('is not saved into the queue or as a draft while its run is still sending it, whatever it asks', async () => {
-      for (const body of [schedule(), schedule(true), draft()]) {
+      for (const body of [schedule(), schedule(true), saveAsDraft()]) {
         const instance = withPost({ state: 'ERROR', error: 'The platform answered 503' });
         instance._temporalService.client.getWorkflowHandle = async () => ({
           describe: async () => ({ status: { name: 'RUNNING' } }),
@@ -1035,7 +1035,7 @@ describe(
           /This post is still being sent/
         );
       }
-      for (const body of [schedule(true), draft()]) {
+      for (const body of [schedule(true), saveAsDraft()]) {
         await assert.rejects(
           withPost({
             state: 'ERROR',
@@ -1057,7 +1057,7 @@ describe(
         { state: 'ERROR', error: 'The platform answered 503' },
         { state: 'DRAFT' },
       ]) {
-        await withPost(post).createPost('org-1', draft(), 'WEB');
+        await withPost(post).createPost('org-1', saveAsDraft(), 'WEB');
       }
       await settle();
       assert.equal(writes.length, 3);

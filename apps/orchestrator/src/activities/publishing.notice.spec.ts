@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { PostActivity } from './post.activity.ts';
 import {
   MEDIA_NOT_FOUND,
@@ -169,6 +171,28 @@ describe('publishingNotice', () => {
     };
     assert.equal(await run('processing', undefined, [], xPost), undefined);
     assert.ok(await run('published', 'https://x.com/i/status/1', [], xPost));
+  });
+
+  // Their postPending uploads only the media, or opens an upload session,
+  // and finalizePost creates the post. TikTok, Instagram, Threads and
+  // Facebook stories are waited on after the network took the post.
+  it('is skipped for every provider that creates the post in finalizePost, and only for them', () => {
+    const provider = (name: string) =>
+      readFileSync(
+        fileURLToPath(
+          new URL(
+            `../../../../libraries/nestjs-libraries/src/integrations/social/${name}.provider.ts`,
+            import.meta.url
+          )
+        ),
+        'utf8'
+      );
+    for (const name of ['x', 'linkedin', 'bluesky', 'mastodon', 'pinterest', 'youtube']) {
+      assert.match(provider(name), /^  pendingBeforeCreate = true;$/m, name);
+    }
+    for (const name of ['tiktok', 'instagram', 'threads', 'facebook']) {
+      assert.doesNotMatch(provider(name), /pendingBeforeCreate/, name);
+    }
   });
 
   it('tells about a channel problem once a day for each channel', async () => {

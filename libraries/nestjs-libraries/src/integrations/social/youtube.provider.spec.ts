@@ -857,23 +857,28 @@ describe('YouTube thumbnail after processing', () => {
     });
   });
 
-  it('hands thumbnails.set the picture it read', async (t) => {
+  it('hands thumbnails.set the picture it read', async () => {
     const { provider } = youtube('succeeded');
     const sent: unknown[] = [];
-    t.mock.method(google, 'youtube', () => ({
+    const real = google.youtube;
+    (google as any).youtube = () => ({
       thumbnails: {
         set: async (params: { media: { body: unknown } }) => {
           sent.push(params.media.body);
           return { data: {} };
         },
       },
-    }));
-    await provider.finalizePost(
-      'token',
-      { ...pendingData, videoId: 'vid-1', processingSince: 1000 },
-      {} as any
-    );
-    assert.deepEqual(sent, [Buffer.from('jpg')]);
+    });
+    try {
+      await provider.finalizePost(
+        'token',
+        { ...pendingData, videoId: 'vid-1', processingSince: 1000 },
+        {} as any
+      );
+      assert.deepEqual(sent, [Buffer.from('jpg')]);
+    } finally {
+      (google as any).youtube = real;
+    }
   });
 
   // The serialized error of a failed https read carries the TLS option
@@ -885,10 +890,12 @@ describe('YouTube thumbnail after processing', () => {
     provider.runInConcurrent = async () => {
       thumbnails++;
     };
+    // What readOrFetch passes on unclassified: a connection that failed,
+    // whose serialized form carries the https agent's TLS options
     provider.readOrFetch = async () => {
-      throw Object.assign(new Error('Request failed with status code 404'), {
+      throw Object.assign(new Error('read ECONNRESET'), {
+        code: 'ECONNRESET',
         config: { httpsAgent: { options: { rejectUnauthorized: true } } },
-        response: { status: 404 },
       });
     };
     await assert.rejects(
