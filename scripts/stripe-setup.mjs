@@ -172,29 +172,33 @@ if (already) {
 
 // --- 3. prices left on tax_behavior: unspecified ----------------------------
 // Only settable while unspecified — once it is inclusive or exclusive Stripe
-// freezes it. Duplicates are reported, never archived: an archive on a price a
+// freezes it. Inclusive, as the app makes every price (`PRICE_TAX_BEHAVIOR`).
+// Prices made before that are exclusive, and stay so for the subscriptions on
+// them. Duplicates are reported, never archived: an archive on a price a
 // live subscription still bills is not something to do unattended.
 const prices = await stripe.prices.list({ active: true, limit: 100 });
 const vague = prices.data.filter((p) => p.tax_behavior === 'unspecified');
 if (!vague.length) {
   say('price tax_behavior', 'SKIP', 'no unspecified prices');
 } else if (DRY) {
-  say('price tax_behavior', 'DONE', `would set ${vague.length} to exclusive`);
+  say('price tax_behavior', 'DONE', `would set ${vague.length} to inclusive`);
 } else {
   for (const p of vague) {
-    await stripe.prices.update(p.id, { tax_behavior: 'exclusive' });
+    await stripe.prices.update(p.id, { tax_behavior: 'inclusive' });
   }
-  say('price tax_behavior', 'DONE', `${vague.length} set to exclusive`);
+  say('price tax_behavior', 'DONE', `${vague.length} set to inclusive`);
 }
 
 // Deliberately keyed WITHOUT the product: the duplication that actually bites is
 // a second product holding the same amounts, because the code matches a price by
-// amount + interval + tax_behavior and picks whichever it meets first.
+// amount + interval + tax_behavior and picks whichever it meets first. The tax
+// behaviour is part of the key: an old exclusive price beside the inclusive one
+// at the same amount is expected, not a duplicate.
 const products = await stripe.products.list({ active: true, limit: 100 });
 const nameOf = (id) => products.data.find((p) => p.id === id)?.name ?? id;
 const byShape = new Map();
 for (const p of prices.data) {
-  const k = `${p.unit_amount}/${p.currency}/${p.recurring?.interval ?? 'once'}`;
+  const k = `${p.unit_amount}/${p.currency}/${p.recurring?.interval ?? 'once'}/${p.tax_behavior}`;
   byShape.set(k, [...(byShape.get(k) ?? []), p]);
 }
 const dupes = [...byShape.entries()].filter(([, ps]) => ps.length > 1);

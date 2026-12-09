@@ -2075,14 +2075,15 @@ describe('billing history', () => {
 
 describe('a plan change', () => {
   // The tier products, and each tier's prices as `subscribe` and `prorate`
-  // look for them: pre-tax, named after the tier and period, at list price.
+  // look for them: VAT included, named after the tier and period, at list
+  // price.
   const tiers = ['CREATOR', 'GROWTH', 'PRO'];
   const listed = (tier: string, period: 'MONTHLY' | 'YEARLY') =>
     ({
       id: `price_${tier.toLowerCase()}_${period.toLowerCase()}`,
       product: `prod_${tier.toLowerCase()}`,
       nickname: `${tier} ${period}`,
-      tax_behavior: 'exclusive',
+      tax_behavior: 'inclusive',
       recurring: { interval: period === 'MONTHLY' ? 'month' : 'year' },
       unit_amount:
         (period === 'MONTHLY'
@@ -2165,6 +2166,30 @@ describe('a plan change', () => {
   it('charges now for a higher tier, monthly to yearly', async () => {
     subs = [on('GROWTH', 'MONTHLY')];
     assert.deepEqual(await preview('PRO', 'YEARLY'), { price: 123.45 });
+  });
+
+  it('moves a subscriber off a price that adds tax onto one that includes it', async (t) => {
+    const before = (tier: string, period: 'MONTHLY' | 'YEARLY') =>
+      ({ ...listed(tier, period), tax_behavior: 'exclusive' }) as Stripe.Price;
+    subs = [on('GROWTH', 'MONTHLY', { items: { data: [{ id: 'si_1', price: before('GROWTH', 'MONTHLY'), current_period_end: 5_000 }] } as any })];
+    t.mock.method(Object.getPrototypeOf(probe.prices), 'list', async () => ({
+      data: [before('PRO', 'YEARLY')],
+    }));
+    const made: any[] = [];
+    t.mock.method(Object.getPrototypeOf(probe.prices), 'create', async (params: any) => {
+      made.push(params);
+      return { id: 'price_pro_yearly_inclusive', ...params };
+    });
+
+    assert.deepEqual(await preview('PRO', 'YEARLY'), { price: 123.45 });
+    assert.equal(made.length, 1);
+    assert.equal(made[0].tax_behavior, 'inclusive');
+    assert.equal(made[0].unit_amount, pricing.PRO.year_price * 100);
+    const [asked] = called('invoices.createPreview').at(-1)!;
+    assert.equal(
+      (asked as any).subscription_details.items[0].price,
+      'price_pro_yearly_inclusive',
+    );
   });
 
   it('waits for renewal for a lower tier, monthly to yearly', async () => {
@@ -4871,6 +4896,26 @@ describe('the reminder before a trial ends', () => {
     await reminding().trialWillEnd(willEnd());
 
     assert.match(said[0].message, /we charge \$49 plus any tax/);
+  });
+
+  it('adds no tax to a price that already includes it', async (t) => {
+    t.mock.method(Object.getPrototypeOf(probe.invoices), 'createPreview', async () => {
+      throw new Error('no tax location');
+    });
+    await reminding().trialWillEnd(
+      willEnd({
+        items: {
+          data: [
+            {
+              price: { ...proPrice, unit_amount: 4900, tax_behavior: 'inclusive' },
+              quantity: 1,
+            },
+          ],
+        },
+      })
+    );
+
+    assert.match(said[0].message, /we charge \$49 to your card\./);
   });
 
   it('says nothing for a trial that is cancelled now, is ending now, or charges nothing', async (t) => {

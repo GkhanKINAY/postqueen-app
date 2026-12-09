@@ -119,7 +119,8 @@ export abstract class PaymentProviderAbstract {
   // trialing, else the end of the current period. Null when the provider
   // cannot tell (an app store renews on its own schedule).
   // `amount` is what the subscription itself is priced at each period, in
-  // dollars before tax and discounts: the provider's number, which is not
+  // dollars before discounts (VAT included, or added on top for a price made
+  // before prices included it): the provider's number, which is not
   // always the catalog's (a price changed in place keeps the subscriptions
   // made before it on the old one). `nextCharge` is what the next payment
   // will actually take, tax and discounts included. Both null when unknown.
