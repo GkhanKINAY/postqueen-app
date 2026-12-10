@@ -140,11 +140,25 @@ const flags = (renewal: Promise<any>) =>
 
 describe('a token renewal the network did not answer flags nothing', () => {
   for (const provider of renewing) {
-    it(`${provider.name}: a server error`, async (t) => {
+    it(`${provider.name}: a server error, named by the network's code`, async (t) => {
       await assert.rejects(
-        renew(t, provider, () => json({ message: 'Service unavailable' }, 503)),
-        notAnswered
+        renew(t, provider, () =>
+          json({ error: 'temporarily_unavailable', message: 'Service unavailable' }, 503)
+        ),
+        (err: any) =>
+          notAnswered(err) && /503 temporarily_unavailable/.test(err.message)
       );
+    });
+
+    // Nothing to renew with until a reconnect: a refusal, sent nowhere
+    it(`${provider.name}: no stored refresh token flags the channel without asking`, async (t) => {
+      const calls: string[] = [];
+      t.mock.method(globalThis, 'fetch', async (url: string | URL) => {
+        calls.push(String(url));
+        return json(provider.ok || issued);
+      });
+      await flags(provider.make().refreshToken(''));
+      assert.deepEqual(calls, []);
     });
 
     it(`${provider.name}: a rate limit`, async (t) => {
@@ -218,6 +232,24 @@ describe('a token renewal the network did not answer flags nothing', () => {
     });
   }
 
+  // Graph answers a rate limit or a passing problem with a 400 or a 403
+  for (const name of ['Threads', 'Instagram (standalone)']) {
+    for (const [status, error] of [
+      [400, { message: 'Application request limit reached', code: 4 }],
+      [400, { message: 'User request limit reached', code: 17 }],
+      [403, { message: 'Page request limit reached', code: 32 }],
+      [400, { message: 'Calls to this api have exceeded the rate limit', code: 613 }],
+      [400, { message: 'An unexpected error has occurred', code: 2, is_transient: true }],
+    ] as const) {
+      it(`${name}: Graph code ${error.code}${'is_transient' in error ? ' (transient)' : ''} flags nothing`, async (t) => {
+        await assert.rejects(
+          renew(t, renewing.find((p) => p.name === name)!, () => json({ error }, status)),
+          notAnswered
+        );
+      });
+    }
+  }
+
   // TikTok Business says a rate limit or an outage with HTTP 200 and a code
   for (const code of [40016, 40100, 40133, 50000, 50002, 60001]) {
     it(`TikTok Business: code ${code} flags nothing`, async (t) => {
@@ -289,6 +321,34 @@ describe('a Google token renewal flags only invalid_grant', () => {
           }
         );
       }
+    });
+
+    it(`${name}: no stored refresh token flags the channel without asking Google`, async () => {
+      let asked = 0;
+      await withGoogle(
+        async () => {
+          asked++;
+          throw new Error('No refresh token is set.');
+        },
+        async () => {
+          await assert.rejects(make().refreshToken(''), (err) => err instanceof BadBody);
+        }
+      );
+      assert.equal(asked, 0);
+    });
+
+    it(`${name}: names Google's error code when it did not renew`, async () => {
+      await withGoogle(
+        async () => {
+          throw gaxiosError(400, { error: 'invalid_client' });
+        },
+        async () => {
+          await assert.rejects(
+            make().refreshToken('refresh-old'),
+            (err: any) => notAnswered(err) && /400 invalid_client/.test(err.message)
+          );
+        }
+      );
     });
 
     it(`${name}: invalid_grant is passed on as Google said it, and flags`, async () => {

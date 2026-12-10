@@ -429,7 +429,7 @@ export class RefreshIntegrationService {
       // alerts channel hears of it, at most once an hour per network.
       if (refreshError instanceof RefreshUnavailable) {
         await this._integrationService.alertRenewalUnanswered(
-          integration.providerIdentifier,
+          integration,
           refreshError.message
         );
         return false;

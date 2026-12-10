@@ -427,7 +427,7 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
     // name and picture.
     // https://developers.tiktok.com/doc/oauth-user-access-token-management
     const { access_token, refresh_token, expires_in, open_id, ...answer } =
-      await this.renewalAnswer('https://open.tiktokapis.com/v2/oauth/token/', {
+      await this.renewalAnswer(refreshToken, 'https://open.tiktokapis.com/v2/oauth/token/', {
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
         },

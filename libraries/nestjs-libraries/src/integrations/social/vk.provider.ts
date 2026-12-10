@@ -82,7 +82,7 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
     formData.append('scope', this.scopes.join(' '));
 
     const { access_token, refresh_token, expires_in, ...answer } =
-      await this.renewalAnswer('https://id.vk.ru/oauth2/auth', {
+      await this.renewalAnswer(oldRefreshToken, 'https://id.vk.ru/oauth2/auth', {
         method: 'POST',
         body: formData,
       });

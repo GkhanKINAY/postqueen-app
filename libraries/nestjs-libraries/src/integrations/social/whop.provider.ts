@@ -92,6 +92,7 @@ export class WhopProvider extends SocialAbstract implements SocialProvider {
 
   async refreshToken(refreshToken: string): Promise<AuthTokenDetails> {
     const response = await this.renewalAnswer(
+      refreshToken,
       'https://api.whop.com/oauth/token',
       {
         method: 'POST',

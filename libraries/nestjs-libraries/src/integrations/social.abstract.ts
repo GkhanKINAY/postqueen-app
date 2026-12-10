@@ -1137,19 +1137,34 @@ export abstract class SocialAbstract {
   }
 
   /**
-   * A provider's token renewal, sent and read, for its refreshToken. One the
+   * A provider's token renewal, sent and read, for its refreshToken. Without
+   * a stored refresh token there is nothing to renew with, and never will be
+   * until a reconnect: that is a refusal (BadBody), sent nowhere. One the
    * network did not answer this time throws RefreshUnavailable: no answer at
    * all, a rate limit (429), a server error (5xx), or a success that is not
    * JSON (a gateway's page in front of the network). Nothing in those says
    * the token is gone, so the channel is not flagged for a reconnect and the
-   * next attempt renews. Any other answer is returned for the provider to
-   * read as before: a refusal (4xx) whose body is not JSON comes back as {},
-   * which carries no token, so it is still a refusal.
+   * next attempt renews; the network's error code, when it gave one, goes
+   * into the message. It is sent once: a refresh token that rotates may be
+   * spent by a renewal whose answer was lost, so a resend could only fail.
+   * Any other answer is returned for the provider to read as before: a
+   * refusal (4xx) whose body is not JSON comes back as {}, which carries no
+   * token, so it is still a refusal.
    */
   protected async renewalAnswer(
+    refreshToken: string,
     url: string,
     init: RequestInit = {}
   ): Promise<any> {
+    if (!refreshToken) {
+      throw new BadBody(
+        this.identifier,
+        '{}',
+        '{}',
+        'There is no refresh token stored for this channel'
+      );
+    }
+
     let response: Response;
     try {
       response = await fetch(url, {
@@ -1165,15 +1180,26 @@ export abstract class SocialAbstract {
     }
 
     const text = await response.text().catch(() => '');
+    let body: any;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = undefined;
+    }
+
     if (response.status === 429 || response.status >= 500) {
+      const code =
+        typeof body?.error === 'string'
+          ? body.error
+          : body?.error?.code ?? body?.code;
       throw new RefreshUnavailable(
-        `${this.identifier} could not renew the token just now: ${response.status}`
+        `${this.identifier} could not renew the token just now: ${
+          response.status
+        }${code !== undefined && code !== null ? ` ${code}` : ''}`
       );
     }
 
-    try {
-      return JSON.parse(text);
-    } catch {
+    if (body === undefined) {
       if (response.status >= 400) {
         return {};
       }
@@ -1181,6 +1207,8 @@ export abstract class SocialAbstract {
         `${this.identifier} answered the token renewal with something that is not JSON: ${response.status}`
       );
     }
+
+    return body;
   }
 
   /**

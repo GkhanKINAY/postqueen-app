@@ -256,7 +256,7 @@ export class TumblrProvider extends SocialAbstract implements SocialProvider {
 
   async refreshToken(refreshToken: string): Promise<AuthTokenDetails> {
     const token: TumblrTokenResponse & Record<string, any> =
-      await this.renewalAnswer(TUMBLR_TOKEN_URL, {
+      await this.renewalAnswer(refreshToken, TUMBLR_TOKEN_URL, {
         method: 'POST',
         headers: TUMBLR_TOKEN_HEADERS,
         body: new URLSearchParams({

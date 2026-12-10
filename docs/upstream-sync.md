@@ -1759,8 +1759,15 @@ activity parameter changed.
   429, 5xx or a non-JSON page throws `RefreshUnavailable`) and reads the
   profile after it through `readAfterRenewal` (a failed read keeps the new
   tokens). Google: only `invalid_grant` is permanent. TikTok Business: its
-  rate-limit and server codes count as not answered. Upstream flags on all
-  of these; if it rewrites a provider's `refreshToken`, keep the two helpers.
+  rate-limit and server codes count as not answered; Threads and Instagram
+  standalone: Graph's rate-limit codes and `is_transient`. A channel with no
+  stored refresh token is refused before anything is sent. Upstream flags on
+  all of these; if it rewrites a provider's `refreshToken`, keep the two
+  helpers.
+- **A tool trigger renews once.** The public API's
+  `/integration-trigger/:id`, like the MCP trigger and the app's function
+  call, renews at most once and never for a provider that cannot renew.
+  Upstream's public trigger renews and asks again without end.
 - **Instagram `media_publish` is never resent blind.** 2207001 and 2207082
   are a bad body on `media_publish` (still `retry` elsewhere), and
   `igMediaPublish` reads the container after any refusal: PUBLISHED is

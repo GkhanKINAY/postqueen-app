@@ -403,6 +403,7 @@ export class TiktokBusinessProvider
 
   async refreshToken(refreshToken: string): Promise<AuthTokenDetails> {
     const response = await this.renewalAnswer(
+      refreshToken,
       `${this.baseUrl}/tt_user/oauth2/refresh_token/`,
       {
         method: 'POST',

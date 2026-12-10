@@ -49,7 +49,7 @@ export class TwitchProvider extends SocialAbstract implements SocialProvider {
 
   async refreshToken(refreshToken: string): Promise<AuthTokenDetails> {
     const { access_token, refresh_token, expires_in, ...answer } =
-      await this.renewalAnswer('https://id.twitch.tv/oauth2/token', {
+      await this.renewalAnswer(refreshToken, 'https://id.twitch.tv/oauth2/token', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',

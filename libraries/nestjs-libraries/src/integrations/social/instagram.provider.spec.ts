@@ -1657,3 +1657,46 @@ describe('Instagram granted permissions', () => {
     );
   });
 });
+
+// The guarded second publish reads Graph's fields, not the answer's text: a
+// 2207051 refusal that mentions another code is not a passing error.
+describe('Instagram media_publish second attempt', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  it('is never made for a 2207051 refusal whose text names 2207001 or an unknown error', async (t) => {
+    t.mock.method(globalThis, 'setTimeout', (fn: () => void) => {
+      fn();
+      return 0;
+    });
+    const publishes: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      const href = String(url);
+      if (href.includes('/media_publish')) {
+        publishes.push(href);
+        return new Response(
+          JSON.stringify({
+            error: {
+              message: 'Action is blocked (was 2207001). An unknown error occurred earlier.',
+              code: 4,
+              error_subcode: 2207051,
+            },
+          }),
+          { status: 400 }
+        );
+      }
+      return new Response(JSON.stringify({ status_code: 'FINISHED' }));
+    }) as typeof fetch;
+    await assert.rejects(
+      new InstagramProvider().finalizePost(
+        'page___user',
+        { type: 'graph.facebook.com', postType: 'single', story: false, containers: ['c-1'] } as any,
+        { internalId: 'ig-1', profile: 'creator' } as any
+      ),
+      BadBody
+    );
+    assert.equal(publishes.length, 1);
+  });
+});

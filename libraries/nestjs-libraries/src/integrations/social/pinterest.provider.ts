@@ -240,7 +240,7 @@ export class PinterestProvider
     // for the access token's expiry only, and a refresh that fails asks for a
     // reconnect either way.
     const { access_token, expires_in, refresh_token, ...answer } =
-      await this.renewalAnswer(this.apiUrl('/oauth/token'), {
+      await this.renewalAnswer(refreshToken, this.apiUrl('/oauth/token'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',

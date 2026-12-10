@@ -375,6 +375,16 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
   }
 
   async refreshToken(refresh_token: string): Promise<AuthTokenDetails> {
+    // Nothing to renew with until a reconnect. Google's client would throw a
+    // plain "No refresh token is set." that reads as not answered below.
+    if (!refresh_token) {
+      throw new BadBody(
+        this.identifier,
+        '{}',
+        '{}',
+        'There is no refresh token stored for this channel'
+      );
+    }
     const { client, oauth2 } = clientAndYoutube();
     client.setCredentials({ refresh_token });
     // Only invalid_grant says Google will not renew this refresh token
@@ -391,7 +401,11 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
         }
         throw new RefreshUnavailable(
           `youtube could not renew the token just now: ${
-            err?.response?.status || err?.message || String(err)
+            [err?.response?.status, err?.response?.data?.error]
+              .filter(Boolean)
+              .join(' ') ||
+            err?.message ||
+            String(err)
           }`
         );
       });

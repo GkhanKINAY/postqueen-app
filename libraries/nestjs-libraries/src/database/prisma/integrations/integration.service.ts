@@ -1203,7 +1203,12 @@ export class IntegrationService implements OnModuleInit {
     );
   }
 
-  async refreshToken(provider: SocialProvider, refresh: string) {
+  async refreshToken(
+    provider: SocialProvider,
+    refresh: string,
+    // the channel renewed, named in the alert when the network does not answer
+    channel?: Pick<Integration, 'id'>
+  ) {
     try {
       const { refreshToken, accessToken, expiresIn } =
         await provider.refreshToken(refresh);
@@ -1216,7 +1221,10 @@ export class IntegrationService implements OnModuleInit {
     } catch (e) {
       // Not answered this time: the token is not known to be gone
       if (e instanceof RefreshUnavailable) {
-        await this.alertRenewalUnanswered(provider.identifier, e.message);
+        await this.alertRenewalUnanswered(
+          { id: channel?.id || '', providerIdentifier: provider.identifier },
+          e.message
+        );
         return 'later' as const;
       }
       return false;
@@ -1456,18 +1464,25 @@ export class IntegrationService implements OnModuleInit {
   // A renewal the network did not answer flags nothing (RefreshUnavailable),
   // so one that is never answered would go unseen: a token endpoint that
   // moved, or PostQueen's own app keys refused. The alerts channel hears of
-  // it at most once an hour per network, with the reason cleaned as the flag
-  // alert's is. Off without SLACK_ALERT_WEBHOOK_URL, and never fails the
-  // renewal it is called from.
-  async alertRenewalUnanswered(providerIdentifier: string, reason = '') {
-    const providerName =
-      this._integrationManager.getSocialIntegrationName(providerIdentifier);
+  // it at most once an hour per network, naming the channel that met it and
+  // the reason (with the network's error code), cleaned as the flag alert's
+  // is. Off without SLACK_ALERT_WEBHOOK_URL, and never fails the renewal it
+  // is called from.
+  async alertRenewalUnanswered(
+    integration: Pick<Integration, 'id' | 'providerIdentifier'>,
+    reason = ''
+  ) {
+    const providerName = this._integrationManager.getSocialIntegrationName(
+      integration.providerIdentifier
+    );
     const cause = platformMessage({ message: reason });
     await this._opsAlertService
       .alertOnce(
-        `renewal-unanswered:${providerIdentifier}`,
+        `renewal-unanswered:${integration.providerIdentifier}`,
         60 * 60,
-        `${providerName} did not answer a channel's sign-in renewal, so the channel was not flagged.${
+        `${providerName} did not answer the sign-in renewal of channel ${
+          integration.id || 'unknown'
+        }, so the channel was not flagged.${
           cause ? ` ${cause}` : ''
         } If this repeats, check ${providerName}'s status and PostQueen's app keys for it.`
       )
@@ -1521,7 +1536,11 @@ export class IntegrationService implements OnModuleInit {
         integration = { ...integration, rootInternalId: row.rootInternalId };
       }
 
-      const data = await this.refreshToken(provider, integration.refreshToken!);
+      const data = await this.refreshToken(
+        provider,
+        integration.refreshToken!,
+        integration
+      );
       if (data === 'later') {
         continue;
       }

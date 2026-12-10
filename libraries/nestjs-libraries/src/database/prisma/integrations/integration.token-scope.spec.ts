@@ -1888,12 +1888,13 @@ describe('the alert on a renewal the network did not answer', { skip: !canLoad }
           );
         },
       },
-      'refresh-old'
+      'refresh-old',
+      { id: 'ch-7' }
     );
     assert.equal(later, 'later');
     assert.equal(once.length, 1);
     assert.deepEqual(once[0].slice(0, 2), ['renewal-unanswered:youtube', 3600]);
-    assert.match(once[0][2], /^YouTube did not answer a channel's sign-in renewal, so the channel was not flagged\./);
+    assert.match(once[0][2], /^YouTube did not answer the sign-in renewal of channel ch-7, so the channel was not flagged\. youtube could not renew the token just now: 503/);
     assert.doesNotMatch(once[0][2], /refresh_token|abcdefghijklmnopqrstuvwxyz0123456789/);
   });
 });

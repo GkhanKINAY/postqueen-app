@@ -551,8 +551,11 @@ export class IntegrationsController {
           return false;
         }
 
+        // Renewed once, and not for a provider with nothing to renew with:
+        // its refresh could only flag the channel. A renewal that failed,
+        // refused or not answered, answers false as the other failures do.
         if (err instanceof RefreshToken) {
-          if (renewed) {
+          if (renewed || integrationProvider.cannotRefreshToken) {
             return false;
           }
 
@@ -561,7 +564,7 @@ export class IntegrationsController {
           );
 
           if (!data) {
-            return;
+            return false;
           }
 
           const { accessToken } = data;

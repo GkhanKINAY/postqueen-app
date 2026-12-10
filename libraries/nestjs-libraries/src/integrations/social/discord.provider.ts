@@ -58,7 +58,7 @@ export class DiscordProvider extends SocialAbstract implements SocialProvider {
 
   async refreshToken(refreshToken: string): Promise<AuthTokenDetails> {
     const { access_token, expires_in, refresh_token, ...answer } =
-      await this.renewalAnswer(`${DISCORD_API}/oauth2/token`, {
+      await this.renewalAnswer(refreshToken, `${DISCORD_API}/oauth2/token`, {
         method: 'POST',
         body: new URLSearchParams({
           refresh_token: refreshToken,

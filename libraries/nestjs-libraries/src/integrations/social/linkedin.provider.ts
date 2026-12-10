@@ -296,6 +296,7 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
       expires_in,
       ...answer
     } = await this.renewalAnswer(
+      refresh_token,
       'https://www.linkedin.com/oauth/v2/accessToken',
       {
         method: 'POST',

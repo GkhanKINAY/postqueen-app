@@ -83,6 +83,7 @@ export class LinkedinPageProvider
       refresh_token: refreshToken,
       ...answer
     } = await this.renewalAnswer(
+      refresh_token,
       'https://www.linkedin.com/oauth/v2/accessToken',
       {
         method: 'POST',

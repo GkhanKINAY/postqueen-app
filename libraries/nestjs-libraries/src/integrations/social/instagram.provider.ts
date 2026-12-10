@@ -47,9 +47,12 @@ import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashbo
 const INSTAGRAM_SENDS = /\/(comments|replies|messages)\?/;
 // The call that publishes a container Instagram has finished processing.
 const INSTAGRAM_PUBLISHES = /\/media_publish\?/;
-// A passing server error on media_publish. A container Instagram still says
-// is unpublished after one is published once more (igMediaPublish).
-const INSTAGRAM_PUBLISH_PASSING = /\b(2207001|2207082)\b|An unknown error occurred/;
+// A passing server error on media_publish, read from Graph's own fields:
+// subcode 2207001 or 2207082, or code 1 ("An unknown error occurred"). A
+// container Instagram still says is unpublished after one is published once
+// more (igMediaPublish). Text elsewhere in the answer never counts.
+const INSTAGRAM_PUBLISH_PASSING =
+  /"error_subcode":\s*(2207001|2207082)\b|"code":\s*1\s*[,}]/;
 
 // A story refuses the post metrics as a whole ("does not support the saved,
 // likes, comments metric for this media product type") and has a set of its own.

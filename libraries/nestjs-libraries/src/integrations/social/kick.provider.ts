@@ -64,7 +64,7 @@ export class KickProvider extends SocialAbstract implements SocialProvider {
 
   async refreshToken(refreshToken: string): Promise<AuthTokenDetails> {
     const { access_token, refresh_token, expires_in, ...answer } =
-      await this.renewalAnswer('https://id.kick.com/oauth/token', {
+      await this.renewalAnswer(refreshToken, 'https://id.kick.com/oauth/token', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
