@@ -53,9 +53,9 @@ const OrDivider: FC<{ label: string }> = ({ label }) => (
   </div>
 );
 
-// Telegram's admin links for the bot, read once per dialog. The server
-// answers empty without a bot token; that, or a failed read, keeps the
-// dialog's earlier steps.
+// Telegram's admin links for the bot, read once. The server answers empty
+// without a bot token; that, or a failed read, keeps the dialog's earlier
+// steps.
 const useTelegramLinks = (enabled: boolean) => {
   const fetch = useFetch();
   const load = useCallback(async (): Promise<{
@@ -71,6 +71,8 @@ const useTelegramLinks = (enabled: boolean) => {
     return response.json();
   }, [fetch]);
   return useSWR(enabled ? 'telegram-links' : null, load, {
+    // a retry would bring the spinner back over the earlier steps
+    shouldRetryOnError: false,
     revalidateOnFocus: false,
     revalidateOnReconnect: false,
     revalidateIfStale: false,
@@ -123,11 +125,16 @@ export const TelegramProvider: FC<Web3ProviderInterface> = (props) => {
     slowTimer.current = setTimeout(() => setSlow(true), 60000);
     const generator = load();
     for await (const data of generator) {
-      if (stop.current || current !== run.current) {
+      if (stop.current) {
         return;
       }
+      // A match is spent on the read that finds it, so one that arrives on
+      // the last poll of a wait left through Back still connects.
       if (data.chatId) {
         onComplete(data.chatId, state);
+        return;
+      }
+      if (current !== run.current) {
         return;
       }
       await timer(2000);
@@ -192,6 +199,10 @@ export const TelegramProvider: FC<Web3ProviderInterface> = (props) => {
   }
 
   const link = links?.[tab];
+  const searchRisk = t(
+    'telegram_search_risk',
+    'Make sure the bot you add has exactly the username shown here.\nAdding any other bot gives a third party access to your channel or group.'
+  );
 
   return (
     <>
@@ -289,10 +300,10 @@ export const TelegramProvider: FC<Web3ProviderInterface> = (props) => {
                 </span>
                 <span
                   data-tooltip-id="tooltip"
-                  data-tooltip-content={t(
-                    'telegram_search_risk',
-                    'Make sure the bot you add has exactly the username shown here.\nAdding any other bot gives a third party access to your channel or group.'
-                  )}
+                  data-tooltip-content={searchRisk}
+                  aria-label={searchRisk}
+                  role="img"
+                  tabIndex={0}
                   className="flex cursor-help text-pqAmber"
                 >
                   <svg
@@ -318,7 +329,9 @@ export const TelegramProvider: FC<Web3ProviderInterface> = (props) => {
                   </svg>
                 </span>
               </div>
-              <strong>@{links?.username}</strong>
+              <strong>
+                <bdi>@{links?.username}</bdi>
+              </strong>
             </div>
             <div className="flex justify-end pt-[8px]">
               <Button onClick={loadAll}>
@@ -330,7 +343,9 @@ export const TelegramProvider: FC<Web3ProviderInterface> = (props) => {
           <>
             <div>
               {t('please_add', 'Please add')}{' '}
-              <strong>@{telegramBotName}</strong>{' '}
+              <strong>
+                <bdi>@{telegramBotName}</bdi>
+              </strong>{' '}
               {t(
                 'to_your_telegram_group_channel_and_click_here',
                 'to your\n          telegram group / channel and click here:'

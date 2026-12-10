@@ -209,7 +209,7 @@
   "telegram_search_risk": "Achten Sie darauf, dass der Bot, den Sie hinzufügen, genau den hier angezeigten Benutzernamen hat.\nWenn Sie einen anderen Bot hinzufügen, erhält ein Dritter Zugriff auf Ihren Kanal oder Ihre Gruppe.",
   "telegram_open_in_telegram": "In Telegram öffnen",
   "telegram_bot_added": "Ich habe den Bot hinzugefügt, weiter",
-  "telegram_still_waiting": "Warten Sie noch? Prüfen Sie, ob der Bot Administrator des Chats ist, in dem Sie den Befehl gesendet haben.",
+  "telegram_still_waiting": "Warten Sie immer noch? Prüfen Sie, ob der Bot Administrator des Chats ist, in dem Sie den Befehl gesendet haben.",
   "copy": "Kopieren",
   "settings": "Einstellungen",
   "integrations": "Integrationen",

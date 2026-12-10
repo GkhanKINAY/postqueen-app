@@ -83,8 +83,7 @@ const clickNames = {
 const META_AI_DISCLOSURE_API_VERSION = 'v27.0';
 const AI_DISCLOSURE_TIMEOUT = 30_000;
 // How long a labelled video post waits for Facebook to finish processing the
-// video before it is left unlabelled. Below the 8 minutes the blocking post()
-// of the old workflows waits, and well inside the post workflows' pending
+// video before it is left unlabelled, well inside the post workflows' pending
 // checks.
 const AI_VIDEO_WAIT = 7 * 60 * 1000;
 
@@ -992,6 +991,22 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
 
     if (response.status !== 'pending') {
       return [response];
+    }
+
+    // A video is live already and only waits for its AI label. The old
+    // workflows retry this activity when it outlasts their 10 minutes, which
+    // after a long upload and the label's wait would publish it again, so
+    // here it goes out unlabelled, as it always did on those workflows.
+    if (response.pendingData?.postType === 'video') {
+      return [
+        {
+          id: firstPost.id,
+          postId: response.pendingData.videoId,
+          releaseURL:
+            'https://www.facebook.com/reel/' + response.pendingData.videoId,
+          status: 'success',
+        },
+      ];
     }
 
     let pendingData = response.pendingData;

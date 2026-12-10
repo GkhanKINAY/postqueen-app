@@ -290,8 +290,10 @@ describe('Facebook Made with AI', () => {
     }
   });
 
-  it('labels a video on the blocking path of the old workflows too', async () => {
-    const { provider, calls } = videoGraph();
+  // The old workflows retry an activity that outlasts 10 minutes, which would
+  // publish the video again: there it goes out at once, unlabelled, as before.
+  it('publishes a video at once and unlabelled on the blocking path of the old workflows', async () => {
+    const { provider, calls } = videoGraph({ status: 'processing' });
     const [result] = await provider.post(
       'page',
       'token',
@@ -304,7 +306,8 @@ describe('Facebook Made with AI', () => {
       releaseURL: 'https://www.facebook.com/reel/video',
       status: 'success',
     });
-    assert.ok(calls.some((c) => /\/v27\.0\/page_123\?/.test(c.url)));
+    assert.equal(calls.length, 1);
+    assert.ok(calls.every((c) => !c.url.includes('v27.0')));
   });
 
   it('never fails a live post over the label', async () => {
