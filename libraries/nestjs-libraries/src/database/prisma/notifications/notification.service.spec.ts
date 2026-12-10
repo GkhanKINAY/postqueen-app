@@ -2,8 +2,9 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describe, it } from 'node:test';
+import { describe, it, mock } from 'node:test';
 import { NotificationService } from './notification.service.ts';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 
 /**
  * The hand-over from digestEmailWorkflowV2 to V3. Every new digest item goes
@@ -102,6 +103,43 @@ describe('the push of a new notification', () => {
     );
     assert.match(source, /void liveNotifications\.publish\(orgId, created\);/);
     assert.doesNotMatch(source, /await liveNotifications\.publish/);
+  });
+});
+
+// Two runs that reach one channel's notice at the same moment: the first to
+// hold it for two minutes sends it. A Redis that does not answer holds
+// nothing back, so the notice goes out as before.
+describe('the hold on a channel notice', () => {
+  const holding = new NotificationService({} as any, {} as any, {} as any, {} as any);
+
+  it('is held by the first caller only, for two minutes', async (t) => {
+    let held = false;
+    const set = t.mock.method(ioRedis, 'set', async () => {
+      if (held) {
+        return null;
+      }
+      held = true;
+      return 'OK';
+    });
+    assert.equal(await holding.claimChannelNotice('org1', 'i1', 'reconnect'), true);
+    assert.equal(await holding.claimChannelNotice('org1', 'i1', 'reconnect'), false);
+    assert.deepEqual(set.mock.calls[0].arguments, [
+      'channel-notice:org1:i1:reconnect',
+      '1',
+      'EX',
+      120,
+      'NX',
+    ]);
+  });
+
+  it('holds nothing back when Redis fails or does not answer', async (t) => {
+    t.mock.method(ioRedis, 'set', async () => {
+      throw new Error('Redis is down');
+    });
+    assert.equal(await holding.claimChannelNotice('org1', 'i1', 'disabled'), true);
+    mock.restoreAll();
+    t.mock.method(ioRedis, 'set', () => new Promise(() => undefined));
+    assert.equal(await holding.claimChannelNotice('org1', 'i1', 'disabled'), true);
   });
 });
 

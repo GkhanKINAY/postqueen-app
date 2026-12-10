@@ -1270,52 +1270,64 @@ export class PostActivity {
     }
 
     const aboutChannel = CHANNEL_NOTICES.includes(notice);
-
-    // Only with the channel known: without it the link is plain /channels and
-    // the account "your channel", the same for every channel of the org.
-    if (
-      post?.integration &&
-      aboutChannel &&
-      (await this._notificationService.hasNotificationSince(
+    // Emailed at once (see CHANNEL_NOTICES) only with the channel known: a
+    // notice whose post could not be read waits for the hourly summary, as
+    // every notice did, rather than one email per post.
+    const sendNow = aboutChannel && !!post?.integration;
+    const written = () =>
+      this._notificationService.hasNotificationSince(
         orgId,
         n.message,
         channelLink,
         new Date(Date.now() - CHANNEL_NOTICE_EVERY_MS)
+      );
+
+    // Two posts due on the same channel at the same moment would both find no
+    // notice below and send two emails. The first to hold the channel for two
+    // minutes sends it; the notice row stays the lasting once-a-day limit.
+    if (
+      sendNow &&
+      !(await this._notificationService.claimChannelNotice(
+        orgId,
+        post.integration.id,
+        notice
       ))
     ) {
       return;
     }
 
-    // A channel notice is emailed at once (see CHANNEL_NOTICES). Its row is
-    // written before the email, and a retry would find it above and skip the
-    // notice, so once the row is there a send that fails is only logged: the
-    // workflow still has to mark the post. Without the row, the run tries
-    // again as before.
+    // Only with the channel known: without it the link is plain /channels and
+    // the account "your channel", the same for every channel of the org.
+    if (post?.integration && aboutChannel && (await written())) {
+      return;
+    }
+
+    // The row of a notice sent at once is written before its email, and a
+    // retry would find it above and skip the notice, so once the row is there
+    // a send that fails is only logged: the workflow still has to mark the
+    // post. Without the row, the channel is let go and the run tries again as
+    // before.
     try {
       await this._notificationService.inAppNotification(
         orgId,
         n.subject,
         n.message,
         n.sendEmail,
-        !aboutChannel,
+        !sendNow,
         n.type,
         n.link,
         n.email,
         n.row
       );
     } catch (err) {
-      if (
-        !aboutChannel ||
-        !post?.integration ||
-        !(await this._notificationService
-          .hasNotificationSince(
+      if (!sendNow || !(await written().catch(() => false))) {
+        if (sendNow) {
+          await this._notificationService.releaseChannelNotice(
             orgId,
-            n.message,
-            channelLink,
-            new Date(Date.now() - CHANNEL_NOTICE_EVERY_MS)
-          )
-          .catch(() => false))
-      ) {
+            post.integration!.id,
+            notice
+          );
+        }
         throw err;
       }
       console.error(

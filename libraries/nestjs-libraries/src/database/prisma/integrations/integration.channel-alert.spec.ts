@@ -54,6 +54,8 @@ describe('the alert when a channel loses access', { skip: !canLoadService }, () 
     await IntegrationService.prototype.informAboutRefreshError.call(
       {
         _integrationManager: { getSocialIntegrationName: () => 'LinkedIn' },
+        // the Slack alert of a channel that waits for its person (#514)
+        alertChannelWaits: () => undefined,
         _notificationService: {
           inAppNotification: async (...args: any[]) => {
             calls.push(args);
