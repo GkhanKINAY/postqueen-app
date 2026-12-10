@@ -18,6 +18,7 @@ import TelegramBot from 'node-telegram-bot-api';
 import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import striptags from 'striptags';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
+import { toDataURL } from 'qrcode';
 
 const telegramBot = new TelegramBot(process.env.TELEGRAM_TOKEN!);
 // Added to support local storage posting
@@ -191,6 +192,23 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
       expiresIn: dayjs().add(200, 'year').unix() - dayjs().unix(),
       picture: photo || '',
       username: chat.username!,
+    };
+  }
+
+  // Telegram's admin links for the bot, built from its own username, with a
+  // QR code of each. Without a bot token there is no bot to link to, so the
+  // answer is empty and the connect dialog keeps its earlier steps.
+  async getBotLinks() {
+    if (!process.env.TELEGRAM_TOKEN) {
+      return {};
+    }
+    const { username } = await telegramBot.getMe();
+    const channel = `https://t.me/${username}?startchannel&admin=post_messages+delete_messages`;
+    const group = `https://t.me/${username}?startgroup&admin=delete_messages`;
+    return {
+      username,
+      channel: { url: channel, qrCode: await toDataURL(channel) },
+      group: { url: group, qrCode: await toDataURL(group) },
     };
   }
 

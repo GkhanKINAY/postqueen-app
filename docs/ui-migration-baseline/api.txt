@@ -86,6 +86,7 @@
 /integrations/social/${identifier}${params
 /integrations/social/${identifier}${query
 /integrations/social/${integration.identifier}
+/integrations/telegram/links
 /integrations/telegram/updates
 /media
 /media/${id}

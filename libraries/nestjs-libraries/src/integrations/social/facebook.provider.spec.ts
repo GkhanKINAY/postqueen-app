@@ -103,19 +103,15 @@ describe('Facebook Made with AI', () => {
     }
   });
 
-  it('makes no extra call without the setting, or for a video', async () => {
-    assert.deepEqual(edits((await postCalls({}, [])).calls), []);
-    assert.deepEqual(
-      edits((await postCalls({ made_with_ai: false }, [])).calls),
-      []
-    );
-    assert.deepEqual(
-      edits(
-        (await postCalls({ made_with_ai: true }, ['https://cdn.test/a.mp4']))
-          .calls
-      ),
-      []
-    );
+  it('makes no extra call without the setting', async () => {
+    for (const media of [[], ['https://cdn.test/a.mp4']]) {
+      for (const settings of [{}, { made_with_ai: false }]) {
+        const { calls, result } = await postCalls(settings, media);
+        assert.deepEqual(edits(calls), []);
+        assert.ok(calls.every((c) => !c.url.includes('v27.0')));
+        assert.equal(result[0].status, 'success');
+      }
+    }
   });
 
   it('makes no extra call for a story', async () => {
@@ -143,6 +139,192 @@ describe('Facebook Made with AI', () => {
     assert.ok(urls.length > 0);
     assert.deepEqual(edits(urls.map((url) => ({ url }))), []);
     assert.ok(urls.every((url) => !url.includes('v27.0')));
+  });
+
+  // A video is labelled through its Page post, and Facebook refuses the edit
+  // until the video finished processing: the post goes pending, the checks
+  // wait for the video, and finalizePost sends the edit.
+  const videoGraph = (
+    answer: {
+      status?: string | (() => never);
+      postId?: string | (() => never);
+      failEdit?: boolean;
+    } = {}
+  ) => {
+    const provider = new FacebookProvider();
+    const calls: { url: string; method: string; body?: any }[] = [];
+    (provider as any).fetch = async (url: string, init: RequestInit = {}) => {
+      calls.push({
+        url,
+        method: String(init.method || 'GET'),
+        body: init.body ? JSON.parse(String(init.body)) : undefined,
+      });
+      if (url.includes('/videos?')) {
+        return new Response(
+          JSON.stringify({ id: 'video', permalink_url: 'https://fb.test/video' })
+        );
+      }
+      if (url.includes('fields=status')) {
+        if (typeof answer.status === 'function') {
+          answer.status();
+        }
+        return new Response(
+          JSON.stringify({ status: { video_status: answer.status ?? 'ready' } })
+        );
+      }
+      if (url.includes('fields=post_id')) {
+        if (typeof answer.postId === 'function') {
+          answer.postId();
+        }
+        return new Response(JSON.stringify({ post_id: answer.postId ?? '123' }));
+      }
+      if (answer.failEdit && /\/v27\.0\/page_123\?/.test(url)) {
+        throw new Error('(#100) Invalid parameter');
+      }
+      return new Response(JSON.stringify({ success: true }));
+    };
+    return { provider, calls };
+  };
+  const integration = { internalId: 'page' } as any;
+  const videoPost = (settings: Record<string, unknown>) =>
+    [
+      {
+        id: 'p',
+        message: 'hello',
+        settings,
+        media: [{ path: 'https://cdn.test/a.mp4' }],
+      },
+    ] as any;
+
+  it('labels a video post on its Page post, once Facebook has processed it', async () => {
+    const { provider, calls } = videoGraph();
+    const [pending] = await provider.postPending(
+      'page',
+      'token',
+      videoPost({ made_with_ai: true }),
+      integration
+    );
+    assert.equal(pending.status, 'pending');
+    assert.equal(pending.pendingData.postType, 'video');
+    assert.equal(pending.pendingData.videoId, 'video');
+    // live already, and nothing labelled yet
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].url, /\/page\/videos\?/);
+
+    const check = await provider.checkPostStatus(
+      'token',
+      pending.pendingData,
+      integration
+    );
+    assert.equal(check.status, 'ready');
+    const done = await provider.finalizePost(
+      'token',
+      (check as any).pendingData,
+      integration
+    );
+    assert.deepEqual(done, {
+      status: 'completed',
+      postId: 'video',
+      releaseURL: 'https://www.facebook.com/reel/video',
+    });
+    const [read, edit] = calls.slice(2);
+    assert.match(
+      read.url,
+      /^https:\/\/graph\.facebook\.com\/v27\.0\/video\?fields=post_id&/
+    );
+    assert.match(edit.url, /^https:\/\/graph\.facebook\.com\/v27\.0\/page_123\?/);
+    assert.equal(edit.method, 'POST');
+    assert.deepEqual(edit.body, { is_ai_generated: true });
+  });
+
+  it('waits while the video is still processing', async () => {
+    const { provider } = videoGraph({ status: 'processing' });
+    const pendingData = { postType: 'video', videoId: 'video', started: Date.now() };
+    const check = await provider.checkPostStatus('token', pendingData as any, integration);
+    assert.deepEqual(check, { status: 'pending', pendingData });
+  });
+
+  it('never fails or leaves unconfirmed a live video over its label', async () => {
+    const completed = {
+      status: 'completed',
+      postId: 'video',
+      releaseURL: 'https://www.facebook.com/reel/video',
+    };
+    const fresh = { postType: 'video', videoId: 'video', started: Date.now() };
+    const late = { ...fresh, started: Date.now() - 8 * 60 * 1000 };
+    const refused = () => {
+      throw new RefreshToken('facebook', '{}', '{}', 'Error validating access token');
+    };
+
+    // processing failed: completes unlabelled
+    assert.deepEqual(
+      await videoGraph({ status: 'error' }).provider.checkPostStatus('token', fresh as any, integration),
+      completed
+    );
+    // a failed check is tried again, until the wait is over
+    assert.equal(
+      (await videoGraph({ status: refused }).provider.checkPostStatus('token', fresh as any, integration)).status,
+      'pending'
+    );
+    for (const status of [refused, 'processing']) {
+      assert.deepEqual(
+        await videoGraph({ status }).provider.checkPostStatus('token', late as any, integration),
+        completed
+      );
+    }
+    // no start time to wait from
+    assert.deepEqual(
+      await videoGraph({ status: 'processing' }).provider.checkPostStatus(
+        'token',
+        { postType: 'video', videoId: 'video' } as any,
+        integration
+      ),
+      completed
+    );
+    // the post id cannot be read, or the edit is refused
+    for (const answer of [{ postId: refused }, { failEdit: true }]) {
+      assert.deepEqual(
+        await videoGraph(answer).provider.finalizePost('token', fresh as any, integration),
+        completed
+      );
+    }
+    // no Page post once the wait is over
+    assert.deepEqual(
+      await videoGraph({ postId: '' }).provider.finalizePost('token', late as any, integration),
+      completed
+    );
+  });
+
+  // The Page post can appear a little after the video is ready: the workflow
+  // checks again while the wait lasts, then labels it.
+  it('asks again when the Page post is not there yet', async () => {
+    const fresh = { postType: 'video', videoId: 'video', started: Date.now() };
+    const { provider, calls } = videoGraph({ postId: '' });
+    assert.deepEqual(
+      await provider.finalizePost('token', fresh as any, integration),
+      { status: 'pending', pendingData: fresh }
+    );
+    assert.ok(calls.every((c) => !/\/page_/.test(c.url)));
+  });
+
+  // The old workflows retry an activity that outlasts 10 minutes, which would
+  // publish the video again: there it goes out at once, unlabelled, as before.
+  it('publishes a video at once and unlabelled on the blocking path of the old workflows', async () => {
+    const { provider, calls } = videoGraph({ status: 'processing' });
+    const [result] = await provider.post(
+      'page',
+      'token',
+      videoPost({ made_with_ai: true }),
+      integration
+    );
+    assert.deepEqual(result, {
+      id: 'p',
+      postId: 'video',
+      releaseURL: 'https://www.facebook.com/reel/video',
+      status: 'success',
+    });
+    assert.equal(calls.length, 1);
+    assert.ok(calls.every((c) => !c.url.includes('v27.0')));
   });
 
   it('never fails a live post over the label', async () => {

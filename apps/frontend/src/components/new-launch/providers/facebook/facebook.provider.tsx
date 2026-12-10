@@ -43,16 +43,14 @@ export const FacebookSettings = () => {
 
   // Facebook background presets only render on text-only Page posts (no media).
   const hasMedia = !!value?.some((p) => !!p.image?.length);
-  // Facebook takes the AI label on text, link and photo posts (an edit after
-  // publishing) and on video stories (the finish call). A video post and a
-  // photo story go out without it, so the box is not offered there: a
+  // Facebook takes the AI label on every post (an edit after publishing, for
+  // a video once it is processed) and on video stories (the finish call). A
+  // photo story goes out without it, so the box is not offered there: a
   // disabled box could still show ticked.
-  const isVideo = hasExtension(value?.[0]?.image?.[0]?.path, 'mp4');
   const storyHasVideo = !!value?.[0]?.image?.some((p) =>
     hasExtension(p?.path, 'mp4')
   );
-  const aiLabelApplies =
-    postCurrentType === 'story' ? storyHasVideo : !isVideo;
+  const aiLabelApplies = postCurrentType !== 'story' || storyHasVideo;
   // A story video over 60 seconds is refused before it is scheduled.
   useStoryVideoSeconds(postCurrentType === 'story');
   const presetAvailable = postCurrentType !== 'story' && !hasMedia;
