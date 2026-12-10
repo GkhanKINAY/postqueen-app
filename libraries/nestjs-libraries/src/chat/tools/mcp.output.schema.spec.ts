@@ -318,7 +318,8 @@ describe(
       });
 
       // Any other error came while saving, which writes a thread one item
-      // at a time: part of that post may exist, so "nothing" would be a lie
+      // at a time: part of that post may exist, so "nothing" would be a lie.
+      // Its own message is the database's, which stays out of the answer.
       it('says a post that failed while being saved may exist in part', async () => {
         failing = { 'int-1': new Error('Connection terminated') };
         created.length = 0;
@@ -328,7 +329,7 @@ describe(
         assert.deepEqual(output.created, []);
         assert.equal(
           output.errors,
-          'Channel int-1 (2026-12-11T10:00:00): Connection terminated. A post that failed while it was being saved may exist in part: look for it with postsListTool before sending it again.',
+          'Channel int-1 (2026-12-11T10:00:00): PostQueen could not save this post. Try again later. A post that failed while it was being saved may exist in part: look for it with postsListTool before sending it again.',
         );
         assert.doesNotMatch(output.errors, /Nothing was created/);
       });

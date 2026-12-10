@@ -1,7 +1,7 @@
 import { AgentToolInterface } from '@gitroom/nestjs-libraries/chat/agent.tool.interface';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
 
@@ -77,8 +77,18 @@ If the post cannot be deleted, the result contains output.errors explaining why.
             return { output: { errors: 'Post not found' } };
           }
         } catch (err: any) {
+          // Only a refusal written for the user goes to the agent: any other
+          // error carries paths, queries and addresses
+          if (!(err instanceof HttpException)) {
+            console.error('deletePostTool failed:', err);
+          }
           return {
-            output: { errors: err?.message || 'Failed to delete the post' },
+            output: {
+              errors:
+                err instanceof HttpException
+                  ? err.message
+                  : 'Failed to delete the post',
+            },
           };
         }
 

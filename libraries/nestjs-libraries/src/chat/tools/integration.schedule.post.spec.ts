@@ -4,6 +4,7 @@ import * as nodeModule from 'node:module';
 import { after, before, describe, it } from 'node:test';
 import { validate } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
+import { HttpException } from '@nestjs/common';
 import { IntegrationSchedulePostTool } from './integration.schedule.post.ts';
 import { MediaDto } from '../../dtos/media/media.dto.ts';
 
@@ -366,5 +367,103 @@ describe('MCP scheduling the same text on two accounts', () => {
       ]
     );
     assert.equal(compared[0].value[0].content, '<p>Hi</p>');
+  });
+});
+
+// One channel saved, one refused, one that failed while saving. The agent
+// reads a refusal as it was written for the user; what a failed save threw
+// (a database error carries the container's file paths, a code excerpt and
+// the query) goes to Sentry with the channel, and the agent gets a sentence.
+describe('MCP scheduling where one channel fails while saving', () => {
+  const prismaMessage =
+    'Invalid `prisma.post.upsert()` invocation in\n/app/apps/backend/dist/main.js:981:52\n\n  978 const post = await this._post.model.post.upsert(\nCan\'t reach database server at `postgres:5432`';
+  let captured: any[] = [];
+  let Sentry: typeof import('@sentry/nestjs');
+  before(async () => {
+    Sentry = await import('@sentry/nestjs');
+    Sentry.init({
+      dsn: 'https://public@sentry.invalid/1',
+      defaultIntegrations: false,
+      beforeSend: (event) => {
+        captured.push(event);
+        return null;
+      },
+    });
+  });
+  after(async () => {
+    await Sentry.close();
+  });
+
+  const schedule = async () => {
+    const tool = new IntegrationSchedulePostTool(
+      {
+        validatePosts: async () => [{ valid: true, errors: true }],
+        assertPostsQuota: async () => undefined,
+        assertPublishCredits: async () => undefined,
+        repeatedTextChannels: () => new Map(),
+        createPost: async (_org: string, request: any) => {
+          const id = request.posts[0].integration.id;
+          if (id === 'int-2') {
+            throw new HttpException('This channel is not allowed here', 400);
+          }
+          if (id === 'int-3') {
+            throw new Error(prismaMessage);
+          }
+          return [{ postId: 'post-1', integration: id }];
+        },
+      } as any,
+      {
+        getIntegrationByIdNotDeleted: async (_org: string, id: string) => ({
+          id,
+          name: { 'int-1': 'Brand', 'int-2': 'Shop', 'int-3': 'Founder' }[id],
+          providerIdentifier: 'bluesky',
+        }),
+      } as any,
+      { take: async () => undefined } as any
+    );
+    const input = withAttachment(video);
+    input.socialPost.push(
+      { ...input.socialPost[0], integrationId: 'int-2' },
+      { ...input.socialPost[0], integrationId: 'int-3' }
+    );
+    return (tool.run() as any).execute(input, contextFor('org-1'));
+  };
+
+  it('keeps the refusal, and puts a sentence in place of the database error', async () => {
+    captured = [];
+    const { output } = await schedule();
+
+    assert.deepEqual(
+      output.created.map((p: any) => p.postId),
+      ['post-1']
+    );
+    assert.deepEqual(
+      output.failed.map((f: any) => [f.integration, f.error]),
+      [
+        ['int-2', 'This channel is not allowed here'],
+        ['int-3', 'PostQueen could not save this post. Try again later.'],
+      ]
+    );
+    assert.match(output.errors, /^Shop \(2026-11-01T10:00:00\): This channel is not allowed here\. /);
+    assert.match(output.errors, /Founder \(2026-11-01T10:00:00\): PostQueen could not save this post\. Try again later\. /);
+    assert.match(output.errors, /may exist in part/);
+    for (const text of [output.errors, JSON.stringify(output.failed)]) {
+      assert.doesNotMatch(text, /prisma|\/app\/|main\.js|postgres/i);
+    }
+  });
+
+  it('sends what the save threw to Sentry, with the channel', async () => {
+    captured = [];
+    await schedule();
+    await Sentry.flush(2000);
+
+    assert.equal(captured.length, 1);
+    const [event] = captured;
+    assert.equal(event.exception.values[0].value, prismaMessage);
+    assert.equal(event.tags.area, 'mcp_schedule_post');
+    assert.deepEqual(event.extra, {
+      organizationId: 'org-1',
+      integrationId: 'int-3',
+    });
   });
 });
