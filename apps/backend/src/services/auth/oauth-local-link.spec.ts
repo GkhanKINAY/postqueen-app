@@ -3,7 +3,6 @@ import { beforeEach, describe, it } from 'node:test';
 import {
   existingAccountForEmail,
   findExistingOauthUser,
-  oauthWorkspaceName,
   shouldAttachGoogleId,
   shouldBlockLocalRegister,
   shouldCompleteOauthWithoutOrgForm,
@@ -13,6 +12,7 @@ import {
   provesAccountEmail,
   type OauthUserStore,
 } from './oauth-local-link.ts';
+import { oauthWorkspaceName } from '@gitroom/helpers/auth/account-security';
 
 // The store's inbox proof, done by UsersService.proveEmail (specced in
 // inbox.proof.spec.ts): here it only marks the row and records the call.

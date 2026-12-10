@@ -26,7 +26,71 @@ export const SELLABLE_TIERS = Object.keys(pricing).filter(
 const clip = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.slice(0, 200) : value;
 
-export class BillingSubscribeDto {
+// An ad click or browser id that fits a Stripe metadata value (500), or
+// nothing: a cut one would not match.
+const adId = ({ value }: { value: unknown }) =>
+  typeof value === 'string' && value.length <= 500 ? value : undefined;
+
+// A yes or a no, or nothing: a value that is neither is no answer, which the
+// cookies may still give (adsConsent), not a reason to refuse the checkout.
+const consentAnswer = ({ value }: { value: unknown }) =>
+  value === '0' || value === '1' ? value : undefined;
+
+/**
+ * What a checkout (a plan's, or a credits pack's) keeps for the ads pixel
+ * events its webhooks send: the ad click and browser ids (Meta _fbc / _fbp,
+ * X _twclid, LinkedIn li_fat_id, TikTok ttclid / _ttp, Google Ads gclid /
+ * wbraid / gbraid) and the buyer's answer on ads measurement. An id is
+ * dropped rather than cut when longer than a Stripe metadata value (500): a
+ * cut one would not match.
+ */
+export class CheckoutAdIdsDto {
+  @IsOptional()
+  @Transform(adId)
+  fbc?: string;
+
+  @IsOptional()
+  @Transform(adId)
+  fbp?: string;
+
+  @IsOptional()
+  @Transform(adId)
+  twclid?: string;
+
+  @IsOptional()
+  @Transform(adId)
+  li_fat_id?: string;
+
+  @IsOptional()
+  @Transform(adId)
+  ttclid?: string;
+
+  @IsOptional()
+  @Transform(adId)
+  ttp?: string;
+
+  @IsOptional()
+  @Transform(adId)
+  gclid?: string;
+
+  @IsOptional()
+  @Transform(adId)
+  wbraid?: string;
+
+  @IsOptional()
+  @Transform(adId)
+  gbraid?: string;
+
+  // The buyer's answer on ads measurement, when the app asked. The server
+  // decides from it, else from the cookies (adsConsent), and stamps the
+  // decision on what is sold: only a yes sends its trial, subscription or
+  // purchase to the ads platforms.
+  @IsOptional()
+  @Transform(consentAnswer)
+  ads_consent?: '0' | '1';
+}
+
+export class BillingSubscribeDto extends CheckoutAdIdsDto {
   @IsIn(['MONTHLY', 'YEARLY'])
   period: 'MONTHLY' | 'YEARLY';
 
@@ -91,32 +155,4 @@ export class BillingSubscribeDto {
   @IsOptional()
   @IsBoolean()
   withdrawalWaiver?: boolean;
-
-  // Ads pixel ids (Meta _fbc / _fbp, X _twclid, LinkedIn li_fat_id), saved
-  // on the subscription for the trial and purchase events the webhooks send.
-  // Dropped rather than cut when longer than a Stripe metadata value (500): a
-  // cut one would not match.
-  @IsOptional()
-  @Transform(({ value }) =>
-    typeof value === 'string' && value.length <= 500 ? value : undefined
-  )
-  fbc?: string;
-
-  @IsOptional()
-  @Transform(({ value }) =>
-    typeof value === 'string' && value.length <= 500 ? value : undefined
-  )
-  fbp?: string;
-
-  @IsOptional()
-  @Transform(({ value }) =>
-    typeof value === 'string' && value.length <= 500 ? value : undefined
-  )
-  twclid?: string;
-
-  @IsOptional()
-  @Transform(({ value }) =>
-    typeof value === 'string' && value.length <= 500 ? value : undefined
-  )
-  li_fat_id?: string;
 }

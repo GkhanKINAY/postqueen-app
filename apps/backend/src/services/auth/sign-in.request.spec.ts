@@ -85,6 +85,8 @@ const makeController = () => {
     },
     { hasProvider: () => false },
     { challenge: async () => ({ allow: true }) },
+    // no ads platform configured
+    { isEnabled: () => false },
   );
   return { controller, routed };
 };
@@ -205,6 +207,7 @@ describe('the activation link and the emailed code take a JSON body only', () =>
       },
       { hasProvider: () => false },
       { challenge: async () => ({ allow: true }) },
+      { isEnabled: () => false },
     );
   const request = (type?: string) =>
     Object.assign(Object.create(express.request), {
@@ -303,6 +306,24 @@ describe('the sign-up body', () => {
 
   it('takes a valid email sign-up', async () => {
     assert.deepEqual(await errorsOn(body), []);
+  });
+
+  it('drops an answer on ads measurement that is neither yes nor no, and an ad id too long for Stripe', async () => {
+    const plain = {
+      ...body,
+      ads_consent: 'yes',
+      attribution: { fbc: 'f'.repeat(501), fbp: 'fb.1.2.def' },
+    };
+    assert.deepEqual(await errorsOn(plain), []);
+    const dto = plainToInstance(CreateOrgUserDto, plain);
+    assert.equal(dto.ads_consent, undefined);
+    assert.equal(dto.attribution.fbc, undefined);
+    assert.equal(dto.attribution.fbp, 'fb.1.2.def');
+    assert.equal(
+      plainToInstance(CreateOrgUserDto, { ...body, ads_consent: '0' })
+        .ads_consent,
+      '0',
+    );
   });
 
   it('takes a provider sign-up with only a handle and a company, as the form after a provider sends it', async () => {

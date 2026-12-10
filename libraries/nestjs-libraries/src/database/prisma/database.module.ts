@@ -36,6 +36,7 @@ import { PixelProviderManager } from '@gitroom/nestjs-libraries/track/pixel.prov
 import { FacebookPixelProvider } from '@gitroom/nestjs-libraries/track/providers/facebook.pixel.provider';
 import { XPixelProvider } from '@gitroom/nestjs-libraries/track/providers/x.pixel.provider';
 import { LinkedInPixelProvider } from '@gitroom/nestjs-libraries/track/providers/linkedin.pixel.provider';
+import { TikTokPixelProvider } from '@gitroom/nestjs-libraries/track/providers/tiktok.pixel.provider';
 import { SalesNotificationService } from '@gitroom/nestjs-libraries/track/sales.notification.service';
 import { OpsAlertService } from '@gitroom/nestjs-libraries/track/ops.alert.service';
 import { ShortLinkService } from '@gitroom/nestjs-libraries/short-linking/short.link.service';
@@ -124,6 +125,7 @@ import { AutomationService } from '@gitroom/nestjs-libraries/database/prisma/aut
     FacebookPixelProvider,
     XPixelProvider,
     LinkedInPixelProvider,
+    TikTokPixelProvider,
     SalesNotificationService,
     OpsAlertService,
     ShortLinkService,

@@ -3,8 +3,9 @@ import {
   CREDIT_PACKS,
   CreditPackId,
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
+import { CheckoutAdIdsDto } from '@gitroom/nestjs-libraries/dtos/billing/billing.subscribe.dto';
 
-export class BuyCreditsDto {
+export class BuyCreditsDto extends CheckoutAdIdsDto {
   @IsIn(CREDIT_PACKS.map((pack) => pack.id))
   pack: CreditPackId;
 

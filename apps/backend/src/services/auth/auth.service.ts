@@ -5,7 +5,11 @@ import {
   Provider,
   User,
 } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
-import { CreateOrgUserDto } from '@gitroom/nestjs-libraries/dtos/auth/create.org.user.dto';
+import {
+  CreateOrgUserDto,
+  SIGNUP_AD_KEYS,
+  SignupAttributionDto,
+} from '@gitroom/nestjs-libraries/dtos/auth/create.org.user.dto';
 import { LoginUserDto } from '@gitroom/nestjs-libraries/dtos/auth/login.user.dto';
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
 import {
@@ -33,7 +37,6 @@ import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import {
   existingAccountForEmail,
   findExistingOauthUser,
-  oauthWorkspaceName,
   provesAccountEmail,
   shouldBlockLocalRegister,
   shouldCompleteOauthWithoutOrgForm,
@@ -42,6 +45,7 @@ import {
   emailsMatch,
   hasPasswordHash,
   oauthLinkTicketMatchesState,
+  oauthWorkspaceName,
   UNVERIFIED_PROVIDER_EMAIL,
 } from '@gitroom/helpers/auth/account-security';
 
@@ -173,6 +177,7 @@ export class AuthService {
     ip: string,
     userAgent: string,
     addToOrg?: InviteToOrg,
+    pixel?: ReturnType<TrackService['identify']>,
   ) {
     email = email.toLowerCase();
 
@@ -244,6 +249,8 @@ export class AuthService {
       user = create.users[0].user as User;
       isNew = true;
       this._track('register', email, '').catch(() => {});
+      this.trackRegistration(user, ip, userAgent, pixel);
+      await this.keepSignupVisit(user.id, undefined, pixel);
       await NewsletterService.registerAtSignup(email);
       await this.sendWelcome(email);
     }
@@ -316,6 +323,11 @@ export class AuthService {
         );
 
         this.trackRegistration(create.users[0].user, ip, userAgent, pixel);
+        await this.keepSignupVisit(
+          create.users[0].user.id,
+          body.attribution,
+          pixel,
+        );
 
         const addedOrg = await this.joinInvitedOrg(
           create.users[0].user,
@@ -330,13 +342,6 @@ export class AuthService {
         // the row (createOrgAndUser) and the response (/auth/register) use:
         // with no email provider nothing waits on the link.
         if (isEmailActivationRequired() && this._emailService.hasProvider()) {
-          // The link may be opened in another browser, where the checkout
-          // finds nothing of the visit this sign-up came from.
-          await this._userService
-            .keepSignupAttribution(create.users[0].user.id, body.attribution)
-            .catch((err) =>
-              this._logger.warn(`Sign-up attribution not kept: ${err}`),
-            );
           // Sent here rather than queued: the next screen asks for it.
           await this._emailService.sendEmailSync(
             body.email,
@@ -597,6 +602,7 @@ export class AuthService {
     );
 
     this.trackRegistration(create.users[0].user, ip, userAgent, pixel);
+    await this.keepSignupVisit(create.users[0].user.id, body.attribution, pixel);
 
     await NewsletterService.registerAtSignup(providerUser.email);
     await this.sendWelcome(providerUser.email);
@@ -654,10 +660,12 @@ export class AuthService {
     await ioRedis.del(this.providerTokenKey(provider, handle));
   }
 
-  // The web app's sign-up goes to the ads platforms from here, where the user
-  // (and the email every platform matches with) exists, with the event id the
-  // browser pixels get in the response. Only when the app asked for it
-  // (trackSignup), which it does only while a pixel is on.
+  // The sign-up goes to the ads platforms from here, where the user (and the
+  // email every platform matches with) exists, with the event id the browser
+  // pixels get in the response. Only with the visitor's ids (`pixel`), which
+  // the routes read only with the visitor's yes to ads measurement
+  // (adsConsent): the sign-up form while a pixel is on (trackSignup), Google,
+  // Apple and the emailed code while a platform is configured.
   private trackRegistration(
     user: User,
     ip: string,
@@ -670,7 +678,7 @@ export class AuthService {
 
     this._trackService
       .track({
-        eventId: pixel.uniqueId,
+        eventId: pixel.eventId,
         event: TrackEnum.CompleteRegistration,
         ip,
         userAgent,
@@ -678,6 +686,33 @@ export class AuthService {
         identifiers: pixel.identifiers,
       })
       .catch(() => {});
+  }
+
+  // What the sign-up knew of its visit (the form's attribution, the ids the
+  // server read), kept for the checkout, which may run in another browser
+  // (UsersService.keepSignupAttribution). The ad click and browser ids only
+  // with the visitor's yes to ads measurement, which is when the routes read
+  // the visitor (`pixel`): without it the form's own are left out too. Never
+  // fails the sign-up.
+  private async keepSignupVisit(
+    userId: string,
+    attribution?: SignupAttributionDto,
+    pixel?: ReturnType<TrackService['identify']>,
+  ) {
+    if (!attribution && !pixel) {
+      return;
+    }
+    const visit =
+      pixel || !attribution
+        ? attribution
+        : (Object.fromEntries(
+            Object.entries(attribution).filter(
+              ([key]) => !(SIGNUP_AD_KEYS as readonly string[]).includes(key),
+            ),
+          ) as SignupAttributionDto);
+    await this._userService
+      .keepSignupAttribution(userId, visit, pixel?.identifiers)
+      .catch((err) => this._logger.warn(`Sign-up attribution not kept: ${err}`));
   }
 
   private async _track(
@@ -982,6 +1017,7 @@ export class AuthService {
     userAgent?: string,
     linkTicket?: string,
     addToOrg?: InviteToOrg,
+    pixel?: ReturnType<TrackService['identify']>,
   ) {
     // the mobile app passes redirect_uri and keeps no cookies, the web flow
     // never passes it, so the state nonce is only enforced for the web flow.
@@ -1091,6 +1127,13 @@ export class AuthService {
       );
 
       this._track('register', identity.email, '').catch(() => {});
+      this.trackRegistration(
+        create.users[0].user,
+        ip || '',
+        userAgent || '',
+        pixel,
+      );
+      await this.keepSignupVisit(create.users[0].user.id, undefined, pixel);
       await NewsletterService.registerAtSignup(identity.email);
       await this.sendWelcome(identity.email);
 

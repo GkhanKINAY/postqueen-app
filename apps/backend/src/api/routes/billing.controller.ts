@@ -29,6 +29,9 @@ import { BillingSyncDto } from '@gitroom/nestjs-libraries/dtos/billing/billing.s
 import { BillingCancelDto } from '@gitroom/nestjs-libraries/dtos/billing/billing.cancel.dto';
 import { StripeService } from '@gitroom/nestjs-libraries/services/stripe.service';
 import { CreditsService } from '@gitroom/nestjs-libraries/database/prisma/credits/credits.service';
+import { ClientIp } from '@gitroom/nestjs-libraries/user/client.ip';
+import { UserAgent } from '@gitroom/nestjs-libraries/user/user.agent';
+import { adsConsent } from '@gitroom/nestjs-libraries/track/track.cookies';
 
 @ApiTags('Billing')
 @Controller('/billing')
@@ -296,7 +299,9 @@ export class BillingController {
     @GetOrgFromRequest() org: Organization,
     @GetUserFromRequest() user: User,
     @Body() body: BillingSubscribeDto,
-    @Req() req: Request
+    @Req() req: Request,
+    @ClientIp() ip: string,
+    @UserAgent() userAgent: string
   ) {
     this.assertBillingEnabled();
     if (await this.assertNoOtherSubscribedAccount(user)) {
@@ -311,7 +316,9 @@ export class BillingController {
       // An email sign-up's checkout may run in another browser than its
       // visit: the visit the sign-up form sent fills what this one lacks.
       await this._usersService.withSignupAttribution(user.id, body),
-      org.allowTrial
+      org.allowTrial,
+      // for the ads pixel events of the trial and the subscription
+      { adsConsent: adsConsent(req, body), ip, userAgent }
     );
   }
 
@@ -321,7 +328,9 @@ export class BillingController {
     @GetOrgFromRequest() org: Organization,
     @GetUserFromRequest() user: User,
     @Body() body: BillingSubscribeDto,
-    @Req() req: Request
+    @Req() req: Request,
+    @ClientIp() ip: string,
+    @UserAgent() userAgent: string
   ) {
     this.assertBillingEnabled();
 
@@ -336,7 +345,8 @@ export class BillingController {
       user.id,
       // As in /embedded.
       await this._usersService.withSignupAttribution(user.id, body),
-      org.allowTrial
+      org.allowTrial,
+      { adsConsent: adsConsent(req, body), ip, userAgent }
     );
   }
 
@@ -584,7 +594,11 @@ export class BillingController {
   @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
   async creditsCheckout(
     @GetOrgFromRequest() org: Organization,
-    @Body() body: BuyCreditsDto
+    @GetUserFromRequest() user: User,
+    @Body() body: BuyCreditsDto,
+    @Req() req: Request,
+    @ClientIp() ip: string,
+    @UserAgent() userAgent: string
   ) {
     this.assertBillingEnabled();
     // Packs top up a plan; they are not a way to use PostQueen without one.
@@ -595,7 +609,16 @@ export class BillingController {
       );
     }
 
-    return this._stripeService.createCreditPackCheckout(org, body.pack);
+    // The buyer, for the Purchase the pack's webhook sends to the ads
+    // pixels, with the ids the sign-up kept filling what this browser lacks,
+    // as in /embedded.
+    return this._stripeService.createCreditPackCheckout(
+      org,
+      body.pack,
+      user.id,
+      await this._usersService.withSignupAttribution(user.id, body),
+      { adsConsent: adsConsent(req, body), ip, userAgent }
+    );
   }
 
   @Post('/add-subscription')

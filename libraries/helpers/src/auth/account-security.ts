@@ -106,6 +106,16 @@ export const signInsBesidesInbox = <
 };
 
 /**
+ * The workspace name of a sign-up that never sees the company form (Google,
+ * Apple, an emailed code): the email's local part, or "Workspace" when that
+ * is too short to be one.
+ */
+export const oauthWorkspaceName = (email: string) => {
+  const prefix = email.split('@')[0] || '';
+  return prefix.length >= 3 ? prefix.slice(0, 64) : 'Workspace';
+};
+
+/**
  * What `/auth/oauth/:provider/exists` answers when Google or Apple did not
  * verify the address and no account is linked to that sign-in. The sign-up
  * page matches it to send the person to sign-in with
