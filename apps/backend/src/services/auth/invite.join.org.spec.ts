@@ -33,6 +33,7 @@ const previous = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
 let UsersController: any;
 let AuthService: any;
 let AuthChecker: any;
+let OrganizationService: any;
 before(async () => {
   process.env.DATABASE_URL ||= 'postgresql://spec:spec@127.0.0.1:1/spec';
   process.env.JWT_SECRET ||= 'invite-join-org-spec-secret';
@@ -45,6 +46,9 @@ before(async () => {
   ({ AuthService: AuthChecker } = await import(
     '@gitroom/helpers/auth/auth.service'
   ));
+  ({ OrganizationService } = await import(
+    '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service'
+  ));
 });
 after(() => {
   for (const key of KEYS) {
@@ -56,13 +60,18 @@ after(() => {
   }
 });
 
-const invite = (email?: string, lifetime = 86_400_000) =>
+const invite = (
+  email?: string,
+  lifetime = 86_400_000,
+  invitedBy?: string
+) =>
   AuthChecker.signJWT({
     ...(email ? { email } : {}),
     role: 'USER',
     orgId: 'org-invited',
     id: 'inv01',
     timeLimit: new Date(Date.now() + lifetime).toISOString(),
+    ...(invitedBy !== undefined ? { invitedBy } : {}),
   });
 
 // Every way the workspace could be joined, recorded; the real AuthService
@@ -181,5 +190,123 @@ describe('a signed-in visit to an invite link', { skip: !canLoad }, () => {
       false
     );
     assert.deepEqual(body, { id: null });
+  });
+});
+
+// What InviteJoin asks with (POST /user/invite-preview): the workspace and the
+// admin who made the link, read through the real OrganizationService over a
+// repository that holds one workspace and its members.
+const preview = async (
+  user: { id: string; email: string },
+  org: unknown,
+  rows: {
+    organization?: Record<string, unknown> | null;
+    members?: Record<string, Record<string, unknown>>;
+  } = {}
+) => {
+  const repository = {
+    getOrgById: async (id: string) =>
+      id === 'org-invited'
+        ? rows.organization === undefined
+          ? { id, name: 'Acme Studio', deletedAt: null, apiKey: 'secret' }
+          : rows.organization
+        : null,
+    getMembership: async (orgId: string, userId: string) =>
+      orgId === 'org-invited' ? rows.members?.[userId] || null : null,
+  };
+  const organizations = new OrganizationService(repository, {});
+  const authService = new AuthService({}, organizations, {}, {}, {}, {}, {}, {});
+  const controller = new UsersController(
+    {},
+    {},
+    {},
+    authService,
+    organizations,
+    {},
+    {},
+    {}
+  );
+  return controller.invitePreview(user, org);
+};
+
+const admin = (user: Record<string, unknown>, member = {}) => ({
+  role: 'ADMIN',
+  disabled: false,
+  user: { id: 'admin-1', email: 'ana@acme.example', deletedAt: null, ...user },
+  ...member,
+});
+
+describe('what an invite link names before the join', { skip: !canLoad }, () => {
+  const someone = { id: 'user-b', email: 'someone@example.com' };
+
+  it('names the workspace and the admin who made the link, and nothing else', async () => {
+    const body = await preview(someone, invite(undefined, 86_400_000, 'admin-1'), {
+      members: { 'admin-1': admin({ name: 'Ana Admin' }) },
+    });
+    assert.deepEqual(body, { organization: 'Acme Studio', inviter: 'Ana Admin' });
+  });
+
+  it('names a nameless admin by address on the emailed invite only, as its email does', async () => {
+    const rows = { members: { 'admin-1': admin({ name: null }) } };
+    const body = await preview(
+      { id: 'user-a', email: 'member@example.com' },
+      invite('member@example.com', 86_400_000, 'admin-1'),
+      rows
+    );
+    assert.deepEqual(body, {
+      organization: 'Acme Studio',
+      inviter: 'ana@acme.example',
+    });
+    // a copied link can be passed on to anyone
+    assert.deepEqual(
+      await preview(someone, invite(undefined, 86_400_000, 'admin-1'), rows),
+      { organization: 'Acme Studio' }
+    );
+  });
+
+  it('names nothing and tells nothing to someone already in the workspace', async () => {
+    const body = await preview(someone, invite(undefined, 86_400_000, 'admin-1'), {
+      members: {
+        'admin-1': admin({ name: 'Ana Admin' }),
+        'user-b': { role: 'USER', disabled: false, user: {} },
+      },
+    });
+    assert.deepEqual(body, {});
+  });
+
+  it('names only the workspace for a link made before links named their admin', async () => {
+    assert.deepEqual(await preview(someone, invite()), {
+      organization: 'Acme Studio',
+    });
+  });
+
+  it('names nothing for an emailed invite opened by another account', async () => {
+    const body = await preview(
+      someone,
+      invite('member@example.com', 86_400_000, 'admin-1'),
+      { members: { 'admin-1': admin({ name: 'Ana Admin' }) } }
+    );
+    assert.deepEqual(body, { reason: 'other_email' });
+  });
+
+  it('names nothing for a link the join would call expired', async () => {
+    const link = invite(undefined, 86_400_000, 'admin-1');
+    for (const [org, rows] of [
+      ['not-a-token', {}],
+      [{ not: 'a string' }, {}],
+      [invite(undefined, -60_000, 'admin-1'), {}],
+      // the admin who made it is gone, disabled, a member now or deleted
+      [link, { members: {} }],
+      [link, { members: { 'admin-1': admin({}, { disabled: true }) } }],
+      [link, { members: { 'admin-1': admin({}, { role: 'USER' }) } }],
+      [link, { members: { 'admin-1': admin({ deletedAt: new Date() }) } }],
+      // the workspace is gone
+      [invite(), { organization: null }],
+      [invite(), { organization: { name: 'Gone', deletedAt: new Date() } }],
+    ] as const) {
+      assert.deepEqual(await preview(someone, org, rows as any), {
+        reason: 'expired',
+      });
+    }
   });
 });

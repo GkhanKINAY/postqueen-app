@@ -30,6 +30,7 @@ import {
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 
 import { timer } from '@gitroom/helpers/utils/timer';
+import { isAppRedirectTarget } from '@gitroom/helpers/auth/same-origin';
 import { TelegramProvider } from '@gitroom/nestjs-libraries/integrations/social/telegram.provider';
 import { MoltbookProvider } from '@gitroom/nestjs-libraries/integrations/social/moltbook.provider';
 import {
@@ -358,7 +359,10 @@ export class IntegrationsController {
         await ioRedis.set(`onboarding:${state}`, 'true', 'EX', 3600);
       }
 
-      if (redirectUrl) {
+      // The callback page follows it on its own, so only a page of this app
+      // or the mobile app's deep link: any other address is left out, and the
+      // connect ends on the app's own page as it does without one.
+      if (isAppRedirectTarget(redirectUrl)) {
         await ioRedis.set(`redirect:${state}`, redirectUrl, 'EX', 3600);
       }
 

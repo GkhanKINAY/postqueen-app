@@ -177,6 +177,7 @@
 /user/identities/${provider}
 /user/identities/${provider}/link
 /user/impersonate
+/user/invite-preview
 /user/join-org
 /user/logout
 /user/oauth-app

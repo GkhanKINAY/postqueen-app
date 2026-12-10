@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import express from 'express';
 
-// A team invite opened while logged out travels as the `org` cookie and is
-// joined by whichever path signs the person in. These run each path on fakes
-// with the invite and check the join, the cookies, and that a join which fails
-// never fails the sign-in.
+// A team invite opened while logged out travels as the `org` cookie. An
+// emailed one is joined by whichever path signs its person in; a copied link,
+// which names no one, is joined by none: the cookie stays for the app, which
+// asks first. These run each path on fakes with the invite and check the
+// join, the cookies, and that a join which fails never fails the sign-in.
 
 const ENV = ['JWT_SECRET', 'NOT_SECURED', 'FRONTEND_URL', 'DATABASE_URL'];
 // Read on the paths that make an account; cleared so a developer's shell
@@ -68,7 +69,13 @@ beforeEach(() => {
   }
 });
 
+// A copied invite link: it names no address.
 const invite = { orgId: 'org-invited', role: 'USER' as const, id: 'inv01' };
+const sentTo = (email: string) => ({ ...invite, email });
+// The addresses each path below signs in: the account that exists, and the
+// one an OAuth sign-in or a sign-up opens.
+const toExisting = sentTo('member@example.com');
+const toNew = sentTo('new.person@example.com');
 
 const member = (userId: string) => ({
   id: 'uo-1',
@@ -223,10 +230,10 @@ const otpLogin = (service: any, addToOrg: unknown) =>
     addToOrg,
   );
 
-describe('joining an invite on sign-in', () => {
+describe('joining an emailed invite on sign-in', () => {
   it('joins on a password login', async () => {
     const joins: unknown[][] = [];
-    const result = await login(makeAuthService(joined, joins), invite);
+    const result = await login(makeAuthService(joined, joins), toExisting);
     assert.deepEqual(joins, [
       [existingUser.id, invite.id, invite.orgId, invite.role],
     ]);
@@ -236,7 +243,11 @@ describe('joining an invite on sign-in', () => {
 
   it('joins an existing OAuth user', async () => {
     const joins: unknown[][] = [];
-    const result = await oauth(makeAuthService(joined, joins), 'existing', invite);
+    const result = await oauth(
+      makeAuthService(joined, joins),
+      'existing',
+      toExisting,
+    );
     assert.deepEqual(joins.map(([id]) => id), [existingUser.id]);
     assert.equal(result.addedOrg.organizationId, invite.orgId);
     assert.equal(result.isNew, false);
@@ -244,7 +255,7 @@ describe('joining an invite on sign-in', () => {
 
   it('joins an account OAuth creates on the spot', async () => {
     const joins: unknown[][] = [];
-    const result = await oauth(makeAuthService(joined, joins), 'new', invite);
+    const result = await oauth(makeAuthService(joined, joins), 'new', toNew);
     assert.deepEqual(joins.map(([id]) => id), ['user-new']);
     assert.equal(result.addedOrg.organizationId, invite.orgId);
     assert.equal(result.isNew, true);
@@ -252,14 +263,14 @@ describe('joining an invite on sign-in', () => {
 
   it('joins on a one-time code', async () => {
     const joins: unknown[][] = [];
-    const result = await otpLogin(makeAuthService(joined, joins), invite);
+    const result = await otpLogin(makeAuthService(joined, joins), toExisting);
     assert.deepEqual(joins.map(([id]) => id), [existingUser.id]);
     assert.equal(result.addedOrg.organizationId, invite.orgId);
   });
 
   it('joins on an email sign-up, as before', async () => {
     const joins: unknown[][] = [];
-    const result = await register(makeAuthService(joined, joins), invite);
+    const result = await register(makeAuthService(joined, joins), toNew);
     assert.deepEqual(joins.map(([id]) => id), ['user-new']);
     assert.equal(result.addedOrg.organizationId, invite.orgId);
   });
@@ -283,11 +294,11 @@ describe('joining an invite on sign-in', () => {
     it(`signs in anyway after ${name}`, async () => {
       const service = makeAuthService(join, []);
       for (const result of [
-        await login(service, invite),
-        await oauth(service, 'existing', invite),
-        await oauth(service, 'new', invite),
-        await otpLogin(service, invite),
-        await register(service, invite),
+        await login(service, toExisting),
+        await oauth(service, 'existing', toExisting),
+        await oauth(service, 'new', toNew),
+        await otpLogin(service, toExisting),
+        await register(service, toNew),
       ]) {
         assert.ok(result.jwt);
         assert.equal(result.addedOrg, false);
@@ -296,11 +307,32 @@ describe('joining an invite on sign-in', () => {
   }
 });
 
+// Opening a link is not asking to join, and a copied one names no one: the
+// first page after the sign-in asks (proxy.ts, InviteJoin), as it does for
+// someone already signed in.
+describe('a copied invite link on sign-in', () => {
+  it('joins nothing on any path, and still signs in', async () => {
+    const joins: unknown[][] = [];
+    const service = makeAuthService(joined, joins);
+    for (const link of [invite, sentTo(''), sentTo('  ')]) {
+      for (const result of [
+        await login(service, link),
+        await oauth(service, 'existing', link),
+        await oauth(service, 'new', link),
+        await otpLogin(service, link),
+        await register(service, link),
+      ]) {
+        assert.ok(result.jwt);
+        assert.equal(result.addedOrg, false);
+      }
+    }
+    assert.deepEqual(joins, []);
+  });
+});
+
 // The invite cookie lives two days, so on a shared browser the next person
 // to sign in would carry someone else's invite.
 describe('an emailed invite on a shared browser', () => {
-  const sentTo = (email: string) => ({ ...invite, email });
-
   it('joins the account the invite was sent to, whatever the case and spaces', async () => {
     const joins: unknown[][] = [];
     const service = makeAuthService(joined, joins);
@@ -323,18 +355,6 @@ describe('an emailed invite on a shared browser', () => {
       assert.equal(result.addedOrg, false);
     }
     assert.deepEqual(joins, []);
-  });
-
-  it('joins whoever signs in with a copied link, which names no one', async () => {
-    const joins: unknown[][] = [];
-    const service = makeAuthService(joined, joins);
-    for (const link of [invite, sentTo(''), sentTo('  ')]) {
-      assert.equal(
-        (await login(service, link)).addedOrg.organizationId,
-        invite.orgId,
-      );
-    }
-    assert.equal(joins.length, 3);
   });
 });
 
@@ -556,5 +576,146 @@ describe('the invite cookies on a password login', () => {
     assert.ok(res.cookies.auth.value);
     assert.equal(res.cookies.showorg, undefined);
     assert.equal(res.cookies.org.value, '');
+  });
+});
+
+// A copied link joins nothing on sign-in, so its cookie stays: the first app
+// page after the sign-in hands it on as `?join=` and the app asks (proxy.ts).
+describe('the invite cookies of a copied link', () => {
+  const linkCookie = (lifetime = 86_400_000) =>
+    AuthChecker.signJWT({
+      ...invite,
+      timeLimit: new Date(Date.now() + lifetime).toISOString(),
+    });
+
+  it('signs in with a password, joins nothing and keeps the cookie', async () => {
+    const joins: unknown[][] = [];
+    const res = fakeResponse();
+    await makeController(makeAuthService(joined, joins)).login(
+      jsonRequest({ org: linkCookie() }),
+      { email: existingUser.email, password: 'correct horse', provider: 'LOCAL' },
+      res,
+      '203.0.113.7',
+      'spec',
+    );
+
+    assert.equal(res.statusCode, 200);
+    assert.ok(res.cookies.auth.value);
+    assert.deepEqual(joins, []);
+    assert.equal(res.cookies.showorg, undefined);
+    assert.equal(res.cookies.org, undefined);
+  });
+
+  it('signs in with OAuth, joins nothing and keeps the cookie', async () => {
+    const joins: unknown[][] = [];
+    const res = fakeResponse();
+    await makeController(makeAuthService(joined, joins)).oauthExists(
+      oauthRequest({ org: linkCookie() }),
+      'existing',
+      undefined,
+      'login-abc',
+      'GITHUB',
+      '203.0.113.7',
+      'spec',
+      res,
+    );
+
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(joins, []);
+    assert.equal(res.cookies.showorg, undefined);
+    assert.equal(res.cookies.org, undefined);
+  });
+
+  it('signs in with a one-time code, joins nothing and keeps the cookie', async () => {
+    const saved = process.env.PASSWORDLESS_LOGIN;
+    process.env.PASSWORDLESS_LOGIN = 'true';
+    try {
+      const joins: unknown[][] = [];
+      const res = fakeResponse();
+      await makeController(makeAuthService(joined, joins)).otpVerify(
+        jsonRequest({ org: linkCookie() }),
+        { email: existingUser.email, code: '123456' },
+        '203.0.113.7',
+        'spec',
+        res,
+      );
+
+      assert.equal(res.statusCode, 200);
+      assert.ok(res.cookies.auth.value);
+      assert.deepEqual(joins, []);
+      assert.equal(res.cookies.showorg, undefined);
+      assert.equal(res.cookies.org, undefined);
+    } finally {
+      if (saved === undefined) {
+        delete process.env.PASSWORDLESS_LOGIN;
+      } else {
+        process.env.PASSWORDLESS_LOGIN = saved;
+      }
+    }
+  });
+
+  // An email sign-up waits on its activation link, opened in this browser
+  // as a rule: the cookie is there for the first page after it.
+  const signUp = async (org: string) => {
+    const joins: unknown[][] = [];
+    const res = fakeResponse();
+    await makeController(makeAuthService(joined, joins)).register(
+      jsonRequest({ org }),
+      Object.assign(new CreateOrgUserDto(), {
+        email: 'new.person@example.com',
+        password: 'correct horse',
+        provider: 'LOCAL',
+        company: 'Acme',
+      }),
+      res,
+      '203.0.113.7',
+      'spec',
+    );
+    return { joins, res };
+  };
+
+  it('signs up, joins nothing and keeps the cookie', async () => {
+    const { joins, res } = await signUp(linkCookie());
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.body, { activate: true });
+    assert.deepEqual(joins, []);
+    assert.equal(res.cookies.showorg, undefined);
+    assert.equal(res.cookies.org, undefined);
+  });
+
+  it('still joins on a sign-up from an emailed invite, and drops it', async () => {
+    const { joins, res } = await signUp(
+      AuthChecker.signJWT({
+        ...toNew,
+        timeLimit: new Date(Date.now() + 86_400_000).toISOString(),
+      }),
+    );
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.body, { activate: true });
+    assert.deepEqual(joins.map(([id]) => id), ['user-new']);
+    assert.equal(res.cookies.showorg.value, invite.orgId);
+    assert.equal(res.cookies.org.value, '');
+  });
+
+  it('drops a cookie that is no longer an invite, which nothing would ask about', async () => {
+    for (const org of [linkCookie(-60_000), 'not-a-token']) {
+      const joins: unknown[][] = [];
+      const res = fakeResponse();
+      await makeController(makeAuthService(joined, joins)).login(
+        jsonRequest({ org }),
+        {
+          email: existingUser.email,
+          password: 'correct horse',
+          provider: 'LOCAL',
+        },
+        res,
+        '203.0.113.7',
+        'spec',
+      );
+
+      assert.equal(res.statusCode, 200);
+      assert.deepEqual(joins, []);
+      assert.equal(res.cookies.org.value, '');
+    }
   });
 });

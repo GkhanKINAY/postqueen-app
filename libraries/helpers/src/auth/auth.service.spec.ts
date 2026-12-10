@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import { sign } from 'jsonwebtoken';
 import { AuthService, INTEGRATION_TOKEN_PREFIX } from './auth.service.ts';
 
 const saved = {
@@ -70,6 +71,36 @@ describe('AuthService.encryptToken / decryptToken', () => {
     assert.equal(AuthService.decryptToken(tampered), '');
     setEnv('ENCRYPTION_KEY', 'unrelated-key');
     assert.equal(AuthService.decryptToken(value), '');
+  });
+});
+
+// Every token this app signs is HS256 (signJWT, jsonwebtoken's default), so
+// that is the only algorithm its own verify takes.
+describe('AuthService.verifyJWT', () => {
+  beforeEach(() => {
+    setEnv('JWT_SECRET', 'jwt-secret');
+  });
+
+  afterEach(() => {
+    for (const [name, value] of Object.entries(saved)) {
+      setEnv(name as keyof typeof saved, value);
+    }
+  });
+
+  it('reads what signJWT signs', () => {
+    const payload = AuthService.verifyJWT(
+      AuthService.signJWT({ id: 'user-1' })
+    ) as { id: string };
+    assert.equal(payload.id, 'user-1');
+  });
+
+  it('refuses the same secret under another algorithm, and none at all', () => {
+    for (const algorithm of ['HS384', 'HS512'] as const) {
+      const token = sign({ id: 'user-1' }, 'jwt-secret', { algorithm });
+      assert.throws(() => AuthService.verifyJWT(token), /invalid algorithm/);
+    }
+    const unsigned = sign({ id: 'user-1' }, '', { algorithm: 'none' });
+    assert.throws(() => AuthService.verifyJWT(unsigned));
   });
 });
 

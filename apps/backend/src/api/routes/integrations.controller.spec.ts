@@ -234,7 +234,8 @@ describe('the auth URL of a connect', { skip: !canLoad }, () => {
   const start = async (
     integration: string,
     refresh?: string,
-    trial?: { org: Record<string, unknown>; locked: string[] }
+    trial?: { org: Record<string, unknown>; locked: string[] },
+    redirectUrl?: string
   ) => {
     const writes: Record<string, string> = {};
     const set = ioRedis.set;
@@ -274,7 +275,7 @@ describe('the auth URL of a connect', { skip: !canLoad }, () => {
         integration,
         refresh,
         undefined,
-        undefined,
+        redirectUrl,
         undefined,
         trial?.org || { id: 'org-1' }
       );
@@ -289,6 +290,47 @@ describe('the auth URL of a connect', { skip: !canLoad }, () => {
     assert.equal(result.url, 'https://tiktok.example/auth');
     assert.equal(writes['provider:state-1'], 'tiktok');
     assert.equal(writes['login:state-1'], 'verifier');
+  });
+
+  // The callback page follows `redirect:` on its own once the channel is
+  // saved, so it keeps only a page of this app or the mobile app's link.
+  it('keeps a return address on this app or the mobile app only', async () => {
+    const saved = process.env.FRONTEND_URL;
+    process.env.FRONTEND_URL = 'https://app.example.com';
+    try {
+      for (const kept of [
+        '/channels',
+        'https://app.example.com/launches?x=1',
+        'postqueen://integrations',
+      ]) {
+        const { writes } = await start('tiktok', undefined, undefined, kept);
+        assert.equal(writes['redirect:state-1'], kept, kept);
+      }
+      for (const dropped of [
+        'https://elsewhere.example/x',
+        '//elsewhere.example/x',
+        '/\\elsewhere.example/x',
+        'https://app.example.com.elsewhere.example/',
+        'http://app.example.com/x',
+        'javascript:alert(1)',
+      ]) {
+        const { result, writes } = await start(
+          'tiktok',
+          undefined,
+          undefined,
+          dropped
+        );
+        // the connect still starts, and ends on the app's own page
+        assert.equal(result.url, 'https://tiktok.example/auth', dropped);
+        assert.equal(writes['redirect:state-1'], undefined, dropped);
+      }
+    } finally {
+      if (saved === undefined) {
+        delete process.env.FRONTEND_URL;
+      } else {
+        process.env.FRONTEND_URL = saved;
+      }
+    }
   });
 
   // req.org as the auth middleware builds it: a Stripe trial, flag set.
