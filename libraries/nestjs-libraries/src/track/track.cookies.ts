@@ -21,6 +21,14 @@ export const trackCookieOptions = (
   expires: new Date(Date.now() + DAY * expiresInDays),
 });
 
+// The same cookie, expired: a browser removes a cookie only for the domain
+// and path it was written with
+export const expiredTrackCookieOptions = (httpOnly: boolean) => ({
+  ...trackCookieOptions(0, httpOnly),
+  expires: new Date(0),
+  maxAge: -1,
+});
+
 // A yes or a no, or nothing for any other value
 const consentAnswer = (value: unknown) =>
   value === '1' || value === '0' ? value : undefined;

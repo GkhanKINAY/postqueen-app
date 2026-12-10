@@ -692,8 +692,10 @@ export class AuthService {
   // server read), kept for the checkout, which may run in another browser
   // (UsersService.keepSignupAttribution). The ad click and browser ids only
   // with the visitor's yes to ads measurement, which is when the routes read
-  // the visitor (`pixel`): without it the form's own are left out too. Never
-  // fails the sign-up.
+  // the visitor (`pixel`), and only while an ads platform is configured to
+  // send them to (TrackService.isEnabled): the sign-up form asks for the
+  // visitor while a browser pixel is set up, which needs no server token.
+  // Otherwise the form's own are left out too. Never fails the sign-up.
   private async keepSignupVisit(
     userId: string,
     attribution?: SignupAttributionDto,
@@ -702,8 +704,9 @@ export class AuthService {
     if (!attribution && !pixel) {
       return;
     }
+    const measured = !!pixel && this._trackService.isEnabled();
     const visit =
-      pixel || !attribution
+      measured || !attribution
         ? attribution
         : (Object.fromEntries(
             Object.entries(attribution).filter(
@@ -711,7 +714,11 @@ export class AuthService {
             ),
           ) as SignupAttributionDto);
     await this._userService
-      .keepSignupAttribution(userId, visit, pixel?.identifiers)
+      .keepSignupAttribution(
+        userId,
+        visit,
+        measured ? pixel.identifiers : undefined,
+      )
       .catch((err) => this._logger.warn(`Sign-up attribution not kept: ${err}`));
   }
 

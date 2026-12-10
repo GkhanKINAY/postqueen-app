@@ -169,16 +169,28 @@ const mount = async (
 };
 
 describe("the app's copy of the decision (pq_ads_consent)", () => {
+  let requests: { url: string; options: any }[];
+  beforeEach(() => {
+    requests = [];
+    g.fetch = async (url: string, options: any) => {
+      requests.push({ url, options });
+      return new Response('{}', { status: 200 });
+    };
+  });
+
   it('is 1 with the yes', async () => {
     answer(1);
     const page = await mount(React.createElement(ads.AdsConsentSaver));
     assert.equal(cookie('pq_ads_consent'), '1');
+    // the server is told nothing
+    assert.deepEqual(requests, []);
     await page.unmount();
   });
 
   it('is 0 with the no, which also removes the ad clicks the app kept', async () => {
     for (const name of [
       '_fbc',
+      '_fbp',
       'ttclid',
       '_twclid',
       'li_fat_id',
@@ -198,7 +210,77 @@ describe("the app's copy of the decision (pq_ads_consent)", () => {
         .sort(),
       ['pq_ads_consent', 'pq_consent'],
     );
+    // and has the server remove the visitor id the page cannot reach
+    assert.equal(requests.length, 1);
+    assert.match(requests[0].url, /\/public\/t$/);
+    assert.equal(requests[0].options.method, 'POST');
+    assert.equal(requests[0].options.credentials, 'include');
+    assert.deepEqual(JSON.parse(requests[0].options.body), {
+      ads_consent: '0',
+    });
     await page.unmount();
+  });
+
+  it('tells the server once, not on every page', async () => {
+    answer(0);
+    const first = await mount(React.createElement(ads.AdsConsentSaver));
+    await first.unmount();
+    const second = await mount(React.createElement(ads.AdsConsentSaver));
+    await second.unmount();
+    assert.equal(requests.length, 1);
+  });
+
+  it('tells the server again on the next page when it could not be told, keeping the no', async () => {
+    answer(0);
+    const failures = [
+      async () => new Response('', { status: 429 }),
+      async () => {
+        throw new TypeError('Failed to fetch');
+      },
+    ];
+    for (const failure of failures) {
+      g.fetch = async (url: string, options: any) => {
+        requests.push({ url, options });
+        return failure();
+      };
+      const page = await mount(React.createElement(ads.AdsConsentSaver));
+      await page.unmount();
+      // the no stays, so no request can read an older yes instead
+      assert.equal(cookie('pq_ads_consent'), '0');
+    }
+    g.fetch = async (url: string, options: any) => {
+      requests.push({ url, options });
+      return new Response('{}', { status: 200 });
+    };
+    const told = await mount(React.createElement(ads.AdsConsentSaver));
+    await told.unmount();
+    assert.equal(requests.length, 3);
+    // told: the next pages ask nothing
+    const after = await mount(React.createElement(ads.AdsConsentSaver));
+    await after.unmount();
+    assert.equal(requests.length, 3);
+    assert.ok(
+      requests.every(
+        ({ options }) => JSON.parse(options.body).ads_consent === '0',
+      ),
+    );
+  });
+
+  it('writes nothing and asks nothing where no ads tag is set up', async () => {
+    const noTags = vars({
+      facebookPixel: '',
+      tiktokPixel: '',
+      googleAdsId: '',
+    });
+    for (const marketing of [0, 1] as const) {
+      answer(marketing);
+      const page = await mount(React.createElement(ads.AdsConsentSaver), {
+        variables: noTags,
+      });
+      await page.unmount();
+      assert.equal(cookie('pq_ads_consent'), undefined);
+    }
+    assert.deepEqual(requests, []);
   });
 });
 

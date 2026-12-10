@@ -293,6 +293,8 @@ const makeSignUps = (existing = false) => {
     },
     { challenge: async () => ({ allow: true }) },
     {
+      // the routes read the visitor only while a platform is on
+      isEnabled: () => true,
       track: async (event: unknown) => {
         tracked.push(event);
       },

@@ -64,7 +64,12 @@ after(() => {
 
 // A TrackService that records what the route asked of it
 const fakeTrack = () => {
-  const calls = { browser: [] as any[], track: [] as any[], identify: 0 };
+  const calls = {
+    browser: [] as any[],
+    track: [] as any[],
+    identify: 0,
+    forget: 0,
+  };
   return {
     calls,
     service: {
@@ -78,6 +83,9 @@ const fakeTrack = () => {
       },
       trackBrowserEvent: async (event: any) => {
         calls.browser.push(event);
+      },
+      forget: () => {
+        calls.forget++;
       },
       track: async (event: any) => {
         calls.track.push(event);
@@ -181,6 +189,91 @@ describe('the /t routes', { skip: !canLoad }, () => {
       }
       assert.equal(route.track.calls.identify, 0, route.name);
       assert.equal(route.track.calls.browser.length, 0, route.name);
+      // and the ids an earlier yes kept go, every time
+      assert.equal(route.track.calls.forget, 5, route.name);
+    }
+  });
+
+  it('remove the visitor id and the ids the server kept on a refusal, never on a yes', async () => {
+    const env = { ...process.env };
+    delete process.env.NOT_SECURED;
+    process.env.FACEBOOK_PIXEL_ACCESS_TOKEN = 'token';
+    process.env.NEXT_PUBLIC_FACEBOOK_PIXEL = '123';
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response('{}', { status: 200 })) as typeof fetch;
+    try {
+      const track = new TrackService(
+        new PixelProviderManager({ get: (target: any) => new target() }),
+        { alertOnce: async () => false }
+      );
+      const kept = { track: 'visitor1', _fbp: 'fb.1.5.9', _fbc: 'fb.1.5.abc' };
+      const ask = async (
+        controller: any,
+        body: Record<string, unknown>,
+        cookies: Record<string, string>
+      ) => {
+        const set: Record<string, { value: string; options: any }> = {};
+        const res = Object.assign(response(), {
+          cookie: (name: string, value: string, options: any) => {
+            set[name] = { value, options };
+            return res;
+          },
+        });
+        await controller(res, { cookies }, body);
+        return set;
+      };
+      const publicController = new PublicController(track);
+      const usersController = new UsersController(
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        track,
+        {}
+      );
+      for (const [name, controller] of [
+        [
+          '/public/t',
+          (res: any, req: any, body: any) =>
+            publicController.trackEvent(res, req, '203.0.113.7', 'UA', body),
+        ],
+        [
+          '/user/t',
+          (res: any, req: any, body: any) =>
+            usersController.trackEvent(
+              res,
+              req,
+              { id: 'u1', email: 'a@b.co' },
+              '203.0.113.7',
+              'UA',
+              body
+            ),
+        ],
+      ] as const) {
+        // what the app sends with a refusal
+        const refused = await ask(controller, { ads_consent: '0' }, kept);
+        assert.deepEqual(
+          Object.keys(refused).sort(),
+          ['_fbc', '_fbp', 'track'],
+          name
+        );
+        for (const [cookie, { value, options }] of Object.entries(refused)) {
+          assert.equal(value, '', `${name} ${cookie}`);
+          assert.equal(options.domain, '.example.com', `${name} ${cookie}`);
+          assert.equal(options.expires.getTime(), 0, `${name} ${cookie}`);
+        }
+        assert.equal(refused.track.options.httpOnly, true, name);
+
+        // a yes keeps them
+        const yes = await ask(controller, { tt: 2, ads_consent: '1' }, kept);
+        assert.deepEqual(yes, {}, name);
+      }
+    } finally {
+      globalThis.fetch = realFetch;
+      process.env = env;
     }
   });
 

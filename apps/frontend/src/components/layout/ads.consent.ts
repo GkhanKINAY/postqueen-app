@@ -2,6 +2,7 @@
 
 import { FC, useEffect, useState } from 'react';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
+import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import {
   clearRootDomainCookie,
   readCookie,
@@ -227,10 +228,11 @@ export const useConsentTags = () => {
   };
 };
 
-// The ad clicks the app (or the server) keeps on the root domain: Meta's,
-// TikTok's, X's, LinkedIn's and Google Ads'
+// The ad clicks and the browser id the app (or the server) keeps on the root
+// domain: Meta's, TikTok's, X's, LinkedIn's and Google Ads'
 const APP_AD_COOKIES = [
   '_fbc',
+  '_fbp',
   'ttclid',
   '_twclid',
   'li_fat_id',
@@ -239,30 +241,67 @@ const APP_AD_COOKIES = [
   'gbraid',
 ];
 
+// A no the server has not been told yet (/t, see AdsConsentSaver), told
+// again on the next page until it is
+const FORGET_PENDING_KEY = 'pq-ads-forget-pending';
+const isForgetPending = () => {
+  try {
+    return localStorage.getItem(FORGET_PENDING_KEY) === '1';
+  } catch (err) {
+    return false;
+  }
+};
+const keepForgetPending = (pending: boolean) => {
+  try {
+    if (pending) {
+      localStorage.setItem(FORGET_PENDING_KEY, '1');
+    } else {
+      localStorage.removeItem(FORGET_PENDING_KEY);
+    }
+  } catch (err) {}
+};
+
 // Keeps pq_ads_consent in step with the decision, while an ads tag is set up
 // on this install (the server has nothing to send otherwise): written for 12
 // months, again whenever the decision changes. A no also removes the ad
-// clicks the app kept.
+// clicks the app kept, and tells the server (/t), which removes the visitor
+// id it keeps out of the page's reach: once, and again on the next page while
+// a request failed (offline, the hourly cap). The no is kept in
+// pq_ads_consent all the while.
 export const AdsConsentSaver: FC = () => {
   const { frontEndUrl } = useVariables();
   const { ads } = useConsentTags();
   const consent = useAdsConsent();
+  const fetch = useFetch();
 
   useEffect(() => {
     if (!consent || !ads) {
       return;
     }
     const value = consent.marketing ? '1' : '0';
-    if (readCookie(ADS_CONSENT_COOKIE) === value) {
+    const changed = readCookie(ADS_CONSENT_COOKIE) !== value;
+    if (changed) {
+      setRootDomainCookie(ADS_CONSENT_COOKIE, value, 365, frontEndUrl);
+    }
+    if (value === '1') {
       return;
     }
-    setRootDomainCookie(ADS_CONSENT_COOKIE, value, 365, frontEndUrl);
-    if (value === '0') {
+    if (changed) {
       APP_AD_COOKIES.forEach((name) =>
         clearRootDomainCookie(name, frontEndUrl),
       );
+    } else if (!isForgetPending()) {
+      return;
     }
-  }, [consent, ads, frontEndUrl]);
+    fetch('/public/t', {
+      method: 'POST',
+      credentials: 'include',
+      body: JSON.stringify({ ads_consent: '0' }),
+    })
+      .then((response) => response.ok)
+      .catch(() => false)
+      .then((told) => keepForgetPending(!told));
+  }, [consent, ads, frontEndUrl, fetch]);
 
   return null;
 };

@@ -34,6 +34,9 @@ export class TikTokPixelProvider extends PixelProviderAbstract {
     );
   }
 
+  // _ttp is the browser pixel's own
+  cookies = ['ttclid'];
+
   // TikTok keeps the ad click in the ttclid cookie of the root domain for 30
   // days (as its own server tag does), and its browser pixel keeps a browser
   // id in _ttp. The server writes the click when the website or the app

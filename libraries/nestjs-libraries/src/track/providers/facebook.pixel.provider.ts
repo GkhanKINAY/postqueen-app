@@ -25,6 +25,9 @@ export class FacebookPixelProvider extends PixelProviderAbstract {
     );
   }
 
+  // with the fbclid cookie older versions of this endpoint wrote
+  cookies = ['_fbc', '_fbp', 'fbclid'];
+
   // _fbc / _fbp are written by the server in Meta's own format instead of
   // waiting for the pixel: when an adblocker kills the pixel nothing else would
   // create them, and the server events would lose the ad click and the browser

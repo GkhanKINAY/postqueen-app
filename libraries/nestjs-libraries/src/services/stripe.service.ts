@@ -142,34 +142,37 @@ const BODY_METADATA_KEYS = [
   'datafast_visitor_id',
   ...AD_METADATA_KEYS,
 ] as const;
-// The ad ids only with the buyer's yes to ads measurement; the plan and the
-// visit's attribution always.
-const bodyMetadata = (body: BillingSubscribeDto, client?: CheckoutClient) =>
+// The ad ids only while the checkout is measured (`adsMeasured`); the plan
+// and the visit's attribution always.
+const bodyMetadata = (body: BillingSubscribeDto, measured: boolean) =>
   pick(
     body,
-    client?.adsConsent === '1'
+    measured
       ? BODY_METADATA_KEYS
       : without(BODY_METADATA_KEYS, ...AD_METADATA_KEYS)
   );
 
 /**
  * The buyer's answer on ads measurement as the checkout's request gave it
- * (adsConsent), and with a yes the address and browser it was made from,
- * written by the server (never a body) for the ads pixel events its webhooks
- * send (`trackCheckout`): a webhook has no request of its own, and the
- * sign-up's can be months old. Only `ads_consent` '1' sends anything. Cut to
- * a Stripe metadata value's 500 characters.
+ * (adsConsent), always: a subscription stamped yes is measured once an ads
+ * platform is configured, so a trial that becomes a paid plan after that
+ * still sends its Subscribe. While the checkout
+ * is measured (`adsMeasured`), also the address and browser it was made
+ * from, written by the server (never a body) for the ads pixel events its
+ * webhooks send (`trackCheckout`): a webhook has no request of its own, and
+ * the sign-up's can be months old. Only `ads_consent` '1' sends anything.
+ * Cut to a Stripe metadata value's 500 characters.
  */
-const clientMetadata = (client?: CheckoutClient) =>
-  client?.adsConsent === '1'
-    ? {
-        ads_consent: '1',
-        ...(client.ip ? { client_ip: client.ip.slice(0, 500) } : {}),
-        ...(client.userAgent
-          ? { client_ua: client.userAgent.slice(0, 500) }
-          : {}),
-      }
-    : { ads_consent: '0' };
+const clientMetadata = (
+  client: CheckoutClient | undefined,
+  measured: boolean
+) => ({
+  ads_consent: client?.adsConsent === '1' ? '1' : '0',
+  ...(measured && client?.ip ? { client_ip: client.ip.slice(0, 500) } : {}),
+  ...(measured && client?.userAgent
+    ? { client_ua: client.userAgent.slice(0, 500) }
+    : {}),
+});
 
 /**
  * What an ads pixel event of a sale is told from (`trackCheckout`).
@@ -3055,6 +3058,17 @@ export class StripeService extends PaymentProviderAbstract {
     }
   }
 
+  /**
+   * A checkout keeps what the ads pixel events of its webhooks are sent
+   * with (the ad ids, the address and browser) only with the buyer's yes to
+   * ads measurement, and only while an ads platform is configured to send
+   * them to (TrackService.isEnabled): without one, `trackCheckout` never
+   * reads them.
+   */
+  private adsMeasured(client?: CheckoutClient) {
+    return client?.adsConsent === '1' && this._trackService.isEnabled();
+  }
+
   private async createEmbeddedCheckout(
     ud: string,
     uniqueId: string,
@@ -3100,6 +3114,7 @@ export class StripeService extends PaymentProviderAbstract {
     }
 
     const isUtm = body.utm ? `&utm_source=${body.utm}` : '';
+    const measured = this.adsMeasured(client);
     const { client_secret } = await stripe.checkout.sessions.create({
       ui_mode: 'elements',
       ...(customer ? { customer } : { customer_email: email }),
@@ -3141,12 +3156,14 @@ export class StripeService extends PaymentProviderAbstract {
           // Only the fields meant for it (`BODY_METADATA_KEYS`), then the
           // server's: not the withdrawal flag an app loaded before the box
           // was removed still sends, nor anything else a request adds.
-          ...bodyMetadata(body, client),
-          ...clientMetadata(client),
+          ...bodyMetadata(body, measured),
+          ...clientMetadata(client, measured),
           service: SUBSCRIPTION_SERVICE_TAG,
           userId,
           uniqueId,
-          ud,
+          // the visitor id of the ads pixels (the `track` cookie), as the
+          // address and browser are
+          ...(measured && ud ? { ud } : {}),
           // Lets the webhook find the organization even when the customer is
           // not the one it holds (see adoptSubscriptionCustomer).
           organizationId,
@@ -3199,6 +3216,7 @@ export class StripeService extends PaymentProviderAbstract {
       allowTrial
     );
     const isUtm = body.utm ? `&utm_source=${body.utm}` : '';
+    const measured = this.adsMeasured(client);
 
     if (body.dub) {
       await stripe.customers.update(customer, {
@@ -3234,12 +3252,14 @@ export class StripeService extends PaymentProviderAbstract {
           // Only the fields meant for it (`BODY_METADATA_KEYS`), then the
           // server's: not the withdrawal flag an app loaded before the box
           // was removed still sends, nor anything else a request adds.
-          ...bodyMetadata(body, client),
-          ...clientMetadata(client),
+          ...bodyMetadata(body, measured),
+          ...clientMetadata(client, measured),
           service: SUBSCRIPTION_SERVICE_TAG,
           userId,
           uniqueId,
-          ud,
+          // the visitor id of the ads pixels (the `track` cookie), as the
+          // address and browser are
+          ...(measured && ud ? { ud } : {}),
           // Lets the webhook find the organization even when the customer is
           // not the one it holds (see adoptSubscriptionCustomer).
           organizationId,
@@ -4178,13 +4198,14 @@ export class StripeService extends PaymentProviderAbstract {
       ).data.filter((f) => f.status === 'active' || f.status === 'trialing'),
     };
 
+    const measured = this.adsMeasured(client);
     const metadata = {
       // Only the fields meant for it (`BODY_METADATA_KEYS`), then the server's.
       // So neither the withdrawal flag an app loaded before the box was
       // removed still sends, nor a credits schedule or price list, nor a blank
       // one to remove them: a plan change keeps the ones the subscription has
       // (see `MONTHLY_CREDITS` and `credit_pricing`).
-      ...bodyMetadata(body, client),
+      ...bodyMetadata(body, measured),
       service: SUBSCRIPTION_SERVICE_TAG,
       userId,
       id,
@@ -4919,12 +4940,7 @@ export class StripeService extends PaymentProviderAbstract {
    * a sign-up without the company form was given (`oauthWorkspaceName`),
    * which says nothing about a company.
    */
-  private async companyOf(organizationId: string | undefined, email: string) {
-    if (!organizationId) {
-      return undefined;
-    }
-    const name = (await this._organizationService.getOrgById(organizationId))
-      ?.name;
+  private companyOf(name: string | undefined, email: string) {
     return name && name !== oauthWorkspaceName(email) ? name : undefined;
   }
 
@@ -4994,6 +5010,23 @@ export class StripeService extends PaymentProviderAbstract {
 
       const billing = await this.billingDetailsOf(paid);
       const address = billing.address;
+      const organizationName = metadata.organizationId
+        ? (await this._organizationService.getOrgById(metadata.organizationId))
+            ?.name || undefined
+        : undefined;
+      // The billing name is a person's unless it was given with a tax id,
+      // which makes it the company's, or it is the organization's: the name
+      // `createOrGetCustomer` gives a new customer, which a checkout that
+      // collects none (the embedded one) leaves on the customer and its
+      // invoices.
+      const isOrganizationName = (value?: string | null) =>
+        !!value &&
+        !!organizationName &&
+        value.trim().toLowerCase() === organizationName.trim().toLowerCase();
+      const personName =
+        billing.business || isOrganizationName(billing.name)
+          ? ''
+          : billing.name;
       // A first and a last name from one source: the account's (Settings
       // keeps a full name in `name`), else the billing name when it is a
       // person's. A single word is not split into two.
@@ -5006,7 +5039,7 @@ export class StripeService extends PaymentProviderAbstract {
           ? [user.name, user.lastName]
           : firstAndLast(user.name).length
           ? firstAndLast(user.name)
-          : firstAndLast(billing.business ? '' : billing.name);
+          : firstAndLast(personName);
 
       await this._trackService.track({
         eventId,
@@ -5025,7 +5058,7 @@ export class StripeService extends PaymentProviderAbstract {
           country: address?.country || undefined,
           company:
             (billing.business ? billing.name || undefined : undefined) ||
-            (await this.companyOf(metadata.organizationId, user.email)),
+            this.companyOf(organizationName, user.email),
         },
         subscriptionId: subscription?.id,
         contentId: subscription
@@ -6720,12 +6753,13 @@ export class StripeService extends PaymentProviderAbstract {
     }
 
     const customer = await this.createOrGetCustomer(organization);
+    const measured = this.adsMeasured(client);
     const metadata = {
-      // Only the ads fields of the body (`AD_METADATA_KEYS`), and only with
-      // the buyer's yes to ads measurement, then the server's, as a plan's
-      // checkout does.
-      ...(client?.adsConsent === '1' ? pick(body || {}, AD_METADATA_KEYS) : {}),
-      ...clientMetadata(client),
+      // Only the ads fields of the body (`AD_METADATA_KEYS`), and only while
+      // the checkout is measured (`adsMeasured`), then the server's, as a
+      // plan's checkout does.
+      ...(measured ? pick(body || {}, AD_METADATA_KEYS) : {}),
+      ...clientMetadata(client, measured),
       ...(userId ? { userId } : {}),
       service: SUBSCRIPTION_SERVICE_TAG,
       organizationId: organization.id,

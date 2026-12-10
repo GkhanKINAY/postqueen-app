@@ -209,12 +209,13 @@ const organizationService = {
   withdrawTrial: record('withdrawTrial', () => ({})),
 };
 
-const service = () =>
+// `track` is the TrackService, asked only by what the ads pixels need
+const service = (track: object = {}) =>
   new StripeService(
     subscriptionService as any,
     organizationService as any,
     { getUserById: async () => ({ email: 'a@b.co' }) } as any,
-    {} as any,
+    track as any,
     { inAppNotification: record('inAppNotification', () => ({})) } as any,
     { announce: async () => false } as any,
   );
@@ -2802,6 +2803,37 @@ describe('a plan change', () => {
     assert.equal(session.subscription_data.metadata.organizationId, 'org1');
   });
 
+  it("writes a plan change's ad ids only with a yes, while an ads platform is configured", async () => {
+    const changed = async (measuring: boolean) => {
+      calls = [];
+      subs = [on('GROWTH', 'MONTHLY')];
+      localPlan = { subscriptionTier: 'GROWTH' };
+      await service({ isEnabled: () => measuring }).subscribe(
+        'unique',
+        'org1',
+        'user1',
+        {
+          billing: 'GROWTH',
+          period: 'YEARLY',
+          fbc: 'fb.1.1.abc',
+          twclid: 'tw1',
+        } as any,
+        false,
+        { adsConsent: '1', ip: '203.0.113.7', userAgent: 'Mozilla/5.0' },
+      );
+      return updates().find((b) => b.metadata?.uniqueId).metadata;
+    };
+
+    const measured = await changed(true);
+    assert.equal(measured.fbc, 'fb.1.1.abc');
+    assert.equal(measured.twclid, 'tw1');
+
+    const unmeasured = await changed(false);
+    assert.equal('fbc' in unmeasured, false);
+    assert.equal('twclid' in unmeasured, false);
+    assert.equal(unmeasured.billing, 'GROWTH');
+  });
+
   it('takes promotion codes on a monthly checkout only, as Postiz does', async () => {
     subs = [];
     localPlan = null;
@@ -2838,6 +2870,8 @@ describe('a plan change', () => {
     allowTrial: boolean,
     body: Record<string, unknown>,
     adsConsent: '1' | '0' = '1',
+    // an ads platform is configured (TrackService.isEnabled)
+    measuring = true,
   ) => {
     subs = [];
     localPlan = null;
@@ -2849,7 +2883,7 @@ describe('a plan change', () => {
       })),
     });
     try {
-      await service().subscribe(
+      await service({ isEnabled: () => measuring }).subscribe(
         'unique',
         'org1',
         'user1',
@@ -2878,6 +2912,8 @@ describe('a plan change', () => {
       .metadata;
     assert.equal(yes.ads_consent, '1');
     assert.equal(yes.client_ip, '203.0.113.7');
+    // the visitor id of the ads pixels (the `track` cookie)
+    assert.equal(yes.ud, 'unique');
     // cut to a Stripe metadata value
     assert.equal(yes.client_ua, 'U'.repeat(500));
     for (const [key, value] of Object.entries({
@@ -2901,6 +2937,7 @@ describe('a plan change', () => {
     ).subscription_data.metadata;
     assert.equal(no.ads_consent, '0');
     for (const key of [
+      'ud',
       'client_ip',
       'client_ua',
       'fbc',
@@ -2917,6 +2954,69 @@ describe('a plan change', () => {
     }
     assert.equal(no.utm, 'newsletter');
     assert.equal(no.billing, 'PRO');
+  });
+
+  it('keeps the yes, but no address, browser or ad id, while no ads platform is configured', async () => {
+    const body = {
+      fbc: 'fb.1.1.abc',
+      fbp: 'fb.1.2.def',
+      twclid: 'tw1',
+      li_fat_id: 'li1',
+      ttclid: 'ttc1',
+      ttp: 'ttp1',
+      gclid: 'g1',
+      wbraid: 'w1',
+      gbraid: 'gb1',
+      utm: 'newsletter',
+    };
+    const adKeys = Object.keys(body).filter((key) => key !== 'utm');
+
+    // the hosted checkout
+    const hosted = (await checkoutOnce(false, body, '1', false))
+      .subscription_data.metadata;
+
+    // the embedded one
+    calls = [];
+    const checkout = Object.getPrototypeOf(probe.checkout.sessions).create;
+    fake(probe.checkout.sessions, {
+      create: record('checkout.sessions.create', () => ({
+        client_secret: 'cs_secret',
+      })),
+    });
+    try {
+      await new StripeService(
+        { ...subscriptionService, getCode: async () => null } as any,
+        organizationService as any,
+        { getUserById: async () => ({ id: 'user1', email: 'a@b.co' }) } as any,
+        { isEnabled: () => false } as any,
+        { inAppNotification: async () => ({}) } as any,
+        { announce: async () => false } as any,
+      ).embedded(
+        'unique',
+        'org1',
+        'user1',
+        { billing: 'PRO', period: 'MONTHLY', ...body } as any,
+        false,
+        { adsConsent: '1', ip: '203.0.113.7', userAgent: 'Mozilla/5.0' },
+      );
+    } finally {
+      fake(probe.checkout.sessions, { create: checkout });
+    }
+    const embedded = (called('checkout.sessions.create')[0][0] as any)
+      .subscription_data.metadata;
+
+    for (const [name, metadata] of [
+      ['hosted', hosted],
+      ['embedded', embedded],
+    ] as const) {
+      // for the day a platform is configured: a trial that becomes a paid
+      // plan after that still sends its Subscribe
+      assert.equal(metadata.ads_consent, '1', name);
+      for (const key of ['ud', 'client_ip', 'client_ua', ...adKeys]) {
+        assert.equal(key in metadata, false, `${name} ${key}`);
+      }
+      assert.equal(metadata.utm, 'newsletter', name);
+    }
   });
 
   it('says on the way back from the embedded checkout whether it had a trial', async () => {
@@ -4708,6 +4808,81 @@ describe('the ads pixel conversion', () => {
     assert.equal(event.customer.firstName, undefined);
   });
 
+  it("never takes the organization's name, which a new customer is given, as the buyer's", async () => {
+    // An embedded checkout collects no name: the invoice, the customer and a
+    // pack's checkout keep the one `createOrGetCustomer` gave.
+    subscriptionInvoices = [invoice('in_first', 4900)];
+    await tracking().trackConversion(
+      invoice('in_first', 4900, 500, {
+        customer_name: 'Acme Studio',
+        customer_address: address,
+        customer_tax_ids: [],
+      }),
+      subscription({ service: 'postqueen' }),
+    );
+    const retrieve = Object.getPrototypeOf(probe.customers).retrieve;
+    fake(probe.customers, {
+      retrieve: record('customers.retrieve', () => ({
+        id: 'cus_1',
+        name: 'Acme Studio',
+        address,
+        tax_ids: { data: [] },
+      })),
+    });
+    try {
+      await tracking().trackCheckout(TrackEnum.StartTrial, {
+        trial: subscription({ service: 'postqueen' }),
+      });
+    } finally {
+      fake(probe.customers, { retrieve });
+    }
+    await tracking().trackCheckout(TrackEnum.Purchase, {
+      session: {
+        id: 'cs_pack',
+        amount_total: 1500,
+        currency: 'usd',
+        customer_details: { name: ' acme studio', address, tax_ids: [] },
+        metadata: {
+          pack: 'credits_500',
+          userId: 'user1',
+          organizationId: 'org1',
+          ads_consent: '1',
+        },
+      },
+    });
+
+    assert.equal(tracked.length, 3);
+    for (const [event] of tracked as any[]) {
+      assert.equal(event.customer.firstName, undefined, TrackEnum[event.event]);
+      assert.equal(event.customer.lastName, undefined, TrackEnum[event.event]);
+      // still the company, and the address is still the buyer's
+      assert.equal(event.customer.company, 'Acme Studio', TrackEnum[event.event]);
+      assert.equal(event.customer.city, 'San Francisco', TrackEnum[event.event]);
+    }
+
+    // a name the checkout collected is a person's, and so is the account's
+    tracked = [];
+    await tracking().trackConversion(
+      invoice('in_first', 4900, 500, { customer_name: 'John Smith' }),
+      subscription({ service: 'postqueen' }),
+    );
+    user = { ...user, name: 'Ada Lovelace' };
+    await tracking().trackConversion(
+      invoice('in_first', 4900, 500, { customer_name: 'Acme Studio' }),
+      subscription({ service: 'postqueen' }),
+    );
+    assert.deepEqual(
+      tracked.map(([event]: any) => [
+        event.customer.firstName,
+        event.customer.lastName,
+      ]),
+      [
+        ['John', 'Smith'],
+        ['Ada', 'Lovelace'],
+      ],
+    );
+  });
+
   it('is not sent for a renewal, a $0 invoice or another service', async () => {
     subscriptionInvoices = [invoice('in_first', 4900, 100), invoice('in_renewal', 4900)];
     await tracking().trackConversion(
@@ -4896,6 +5071,50 @@ describe('the ads pixel conversion', () => {
       { ...no.metadata, credits: undefined },
       { ads_consent: '0', userId: 'user1', ...server, credits: undefined },
     );
+  });
+
+  it("keeps a credits pack's yes, but no address, browser or ad id, while no ads platform is configured", async () => {
+    delete process.env.FACEBOOK_PIXEL_ACCESS_TOKEN;
+    const checkout = Object.getPrototypeOf(probe.checkout.sessions).create;
+    fake(probe.checkout.sessions, {
+      create: record('checkout.sessions.create', () => ({
+        url: 'https://checkout.stripe.test/p',
+      })),
+    });
+    try {
+      await tracking().createCreditPackCheckout(
+        { id: 'org1', paymentId: 'cus_1' } as any,
+        'credits_500',
+        'user1',
+        {
+          pack: 'credits_500',
+          fbc: 'fb.1.1.abc',
+          ttclid: 'ttc1',
+          gclid: 'g1',
+        } as any,
+        { adsConsent: '1', ip: '203.0.113.7', userAgent: 'Mozilla/5.0' },
+      );
+    } finally {
+      fake(probe.checkout.sessions, { create: checkout });
+    }
+    const [session] = called('checkout.sessions.create')[0] as any[];
+    const expected = {
+      ads_consent: '1',
+      userId: 'user1',
+      service: 'postqueen',
+      organizationId: 'org1',
+      kind: 'credit_pack',
+      pack: 'credits_500',
+      credits: undefined,
+    };
+    // the session, the payment and the invoice alike
+    for (const metadata of [
+      session.metadata,
+      session.payment_intent_data.metadata,
+      session.invoice_creation.invoice_data.metadata,
+    ]) {
+      assert.deepEqual({ ...metadata, credits: undefined }, expected);
+    }
   });
 
   it('is a Purchase once a credits pack is granted, and never for a pack granted before', async () => {
