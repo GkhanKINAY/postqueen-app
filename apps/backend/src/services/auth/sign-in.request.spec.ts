@@ -85,6 +85,8 @@ const makeController = () => {
     },
     { hasProvider: () => false },
     { challenge: async () => ({ allow: true }) },
+    // no ads platform configured
+    { isEnabled: () => false },
   );
   return { controller, routed };
 };
@@ -205,6 +207,7 @@ describe('the activation link and the emailed code take a JSON body only', () =>
       },
       { hasProvider: () => false },
       { challenge: async () => ({ allow: true }) },
+      { isEnabled: () => false },
     );
   const request = (type?: string) =>
     Object.assign(Object.create(express.request), {

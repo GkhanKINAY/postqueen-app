@@ -5,11 +5,15 @@ import { Organization, User } from '@gitroom/nestjs-libraries/database/prisma/ge
 import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
 import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
-import { BillingSubscribeDto } from '@gitroom/nestjs-libraries/dtos/billing/billing.subscribe.dto';
+import {
+  BillingSubscribeDto,
+  CheckoutAdIdsDto,
+} from '@gitroom/nestjs-libraries/dtos/billing/billing.subscribe.dto';
 import { groupBy, omit, pick } from 'lodash';
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
 import { isBillingEnabled } from '@gitroom/helpers/utils/billing.enabled';
+import { oauthWorkspaceName } from '@gitroom/helpers/auth/account-security';
 import {
   CREDIT_PACK_MONTHS,
   CREDIT_PACKS,
@@ -38,6 +42,7 @@ import {
   SalesNotificationService,
 } from '@gitroom/nestjs-libraries/track/sales.notification.service';
 import {
+  CheckoutClient,
   CreditGrantTarget,
   PaymentInvoice,
   PaymentPlatform,
@@ -92,11 +97,30 @@ const MONTHLY_CREDITS = 'monthly';
  */
 
 /**
+ * The ads fields of a checkout's body (`CheckoutAdIdsDto`): the ad click and
+ * browser ids and the buyer's answer on ads measurement, for the pixel events
+ * its webhooks send (`trackCheckout`). All a credits pack's checkout keeps of
+ * its body.
+ */
+const AD_METADATA_KEYS = [
+  'fbc',
+  'fbp',
+  'twclid',
+  'li_fat_id',
+  'ttclid',
+  'ttp',
+  'gclid',
+  'wbraid',
+  'gbraid',
+  'ads_consent',
+] as const;
+
+/**
  * The fields of a checkout or plan-change request that go into the
  * subscription's metadata, by name: the plan asked for (the fallback
  * `tierOfPrice` reads), the first visit's attribution (the sales card, see
  * `attributionOf`), the affiliate and analytics ids, and the ads pixel ids
- * (`trackSubscription`). The body is not stripped of unknown fields (the
+ * (`trackCheckout`). The body is not stripped of unknown fields (the
  * global ValidationPipe has no whitelist), and spreading it whole let a
  * request write any key the webhooks act on: `service`, which makes them drop
  * the subscription, `organizationId`, which let the duplicate rule cancel
@@ -117,13 +141,32 @@ const BODY_METADATA_KEYS = [
   'dub',
   'datafast_session_id',
   'datafast_visitor_id',
-  'fbc',
-  'fbp',
-  'twclid',
-  'li_fat_id',
+  ...AD_METADATA_KEYS,
 ] as const;
 const bodyMetadata = (body: BillingSubscribeDto) =>
   pick(body, BODY_METADATA_KEYS);
+
+/**
+ * The address and browser a checkout was made from, written by the server
+ * (never a body) for the ads pixel events its webhooks send
+ * (`trackCheckout`): a webhook has no request of its own, and the sign-up's
+ * can be months old. Cut to a Stripe metadata value's 500 characters.
+ */
+const clientMetadata = (client?: CheckoutClient) => ({
+  ...(client?.ip ? { client_ip: client.ip.slice(0, 500) } : {}),
+  ...(client?.userAgent ? { client_ua: client.userAgent.slice(0, 500) } : {}),
+});
+
+/**
+ * What an ads pixel event of a sale is told from (`trackCheckout`).
+ */
+type PaidCheckout =
+  // a subscription's first paid invoice
+  | { invoice: Stripe.Invoice; subscription: Stripe.Subscription }
+  // a trial Stripe has started, which pays nothing yet
+  | { trial: Stripe.Subscription }
+  // a credits pack's paid checkout
+  | { session: Stripe.Checkout.Session };
 
 /**
  * Every price PostQueen lists includes VAT where it applies (owner,
@@ -471,6 +514,11 @@ export class StripeService extends PaymentProviderAbstract {
             const pack = await this.grantCreditPack(organizationId, session);
             if (pack.granted) {
               await this.announceCheckout(session, 'credits', event.livemode);
+              // The ads pixels' Purchase, once per pack. In the background:
+              // tracking never holds up or fails this webhook.
+              this.trackCheckout(TrackEnum.Purchase, { session }).catch(
+                () => {}
+              );
             }
             return pack;
           }
@@ -1681,15 +1729,9 @@ export class StripeService extends PaymentProviderAbstract {
     // checks have passed. In the background: tracking never holds up or fails
     // this webhook.
     if (event.data.object.status === 'trialing') {
-      this.trackSubscription(
-        event.data.object.metadata,
-        event.data.object.id,
-        TrackEnum.StartTrial,
-        {
-          value:
-            pricing[billing][period === 'YEARLY' ? 'year_price' : 'month_price'],
-        }
-      ).catch(() => {});
+      this.trackCheckout(TrackEnum.StartTrial, {
+        trial: event.data.object,
+      }).catch(() => {});
     }
     return saved;
   }
@@ -3007,7 +3049,8 @@ export class StripeService extends PaymentProviderAbstract {
     price: string,
     userId: string,
     allowTrial: boolean,
-    organizationId: string
+    organizationId: string,
+    client?: CheckoutClient
   ) {
     allowTrial = await this.trialStillAllowed(
       organizationId,
@@ -3046,9 +3089,11 @@ export class StripeService extends PaymentProviderAbstract {
     const { client_secret } = await stripe.checkout.sessions.create({
       ui_mode: 'elements',
       ...(customer ? { customer } : { customer_email: email }),
+      // `trialStart` fires the Google Ads trial conversion (TrialTracker), so
+      // it says whether this checkout has a trial
       return_url:
         process.env['FRONTEND_URL'] +
-        `/launches?onboarding=true&trialStart=true&check=${uniqueId}${isUtm}`,
+        `/launches?onboarding=true&trialStart=${allowTrial}&check=${uniqueId}${isUtm}`,
       mode: 'subscription',
       // A trial is card-only: Link, SEPA and the other methods carry no card
       // fingerprint, so the one-trial-per-card rule could not see them. Apple
@@ -3083,6 +3128,7 @@ export class StripeService extends PaymentProviderAbstract {
           // server's: not the withdrawal flag an app loaded before the box
           // was removed still sends, nor anything else a request adds.
           ...bodyMetadata(body),
+          ...clientMetadata(client),
           service: SUBSCRIPTION_SERVICE_TAG,
           userId,
           uniqueId,
@@ -3130,7 +3176,8 @@ export class StripeService extends PaymentProviderAbstract {
     price: string,
     userId: string,
     allowTrial: boolean,
-    organizationId: string
+    organizationId: string,
+    client?: CheckoutClient
   ) {
     allowTrial = await this.trialStillAllowed(
       organizationId,
@@ -3151,9 +3198,10 @@ export class StripeService extends PaymentProviderAbstract {
     const { url } = await stripe.checkout.sessions.create({
       customer,
       cancel_url: process.env['FRONTEND_URL'] + `/billing?cancel=true${isUtm}`,
+      // As in `createEmbeddedCheckout`.
       success_url:
         process.env['FRONTEND_URL'] +
-        `/launches?onboarding=true&trialStart=true&check=${uniqueId}${isUtm}`,
+        `/launches?onboarding=true&trialStart=${allowTrial}&check=${uniqueId}${isUtm}`,
       mode: 'subscription',
       // A trial is card-only: Link, SEPA and the other methods carry no card
       // fingerprint, so the one-trial-per-card rule could not see them. Apple
@@ -3173,6 +3221,7 @@ export class StripeService extends PaymentProviderAbstract {
           // server's: not the withdrawal flag an app loaded before the box
           // was removed still sends, nor anything else a request adds.
           ...bodyMetadata(body),
+          ...clientMetadata(client),
           service: SUBSCRIPTION_SERVICE_TAG,
           userId,
           uniqueId,
@@ -3887,7 +3936,8 @@ export class StripeService extends PaymentProviderAbstract {
     organizationId: string,
     userId: string,
     body: BillingSubscribeDto,
-    allowTrial: boolean
+    allowTrial: boolean,
+    client?: CheckoutClient
   ) {
     // First-run checkout only. Without this, an org that already pays could
     // reach it again (direct POST, or a stale render that still thinks the tier
@@ -3997,7 +4047,8 @@ export class StripeService extends PaymentProviderAbstract {
       findPrice!.id,
       userId,
       allowTrial,
-      organizationId
+      organizationId,
+      client
     );
   }
 
@@ -4006,7 +4057,8 @@ export class StripeService extends PaymentProviderAbstract {
     organizationId: string,
     userId: string,
     body: BillingSubscribeDto,
-    allowTrial: boolean
+    allowTrial: boolean,
+    client?: CheckoutClient
   ) {
     const id = makeId(10);
     const priceData = pricing[body.billing];
@@ -4095,7 +4147,8 @@ export class StripeService extends PaymentProviderAbstract {
         findPrice!.id,
         userId,
         allowTrial,
-        organizationId
+        organizationId,
+        client
       );
     }
 
@@ -4649,6 +4702,13 @@ export class StripeService extends PaymentProviderAbstract {
               'fbp',
               'twclid',
               'li_fat_id',
+              'ttclid',
+              'ttp',
+              'gclid',
+              'wbraid',
+              'gbraid',
+              'client_ip',
+              'client_ua',
             ]),
             [LATE_PAYMENT_INVOICE]: invoice.id!,
           },
@@ -4727,9 +4787,10 @@ export class StripeService extends PaymentProviderAbstract {
     }
   }
 
-  // The first charge of a subscription is the conversion: a trial that turned
+  // The first charge of a subscription is its Subscribe: a trial that turned
   // into a paid plan, or a plan paid upfront. The $0 invoice that starts a
-  // trial and the renewals are not counted.
+  // trial and the renewals are not counted, and neither is a founding fee's
+  // invoice, which bills no subscription.
   private async trackConversion(
     invoice: Stripe.Invoice,
     subscription: Stripe.Subscription
@@ -4763,15 +4824,7 @@ export class StripeService extends PaymentProviderAbstract {
         return;
       }
 
-      await this.trackSubscription(
-        subscription.metadata,
-        invoice.id!,
-        TrackEnum.Purchase,
-        {
-          value: invoice.amount_paid / 100,
-          currency: invoice.currency,
-        }
-      );
+      await this.trackCheckout(TrackEnum.Subscribe, { invoice, subscription });
     } catch (err: any) {
       Logger.warn(
         `[stripe] pixel conversion for ${invoice.id} not sent: ${err?.message}`
@@ -4779,39 +4832,184 @@ export class StripeService extends PaymentProviderAbstract {
     }
   }
 
-  // An ads pixel event (Meta, X, LinkedIn) for the user who checked the
-  // subscription out, with the ad click and browser ids the checkout saved on
-  // it. Never throws: tracking must not affect billing.
-  private async trackSubscription(
-    metadata: Stripe.Metadata,
-    eventId: string,
-    tt: TrackEnum,
-    additional: { value: number; currency?: string }
-  ) {
+  /**
+   * What a conversion is worth to the ads platforms, in one place so the
+   * figure can change (net of VAT, say) without touching the events: what was
+   * paid, VAT included where it applies, in the currency it was paid in; a
+   * trial, which pays nothing yet, at its plan's listed price in dollars.
+   */
+  private conversionValue(paid: PaidCheckout): {
+    value?: number;
+    currency?: string;
+  } {
+    if ('invoice' in paid) {
+      return {
+        value: paid.invoice.amount_paid / 100,
+        currency: paid.invoice.currency,
+      };
+    }
+    if ('session' in paid) {
+      return {
+        value: (paid.session.amount_total || 0) / 100,
+        currency: paid.session.currency || undefined,
+      };
+    }
+    const { billing, period } = this.tierOfSubscription(paid.trial);
+    return {
+      value:
+        pricing[billing]?.[period === 'YEARLY' ? 'year_price' : 'month_price'],
+    };
+  }
+
+  /**
+   * The name and address the buyer gave the checkout: the invoice's copy for
+   * a payment, the checkout's own for a credits pack, the customer for a
+   * trial (its invoice is the $0 one). `business` is a name given with a tax
+   * id, which is the company's, not the person's.
+   */
+  private async billingDetailsOf(paid: PaidCheckout): Promise<{
+    name?: string | null;
+    address?: Stripe.Address | null;
+    business?: boolean;
+  }> {
+    if ('invoice' in paid) {
+      return {
+        name: paid.invoice.customer_name,
+        address: paid.invoice.customer_address,
+        business: !!paid.invoice.customer_tax_ids?.length,
+      };
+    }
+    if ('session' in paid) {
+      const details = paid.session.customer_details;
+      return {
+        name: details?.name,
+        address: details?.address,
+        business: !!details?.tax_ids?.length,
+      };
+    }
+    const id =
+      typeof paid.trial.customer === 'string'
+        ? paid.trial.customer
+        : paid.trial.customer?.id;
+    const customer = id
+      ? await stripe.customers.retrieve(id, { expand: ['tax_ids'] })
+      : undefined;
+    if (!customer || 'deleted' in customer) {
+      return {};
+    }
+    return {
+      name: customer.name,
+      address: customer.address,
+      business: !!customer.tax_ids?.data?.length,
+    };
+  }
+
+  /**
+   * The organization's name for the ads platforms, unless it is only the one
+   * a sign-up without the company form was given (`oauthWorkspaceName`),
+   * which says nothing about a company.
+   */
+  private async companyOf(organizationId: string | undefined, email: string) {
+    if (!organizationId) {
+      return undefined;
+    }
+    const name = (await this._organizationService.getOrgById(organizationId))
+      ?.name;
+    return name && name !== oauthWorkspaceName(email) ? name : undefined;
+  }
+
+  /**
+   * An ads pixel event (Meta, X, LinkedIn, TikTok) for the user who checked
+   * out, with what the checkout saved on what it sold: the ad click and
+   * browser ids, the address and browser it was made from (`client_ip` /
+   * `client_ua`, else the sign-up's), and the buyer's answer on ads
+   * measurement, where '0' sends nothing. The billing name and address go
+   * with it, for the platforms to match the buyer by. Never throws: tracking
+   * must not affect billing.
+   */
+  private async trackCheckout(tt: TrackEnum, paid: PaidCheckout) {
     if (!this._trackService.isEnabled()) {
       return;
     }
+    const subscription =
+      'session' in paid
+        ? undefined
+        : 'trial' in paid
+        ? paid.trial
+        : paid.subscription;
+    const metadata =
+      ('session' in paid ? paid.session.metadata : subscription?.metadata) ||
+      {};
+    // the platforms keep one copy of an event Stripe delivers twice
+    const eventId =
+      'invoice' in paid
+        ? paid.invoice.id!
+        : 'session' in paid
+        ? paid.session.id
+        : paid.trial.id;
     try {
-      const { userId } = metadata || {};
-      if (!userId) {
+      if (!metadata.userId || metadata.ads_consent === '0') {
         return;
       }
 
-      const user = await this._userService.getUserById(userId);
+      const user = await this._userService.getUserById(metadata.userId);
       if (!user) {
         return;
       }
 
+      const billing = await this.billingDetailsOf(paid);
+      const address = billing.address;
+      // the account's own name first; a Stripe name only when it is a
+      // person's, split at its first and last words
+      const words = (billing.business ? '' : billing.name || '')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+      const sessionInvoice =
+        'session' in paid
+          ? typeof paid.session.invoice === 'string'
+            ? paid.session.invoice
+            : paid.session.invoice?.id
+          : undefined;
+
       await this._trackService.track({
         eventId,
         event: tt,
-        ip: user.ip,
-        userAgent: user.agent,
+        ip: metadata.client_ip || user.ip || undefined,
+        userAgent: metadata.client_ua || user.agent || undefined,
         user,
-        value: additional.value,
-        currency: additional.currency,
+        ...this.conversionValue(paid),
+        // when it was paid, or when the trial started; a pack now
+        eventTime:
+          'invoice' in paid
+            ? paid.invoice.status_transitions?.paid_at || undefined
+            : 'trial' in paid
+            ? paid.trial.created
+            : undefined,
+        customer: {
+          firstName: user.name || (words.length > 1 ? words[0] : undefined),
+          lastName:
+            user.lastName || (words.length > 1 ? words[words.length - 1] : undefined),
+          city: address?.city || undefined,
+          state: address?.state || undefined,
+          postalCode: address?.postal_code || undefined,
+          country: address?.country || undefined,
+          company:
+            (billing.business ? billing.name || undefined : undefined) ||
+            (await this.companyOf(metadata.organizationId, user.email)),
+        },
+        subscriptionId: subscription?.id,
+        contentId: subscription
+          ? this.tierOfSubscription(subscription).billing
+          : metadata.pack,
+        orderId:
+          'invoice' in paid
+            ? paid.invoice.id
+            : 'session' in paid
+            ? sessionInvoice || paid.session.id
+            : undefined,
         // the checkout saved the ad click / browser ids (fbc, fbp, twclid,
-        // li_fat_id)
+        // li_fat_id, ttclid, ttp)
         identifiers: metadata,
       });
     } catch (err: any) {
@@ -6486,7 +6684,11 @@ export class StripeService extends PaymentProviderAbstract {
    */
   async createCreditPackCheckout(
     organization: Organization,
-    packId: CreditPackId
+    packId: CreditPackId,
+    // who buys it, for the Purchase its webhook sends (`trackCheckout`)
+    userId?: string,
+    body?: CheckoutAdIdsDto,
+    client?: CheckoutClient
   ) {
     const pack = CREDIT_PACKS.find((p) => p.id === packId);
     if (!pack) {
@@ -6495,6 +6697,11 @@ export class StripeService extends PaymentProviderAbstract {
 
     const customer = await this.createOrGetCustomer(organization);
     const metadata = {
+      // Only the ads fields of the body (`AD_METADATA_KEYS`), then the
+      // server's, as a plan's checkout does.
+      ...pick(body || {}, AD_METADATA_KEYS),
+      ...clientMetadata(client),
+      ...(userId ? { userId } : {}),
       service: SUBSCRIPTION_SERVICE_TAG,
       organizationId: organization.id,
       kind: 'credit_pack',

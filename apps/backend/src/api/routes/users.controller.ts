@@ -719,17 +719,18 @@ export class UsersController {
       fbclid?: string;
       twclid?: string;
       li_fat_id?: string;
+      ttclid?: string;
       additional: Record<string, any>;
     }
   ) {
-    const { uniqueId, identifiers } = this._trackService.identify(
+    const { eventId, identifiers } = this._trackService.identify(
       req,
       res,
       body
     );
     this._trackService
       .trackBrowserEvent({
-        eventId: uniqueId,
+        eventId,
         event: body?.tt,
         ip,
         userAgent,
@@ -740,8 +741,9 @@ export class UsersController {
       })
       .catch(() => {});
 
+    // the event's own id, for the browser pixels' copy of it
     res.status(200).json({
-      track: uniqueId,
+      track: eventId,
     });
   }
 }

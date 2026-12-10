@@ -5,9 +5,10 @@ import { createHash } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { TrackService } from './track.service.ts';
 import { PixelProviderManager } from './pixel.provider.manager.ts';
-import './providers/facebook.pixel.provider.ts';
+import { FacebookPixelProvider } from './providers/facebook.pixel.provider.ts';
 import './providers/x.pixel.provider.ts';
 import './providers/linkedin.pixel.provider.ts';
+import './providers/tiktok.pixel.provider.ts';
 import { TrackEnum } from '../user/track.enum.ts';
 
 const realFetch = globalThis.fetch;
@@ -15,16 +16,24 @@ const realWarn = Logger.warn;
 const env = { ...process.env };
 let sent: { url: string; headers: any; body: any }[];
 let warned: string[];
+let alerted: [string, number, string][];
 let answer: () => Response;
 
 // The request sent to this host, matched on the whole host name
 const sentTo = (host: string) =>
   sent.find((s) => new URL(s.url).hostname === host)!;
 
-// The providers as Nest builds them, without the container
+// The providers as Nest builds them, without the container, and an alerts
+// channel that records what it is told
 const service = () =>
   new TrackService(
-    new PixelProviderManager({ get: (target: any) => new target() } as any)
+    new PixelProviderManager({ get: (target: any) => new target() } as any),
+    {
+      alertOnce: async (key: string, seconds: number, text: string) => {
+        alerted.push([key, seconds, text]);
+        return true;
+      },
+    } as any
   );
 
 const PIXEL_ENV = [
@@ -36,11 +45,16 @@ const PIXEL_ENV = [
   'LINKEDIN_PIXEL_ACCESS_TOKEN',
   'NEXT_PUBLIC_LINKEDIN_PIXEL',
   'LINKEDIN_PIXEL_API_EVENTS',
+  'FACEBOOK_PIXEL_TEST_EVENT_CODE',
+  'TIKTOK_PIXEL_ID',
+  'TIKTOK_PIXEL_ACCESS_TOKEN',
+  'TIKTOK_PIXEL_TEST_EVENT_CODE',
 ];
 
 beforeEach(() => {
   sent = [];
   warned = [];
+  alerted = [];
   for (const key of PIXEL_ENV) {
     delete process.env[key];
   }
@@ -79,7 +93,12 @@ const linkedin = () => {
   process.env.LINKEDIN_PIXEL_ACCESS_TOKEN = 'li-token';
   process.env.NEXT_PUBLIC_LINKEDIN_PIXEL = '777';
   process.env.LINKEDIN_PIXEL_API_EVENTS =
-    'CompleteRegistration:11,InitiateCheckout:12,StartTrial:13,Purchase:14';
+    'CompleteRegistration:11,InitiateCheckout:12,StartTrial:13,Purchase:14,Subscribe:15';
+};
+
+const tiktok = () => {
+  process.env.TIKTOK_PIXEL_ACCESS_TOKEN = 'tt-token';
+  process.env.TIKTOK_PIXEL_ID = 'TT123';
 };
 
 const user = {
@@ -90,6 +109,27 @@ const user = {
 } as any;
 // trimmed and lowercased before hashing, as every platform asks
 const HASHED = createHash('sha256').update('a@b.co').digest('hex');
+
+// SHA-256 test vectors, worked out apart from the code (printf '%s' value |
+// shasum -a 256), for what each normalized value must hash to
+const SHA256 = {
+  'a@b.co': '80305c9bb1bb2480e03894350e0a8a366dcbdeb302e69e0817aa0743abd77054',
+  u1: 'bb82030dbc2bcaba32a90bf2e207a84a856fc5f033b77c480836ab6f77f40f19',
+  // the example Meta's documentation gives for fn
+  john: '96d9632f363564cc3032521409cf22a852f2032eec099ed5967c0d000cec607a',
+  gökhan: 'a625a0c6217921cc57613cc5985185951d98fa62efdfdc114a7d6f5b7e381b89',
+  obriensmith:
+    '16765783f9c8c8a3accf27f1abb877688cb5904c21a4a7afb5f125bcfcb246ba',
+  sanfrancisco:
+    '1a6bd4d9d79dc0a79b53795c70d3349fa9e38968a3fbefbfe8783efb1d2b6aac',
+  stjohns: '2019e98e51ffecdc3bfa8879524f5c7b8553b94a8bbb0d5fad3649f627dc0dba',
+  ca: '6959097001d10501ac7d54c0bdb8db61420f658f2922cc26e46d536119a31126',
+  '94035': '1794327a4d443904421f5ca1f3d72d0a62ba2f0770d80755ec2220fc0efb052e',
+  sw1a1aa: '830e1d4b9838bab1f5c2acdb23e0b502ff13a9832c4632e8d67a1d43d3b7f614',
+  '10115': 'ac7bb74de6884ffce919c15fef4193749d4588026c643973946713ac46da540d',
+  us: '79adb2a2fce5c6ba215fe5f27f532d4e7edbac4b6a5e09e1ef3a08084a904621',
+  gb: '0b407281768f0e833afef47ed464b6571d01ca4d53c12ce5c51d1462f4ad6677',
+};
 
 describe('ads pixels with no id set', () => {
   it('are all off, and nothing is sent for any event', async () => {
@@ -430,16 +470,60 @@ describe('the LinkedIn Conversions API', () => {
     assert.equal(body.conversion, 'urn:lla:llaPartnerConversion:14');
     // the visitor id is shared by all their events, the type tells them apart
     assert.equal(body.eventId, 'visitor1-Purchase');
-    assert.deepEqual(body.user.userIds, [
-      { idType: 'SHA256_EMAIL', idValue: HASHED },
-      { idType: 'LINKEDIN_FIRST_PARTY_ADS_TRACKING_UUID', idValue: 'li1' },
-    ]);
+    assert.deepEqual(body.user, {
+      userIds: [
+        { idType: 'SHA256_EMAIL', idValue: HASHED },
+        { idType: 'LINKEDIN_FIRST_PARTY_ADS_TRACKING_UUID', idValue: 'li1' },
+        // in plain text, LinkedIn hashes it with its own salt
+        { idType: 'PLAINTEXT_IP_ADDRESS', idValue: '203.0.113.9' },
+      ],
+    });
     assert.deepEqual(body.conversionValue, { currencyCode: 'USD', amount: '49.00' });
-    // no ip, user agent or other platform's ids go to LinkedIn
-    assert.doesNotMatch(JSON.stringify(body), /203\.0\.113|UA|not-for-linkedin|a@b\.co/i);
+    // no user agent or other platform's ids go to LinkedIn
+    assert.doesNotMatch(JSON.stringify(body), /UA|not-for-linkedin|a@b\.co/i);
   });
 
-  it('skips an unmapped event and one without an email or ad click', async () => {
+  it('adds the person only with both names, and the company and country with them', async () => {
+    linkedin();
+    const at = Math.floor(Date.now() / 1000) - 120;
+    const subscribe = (customer: Record<string, string>) =>
+      service().track({
+        eventId: 'in_1',
+        event: TrackEnum.Subscribe,
+        ip: '2001:db8::1',
+        user,
+        eventTime: at,
+        customer,
+        identifiers: {},
+      });
+
+    await subscribe({
+      firstName: ' John ',
+      lastName: 'Smith',
+      company: 'Acme',
+      country: 'gb',
+    });
+    await subscribe({ firstName: 'John', company: 'Acme', country: 'GB' });
+
+    assert.deepEqual(sent[0].body, {
+      conversion: 'urn:lla:llaPartnerConversion:15',
+      conversionHappenedAt: at * 1000,
+      eventId: 'in_1-Subscribe',
+      user: {
+        // an IPv6 address is not sent
+        userIds: [{ idType: 'SHA256_EMAIL', idValue: HASHED }],
+        userInfo: {
+          firstName: 'John',
+          lastName: 'Smith',
+          companyName: 'Acme',
+          countryCode: 'GB',
+        },
+      },
+    });
+    assert.equal('userInfo' in sent[1].body.user, false);
+  });
+
+  it('skips an unmapped event and one with no email, ad click or IPv4', async () => {
     linkedin();
     process.env.LINKEDIN_PIXEL_API_EVENTS = 'Purchase:14';
     await service().track({
@@ -451,7 +535,7 @@ describe('the LinkedIn Conversions API', () => {
     await service().track({
       eventId: 'v1',
       event: TrackEnum.Purchase,
-      ip: '203.0.113.9',
+      ip: '2001:db8::1',
       userAgent: 'UA',
       identifiers: {},
     });
@@ -480,5 +564,337 @@ describe('the LinkedIn Conversions API', () => {
     assert.match(warned[0], /LinkedIn refused Purchase: 422/);
     assert.match(warned[0], /UNPROCESSABLE_ENTITY/);
     assert.doesNotMatch(warned[0], /li1|a@b\.co|li-token/);
+  });
+});
+
+describe('the hashed match keys', () => {
+  // The normalizers every provider shares, read from one of them
+  const keys = new FacebookPixelProvider() as any;
+
+  it('hash an email and an account id trimmed and lowercased', () => {
+    assert.equal(keys.hashValue(' A@B.co '), SHA256['a@b.co']);
+    assert.equal(keys.hashValue('U1'), SHA256.u1);
+  });
+
+  it('hash a name or a city composed, lowercased, letters and digits only', () => {
+    assert.equal(keys.hashText('John'), SHA256.john);
+    // decomposed ö (o + U+0308) is composed first
+    assert.equal(keys.hashText('  Gökhan '), SHA256['gökhan']);
+    assert.equal(keys.hashText('GÖKHAN'), SHA256['gökhan']);
+    assert.equal(keys.hashText("O'Brien-Smith"), SHA256.obriensmith);
+    assert.equal(keys.hashText('San Francisco'), SHA256.sanfrancisco);
+    assert.equal(keys.hashText("St. John's"), SHA256.stjohns);
+    for (const empty of [' .,-! ', '', null, undefined]) {
+      assert.equal(keys.hashText(empty), undefined, String(empty));
+    }
+  });
+
+  it('hash a state only as a two letter code', () => {
+    assert.equal(keys.hashState('CA'), SHA256.ca);
+    assert.equal(keys.hashState(' ca '), SHA256.ca);
+    for (const name of ['California', 'C1', 'C', '', null]) {
+      assert.equal(keys.hashState(name), undefined, String(name));
+    }
+  });
+
+  it('hash a postal code without spaces or dashes, a US one by its first five digits', () => {
+    assert.equal(keys.hashPostalCode('94035-1234', 'US'), SHA256['94035']);
+    assert.equal(keys.hashPostalCode('94035', 'us'), SHA256['94035']);
+    assert.equal(keys.hashPostalCode('SW1A 1AA', 'GB'), SHA256.sw1a1aa);
+    assert.equal(keys.hashPostalCode('10115', 'DE'), SHA256['10115']);
+    assert.equal(keys.hashPostalCode(' - ', 'US'), undefined);
+    assert.equal(keys.hashPostalCode(null, 'US'), undefined);
+  });
+
+  it('hash a country as its two letter code', () => {
+    assert.equal(keys.hashCountry('US'), SHA256.us);
+    assert.equal(keys.hashCountry(' gb '), SHA256.gb);
+    for (const name of ['USA', 'United States', '', null]) {
+      assert.equal(keys.hashCountry(name), undefined, String(name));
+    }
+  });
+});
+
+describe('the Meta match keys and custom data', () => {
+  it('sends every key it has, hashed as Meta asks, and the ids as they are', async () => {
+    meta();
+    const at = Math.floor(Date.now() / 1000) - 60;
+    await service().track({
+      eventId: 'in_1',
+      event: TrackEnum.Subscribe,
+      ip: '203.0.113.1',
+      userAgent: 'UA',
+      user,
+      value: 49,
+      currency: 'usd',
+      eventTime: at,
+      customer: {
+        firstName: 'John',
+        lastName: "O'Brien-Smith",
+        city: 'San Francisco',
+        state: 'CA',
+        postalCode: '94035-1234',
+        country: 'US',
+        company: 'Acme',
+      },
+      subscriptionId: 'sub_1',
+      contentId: 'PRO',
+      orderId: 'in_1',
+      identifiers: { fbc: 'fb.1.1.abc', fbp: 'fb.1.2.def', twclid: 'not-for-meta' },
+    });
+
+    assert.equal(sent.length, 1);
+    assert.deepEqual(sent[0].body, {
+      access_token: 'token',
+      data: [
+        {
+          event_name: 'Subscribe',
+          event_time: at,
+          event_id: 'in_1',
+          event_source_url: 'https://app.example.com',
+          action_source: 'website',
+          user_data: {
+            client_user_agent: 'UA',
+            client_ip_address: '203.0.113.1',
+            em: [SHA256['a@b.co']],
+            external_id: [SHA256.u1],
+            fn: [SHA256.john],
+            ln: [SHA256.obriensmith],
+            ct: [SHA256.sanfrancisco],
+            st: [SHA256.ca],
+            zp: [SHA256['94035']],
+            country: [SHA256.us],
+            fbc: 'fb.1.1.abc',
+            fbp: 'fb.1.2.def',
+            subscription_id: 'sub_1',
+          },
+          custom_data: {
+            value: 49,
+            currency: 'USD',
+            content_ids: ['PRO'],
+            content_type: 'product',
+            order_id: 'in_1',
+          },
+        },
+      ],
+    });
+  });
+
+  it('leaves out a key it has nothing for, and a state that is not a code', async () => {
+    meta();
+    await service().track({
+      eventId: 'v1-abc',
+      event: TrackEnum.InitiateCheckout,
+      ip: '203.0.113.1',
+      userAgent: 'UA',
+      customer: { state: 'Bavaria', city: ' ' },
+      identifiers: {},
+    });
+    assert.deepEqual(sent[0].body.data[0].user_data, {
+      client_user_agent: 'UA',
+      client_ip_address: '203.0.113.1',
+    });
+    assert.equal('custom_data' in sent[0].body.data[0], false);
+  });
+
+  it('sends the test event code while one is set', async () => {
+    meta();
+    const send = () =>
+      service().track({
+        eventId: 'e1',
+        event: TrackEnum.Purchase,
+        user,
+        identifiers: {},
+      });
+    await send();
+    process.env.FACEBOOK_PIXEL_TEST_EVENT_CODE = 'TEST123';
+    await send();
+    assert.equal('test_event_code' in sent[0].body, false);
+    assert.equal(sent[1].body.test_event_code, 'TEST123');
+  });
+
+  it('dates an event by when it happened, while Meta still takes that', async () => {
+    meta();
+    x();
+    const now = Math.floor(Date.now() / 1000);
+    const at = now - 6 * 24 * 60 * 60;
+    for (const eventTime of [at, now - 8 * 24 * 60 * 60, now + 3600]) {
+      await service().track({
+        eventId: 'e1',
+        event: TrackEnum.StartTrial,
+        user,
+        eventTime,
+        identifiers: { twclid: 'tw1' },
+      });
+    }
+    const toMeta = sent.filter((s) => s.url.includes('graph.facebook.com'));
+    const toX = sent.filter((s) => s.url.includes('ads-api.x.com'));
+    assert.equal(toMeta[0].body.data[0].event_time, at);
+    assert.equal(toX[0].body.conversions[0].conversion_time, new Date(at * 1000).toISOString());
+    // older than seven days, or ahead of the clock: now
+    for (const late of [toMeta[1], toMeta[2]]) {
+      assert.ok(Math.abs(late.body.data[0].event_time - now) <= 2);
+    }
+  });
+});
+
+describe('the TikTok Events API', () => {
+  it('sends the web event with the hashed email and account id, and the ids as they are', async () => {
+    tiktok();
+    const at = Math.floor(Date.now() / 1000) - 30;
+    await service().track({
+      eventId: 'cs_1',
+      event: TrackEnum.Purchase,
+      ip: '203.0.113.1',
+      userAgent: 'UA',
+      user,
+      value: 60,
+      currency: 'eur',
+      eventTime: at,
+      contentId: 'pack_200',
+      orderId: 'in_9',
+      identifiers: { ttclid: 'ttc1', ttp: 'ttp1', fbc: 'not-for-tiktok' },
+    });
+
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].url, 'https://business-api.tiktok.com/open_api/v1.3/event/track/');
+    assert.equal(sent[0].headers['Access-Token'], 'tt-token');
+    assert.deepEqual(sent[0].body, {
+      event_source: 'web',
+      event_source_id: 'TT123',
+      data: [
+        {
+          event: 'Purchase',
+          event_time: at,
+          event_id: 'cs_1',
+          user: {
+            email: SHA256['a@b.co'],
+            external_id: SHA256.u1,
+            ttclid: 'ttc1',
+            ttp: 'ttp1',
+            ip: '203.0.113.1',
+            user_agent: 'UA',
+          },
+          page: { url: 'https://app.example.com' },
+          properties: {
+            value: 60,
+            currency: 'EUR',
+            content_type: 'product',
+            contents: [{ content_id: 'pack_200' }],
+            order_id: 'in_9',
+          },
+        },
+      ],
+    });
+  });
+
+  it('sends every event under its own name, and the test event code while one is set', async () => {
+    tiktok();
+    process.env.TIKTOK_PIXEL_TEST_EVENT_CODE = 'TEST9';
+    for (const event of [
+      TrackEnum.CompleteRegistration,
+      TrackEnum.InitiateCheckout,
+      TrackEnum.StartTrial,
+      TrackEnum.Subscribe,
+    ]) {
+      await service().track({ eventId: 'e1', event, user, identifiers: {} });
+    }
+    assert.deepEqual(
+      sent.map((s) => s.body.data[0].event),
+      ['CompleteRegistration', 'InitiateCheckout', 'StartTrial', 'Subscribe']
+    );
+    assert.ok(sent.every((s) => s.body.test_event_code === 'TEST9'));
+  });
+
+  it("reads TikTok's answer, which refuses under a 200, and logs only its code", async () => {
+    tiktok();
+    answer = () =>
+      new Response(
+        JSON.stringify({ code: 40002, message: 'bad email a@b.co', request_id: 'r1' }),
+        { status: 200 }
+      );
+    await service().track({ eventId: 'e1', event: TrackEnum.Purchase, user, identifiers: {} });
+    assert.equal(sent.length, 1);
+    assert.equal(warned.length, 1);
+    assert.match(warned[0], /TikTok refused Purchase: \{"code":40002,"request_id":"r1"\}/);
+    assert.doesNotMatch(warned[0], /a@b\.co|bad email|tt-token/);
+    assert.deepEqual(alerted, []);
+
+    // a token TikTok no longer takes
+    answer = () =>
+      new Response(JSON.stringify({ code: 40105, message: 'token' }), { status: 200 });
+    await service().track({ eventId: 'e1', event: TrackEnum.Purchase, user, identifiers: {} });
+    assert.deepEqual(
+      alerted.map(([key, seconds]) => [key, seconds]),
+      [['pixel-auth-tiktok', 86400]]
+    );
+  });
+
+  it('is off without the pixel id and the token together', async () => {
+    process.env.TIKTOK_PIXEL_ID = 'TT123';
+    assert.equal(service().isEnabled(), false);
+    await service().track({ eventId: 'e1', event: TrackEnum.Purchase, user, identifiers: {} });
+    assert.equal(sent.length, 0);
+  });
+});
+
+describe('an event a platform could not take', () => {
+  it('is tried once more after an outage, with the same event id', async () => {
+    meta();
+    const answers = [503, 200];
+    answer = () => new Response('{}', { status: answers.shift() ?? 200 });
+    const eventTime = Math.floor(Date.now() / 1000) - 5;
+    await service().track({
+      eventId: 'e1',
+      event: TrackEnum.Purchase,
+      user,
+      eventTime,
+      identifiers: {},
+    });
+    assert.equal(sent.length, 2);
+    // the same event, so Meta keeps one copy should the first have landed
+    assert.deepEqual(sent[0].body, sent[1].body);
+    assert.equal(sent[1].body.data[0].event_id, 'e1');
+    assert.deepEqual(alerted, []);
+  });
+
+  it('is tried only once more when the platform does not answer', async () => {
+    linkedin();
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      sent.push({ url, headers: init.headers, body: JSON.parse(String(init.body)) });
+      throw new TypeError('fetch failed');
+    }) as typeof fetch;
+    await assert.doesNotReject(
+      service().track({ eventId: 'e1', event: TrackEnum.Purchase, user, identifiers: {} })
+    );
+    assert.equal(sent.length, 2);
+  });
+
+  it('is not tried again when refused, and a refused token is said once a day', async () => {
+    meta();
+    linkedin();
+    answer = () =>
+      new Response(JSON.stringify({ error: { code: 100 }, status: 422 }), { status: 400 });
+    await service().track({ eventId: 'e1', event: TrackEnum.Purchase, user, identifiers: {} });
+    assert.equal(sent.length, 2);
+    assert.deepEqual(alerted, []);
+
+    // Meta's code 190 under a 400, LinkedIn's 401
+    sent = [];
+    answer = () =>
+      new Response(JSON.stringify({ error: { code: 190 } }), {
+        status: sent.at(-1)?.url.includes('linkedin') ? 401 : 400,
+      });
+    await service().track({ eventId: 'e1', event: TrackEnum.Purchase, user, identifiers: {} });
+    assert.equal(sent.length, 2);
+    assert.deepEqual(
+      alerted.map(([key, seconds]) => [key, seconds]).sort(),
+      [
+        ['pixel-auth-facebook', 86400],
+        ['pixel-auth-linkedin', 86400],
+      ]
+    );
+    // the alert names the platform, never a token or the person
+    assert.doesNotMatch(alerted.map(([, , text]) => text).join('\n'), /token'|li-token|a@b\.co/);
   });
 });

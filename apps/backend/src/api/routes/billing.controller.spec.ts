@@ -355,7 +355,9 @@ describe('the checkout of an email sign-up', () => {
       { id: 'org-1', allowTrial: true },
       { id: 'user-1', email: 'member@example.com' },
       body,
-      { cookies: { track: 'visitor-1' } }
+      { cookies: { track: 'visitor-1' } },
+      '203.0.113.7',
+      'Mozilla/5.0'
     );
     return { handed, filled, body };
   };
@@ -371,8 +373,52 @@ describe('the checkout of an email sign-up', () => {
           'user-1',
           { billing: 'PRO', period: 'MONTHLY', utm: 'kept-at-sign-up' },
           true,
+          // the request's address and browser, for the ads pixel events
+          { ip: '203.0.113.7', userAgent: 'Mozilla/5.0' },
         ],
       ]);
     });
   }
+
+  it('names the buyer of a credits pack, with the ids the sign-up kept', async () => {
+    const handed: unknown[][] = [];
+    const controller = new BillingController(
+      {
+        getSubscriptionByOrganizationId: async () => ({ id: 'sub-row' }),
+      },
+      {},
+      {
+        withSignupAttribution: async (_userId: string, body: object) => ({
+          ...body,
+          fbp: 'fb.1.2.kept',
+        }),
+      },
+      {},
+      {},
+      {
+        createCreditPackCheckout: async (...args: unknown[]) => {
+          handed.push(args);
+          return { url: 'https://checkout.stripe.test/p' };
+        },
+      },
+      {}
+    );
+    const org = { id: 'org-1' };
+    await controller.creditsCheckout(
+      org,
+      { id: 'user-1', email: 'member@example.com' },
+      { pack: 'pack_200', fbc: 'fb.1.1.here' },
+      '203.0.113.7',
+      'Mozilla/5.0'
+    );
+    assert.deepEqual(handed, [
+      [
+        org,
+        'pack_200',
+        'user-1',
+        { pack: 'pack_200', fbc: 'fb.1.1.here', fbp: 'fb.1.2.kept' },
+        { ip: '203.0.113.7', userAgent: 'Mozilla/5.0' },
+      ],
+    ]);
+  });
 });

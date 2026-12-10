@@ -101,11 +101,14 @@ export class AuthController {
       );
 
       // the web app runs the ads pixels: the visitor and ad click ids of the
-      // sign-up, its event id goes back to the browser pixels
-      const pixel = body.trackSignup
-        ? this._trackService.identify(req, response, body)
-        : undefined;
-      const track = pixel ? { track: pixel.uniqueId } : {};
+      // sign-up, its event id goes back to the browser pixels. A visitor who
+      // said no to ads measurement is not identified, so nothing of the
+      // sign-up reaches the platforms.
+      const pixel =
+        body.trackSignup && body.attribution?.ads_consent !== '0'
+          ? this._trackService.identify(req, response, body)
+          : undefined;
+      const track = pixel ? { track: pixel.eventId } : {};
 
       const { jwt, addedOrg } = await this._authService.routeAuth(
         body.provider,
@@ -417,6 +420,12 @@ export class AuthController {
     }
 
     try {
+      // Google and Apple open the account here, with no sign-up form to ask
+      // for the visitor's ids: read while an ads platform is configured, for
+      // the sign-up's CompleteRegistration.
+      const pixel = this._trackService.isEnabled()
+        ? this._trackService.identify(req, response, {})
+        : undefined;
       const { jwt, token, isNew, linked, stepUp, addedOrg } =
         await this._authService.checkExists(
           provider,
@@ -430,6 +439,7 @@ export class AuthController {
           // A sign-in here does not run routeAuth, so the invite of a
           // logged-out invite link is read here too.
           this._authService.getOrgFromCookie(req?.cookies?.org),
+          pixel,
         );
 
       if (token) {
@@ -475,6 +485,8 @@ export class AuthController {
       return response.status(200).json({
         login: true,
         isNew: !!isNew,
+        // the new account's CompleteRegistration id, for the browser pixels
+        ...(isNew && pixel ? { track: pixel.eventId } : {}),
       });
     } catch (e: any) {
       const status = typeof e?.status === 'number' ? e.status : 400;
@@ -599,12 +611,17 @@ export class AuthController {
     }
 
     try {
+      // As on /oauth/:provider/exists: the code can open the account
+      const pixel = this._trackService.isEnabled()
+        ? this._trackService.identify(req, response, {})
+        : undefined;
       const { jwt, isNew, addedOrg } = await this._authService.verifyOtp(
         body.email,
         body.code,
         ip,
         userAgent,
         this._authService.getOrgFromCookie(req?.cookies?.org),
+        pixel,
       );
 
       this.setAuthCookie(response, jwt);
@@ -615,7 +632,12 @@ export class AuthController {
       }
       response.header('reload', 'true');
 
-      return response.status(200).json({ login: true, isNew });
+      return response.status(200).json({
+        login: true,
+        isNew,
+        // as on /oauth/:provider/exists
+        ...(isNew && pixel ? { track: pixel.eventId } : {}),
+      });
     } catch (e: any) {
       return response.status(400).type('text/plain').send(e.message);
     }

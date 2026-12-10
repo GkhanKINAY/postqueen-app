@@ -584,6 +584,29 @@ describe('the $1 card check before a trial', () => {
     assert.equal(called('subscriptions.cancel').length, 0);
   });
 
+  it('tells the ads pixels the trial started once its card check passed, and not before', async () => {
+    const told: unknown[][] = [];
+    const watched = () => {
+      const svc = trialService() as any;
+      svc.trackCheckout = async (...args: unknown[]) => {
+        told.push(args);
+      };
+      return svc;
+    };
+    hold = () => ({ id: 'pi_hold', status: 'requires_capture' });
+    await watched().createSubscription(created('sub_trial'));
+    assert.equal(told.length, 1);
+    assert.equal(told[0][0], TrackEnum.StartTrial);
+    assert.equal((told[0][1] as any).trial.id, 'sub_trial');
+
+    hold = () => {
+      throw cardError('card_declined', 'insufficient_funds');
+    };
+    subs[0].status = 'trialing';
+    await watched().createSubscription(created('sub_trial'));
+    assert.equal(told.length, 1);
+  });
+
   it('cancels a trial whose bank declines the hold, and keeps the trial for another card', async () => {
     hold = () => {
       throw cardError('card_declined', 'insufficient_funds');
@@ -1682,6 +1705,14 @@ describe('an invoice of a cancelled subscription paid late', () => {
         fbp: 'fb.1.2.def',
         twclid: 'tw1',
         li_fat_id: 'li1',
+        ttclid: 'ttc1',
+        ttp: 'ttp1',
+        gclid: 'g1',
+        wbraid: 'w1',
+        gbraid: 'gb1',
+        client_ip: '203.0.113.9',
+        client_ua: 'Mozilla/5.0',
+        ads_consent: '1',
       },
       items: { data: [{ price: pro, quantity: 1 }] } as any,
       discounts: [],
@@ -1798,13 +1829,15 @@ describe('an invoice of a cancelled subscription paid late', () => {
     assert.equal(body.billing_cycle_anchor, NEXT);
     assert.equal(body.proration_behavior, 'none');
     assert.deepEqual(body.automatic_tax, { enabled: true });
-    // The price list stays the one it was sold on; the pixel keys go, and
-    // the invoice it was made for is stamped on it.
+    // The price list stays the one it was sold on; the pixel keys and the
+    // checkout's address and browser go, the buyer's answer on ads
+    // measurement stays, and the invoice it was made for is stamped on it.
     assert.deepEqual(body.metadata, {
       service: 'postqueen',
       uniqueId: 'u-old',
       organizationId: 'org1',
       credit_pricing: 'v2',
+      ads_consent: '1',
       late_payment_invoice: 'in_late',
     });
     // The second delivery found its own subscription: nothing to report.
@@ -2797,6 +2830,69 @@ describe('a plan change', () => {
       ),
       [true, false],
     );
+  });
+
+  // The ads pixel keys a first checkout writes
+
+  const checkoutOnce = async (
+    allowTrial: boolean,
+    body: Record<string, unknown>,
+  ) => {
+    subs = [];
+    localPlan = null;
+    calls = [];
+    const checkout = Object.getPrototypeOf(probe.checkout.sessions).create;
+    fake(probe.checkout.sessions, {
+      create: record('checkout.sessions.create', () => ({
+        url: 'https://checkout.stripe.test/c',
+      })),
+    });
+    try {
+      await service().subscribe(
+        'unique',
+        'org1',
+        'user1',
+        { billing: 'PRO', period: 'MONTHLY', ...body } as any,
+        allowTrial,
+        { ip: '203.0.113.7', userAgent: 'U'.repeat(600) },
+      );
+    } finally {
+      fake(probe.checkout.sessions, { create: checkout });
+    }
+    return called('checkout.sessions.create')[0][0] as any;
+  };
+
+  it("writes the checkout's address and browser itself, over anything a body says", async () => {
+    const session = await checkoutOnce(false, {
+      client_ip: '6.6.6.6',
+      client_ua: 'forged',
+      ttclid: 'ttc1',
+      ttp: 'ttp1',
+      gclid: 'g1',
+      wbraid: 'w1',
+      gbraid: 'gb1',
+      ads_consent: '0',
+    });
+    const metadata = session.subscription_data.metadata;
+    assert.equal(metadata.client_ip, '203.0.113.7');
+    // cut to a Stripe metadata value
+    assert.equal(metadata.client_ua, 'U'.repeat(500));
+    for (const [key, value] of Object.entries({
+      ttclid: 'ttc1',
+      ttp: 'ttp1',
+      gclid: 'g1',
+      wbraid: 'w1',
+      gbraid: 'gb1',
+      ads_consent: '0',
+    })) {
+      assert.equal(metadata[key], value, key);
+    }
+  });
+
+  it('says on the way back whether the checkout had a trial', async () => {
+    const session = await checkoutOnce(false, {});
+    assert.match(session.success_url, /[?&]trialStart=false&/);
+    assert.doesNotMatch(session.success_url, /trialStart=true/);
   });
 });
 
@@ -4319,18 +4415,16 @@ describe('the next charge', () => {
 
 describe('the ads pixel conversion', () => {
   let tracked: unknown[][];
+  let user: Record<string, unknown>;
+  let orgName: string;
   const tracking = (track?: () => Promise<void>) =>
     new StripeService(
       subscriptionService as any,
-      organizationService as any,
       {
-        getUserById: async () => ({
-          id: 'user1',
-          email: 'a@b.co',
-          ip: '203.0.113.1',
-          agent: 'Mozilla/5.0',
-        }),
+        ...organizationService,
+        getOrgById: async () => ({ id: 'org1', name: orgName }),
       } as any,
+      { getUserById: async () => user } as any,
       {
         // on while a platform is configured, as TrackService answers
         isEnabled: () =>
@@ -4346,12 +4440,35 @@ describe('the ads pixel conversion', () => {
       { announce: async () => false } as any,
     ) as any;
   const subscription = (metadata: Record<string, string>) =>
-    sub('sub_px', 100, { metadata: { userId: 'user1', ...metadata } });
-  const invoice = (id: string, amount_paid: number, created = 500) =>
-    ({ id, amount_paid, created, currency: 'usd' }) as Stripe.Invoice;
+    sub('sub_px', 100, {
+      metadata: { userId: 'user1', organizationId: 'org1', ...metadata },
+    });
+  const invoice = (
+    id: string,
+    amount_paid: number,
+    created = 500,
+    extra: Partial<Stripe.Invoice> = {},
+  ) => ({ id, amount_paid, created, currency: 'usd', ...extra }) as Stripe.Invoice;
+  const address = {
+    line1: '1 Market St',
+    line2: null,
+    city: 'San Francisco',
+    state: 'CA',
+    postal_code: '94105',
+    country: 'US',
+  };
 
   beforeEach(() => {
     tracked = [];
+    orgName = 'Acme Studio';
+    user = {
+      id: 'user1',
+      email: 'a@b.co',
+      ip: '203.0.113.1',
+      agent: 'Mozilla/5.0',
+      name: null,
+      lastName: null,
+    };
     process.env.FACEBOOK_PIXEL_ACCESS_TOKEN = 'token';
     process.env.NEXT_PUBLIC_FACEBOOK_PIXEL = '123';
   });
@@ -4372,31 +4489,127 @@ describe('the ads pixel conversion', () => {
     assert.equal(tracked.length, 0);
   });
 
-  it('is sent for the first paid invoice, with the checkout cookies', async () => {
+  it("is a Subscribe for the first paid invoice, with what the checkout saved and the invoice's billing details", async () => {
     subscriptionInvoices = [invoice('in_first', 4900)];
     await tracking().trackConversion(
-      invoice('in_first', 4900),
+      invoice('in_first', 4900, 500, {
+        status_transitions: { paid_at: 1_700_000_100 } as any,
+        customer_name: 'John Q. Smith',
+        customer_address: address,
+        customer_tax_ids: [],
+      }),
       subscription({
         service: 'postqueen',
         fbc: 'fb.1.1.abc',
         fbp: 'fb.1.2.def',
         twclid: 'tw1',
         li_fat_id: 'li1',
+        ttclid: 'ttc1',
+        ttp: 'ttp1',
+        client_ip: '198.51.100.4',
+        client_ua: 'Checkout UA',
       }),
     );
 
     assert.equal(tracked.length, 1);
     const [event] = tracked[0] as any[];
     assert.deepEqual(
-      [event.eventId, event.event, event.ip, event.userAgent, event.user.id],
-      ['in_first', TrackEnum.Purchase, '203.0.113.1', 'Mozilla/5.0', 'user1'],
+      { ...event, user: event.user.id, identifiers: undefined },
+      {
+        eventId: 'in_first',
+        event: TrackEnum.Subscribe,
+        // the checkout's address and browser, not the sign-up's
+        ip: '198.51.100.4',
+        userAgent: 'Checkout UA',
+        user: 'user1',
+        // what the invoice took, VAT included
+        value: 49,
+        currency: 'usd',
+        eventTime: 1_700_000_100,
+        customer: {
+          // a person's name split at its first and last words
+          firstName: 'John',
+          lastName: 'Smith',
+          city: 'San Francisco',
+          state: 'CA',
+          postalCode: '94105',
+          country: 'US',
+          company: 'Acme Studio',
+        },
+        subscriptionId: 'sub_px',
+        contentId: 'PRO',
+        orderId: 'in_first',
+        identifiers: undefined,
+      },
     );
-    assert.deepEqual([event.value, event.currency], [49, 'usd']);
     // every platform reads its own ids from what the checkout saved
-    assert.equal(event.identifiers.fbc, 'fb.1.1.abc');
-    assert.equal(event.identifiers.fbp, 'fb.1.2.def');
-    assert.equal(event.identifiers.twclid, 'tw1');
-    assert.equal(event.identifiers.li_fat_id, 'li1');
+    for (const [key, value] of Object.entries({
+      fbc: 'fb.1.1.abc',
+      fbp: 'fb.1.2.def',
+      twclid: 'tw1',
+      li_fat_id: 'li1',
+      ttclid: 'ttc1',
+      ttp: 'ttp1',
+    })) {
+      assert.equal(event.identifiers[key], value, key);
+    }
+  });
+
+  it("takes the sign-up's address and browser for a checkout made before they were saved", async () => {
+    subscriptionInvoices = [invoice('in_first', 4900)];
+    await tracking().trackConversion(
+      invoice('in_first', 4900),
+      subscription({ service: 'postqueen' }),
+    );
+    const [event] = tracked[0] as any[];
+    assert.deepEqual(
+      [event.ip, event.userAgent, event.eventTime],
+      ['203.0.113.1', 'Mozilla/5.0', undefined],
+    );
+  });
+
+  it("prefers the account's own names, and reads a name given with a tax id as the company's", async () => {
+    subscriptionInvoices = [invoice('in_first', 4900)];
+    user = { ...user, name: 'Gökhan', lastName: 'Kinay' };
+    await tracking().trackConversion(
+      invoice('in_first', 4900, 500, {
+        customer_name: 'Forcegames OÜ',
+        customer_address: address,
+        customer_tax_ids: [{ type: 'eu_vat', value: 'EE102' }] as any,
+      }),
+      subscription({ service: 'postqueen' }),
+    );
+    user = { ...user, name: null, lastName: null };
+    await tracking().trackConversion(
+      invoice('in_first', 4900, 500, {
+        customer_name: 'Forcegames OÜ',
+        customer_tax_ids: [{ type: 'eu_vat', value: 'EE102' }] as any,
+      }),
+      subscription({ service: 'postqueen' }),
+    );
+
+    const customers = tracked.map(([event]: any) => event.customer);
+    assert.equal(customers[0].firstName, 'Gökhan');
+    assert.equal(customers[0].lastName, 'Kinay');
+    assert.equal(customers[0].company, 'Forcegames OÜ');
+    // the company's name is no one's first and last name
+    assert.equal(customers[1].firstName, undefined);
+    assert.equal(customers[1].lastName, undefined);
+    assert.equal(customers[1].company, 'Forcegames OÜ');
+  });
+
+  it('sends no company for a workspace named after the email, nor a single name as two', async () => {
+    subscriptionInvoices = [invoice('in_first', 4900)];
+    // what Google, Apple and the emailed code name a workspace (a@b.co is too
+    // short a local part, so "Workspace")
+    orgName = 'Workspace';
+    await tracking().trackConversion(
+      invoice('in_first', 4900, 500, { customer_name: 'Cher' }),
+      subscription({ service: 'postqueen' }),
+    );
+    const [event] = tracked[0] as any[];
+    assert.equal(event.customer.company, undefined);
+    assert.equal(event.customer.firstName, undefined);
   });
 
   it('is not sent for a renewal, a $0 invoice or another service', async () => {
@@ -4416,6 +4629,151 @@ describe('the ads pixel conversion', () => {
     );
 
     assert.equal(tracked.length, 0);
+  });
+
+  it('sends nothing, and asks no one, for a buyer who said no to ads measurement', async () => {
+    subscriptionInvoices = [invoice('in_first', 4900)];
+    let askedForUser = false;
+    const svc = tracking();
+    svc._userService = {
+      getUserById: async () => {
+        askedForUser = true;
+        return user;
+      },
+    };
+    const retrieve = Object.getPrototypeOf(probe.customers).retrieve;
+    fake(probe.customers, {
+      retrieve: record('customers.retrieve', () => ({ id: 'cus_1' })),
+    });
+    try {
+      const declined = subscription({ service: 'postqueen', ads_consent: '0' });
+      await svc.trackConversion(invoice('in_first', 4900), declined);
+      await svc.trackCheckout(TrackEnum.StartTrial, { trial: declined });
+      await svc.trackCheckout(TrackEnum.Purchase, {
+        session: { id: 'cs_1', metadata: { userId: 'user1', ads_consent: '0' } },
+      });
+    } finally {
+      fake(probe.customers, { retrieve });
+    }
+    assert.equal(tracked.length, 0);
+    assert.equal(askedForUser, false);
+    assert.equal(called('customers.retrieve').length, 0);
+  });
+
+  it("is a StartTrial at the plan's listed price, when the trial started, with the customer's billing details", async () => {
+    const retrieve = Object.getPrototypeOf(probe.customers).retrieve;
+    fake(probe.customers, {
+      retrieve: record('customers.retrieve', () => ({
+        id: 'cus_1',
+        name: 'Ada Lovelace',
+        address,
+        tax_ids: { data: [] },
+      })),
+    });
+    try {
+      await tracking().trackCheckout(TrackEnum.StartTrial, {
+        trial: subscription({ service: 'postqueen', ttclid: 'ttc1' }),
+      });
+    } finally {
+      fake(probe.customers, { retrieve });
+    }
+    assert.deepEqual(called('customers.retrieve'), [
+      ['cus_1', { expand: ['tax_ids'] }],
+    ]);
+    const [event] = tracked[0] as any[];
+    assert.deepEqual(
+      [event.eventId, event.event, event.value, event.currency, event.eventTime],
+      ['sub_px', TrackEnum.StartTrial, pricing.PRO.month_price, undefined, 100],
+    );
+    assert.deepEqual(
+      [event.customer.firstName, event.customer.lastName, event.customer.country],
+      ['Ada', 'Lovelace', 'US'],
+    );
+    assert.equal(event.subscriptionId, 'sub_px');
+    assert.equal(event.contentId, 'PRO');
+    assert.equal(event.orderId, undefined);
+    assert.equal(event.identifiers.ttclid, 'ttc1');
+  });
+
+  it("is a Purchase for a credits pack, at what its checkout took, with the checkout's billing details", async () => {
+    await tracking().trackCheckout(TrackEnum.Purchase, {
+      session: {
+        id: 'cs_pack',
+        amount_total: 6000,
+        currency: 'eur',
+        invoice: 'in_pack',
+        customer_details: {
+          name: 'Ada Lovelace',
+          address: { ...address, country: 'GB', state: null, postal_code: 'SW1A 1AA' },
+          tax_ids: [],
+        },
+        metadata: {
+          kind: 'credit_pack',
+          pack: 'pack_200',
+          userId: 'user1',
+          organizationId: 'org1',
+          fbc: 'fb.1.1.abc',
+          client_ip: '198.51.100.4',
+          client_ua: 'Checkout UA',
+        },
+      },
+    });
+    const [event] = tracked[0] as any[];
+    assert.deepEqual(
+      [event.eventId, event.event, event.value, event.currency, event.eventTime],
+      ['cs_pack', TrackEnum.Purchase, 60, 'eur', undefined],
+    );
+    assert.deepEqual([event.ip, event.userAgent], ['198.51.100.4', 'Checkout UA']);
+    assert.equal(event.contentId, 'pack_200');
+    assert.equal(event.orderId, 'in_pack');
+    assert.equal(event.subscriptionId, undefined);
+    assert.equal(event.customer.postalCode, 'SW1A 1AA');
+    assert.equal(event.identifiers.fbc, 'fb.1.1.abc');
+  });
+
+  it('is a Purchase once a credits pack is granted, and never for a pack granted before', async () => {
+    for (const granted of [true, false]) {
+      const told: unknown[][] = [];
+      const svc = new StripeService(
+        {
+          ...subscriptionService,
+          claimStripeEvent: async () => 'claimed',
+          completeStripeEvent: async () => ({}),
+          releaseStripeEvent: async () => ({}),
+          grantCreditPack: async () => granted,
+        } as any,
+        organizationService as any,
+        { getUserById: async () => user } as any,
+        { isEnabled: () => true, track: async () => undefined } as any,
+        { inAppNotification: async () => ({}) } as any,
+        { announce: async () => false } as any,
+      ) as any;
+      svc.trackCheckout = async (...args: unknown[]) => {
+        told.push(args);
+      };
+      const session = {
+        id: 'cs_pack',
+        object: 'checkout.session',
+        mode: 'payment',
+        payment_status: 'paid',
+        payment_intent: null,
+        metadata: {
+          service: 'postqueen',
+          kind: 'credit_pack',
+          organizationId: 'org1',
+          pack: 'pack_200',
+          credits: '200',
+          userId: 'user1',
+        },
+      };
+      await svc.processWebhook({
+        id: `evt_pack_${granted}`,
+        type: 'checkout.session.completed',
+        livemode: false,
+        data: { object: session },
+      } as unknown as Stripe.Event);
+      assert.deepEqual(told, granted ? [[TrackEnum.Purchase, { session }]] : []);
+    }
   });
 
   it('never fails the webhook when tracking does', async () => {

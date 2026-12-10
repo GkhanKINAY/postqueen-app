@@ -6,6 +6,7 @@ import { PixelProviderManager } from './pixel.provider.manager.ts';
 import { XPixelProvider } from './providers/x.pixel.provider.ts';
 import './providers/facebook.pixel.provider.ts';
 import './providers/linkedin.pixel.provider.ts';
+import './providers/tiktok.pixel.provider.ts';
 
 const env = { ...process.env };
 let set: Record<string, { value: string; options: any }>;
@@ -17,7 +18,8 @@ const res = {
 const req = (cookies: Record<string, string> = {}) => ({ cookies }) as any;
 const service = () =>
   new TrackService(
-    new PixelProviderManager({ get: (target: any) => new target() } as any)
+    new PixelProviderManager({ get: (target: any) => new target() } as any),
+    { alertOnce: async () => false } as any
   );
 
 beforeEach(() => {
@@ -29,6 +31,8 @@ beforeEach(() => {
     'NEXT_PUBLIC_X_PIXEL',
     'LINKEDIN_PIXEL_ACCESS_TOKEN',
     'NEXT_PUBLIC_LINKEDIN_PIXEL',
+    'TIKTOK_PIXEL_ACCESS_TOKEN',
+    'TIKTOK_PIXEL_ID',
     'NOT_SECURED',
   ]) {
     delete process.env[key];
@@ -69,6 +73,18 @@ describe('the visitor cookies of /t', () => {
     const ids = service().identify(req({ track: 't1' }), res, {});
     assert.deepEqual(set, {});
     assert.equal(ids.uniqueId, 't1');
+  });
+
+  it('gives every event its own id, under the visitor', () => {
+    const first = service().identify(req({ track: 't1' }), res, {});
+    const second = service().identify(req({ track: 't1' }), res, {});
+    assert.match(first.eventId, /^t1-[A-Za-z0-9]{8}$/);
+    assert.match(second.eventId, /^t1-[A-Za-z0-9]{8}$/);
+    // two checkouts of one visitor are two events to the platforms
+    assert.notEqual(first.eventId, second.eventId);
+
+    const fresh = service().identify(req(), res, {});
+    assert.equal(fresh.eventId.split('-')[0], fresh.uniqueId);
   });
 
   it("writes Meta's cookies once the pixel and its token are set", () => {
@@ -158,6 +174,32 @@ describe('the visitor cookies of /t', () => {
         .identifiers.li_fat_id,
       'li1'
     );
+    assert.deepEqual(set, {});
+  });
+
+  it("writes TikTok's ad click cookie once TikTok is on, and reads its browser id", () => {
+    process.env.TIKTOK_PIXEL_ACCESS_TOKEN = 'tt-token';
+    process.env.TIKTOK_PIXEL_ID = 'TT123';
+    const { identifiers } = service().identify(
+      req({ track: 't1', _ttp: 'ttp1' }),
+      res,
+      { ttclid: 'ttc1' }
+    );
+    assert.deepEqual(Object.keys(set), ['ttclid']);
+    assert.equal(set.ttclid.value, 'ttc1');
+    assert.equal(set.ttclid.options.httpOnly, false);
+    assert.equal(set.ttclid.options.domain, '.example.com');
+    assert.deepEqual(identifiers, { ttclid: 'ttc1', ttp: 'ttp1' });
+
+    // the same click is not written again, and _ttp is only the pixel's
+    set = {};
+    assert.deepEqual(
+      service().identify(req({ track: 't1', ttclid: 'ttc1' }), res, {})
+        .identifiers,
+      { ttclid: 'ttc1', ttp: '' }
+    );
+    assert.deepEqual(set, {});
+    service().identify(req({ track: 't1' }), res, { ttclid: 'a'.repeat(501) });
     assert.deepEqual(set, {});
   });
 

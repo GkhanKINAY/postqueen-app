@@ -430,7 +430,8 @@ describe('The right of withdrawal', () => {
     assert.doesNotMatch(buyCreditsDto, /@Equals/);
     assert.doesNotMatch(stripe, /assertWithdrawalWaiver|confirmYearlyCredits/);
     assert.doesNotMatch(stripe, /withdrawal_waiver/);
-    assert.match(stripe, /async createCreditPackCheckout\(\n\s+organization: Organization,\n\s+packId: CreditPackId\n\s+\)/);
+    // the pack, and who buys it for the ads pixels' Purchase: no waiver
+    assert.match(stripe, /async createCreditPackCheckout\(\n\s+organization: Organization,\n\s+packId: CreditPackId,\n\s+\/\/ who buys it[^\n]*\n\s+userId\?: string,\n\s+body\?: CheckoutAdIdsDto,\n\s+client\?: CheckoutClient\n\s+\)/);
   });
 
   it('keeps the flag an older app still sends out of Stripe', () => {

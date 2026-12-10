@@ -3,6 +3,7 @@ import {
   IsDefined,
   IsEmail,
   IsEnum,
+  IsIn,
   IsOptional,
   IsString,
   MaxLength,
@@ -20,6 +21,12 @@ import { Provider } from '@gitroom/nestjs-libraries/database/prisma/generated/en
 const clip = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.slice(0, 200) : value;
 
+// An ad click or browser id, dropped rather than cut when longer than a
+// Stripe metadata value (500), as `BillingSubscribeDto` does: a cut one would
+// not match.
+const adId = ({ value }: { value: unknown }) =>
+  typeof value === 'string' && value.length <= 500 ? value : undefined;
+
 // The attribution half of the checkout's own fields (`BillingSubscribeDto`,
 // and `BODY_METADATA_KEYS` in stripe.service.ts): keep them in step.
 export const SIGNUP_ATTRIBUTION_KEYS = [
@@ -33,14 +40,25 @@ export const SIGNUP_ATTRIBUTION_KEYS = [
   'dub',
   'datafast_visitor_id',
   'datafast_session_id',
+  'fbc',
+  'fbp',
+  'twclid',
+  'li_fat_id',
+  'ttclid',
+  'ttp',
+  'gclid',
+  'wbraid',
+  'gbraid',
+  'ads_consent',
 ] as const;
 
 /**
  * The visit a sign-up came from, as the checkout sends it
- * (`BillingSubscribeDto`): UtmSaver's first visit, the Dub click and the
- * DataFast ids. Sent with an email sign-up, which may finish in another
- * browser once its activation link is opened there, where none of it is
- * stored (UsersService.keepSignupAttribution).
+ * (`BillingSubscribeDto`): UtmSaver's first visit, the Dub click, the
+ * DataFast ids, the ads platforms' click and browser ids and the visitor's
+ * answer on ads measurement. Kept for the checkout, which may run in another
+ * browser than the sign-up (an activation link opened on a phone, another
+ * device), where none of it is stored (UsersService.keepSignupAttribution).
  */
 export class SignupAttributionDto {
   @IsOptional()
@@ -92,6 +110,50 @@ export class SignupAttributionDto {
   @IsString()
   @Transform(clip)
   datafast_session_id?: string;
+
+  // Meta _fbc / _fbp, X _twclid, LinkedIn li_fat_id, TikTok ttclid / _ttp
+  @IsOptional()
+  @Transform(adId)
+  fbc?: string;
+
+  @IsOptional()
+  @Transform(adId)
+  fbp?: string;
+
+  @IsOptional()
+  @Transform(adId)
+  twclid?: string;
+
+  @IsOptional()
+  @Transform(adId)
+  li_fat_id?: string;
+
+  @IsOptional()
+  @Transform(adId)
+  ttclid?: string;
+
+  @IsOptional()
+  @Transform(adId)
+  ttp?: string;
+
+  // Google Ads clicks (gclid, and wbraid / gbraid from iOS)
+  @IsOptional()
+  @Transform(adId)
+  gclid?: string;
+
+  @IsOptional()
+  @Transform(adId)
+  wbraid?: string;
+
+  @IsOptional()
+  @Transform(adId)
+  gbraid?: string;
+
+  // The visitor's answer on ads measurement: '0' sends nothing of the sign-up
+  // or its checkout to the ads platforms, '1' or no answer sends as before.
+  @IsOptional()
+  @IsIn(['0', '1'])
+  ads_consent?: '0' | '1';
 }
 
 export class CreateOrgUserDto {

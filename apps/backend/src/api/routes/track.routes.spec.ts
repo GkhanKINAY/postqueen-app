@@ -30,6 +30,8 @@ const previous = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
 let PublicController: any;
 let UsersController: any;
 let ThrottlerRealIpGuard: any;
+let TrackService: any;
+let PixelProviderManager: any;
 before(async () => {
   process.env.DATABASE_URL ||= 'postgresql://spec:spec@127.0.0.1:1/spec';
   process.env.STORAGE_PROVIDER = 'local';
@@ -41,6 +43,13 @@ before(async () => {
     ({ ThrottlerRealIpGuard } = await import(
       '@gitroom/nestjs-libraries/throttler/throttler.provider'
     ));
+    ({ TrackService } = await import(
+      '@gitroom/nestjs-libraries/track/track.service'
+    ));
+    ({ PixelProviderManager } = await import(
+      '@gitroom/nestjs-libraries/track/pixel.provider.manager'
+    ));
+    await import('@gitroom/nestjs-libraries/track/providers/facebook.pixel.provider');
   }
 });
 after(() => {
@@ -59,7 +68,11 @@ const fakeTrack = () => {
   return {
     calls,
     service: {
-      identify: () => ({ uniqueId: 'visitor1', identifiers: { twclid: 'tw' } }),
+      identify: () => ({
+        uniqueId: 'visitor1',
+        eventId: 'visitor1-event001',
+        identifiers: { twclid: 'tw' },
+      }),
       trackBrowserEvent: async (event: any) => {
         calls.browser.push(event);
       },
@@ -131,7 +144,8 @@ describe('the /t routes', { skip: !canLoad }, () => {
           twclid: 'tw',
           additional: { value: 999, currency: 'usd' },
         });
-        assert.deepEqual(res.body, { track: 'visitor1' }, route.name);
+        // the event's own id, not the visitor's
+        assert.deepEqual(res.body, { track: 'visitor1-event001' }, route.name);
       }
       assert.equal(route.track.calls.track.length, 0, route.name);
       assert.deepEqual(
@@ -140,11 +154,54 @@ describe('the /t routes', { skip: !canLoad }, () => {
         route.name
       );
       const [first] = route.track.calls.browser;
-      assert.equal(first.eventId, 'visitor1');
+      assert.equal(first.eventId, 'visitor1-event001');
       assert.equal(first.ip, '203.0.113.7');
       assert.deepEqual(first.identifiers, { twclid: 'tw' });
       assert.equal(first.value, 999);
       assert.equal(first.currency, 'usd');
+    }
+  });
+
+  it("give the browser pixels the id of the event Meta got from the server", async () => {
+    const env = { ...process.env };
+    process.env.FACEBOOK_PIXEL_ACCESS_TOKEN = 'token';
+    process.env.NEXT_PUBLIC_FACEBOOK_PIXEL = '123';
+    const realFetch = globalThis.fetch;
+    const sent: any[] = [];
+    globalThis.fetch = (async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)));
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+    try {
+      const track = new TrackService(
+        new PixelProviderManager({ get: (target: any) => new target() }),
+        { alertOnce: async () => false }
+      );
+      const controller = new PublicController(track);
+      const answers: string[] = [];
+      for (let i = 0; i < 2; i++) {
+        const res = Object.assign(response(), { cookie: () => res });
+        await controller.trackEvent(
+          res,
+          { cookies: { track: 'visitor1' } },
+          '203.0.113.7',
+          'UA',
+          { tt: 2 }
+        );
+        answers.push(res.body.track);
+      }
+      // the server event is sent in the background
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.deepEqual(
+        sent.map((body) => body.data[0].event_id),
+        answers
+      );
+      // two checkouts of one visitor stay two events
+      assert.notEqual(answers[0], answers[1]);
+      assert.ok(answers.every((id) => id.startsWith('visitor1-')));
+    } finally {
+      globalThis.fetch = realFetch;
+      process.env = env;
     }
   });
 

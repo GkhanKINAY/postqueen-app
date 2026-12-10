@@ -6,6 +6,7 @@ import { META_GRAPH_API_VERSION } from '@gitroom/nestjs-libraries/integrations/s
 import { trackCookieOptions } from '@gitroom/nestjs-libraries/track/track.cookies';
 import {
   PixelEvent,
+  PixelOutcome,
   PixelProvider,
   PixelProviderAbstract,
 } from '@gitroom/nestjs-libraries/track/pixel.provider.interface';
@@ -56,17 +57,44 @@ export class FacebookPixelProvider extends PixelProviderAbstract {
     return { fbc, fbp };
   }
 
-  async track(event: PixelEvent) {
+  async track(event: PixelEvent): Promise<PixelOutcome> {
     const { fbc, fbp } = event.identifiers || {};
     const user = event.user;
     const userAgent = event.userAgent || user?.agent;
     // website events are rejected without a user agent
     if (!userAgent) {
-      return;
+      return 'skipped';
     }
 
     try {
       const clientIp = event.ip || user?.ip;
+      const customer = event.customer || {};
+      // Hashed as Meta asks, each one only when there is something left of
+      // it. The ip, the user agent, the ad click / browser ids and the
+      // subscription id are never hashed.
+      const hashed = {
+        em: user?.email?.includes('@') ? this.hashValue(user.email) : undefined,
+        external_id: user?.id ? this.hashValue(user.id) : undefined,
+        fn: this.hashText(customer.firstName),
+        ln: this.hashText(customer.lastName),
+        ct: this.hashText(customer.city),
+        st: this.hashState(customer.state),
+        zp: this.hashPostalCode(customer.postalCode, customer.country),
+        country: this.hashCountry(customer.country),
+      };
+      const customData = {
+        ...(event.value
+          ? {
+              value: event.value,
+              currency: (event.currency || 'USD').toUpperCase(),
+            }
+          : {}),
+        ...(event.contentId
+          ? { content_ids: [event.contentId], content_type: 'product' }
+          : {}),
+        ...(event.orderId ? { order_id: event.orderId } : {}),
+      };
+
       const response = await fetch(
         `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${process.env.NEXT_PUBLIC_FACEBOOK_PIXEL}/events`,
         {
@@ -79,29 +107,34 @@ export class FacebookPixelProvider extends PixelProviderAbstract {
             data: [
               {
                 event_name: TrackEnum[event.event],
-                event_time: Math.floor(Date.now() / 1000),
+                event_time: this.eventTime(event),
                 event_id: event.eventId || user?.id,
                 event_source_url: process.env.FRONTEND_URL,
                 action_source: 'website',
                 user_data: {
                   client_user_agent: userAgent,
                   ...(clientIp ? { client_ip_address: clientIp } : {}),
-                  ...(user?.email?.includes('@')
-                    ? { em: [this.hashValue(user.email)] }
-                    : {}),
+                  ...Object.fromEntries(
+                    Object.entries(hashed)
+                      .filter(([, value]) => value)
+                      .map(([key, value]) => [key, [value]])
+                  ),
                   ...(fbc ? { fbc: FacebookPixelProvider.toFbc(fbc) } : {}),
                   ...(fbp ? { fbp } : {}),
+                  ...(event.subscriptionId
+                    ? { subscription_id: event.subscriptionId }
+                    : {}),
                 },
-                ...(event.value
-                  ? {
-                      custom_data: {
-                        value: event.value,
-                        currency: (event.currency || 'USD').toUpperCase(),
-                      },
-                    }
+                ...(Object.keys(customData).length
+                  ? { custom_data: customData }
                   : {}),
               },
             ],
+            // Events sent with the code show in Events Manager > Test events
+            // and are kept out of the reports (FACEBOOK_PIXEL_TEST_EVENT_CODE)
+            ...(process.env.FACEBOOK_PIXEL_TEST_EVENT_CODE
+              ? { test_event_code: process.env.FACEBOOK_PIXEL_TEST_EVENT_CODE }
+              : {}),
           }),
           signal: AbortSignal.timeout(10000),
         }
@@ -120,16 +153,22 @@ export class FacebookPixelProvider extends PixelProviderAbstract {
             trace: error?.fbtrace_id,
           })}`
         );
-        return;
+        // Meta answers an expired or revoked token with code 190, mostly
+        // under a 400
+        return error?.code === 190
+          ? 'unauthorized'
+          : this.outcomeOf(response.status);
       }
 
       await response.body?.cancel();
+      return 'sent';
     } catch (err: any) {
       Logger.warn(
         `[pixel] could not send ${TrackEnum[event.event]} to Meta: ${String(
           err?.name || err
         )}`
       );
+      return 'unavailable';
     }
   }
 

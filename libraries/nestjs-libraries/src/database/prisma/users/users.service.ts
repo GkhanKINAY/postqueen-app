@@ -446,20 +446,25 @@ export class UsersService {
   }
 
   /**
-   * An email sign-up waits on its activation link, which may be opened in
-   * another browser (a phone's mail app), where the checkout finds none of
-   * the visit the sign-up came from. What the sign-up form sent about it is
-   * kept for that checkout (withSignupAttribution), and nothing else.
+   * The checkout may run in another browser than the sign-up: an activation
+   * link opened in a phone's mail app, or another device altogether, where
+   * none of the visit the sign-up came from is stored. What the sign-up form
+   * sent about it, and the ad click and browser ids the server read from the
+   * sign-up's own request (`identifiers`, TrackService.identify), are kept
+   * for that checkout (withSignupAttribution), and nothing else. What the
+   * form sent wins over what the server read.
    */
   async keepSignupAttribution(
     userId: string,
-    attribution?: SignupAttributionDto
+    attribution?: SignupAttributionDto,
+    identifiers?: Record<string, string | undefined>
   ) {
     // Only these keys: the pipe passes on whatever else a body carries.
     const values = Object.fromEntries(
-      SIGNUP_ATTRIBUTION_KEYS.map((key) => [key, attribution?.[key]]).filter(
-        ([, value]) => typeof value === 'string' && value
-      )
+      SIGNUP_ATTRIBUTION_KEYS.map((key) => [
+        key,
+        attribution?.[key] || identifiers?.[key],
+      ]).filter(([, value]) => typeof value === 'string' && value)
     );
     if (!Object.keys(values).length) {
       return;

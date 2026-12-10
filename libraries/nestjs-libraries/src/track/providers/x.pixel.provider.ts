@@ -4,6 +4,7 @@ import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import { trackCookieOptions } from '@gitroom/nestjs-libraries/track/track.cookies';
 import {
   PixelEvent,
+  PixelOutcome,
   PixelProvider,
   PixelProviderAbstract,
 } from '@gitroom/nestjs-libraries/track/pixel.provider.interface';
@@ -56,22 +57,22 @@ export class XPixelProvider extends PixelProviderAbstract {
     return { twclid: twclid || currentTwclid };
   }
 
-  async track(event: PixelEvent) {
+  async track(event: PixelEvent): Promise<PixelOutcome> {
     const eventId = XPixelProvider.eventId(event.event);
     if (!eventId) {
-      return;
+      return 'skipped';
     }
 
     try {
       const twclid = event.identifiers?.twclid;
       const user = event.user;
       const email = user?.email?.includes('@') ? user.email : '';
-      const ip = XPixelProvider.ipv4(event.ip || user?.ip);
+      const ip = this.ipv4(event.ip || user?.ip);
       const userAgent = event.userAgent || user?.agent;
       // X matches a conversion by the ad click, the email, or the ip and the
       // user agent together
       if (!twclid && !email && !(ip && userAgent)) {
-        return;
+        return 'skipped';
       }
 
       const response = await fetch(
@@ -85,7 +86,9 @@ export class XPixelProvider extends PixelProviderAbstract {
           body: JSON.stringify({
             conversions: [
               {
-                conversion_time: new Date().toISOString(),
+                conversion_time: new Date(
+                  this.eventTime(event) * 1000
+                ).toISOString(),
                 event_id: eventId,
                 conversion_id: event.eventId || user?.id,
                 identifiers: [
@@ -124,7 +127,7 @@ export class XPixelProvider extends PixelProviderAbstract {
             Array.isArray(errors) ? errors.map((e: any) => e?.code) : []
           )}`
         );
-        return;
+        return this.outcomeOf(response.status);
       }
 
       // a 200 can still drop the conversion, X support asks for the debug_id
@@ -135,13 +138,16 @@ export class XPixelProvider extends PixelProviderAbstract {
             result?.data?.debug_id || 'none'
           ).slice(0, 100)}`
         );
+        return 'refused';
       }
+      return 'sent';
     } catch (err: any) {
       Logger.warn(
         `[pixel] could not send ${TrackEnum[event.event]} to X: ${String(
           err?.name || err
         )}`
       );
+      return 'unavailable';
     }
   }
 
@@ -155,13 +161,6 @@ export class XPixelProvider extends PixelProviderAbstract {
 
     const id = pair?.[1]?.split('-').pop();
     return id ? `tw-${process.env.NEXT_PUBLIC_X_PIXEL}-${id}` : '';
-  }
-
-  // X documents ip_address as dotted decimal, an IPv6 address could get the
-  // whole conversion rejected
-  private static ipv4(ip?: string | null) {
-    const value = (ip || '').replace(/^::ffff:/i, '');
-    return /^\d{1,3}(\.\d{1,3}){3}$/.test(value) ? value : '';
   }
 
   private static twclidFromCookie(value?: string) {

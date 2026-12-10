@@ -424,9 +424,13 @@ const inviteCookie = () =>
   });
 
 const makeController = (service: any) =>
-  new AuthController(service, { hasProvider: () => true }, {
-    challenge: async () => ({ allow: true }),
-  });
+  new AuthController(
+    service,
+    { hasProvider: () => true },
+    { challenge: async () => ({ allow: true }) },
+    // no ads platform configured
+    { isEnabled: () => false },
+  );
 
 // A JSON post as our forms send it, on Express's own request so `req.is`
 // reads the type as it does in the app.
