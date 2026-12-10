@@ -225,17 +225,32 @@ export class ClippingService {
 
   // A record past STALE_HOURS whose workflow still runs (stuck behind a
   // worker that is away) would go on to schedule more clip steps after its
-  // minutes were given back, and would no longer count as running. Its
-  // workflow is terminated first, which needs no worker and ends its clip
-  // workflows with it, as the account purge stops it; a workflow that already
-  // closed answers success: false, and there is nothing left to stop. Then
-  // the record is closed and refunded here, the only place that does.
+  // minutes were given back. Its workflow is terminated first, which needs no
+  // worker and ends its clip workflows with it, and only then is the record
+  // closed and refunded, here and nowhere else. Temporal answers
+  // WorkflowNotFoundError for a workflow that already closed or is gone under
+  // retention: nothing is left to stop. Any other answer (Temporal out of
+  // reach) may leave it running, so the record stays, counts as running, and
+  // is tried again on the next read. Says whether the record was closed.
+  // The raw handle, as media.service reads it: TemporalService's
+  // terminateWorkflow drops the error's type and logs a closed workflow as a
+  // failure.
   private async reapClipping(clippingId: string) {
-    await this._temporalService.terminateWorkflow(
-      `clipping_${clippingId}`,
-      'The clipping never finished'
-    );
-    return this.failClipping(clippingId, 'The clipping never finished', true);
+    const client = this._temporalService.client.getRawClient();
+    if (!client) {
+      return false;
+    }
+    try {
+      await client.workflow
+        .getHandle(`clipping_${clippingId}`)
+        .terminate('The clipping never finished');
+    } catch (err: any) {
+      if (err?.name !== 'WorkflowNotFoundError') {
+        return false;
+      }
+    }
+    await this.failClipping(clippingId, 'The clipping never finished', true);
+    return true;
   }
 
   async startClipping(org: Organization, body: ClippingDto) {
@@ -304,11 +319,14 @@ export class ClippingService {
     client: NonNullable<ReturnType<TemporalService['client']['getRawClient']>>
   ) {
     const running = await this._clippingRepository.getRunningClippings(org);
+    const reaped = new Set<string>();
     for (const clipping of running.filter((p) => this.isStale(p))) {
-      await this.reapClipping(clipping.id);
+      if (await this.reapClipping(clipping.id)) {
+        reaped.add(clipping.id);
+      }
     }
 
-    if (running.filter((p) => !this.isStale(p)).length >= MAX_RUNNING) {
+    if (running.filter((p) => !reaped.has(p.id)).length >= MAX_RUNNING) {
       throw new HttpException(
         'A clipping is already running, wait for it to finish',
         429
@@ -365,8 +383,7 @@ export class ClippingService {
       throw new HttpException('Clipping not found', 404);
     }
 
-    if (this.isStale(clipping)) {
-      await this.reapClipping(id);
+    if (this.isStale(clipping) && (await this.reapClipping(id))) {
       return (await this._clippingRepository.getClipping(org, id))!;
     }
 
