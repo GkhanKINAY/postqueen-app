@@ -443,8 +443,9 @@ export class InstagramProvider
     }
 
     // Media download/upload errors. Meta documents 2207003, 2207032 and
-    // 2207008 as temporary ("try again"), and the failed call created
-    // nothing, so the same request is sent again.
+    // 2207008 as temporary ("try again"). A container that failed to be
+    // created is nothing, so that request is sent again (2207032 on
+    // media_publish is not, below).
     if (/\b2207003\b/.test(body)) {
       return {
         type: 'retry' as const,
@@ -459,9 +460,13 @@ export class InstagramProvider
       };
     }
 
+    // Instagram answers media_publish with it too ("please try to re-create
+    // media"). There a resend could publish the container twice, so
+    // igMediaPublish reads the container instead: published is reported,
+    // anything else fails. Creating a container is still sent again.
     if (/\b2207032\b/.test(body)) {
       return {
-        type: 'retry' as const,
+        type: publishing ? ('bad-body' as const) : ('retry' as const),
         value: 'Failed to create media, please try again',
       };
     }

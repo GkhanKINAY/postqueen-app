@@ -1061,6 +1061,106 @@ describe('Instagram media_publish refused with a passing server error', () => {
     assert.equal((live.result as any).postId, 'media-live');
     assert.equal(live.publishes.length, 1);
   });
+
+  // 2207032 ("please try to re-create media") on media_publish: fetch sent
+  // the same container three times more. It is read instead, as upstream
+  // does (fa8c47c88): published is reported, anything else fails, and it is
+  // never published once more.
+  it('reports a container published after a 2207032 refusal, without sending it again', async (t) => {
+    const { result, publishes } = await publish(t, ['PUBLISHED'], [[400, refusal(2207032)]]);
+    assert.deepEqual(result, {
+      status: 'completed',
+      postId: 'media-live',
+      releaseURL: 'https://www.instagram.com/p/live/',
+    });
+    assert.equal(publishes.length, 1);
+  });
+
+  it('fails a 2207032 refusal whose container is unpublished, sending it once only', async (t) => {
+    const { result, publishes, reads } = await publish(t, ['FINISHED'], [[400, refusal(2207032)]]);
+    assert.ok(result instanceof BadBody);
+    assert.equal((result as BadBody).message, 'Failed to create media, please try again');
+    assert.equal(publishes.length, 1);
+    assert.deepEqual(reads, ['FINISHED']);
+  });
+
+  it('reports a story published after a 2207032 refusal with the profile link', async (t) => {
+    const { result, publishes } = await publish(
+      t,
+      ['FINISHED', 'PUBLISHED'],
+      [[400, refusal(2207032)]],
+      { postType: 'stories' }
+    );
+    assert.deepEqual(result, {
+      status: 'completed',
+      postId: 'container-1',
+      releaseURL: 'https://www.instagram.com/creator',
+    });
+    assert.equal(publishes.length, 1);
+  });
+});
+
+// Instagram fails creating a container with 2207032 now and then and asks
+// for it again. Nothing is published yet, so fetch sends the same request
+// again, 5 seconds apart, up to three times more (upstream fa8c47c88 makes
+// three attempts in a loop of its own).
+describe('Instagram container creation refused with 2207032', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+  const create = async (t: any, refusals: number) => {
+    const creates: string[] = [];
+    const waits: number[] = [];
+    t.mock.method(globalThis, 'setTimeout', (fn: () => void, ms: number) => {
+      waits.push(ms);
+      fn();
+      return 0;
+    });
+    globalThis.fetch = (async (url: string) => {
+      creates.push(String(url));
+      return creates.length <= refusals
+        ? new Response(
+            JSON.stringify({
+              error: {
+                message: 'Create media fail, please try to re-create media',
+                code: -1,
+                type: 'OAuthException',
+                error_subcode: 2207032,
+              },
+            }),
+            { status: 400 }
+          )
+        : new Response(JSON.stringify({ id: 'container-ok' }));
+    }) as typeof fetch;
+    const result = await new InstagramProvider()
+      .postPending(
+        'ig-1',
+        'page___user',
+        [{ id: 'p', message: 'hello', settings: { post_type: 'post' }, media: images(1) }] as any,
+        { internalId: 'ig-1', profile: 'creator' } as any
+      )
+      .then(
+        (answer) => answer,
+        (e: Error) => e
+      );
+    return { result, creates, waits };
+  };
+
+  it('creates the container again and goes on with the one that was made', async (t) => {
+    const { result, creates, waits } = await create(t, 2);
+    assert.deepEqual((result as any)[0].pendingData.containers, ['container-ok']);
+    assert.equal(creates.length, 3);
+    assert.ok(creates.every((url) => url.includes('/ig-1/media?')));
+    assert.deepEqual(waits.filter((ms) => ms === 5000).length, 2);
+  });
+
+  it('fails with the mapped reason once four attempts were refused', async (t) => {
+    const { result, creates } = await create(t, 4);
+    assert.ok(result instanceof BadBody);
+    assert.equal((result as BadBody).message, 'Failed to create media, please try again');
+    assert.equal(creates.length, 4);
+  });
 });
 
 // The account list goes to the browser for the picker, even when Graph lists
