@@ -87,6 +87,19 @@ export class InfiniteWorkflowRegister implements OnModuleInit {
         // Already running, as above.
       }
 
+      try {
+        // Starts the token renewal workflow again, every six hours, for the
+        // channels whose own has ended.
+        await this._temporalService.client
+          ?.getRawClient()
+          ?.workflow?.start('refreshTokenSweepWorkflowV1', {
+            workflowId: 'refresh-token-sweep-v1',
+            taskQueue: 'main',
+          });
+      } catch (err) {
+        // Already running, as above.
+      }
+
       // Comment automations: closes stuck runs, keeps the run log 90 days
       // and renews the channels' webhook subscriptions, once a day. Only
       // while comment automations are on; nothing starts otherwise.

@@ -30,6 +30,7 @@ import { RegisterClientDto } from '@gitroom/nestjs-libraries/dtos/oauth/register
 import { HubspotInstallQueryDto } from '@gitroom/nestjs-libraries/dtos/oauth/hubspot-install.dto';
 import {
   oauthRegisterLimit,
+  oauthTokenLimit,
   THROTTLER_TTL,
   ThrottlerRealIpGuard,
 } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
@@ -93,6 +94,10 @@ export class OAuthController {
     };
   }
 
+  // Open to anyone, and each request checks a code or a client secret, so
+  // capped per client address (OAUTH_TOKEN_LIMIT)
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: oauthTokenLimit, ttl: THROTTLER_TTL } })
   @Post('/token')
   // RFC 6749 §5.1: a successful token response is 200; strict clients
   // (Canva) reject Nest's default 201 for a POST.

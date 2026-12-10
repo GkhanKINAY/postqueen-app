@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { AddressInfo } from 'node:net';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -171,6 +173,73 @@ describe('ffmpeg service', () => {
       assert.equal(await isFastStart(p), false)
     );
   });
+
+  it(
+    'remuxes, transcodes and cuts a poster from a local file, and lets an input open files only',
+    { skip: !ffmpegInstalled() },
+    async () => {
+      const service = new FfmpegService();
+      const dir = mkdtempSync(join(tmpdir(), 'pq-normalize-spec-'));
+      const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
+      // Anything ffmpeg asks of this address is counted
+      let asked = 0;
+      const server = createServer((_req, res) => {
+        asked += 1;
+        res.end();
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      try {
+        // An mp4 with the moov atom last, as a phone or an editor writes it
+        const source = join(dir, 'source.mp4');
+        execFileSync(ffmpeg, ['-nostdin', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=30', '-f', 'lavfi', '-i', 'sine=f=440', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', source]);
+        const probe = await service.probe(source);
+        assert.equal(probe.vcodec, 'h264');
+        assert.equal(probe.width, 640);
+        assert.equal(probe.faststart, false);
+        assert.equal(decideAction(probe, '.mp4'), 'remux');
+
+        const remuxed = join(dir, 'remuxed.mp4');
+        await service.remuxFaststart(source, remuxed);
+        assert.equal((await service.probe(remuxed)).faststart, true);
+
+        const transcoded = join(dir, 'transcoded.mp4');
+        await service.transcode(source, transcoded, probe);
+        const after = await service.probe(transcoded);
+        assert.equal(after.vcodec, 'h264');
+        assert.equal(after.acodec, 'aac');
+        assert.equal(after.faststart, true);
+        assert.equal(decideAction(after, '.mp4'), 'none');
+
+        const posterPath = join(dir, 'poster.jpg');
+        await service.poster(transcoded, posterPath, 0.5);
+        assert.equal((await service.probe(posterPath)).width, 640);
+
+        // A playlist that names a segment at an address: refused, and by
+        // our list (file), not only by ffmpeg's default (file,crypto,data)
+        const playlist = join(dir, 'source.m3u8');
+        const { port } = server.address() as AddressInfo;
+        writeFileSync(
+          playlist,
+          `#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\nhttp://127.0.0.1:${port}/segment.ts\n#EXT-X-ENDLIST\n`
+        );
+        for (const run of [
+          () => service.probe(playlist),
+          () => service.remuxFaststart(playlist, join(dir, 'playlist.mp4')),
+        ]) {
+          const err = await run().then(
+            () => assert.fail('the playlist was read'),
+            (e) => e as FfmpegError
+          );
+          assert.ok(err instanceof FfmpegError);
+          assert.match(err.stderrTail, /Protocol 'http' not on whitelist 'file'!/);
+        }
+        assert.equal(asked, 0);
+      } finally {
+        await new Promise((resolve) => server.close(resolve));
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  );
 
   it(
     'assembles slides into a 1080p h264 mp4 with fast start and the expected length',

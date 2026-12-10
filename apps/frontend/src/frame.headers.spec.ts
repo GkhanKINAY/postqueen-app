@@ -35,3 +35,32 @@ describe('frame protection', () => {
     });
   }
 });
+
+describe('referrer and browser features', () => {
+  it('tells other sites our origin only, and keeps the Origin our POSTs carry', async () => {
+    // no-referrer would send `Origin: null`, which the backend refuses on
+    // every change made with the session cookie
+    assert.equal(
+      (await headersFor('/'))['Referrer-Policy'],
+      'strict-origin-when-cross-origin',
+    );
+  });
+
+  it('switches off the features the app never asks for, and only those', async () => {
+    const policy = (await headersFor('/'))['Permissions-Policy'];
+    const features = Object.fromEntries(
+      policy.split(',').map((entry: string) => entry.trim().split('=')),
+    );
+    for (const feature of ['microphone', 'geolocation', 'display-capture', 'usb']) {
+      assert.equal(features[feature], '()', feature);
+    }
+    // Wallet sign-in: Keystone scans a QR code, Ledger talks WebHID
+    for (const feature of ['camera', 'hid']) {
+      assert.equal(features[feature], '(self)', feature);
+    }
+    // Stripe's wallets, and the onboarding video in its frame
+    for (const feature of ['payment', 'autoplay', 'fullscreen', 'encrypted-media', 'picture-in-picture']) {
+      assert.equal(features[feature], undefined, feature);
+    }
+  });
+});

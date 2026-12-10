@@ -25,6 +25,9 @@ const saved = Object.fromEntries(
 let AuthService: any;
 let AuthController: any;
 let AuthChecker: any;
+// bcrypt hashes of the fixtures below, made once
+let passwordHash: string;
+let codeHash: string;
 let OrganizationRepository: any;
 let HttpException: any;
 let CreateOrgUserDto: any;
@@ -38,6 +41,8 @@ before(async () => {
   ({ AuthService: AuthChecker } = await import(
     '@gitroom/helpers/auth/auth.service'
   ));
+  passwordHash = await AuthChecker.hashPasswordAsync('correct horse');
+  codeHash = await AuthChecker.hashPasswordAsync('123456');
   ({ OrganizationRepository } = await import(
     '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository'
   ));
@@ -90,7 +95,7 @@ const existingUser = {
 
 // The AuthService over fakes of what the sign-in paths reach.
 const makeAuthService = (join: Join, joins: unknown[][]) => {
-  const password = AuthChecker.hashPassword('correct horse');
+  const password = passwordHash;
   const users = {
     getUserByEmail: async (email: string) =>
       email === existingUser.email
@@ -145,7 +150,7 @@ const makeAuthService = (join: Join, joins: unknown[][]) => {
       id: 'otp-1',
       attempts: 0,
       expiresAt: new Date(Date.now() + 60_000),
-      codeHash: AuthChecker.hashPassword('123456'),
+      codeHash,
     }),
     consume: async () => undefined,
     incrementAttempts: async () => undefined,
@@ -161,7 +166,10 @@ const makeAuthService = (join: Join, joins: unknown[][]) => {
     },
     providers,
     otp,
-    { challenge: async () => ({ allow: true }) },
+    {
+      challenge: async () => ({ allow: true }),
+      succeeded: async () => undefined,
+    },
   );
 };
 
