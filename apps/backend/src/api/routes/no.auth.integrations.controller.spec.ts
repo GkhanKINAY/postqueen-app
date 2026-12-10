@@ -95,6 +95,8 @@ const attempt = async (
     trialGate?: boolean;
     // the channel is already connected to another workspace
     previouslyConnected?: boolean;
+    // what moving a reconnected channel to another id answers
+    migrate?: (...args: any[]) => Promise<unknown>;
   } = {}
 ) => {
   ioRedis.get = async (key: string) =>
@@ -121,7 +123,7 @@ const attempt = async (
         ? IntegrationService.prototype.assertConnectAllowed
         : () => undefined,
       checkPreviousConnections: async () => !!options.previouslyConnected,
-      migrateIntegration: async () => undefined,
+      migrateIntegration: options.migrate || (async () => undefined),
       migrateIntegrationOnConnect: async () => undefined,
       withChannelSlots: turnAtOnce,
       getIntegrationByInternalId: async () => null,
@@ -1290,5 +1292,83 @@ describe('the trial at the end of a connect', { skip: !canLoad }, () => {
     } finally {
       restore();
     }
+  });
+});
+
+// A refused connect or reconnect left nothing in the logs unless the token
+// exchange threw, so a customer's report could not be confirmed (upstream
+// 388ba9031). Logged with the provider, workspace and channel, never with a
+// token, a handle or the id of an account that is not a channel here.
+describe('a refused connect in the logs', { skip: !canLoad }, () => {
+  const logs = (t: any) => {
+    const logged = t.mock.method(console, 'log', () => undefined);
+    return () =>
+      logged.mock.calls
+        .map((call: any) => call.arguments.join(' '))
+        .filter((line: string) => /^(Connect|Reconnect) /.test(line));
+  };
+
+  it('names the workspace of an expired or used link', async (t) => {
+    const lines = logs(t);
+    const { result } = await connectAs('typed', typed(), {
+      'organization:state-1': 'org-1',
+    });
+    assert.ok(expired(result));
+    assert.deepEqual(lines(), [
+      'Connect link expired or already used for typed in organization org-1',
+    ]);
+  });
+
+  it("gives the provider's reason, and the channel of a reconnect", async (t) => {
+    const lines = logs(t);
+    await attempt(
+      { isBetweenSteps: false, authenticate: async () => 'Invalid API key' },
+      null
+    );
+    await attempt(
+      {
+        isBetweenSteps: false,
+        authenticate: login('account-1'),
+        reConnect: async () => {
+          throw new Error('This page is no longer available to this login');
+        },
+      },
+      'page-1'
+    );
+    assert.deepEqual(lines(), [
+      'Connect rejected for network in organization org-1: Invalid API key',
+      'Connect rejected for network in organization org-1, reconnect of channel page-1: This page is no longer available to this login',
+    ]);
+  });
+
+  it('logs a reconnect with another account without its handle or id, and still refuses it', async (t) => {
+    const lines = logs(t);
+    const refusal = new NotEnoughScopes(
+      'Please connect the same account (@bakery.shop) that needs to be refreshed'
+    );
+    const { result, writes } = await attempt(
+      { isBetweenSteps: false, authenticate: login('account-2') },
+      'account-1',
+      {
+        migrate: async () => {
+          throw refusal;
+        },
+      }
+    );
+    assert.equal(result.failed, refusal);
+    assert.equal(writes.length, 0);
+    assert.deepEqual(lines(), [
+      'Reconnect rejected for network channel account-1 in organization org-1: Please connect the same account (@[hidden]) that needs to be refreshed',
+    ]);
+  });
+
+  it('logs nothing for a connect that went through', async (t) => {
+    const lines = logs(t);
+    const { writes } = await attempt(
+      { isBetweenSteps: false, authenticate: login('account-1') },
+      'account-1'
+    );
+    assert.equal(writes.length, 1);
+    assert.deepEqual(lines(), []);
   });
 });
