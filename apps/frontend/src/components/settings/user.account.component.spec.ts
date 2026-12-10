@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { describe, it } from 'node:test';
+import { before, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { JSDOM } from 'jsdom';
+import * as React from 'react';
 
 const account = readFileSync(
   fileURLToPath(new URL('./user.account.component.tsx', import.meta.url)),
@@ -60,5 +62,166 @@ describe('Delete account confirm', () => {
       del,
       /w-\[110px\] shrink-0 rounded-\[10px\] bg-transparent/,
     );
+  });
+});
+
+// Account settings as a browser runs them: the page is opened with the
+// one-time value a link or a sign-in hands it, and renders again while that
+// value is still in the address (router.replace has not landed yet).
+const dom = new JSDOM('<!doctype html><html><body></body></html>', {
+  url: 'https://app.postqueen.ai/settings?tab=account',
+  pretendToBeVisual: true,
+});
+const g = globalThis as any;
+g.window = dom.window;
+g.document = dom.window.document;
+g.sessionStorage = dom.window.sessionStorage;
+g.localStorage = dom.window.localStorage;
+g.IS_REACT_ACT_ENVIRONMENT = true;
+// The components render through the classic JSX transform here, which looks
+// React up as a global.
+g.React = React;
+
+let act: typeof import('react').act;
+let createRoot: typeof import('react-dom/client').createRoot;
+let VariableContextComponent: any;
+let UserContext: any;
+let AppRouterContext: any;
+let SearchParamsContext: any;
+let UserAccountComponent: any;
+
+// SWR decides once, when it loads, that it runs in a browser: everything is
+// loaded after the page above exists.
+before(async () => {
+  ({ act } = await import('react'));
+  ({ createRoot } = await import('react-dom/client'));
+  ({ VariableContextComponent } =
+    await import('@gitroom/react/helpers/variable.context'));
+  ({ UserContext } =
+    await import('@gitroom/frontend/components/layout/user.context'));
+  ({ AppRouterContext } =
+    await import('next/dist/shared/lib/app-router-context.shared-runtime.js'));
+  ({ SearchParamsContext } =
+    await import('next/dist/shared/lib/hooks-client-context.shared-runtime.js'));
+  ({ UserAccountComponent } = await import('./user.account.component.tsx'));
+});
+
+const flush = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  });
+
+let posts: { url: string; body: any }[];
+let replaced: string[];
+beforeEach(() => {
+  posts = [];
+  replaced = [];
+  g.fetch = async (url: string, options: any = {}) => {
+    if (options.method === 'POST') {
+      posts.push({ url, body: JSON.parse(options.body) });
+      return new Response('{}', { status: 200 });
+    }
+    return new Response(
+      JSON.stringify({
+        email: 'jane@example.com',
+        name: 'Jane Doe',
+        hasPassword: true,
+        canUnlink: true,
+        providers: [],
+      }),
+      { status: 200 },
+    );
+  };
+});
+
+// A router object of its own on every render: useRouter() hands the
+// component a new one whenever the app router changes, which reruns its
+// effects.
+const router = () => ({
+  replace: (href: string) => {
+    replaced.push(href);
+  },
+  push: () => {},
+  prefetch: () => {},
+  refresh: () => {},
+  back: () => {},
+  forward: () => {},
+});
+
+const mount = async (query: string) => {
+  const tree = (search: string) =>
+    React.createElement(
+      VariableContextComponent,
+      { isGeneral: true },
+      React.createElement(
+        UserContext.Provider,
+        { value: { id: 'u1', orgId: 'o1', name: 'Jane Doe' } },
+        React.createElement(
+          AppRouterContext.Provider,
+          { value: router() },
+          React.createElement(
+            SearchParamsContext.Provider,
+            { value: new URLSearchParams(search) },
+            React.createElement(UserAccountComponent),
+          ),
+        ),
+      ),
+    );
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => root.render(tree(query)));
+  await flush();
+  return {
+    rerender: async (search: string) => {
+      await act(async () => root.render(tree(search)));
+      await flush();
+    },
+    unmount: () => act(async () => root.unmount()),
+  };
+};
+
+describe('Connecting a sign-in account', () => {
+  const linked = () =>
+    posts.filter((post) => post.url === '/auth/oauth/GOOGLE/exists');
+  const first = 'tab=account&code=c1&state=link-s1&provider=GOOGLE';
+  const second = 'tab=account&code=c2&state=link-s2&provider=GOOGLE';
+
+  it('sends the code once when the page renders again before it leaves the address', async () => {
+    const page = await mount(first);
+    await page.rerender(first);
+    await page.rerender(first);
+    assert.equal(linked().length, 1);
+    assert.equal(linked()[0].body.code, 'c1');
+    assert.equal(linked()[0].body.state, 'link-s1');
+    assert.deepEqual(replaced, ['/settings?tab=account']);
+    await page.unmount();
+  });
+
+  it('still sends a new code that comes back later', async () => {
+    const page = await mount(first);
+    await page.rerender(second);
+    await page.rerender(second);
+    assert.deepEqual(
+      linked().map((post) => post.body.code),
+      ['c1', 'c2'],
+    );
+    await page.unmount();
+  });
+});
+
+describe('Confirming a new email', () => {
+  const confirmed = () =>
+    posts.filter((post) => post.url === '/user/email/confirm');
+  const query = 'tab=account&confirmEmail=t1';
+
+  it('sends the token once when the page renders again before it leaves the address', async () => {
+    const page = await mount(query);
+    await page.rerender(query);
+    await page.rerender(query);
+    assert.equal(confirmed().length, 1);
+    assert.deepEqual(confirmed()[0].body, { token: 't1' });
+    assert.deepEqual(replaced, ['/settings?tab=account']);
+    await page.unmount();
   });
 });

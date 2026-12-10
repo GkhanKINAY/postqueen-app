@@ -75,6 +75,20 @@ export const startMcp = async (app: INestApplication) => {
     return org;
   };
 
+  // What a client refused by resolveAuth is told. An OAuth token whose
+  // approver is no longer a workspace admin works again once an admin
+  // approves the app, so the client is told that in the public API's words
+  // (`PublicAuthMiddleware`) instead of "invalid".
+  const refusal = async (token: string, invalid: string) => {
+    if (!token.startsWith('pos_')) {
+      return invalid;
+    }
+    const grant = await oauthService.getOAuthGrant(token);
+    return !('authorization' in grant) && grant.refused === 'not_admin'
+      ? 'A workspace admin needs to approve this app again'
+      : invalid;
+  };
+
   const mastra = await mastraService.mastra();
   const agent = mastra.getAgent('postqueen');
   const tools = {
@@ -272,7 +286,11 @@ export const startMcp = async (app: INestApplication) => {
         validateToken: async (token: string) => {
           const org = await resolveAuth(token);
           if (!org) {
-            return { valid: false, error: 'invalid_token', errorDescription: 'Invalid API Key or OAuth token' };
+            return {
+              valid: false,
+              error: 'invalid_token',
+              errorDescription: await refusal(token, 'Invalid API Key or OAuth token'),
+            };
           }
           return { valid: true, subject: token };
         },
@@ -446,7 +464,14 @@ export const startMcp = async (app: INestApplication) => {
     req.auth = await resolveAuth(token);
     // @ts-ignore
     if (!req.auth) {
-      res.status(401).send('Invalid API Key or OAuth token, or no active subscription');
+      res
+        .status(401)
+        .send(
+          await refusal(
+            token,
+            'Invalid API Key or OAuth token, or no active subscription'
+          )
+        );
       return;
     }
 

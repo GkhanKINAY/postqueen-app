@@ -1,6 +1,12 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
   browserTimezone,
@@ -159,6 +165,11 @@ export const UserAccountComponent = () => {
   const [repeatPassword, setRepeatPassword] = useState('');
   const [setPasswordToken, setSetPasswordToken] = useState('');
   const [savingAuth, setSavingAuth] = useState(false);
+  // The email token and the sign-in code each work once. The effects below
+  // run again whenever a dependency changes, which can happen before
+  // router.replace takes them off the address, so each value is sent once.
+  const confirmedFor = useRef<string | null>(null);
+  const linkedFor = useRef<string | null>(null);
 
   useEffect(() => {
     setName(user?.name || '');
@@ -167,7 +178,8 @@ export const UserAccountComponent = () => {
   useEffect(() => {
     const confirmEmail = search.get('confirmEmail');
     const setPasswordParam = search.get('setPassword');
-    if (confirmEmail) {
+    if (confirmEmail && confirmedFor.current !== confirmEmail) {
+      confirmedFor.current = confirmEmail;
       (async () => {
         const res = await fetch('/user/email/confirm', {
           method: 'POST',
@@ -197,9 +209,10 @@ export const UserAccountComponent = () => {
   useEffect(() => {
     const code = search.get('code');
     const state = search.get('state');
-    if (!code || !isLinkOauthState(state)) {
+    if (!code || !isLinkOauthState(state) || linkedFor.current === code) {
       return;
     }
+    linkedFor.current = code;
     const provider = (
       search.get('provider') ||
       (genericOauth ? 'GENERIC' : isGeneral ? 'GOOGLE' : 'GITHUB')
