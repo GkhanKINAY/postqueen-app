@@ -28,7 +28,7 @@ export class XPixelProvider extends PixelProviderAbstract {
     );
   }
 
-  readonly cookies = ['_twclid'];
+  cookies = ['_twclid'];
 
   // The X pixel keeps the ad click in the _twclid cookie of the root domain,
   // as URL encoded JSON ({"twclid": ...}). The server writes it in the same

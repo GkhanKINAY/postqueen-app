@@ -208,7 +208,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             <GoogleTagManagerComponent gtmId={process.env.NEXT_PUBLIC_GTM_ID} />
             <DataFastComponent />
             <LayoutContext>
-              {/* inside: a refusal is sent to the API (useFetch) */}
+              {/* It sends a refusal to the API through useFetch, which
+                  LayoutContext provides. */}
               <AdsConsentSaver />
               <UtmSaver />
               {children}

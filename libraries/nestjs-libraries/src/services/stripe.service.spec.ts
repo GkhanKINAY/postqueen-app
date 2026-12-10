@@ -3006,7 +3006,8 @@ describe('a plan change', () => {
       ['hosted', hosted],
       ['embedded', embedded],
     ] as const) {
-      // for the day a platform is configured: its renewals are measured
+      // for the day a platform is configured: a trial that becomes a paid
+      // plan after that still sends its Subscribe
       assert.equal(metadata.ads_consent, '1', name);
       for (const key of ['client_ip', 'client_ua', ...adKeys]) {
         assert.equal(key in metadata, false, `${name} ${key}`);

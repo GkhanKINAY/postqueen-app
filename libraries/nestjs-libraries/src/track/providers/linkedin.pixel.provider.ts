@@ -29,7 +29,7 @@ export class LinkedInPixelProvider extends PixelProviderAbstract {
     );
   }
 
-  readonly cookies = ['li_fat_id'];
+  cookies = ['li_fat_id'];
 
   // The Insight Tag keeps the ad click in the li_fat_id cookie of the root
   // domain for 30 days. The server writes it the same way when the website

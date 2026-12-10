@@ -229,6 +229,33 @@ describe("the app's copy of the decision (pq_ads_consent)", () => {
     await second.unmount();
     assert.equal(requests.length, 1);
   });
+
+  it('tells the server again on the next page when it could not be told', async () => {
+    answer(0);
+    for (const failure of [
+      async () => new Response('', { status: 429 }),
+      async () => {
+        throw new TypeError('Failed to fetch');
+      },
+    ]) {
+      g.fetch = async (url: string, options: any) => {
+        requests.push({ url, options });
+        return failure();
+      };
+      const page = await mount(React.createElement(ads.AdsConsentSaver));
+      await page.unmount();
+      // never back to a yes: the server reads the no from pq_consent
+      assert.equal(cookie('pq_ads_consent'), undefined);
+    }
+    g.fetch = async (url: string, options: any) => {
+      requests.push({ url, options });
+      return new Response('{}', { status: 200 });
+    };
+    const page = await mount(React.createElement(ads.AdsConsentSaver));
+    await page.unmount();
+    assert.equal(cookie('pq_ads_consent'), '0');
+    assert.equal(requests.length, 3);
+  });
 });
 
 describe('the Meta pixel', () => {

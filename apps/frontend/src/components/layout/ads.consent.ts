@@ -265,11 +265,20 @@ export const AdsConsentSaver: FC = () => {
       APP_AD_COOKIES.forEach((name) =>
         clearRootDomainCookie(name, frontEndUrl),
       );
+      // Until the server has it, the no is not kept as told: a request that
+      // failed (offline, the hourly cap) is made again on the next page.
       fetch('/public/t', {
         method: 'POST',
         credentials: 'include',
         body: JSON.stringify({ ads_consent: '0' }),
-      }).catch(() => {});
+      })
+        .then((response) => response.ok)
+        .catch(() => false)
+        .then((told) => {
+          if (!told && readCookie(ADS_CONSENT_COOKIE) === '0') {
+            clearRootDomainCookie(ADS_CONSENT_COOKIE, frontEndUrl);
+          }
+        });
     }
   }, [consent, ads, frontEndUrl, fetch]);
 

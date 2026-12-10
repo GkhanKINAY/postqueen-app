@@ -154,8 +154,9 @@ const bodyMetadata = (body: BillingSubscribeDto, measured: boolean) =>
 
 /**
  * The buyer's answer on ads measurement as the checkout's request gave it
- * (adsConsent), always: a subscription stamped yes is measured from the day
- * an ads platform is configured, its renewals included. While the checkout
+ * (adsConsent), always: a subscription stamped yes is measured once an ads
+ * platform is configured, so a trial that becomes a paid plan after that
+ * still sends its Subscribe. While the checkout
  * is measured (`adsMeasured`), also the address and browser it was made
  * from, written by the server (never a body) for the ads pixel events its
  * webhooks send (`trackCheckout`): a webhook has no request of its own, and
