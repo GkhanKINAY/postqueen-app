@@ -905,12 +905,19 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
     integration: Integration
   ): Promise<PendingCheckResponse> {
     // The video is processed: label its Page post. Nothing is published here.
+    // The Page post can appear a little after the video is ready, so without
+    // it the workflow checks again while the wait lasts (the edit can be sent
+    // again safely).
     if (pendingData.postType === 'video') {
-      await this.markVideoAsAiGenerated(
+      const labelled = await this.markVideoAsAiGenerated(
         integration.internalId,
         pendingData.videoId!,
-        accessToken
+        accessToken,
+        this.aiVideoWaitLasts(pendingData)
       );
+      if (labelled === 'no-post') {
+        return { status: 'pending', pendingData };
+      }
       return this.videoCompleted(pendingData.videoId!);
     }
 
@@ -1131,7 +1138,7 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
       // tried again on the next check
     }
 
-    if (!pendingData.started || Date.now() - pendingData.started > AI_VIDEO_WAIT) {
+    if (!this.aiVideoWaitLasts(pendingData)) {
       console.warn('Facebook did not add the AI generated label to the post', {
         postId: pendingData.videoId,
         message: 'The video was not ready in time',
@@ -1142,13 +1149,22 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
     return { status: 'pending', pendingData };
   }
 
+  private aiVideoWaitLasts(pendingData: { started?: number }) {
+    return (
+      !!pendingData.started && Date.now() - pendingData.started <= AI_VIDEO_WAIT
+    );
+  }
+
   // Facebook shows the label on a video only when the edit goes to the
   // video's Page post: an edit of the video id is accepted and does nothing.
+  // 'no-post' when the Page post is not there yet and `canWait`: the caller
+  // asks again later instead of leaving the video unlabelled.
   private async markVideoAsAiGenerated(
     pageId: string,
     videoId: string,
-    accessToken: string
-  ) {
+    accessToken: string,
+    canWait = false
+  ): Promise<'done' | 'no-post'> {
     try {
       const { post_id } = await (
         await this.fetch(
@@ -1161,6 +1177,9 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
       ).json();
 
       if (!post_id) {
+        if (canWait) {
+          return 'no-post';
+        }
         throw new Error('Facebook returned no post id for the video');
       }
 
@@ -1172,6 +1191,7 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
         message: (err as any)?.message,
       });
     }
+    return 'done';
   }
 
   private async postNonStory(

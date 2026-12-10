@@ -206,7 +206,7 @@
   "telegram_option_link": "Telegramがインストールされている端末でリンクを開いてください",
   "telegram_option_search_channel": "Telegramでボットを検索し、チャンネルの管理者として追加してください",
   "telegram_option_search_group": "Telegramでボットを検索し、グループの管理者として追加してください",
-  "telegram_search_risk": "追加するボットのユーザー名が、ここに表示されているユーザー名と完全に一致していることを確認してください。\n別のボットを追加すると、第三者がチャンネルやグループにアクセスできるようになります。",
+  "telegram_search_risk": "追加するボットのユーザー名が、ここに表示されているユーザー名と完全に一致していることを確認してください。別のボットを追加すると、第三者がチャンネルやグループにアクセスできるようになります。",
   "telegram_open_in_telegram": "Telegramで開く",
   "telegram_bot_added": "ボットを追加したので続行する",
   "telegram_still_waiting": "まだ応答がありませんか？ コマンドを投稿したチャットで、ボットが管理者に設定されていることを確認してください。",

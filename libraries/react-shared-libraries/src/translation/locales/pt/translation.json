@@ -206,7 +206,7 @@
   "telegram_option_link": "Abra o link em um dispositivo com o Telegram instalado",
   "telegram_option_search_channel": "Procure o bot no Telegram e adicione-o como administrador do seu canal",
   "telegram_option_search_group": "Procure o bot no Telegram e adicione-o como administrador do seu grupo",
-  "telegram_search_risk": "Certifique-se de que o bot que você adicionar tenha exatamente o nome de usuário exibido aqui.\nAdicionar qualquer outro bot dá a terceiros acesso ao seu canal ou grupo.",
+  "telegram_search_risk": "Certifique-se de que o bot que você adicionar tenha exatamente o nome de usuário exibido aqui. Adicionar qualquer outro bot dá a terceiros acesso ao seu canal ou grupo.",
   "telegram_open_in_telegram": "Abrir no Telegram",
   "telegram_bot_added": "Já adicionei o bot, continuar",
   "telegram_still_waiting": "Ainda aguardando? Verifique se o bot é administrador do chat em que você enviou o comando.",

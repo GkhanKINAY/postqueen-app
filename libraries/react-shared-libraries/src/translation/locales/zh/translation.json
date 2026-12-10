@@ -206,7 +206,7 @@
   "telegram_option_link": "在已安装 Telegram 的设备上打开链接",
   "telegram_option_search_channel": "在 Telegram 中搜索该机器人，并将其添加为你的频道管理员",
   "telegram_option_search_group": "在 Telegram 中搜索该机器人，并将其添加为你的群组管理员",
-  "telegram_search_risk": "请确认你添加的机器人的用户名与此处显示的用户名完全一致。\n添加任何其他机器人都会让第三方获得访问你的频道或群组的权限。",
+  "telegram_search_risk": "请确认你添加的机器人的用户名与此处显示的用户名完全一致。添加任何其他机器人都会让第三方获得访问你的频道或群组的权限。",
   "telegram_open_in_telegram": "在 Telegram 中打开",
   "telegram_bot_added": "我已添加机器人，继续",
   "telegram_still_waiting": "还在等待？请确认该机器人是你发送命令的聊天的管理员。",

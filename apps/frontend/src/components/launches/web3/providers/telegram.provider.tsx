@@ -201,7 +201,7 @@ export const TelegramProvider: FC<Web3ProviderInterface> = (props) => {
   const link = links?.[tab];
   const searchRisk = t(
     'telegram_search_risk',
-    'Make sure the bot you add has exactly the username shown here.\nAdding any other bot gives a third party access to your channel or group.'
+    'Make sure the bot you add has exactly the username shown here. Adding any other bot gives a third party access to your channel or group.'
   );
 
   return (
@@ -263,7 +263,7 @@ export const TelegramProvider: FC<Web3ProviderInterface> = (props) => {
               <img
                 src={link.qrCode}
                 alt=""
-                className="h-[200px] w-[200px] rounded-[8px] bg-white"
+                className="h-[200px] w-[200px] rounded-[8px] bg-pqQrPlate"
               />
             </div>
             <OrDivider label={t('or', 'or')} />
@@ -278,7 +278,7 @@ export const TelegramProvider: FC<Web3ProviderInterface> = (props) => {
                 href={link.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex h-[44px] items-center justify-center gap-[4px] rounded-[4px] bg-pqTelegram px-[16px] text-white"
+                className="flex h-[44px] items-center justify-center gap-[4px] rounded-[4px] bg-pqTelegram px-[16px] text-pqOnBrand"
               >
                 <TelegramIcon />
                 <div>{t('telegram_open_in_telegram', 'Open in Telegram')}</div>
@@ -352,7 +352,7 @@ export const TelegramProvider: FC<Web3ProviderInterface> = (props) => {
               )}
             </div>
             <div className="w-full mt-[16px]" onClick={loadAll}>
-              <div className="cursor-pointer bg-pqTelegram h-[44px] rounded-[4px] flex justify-center items-center text-white gap-[4px]">
+              <div className="cursor-pointer bg-pqTelegram h-[44px] rounded-[4px] flex justify-center items-center text-pqOnBrand gap-[4px]">
                 <TelegramIcon />
                 <div>{t('connect_telegram', 'Connect Telegram')}</div>
               </div>

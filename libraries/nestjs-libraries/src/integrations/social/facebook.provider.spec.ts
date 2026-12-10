@@ -282,12 +282,29 @@ describe('Facebook Made with AI', () => {
       completed
     );
     // the post id cannot be read, or the edit is refused
-    for (const answer of [{ postId: refused }, { postId: '' }, { failEdit: true }]) {
+    for (const answer of [{ postId: refused }, { failEdit: true }]) {
       assert.deepEqual(
         await videoGraph(answer).provider.finalizePost('token', fresh as any, integration),
         completed
       );
     }
+    // no Page post once the wait is over
+    assert.deepEqual(
+      await videoGraph({ postId: '' }).provider.finalizePost('token', late as any, integration),
+      completed
+    );
+  });
+
+  // The Page post can appear a little after the video is ready: the workflow
+  // checks again while the wait lasts, then labels it.
+  it('asks again when the Page post is not there yet', async () => {
+    const fresh = { postType: 'video', videoId: 'video', started: Date.now() };
+    const { provider, calls } = videoGraph({ postId: '' });
+    assert.deepEqual(
+      await provider.finalizePost('token', fresh as any, integration),
+      { status: 'pending', pendingData: fresh }
+    );
+    assert.ok(calls.every((c) => !/\/page_/.test(c.url)));
   });
 
   // The old workflows retry an activity that outlasts 10 minutes, which would

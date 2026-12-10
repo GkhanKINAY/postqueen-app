@@ -77,6 +77,7 @@ module.exports = {
         pqAmberSoft: 'var(--amberSoft)',
         pqAmberLine: 'var(--amberLine)',
         pqTelegram: 'var(--telegram)',
+        pqQrPlate: 'var(--qrPlate)',
         pqStreak: 'var(--streak)',
         pqStreakSoft: 'var(--streakSoft)',
         pqAvatarBg: 'var(--avatarBg)',

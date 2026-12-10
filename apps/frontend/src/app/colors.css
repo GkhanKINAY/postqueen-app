@@ -193,6 +193,9 @@
     /* Telegram's own blue, behind the white Telegram mark on the connect
        dialog's buttons. The same in both themes. */
     --telegram: #2ea6dd;
+    /* The plate behind a QR code: scanners need dark modules on light, in
+       both themes. */
+    --qrPlate: #ffffff;
     /* Not in the handoff — two gaps the design leaves that we have to fill.
 
        The checkout's "subscription ended" notice paints an orange box and then
@@ -351,6 +354,7 @@
     --youtubeAction: #f1f1f1;
     --youtubeSvgBorder: #1a1a1a;
     --telegram: #2ea6dd;
+    --qrPlate: #ffffff;
     /* Ours, as above. The amber reads darker here so it stays legible on the
        light surface it sits on. */
     --amber: #b45309;
