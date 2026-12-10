@@ -153,6 +153,8 @@ export const useLinkedInPixelEvent = () => {
   );
 };
 
+// Postiz's checkouts read the click with this; ours read every ads id at
+// once (useAdIds, use.track.tsx). Kept as Postiz has it, for upstream syncs.
 export const useLinkedInClickId = () => {
   const { linkedinPixel } = useVariables();
   if (!linkedinPixel) return undefined;

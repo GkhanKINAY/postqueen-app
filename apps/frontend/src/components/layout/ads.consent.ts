@@ -13,12 +13,16 @@ import {
 // follows the same answer and never asks again (owner, 2026-12-10).
 // Marketing covers the ads tags (Meta, X, LinkedIn, TikTok, Google),
 // analytics DataFast and Google's analytics_storage.
-export const SITE_CONSENT_COOKIE = 'pq_consent';
+const SITE_CONSENT_COOKIE = 'pq_consent';
+
+// The first version of the site's consent dialog whose answer covers the app
+// (its CONSENT_VERSION 4). An older answer is no answer, as for the server.
+const SITE_CONSENT_MIN_VERSION = 4;
 
 // The decision the app took, for the server: '1' or '0', on the same root
 // domain, rewritten when it changes. The server reads it for a request that
 // does not say ads_consent in its body.
-export const ADS_CONSENT_COOKIE = 'pq_ads_consent';
+const ADS_CONSENT_COOKIE = 'pq_ads_consent';
 
 export interface AdsConsent {
   marketing: boolean;
@@ -44,9 +48,8 @@ const flag = (value: unknown) => {
 // The site's cookie, read defensively: the query string the site writes
 // (v=4&marketing=1&analytics=0), or JSON ({"v":4,"marketing":true}), either
 // of them URI-encoded once more or not. Without a marketing answer it counts
-// as no answer at all; an analytics answer that is missing is a no. The
-// version is not checked: the site asks again when it raises it, and writes
-// the new answer here.
+// as no answer at all, and so is one given to a dialog older than version 4;
+// an analytics answer that is missing is a no.
 export const parseConsentCookie = (raw?: string | null): AdsConsent | null => {
   let text = (raw || '').trim();
   for (let i = 0; i < 2 && /%[0-9a-f]{2}/i.test(text); i++) {
@@ -72,8 +75,13 @@ export const parseConsentCookie = (raw?: string | null): AdsConsent | null => {
     values = Object.fromEntries(new URLSearchParams(text));
   }
 
+  const version = Number(values.v ?? values.version);
   const marketing = flag(values.marketing);
-  if (marketing === undefined) {
+  if (
+    !Number.isFinite(version) ||
+    version < SITE_CONSENT_MIN_VERSION ||
+    marketing === undefined
+  ) {
     return null;
   }
   return { marketing, analytics: flag(values.analytics) === true };

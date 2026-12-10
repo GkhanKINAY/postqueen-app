@@ -7,6 +7,8 @@ import { Input } from '@gitroom/react/form/input';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { TurnstileWidget } from '@gitroom/frontend/components/auth/turnstile.widget';
+import { adsConsentValue } from '@gitroom/frontend/components/layout/ads.consent';
+import { rememberSignupEvent } from '@gitroom/react/helpers/use.track';
 
 /**
  * Email-code step, rendered as the AuthShell `emailStep` on the sign-in screen
@@ -70,9 +72,15 @@ export function OtpEmailStep({ submitLabel }: { submitLabel: string }) {
     setLoading(true);
     const res = await fetchData('/auth/otp/verify', {
       method: 'POST',
-      body: JSON.stringify({ email, code }),
+      // The code can open a new account: its sign-up goes to the ads
+      // platforms only with the visitor's yes
+      body: JSON.stringify({ email, code, ads_consent: adsConsentValue() }),
     });
-    // Success navigates via the fetch interceptor; only errors surface here.
+    // Success navigates via the fetch interceptor; only errors surface here,
+    // and a new account's sign-up event, which the next page fires.
+    if (res.status === 200) {
+      rememberSignupEvent((await res.json().catch(() => ({})))?.track);
+    }
     if (res.status !== 200) {
       setLoading(false);
       setError(

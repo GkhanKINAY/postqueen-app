@@ -1,7 +1,7 @@
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
-import { useCallback } from 'react';
+import { FC, useCallback, useEffect } from 'react';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import {
   readXClickId,
@@ -12,22 +12,25 @@ import {
   useLinkedInPixelEvent,
 } from '@gitroom/frontend/components/layout/linkedin.pixel.component';
 import {
+  identifyTikTokUser,
   readTikTokIds,
   useTikTokPixelEvent,
 } from '@gitroom/frontend/components/layout/tiktok.pixel.component';
 import {
-  facebookUserData,
-  initFacebookUserData,
+  matchFacebookUser,
+  readFacebookIds,
+  useFacebookPixelEvent,
 } from '@gitroom/frontend/components/layout/facebook.component';
 import {
   adsConsentValue,
   readAdsConsent,
+  useAdsConsent,
 } from '@gitroom/frontend/components/layout/ads.consent';
-import { readCookie } from '@gitroom/frontend/components/layout/root.domain.cookie';
+import { sha256Hex } from '@gitroom/frontend/components/layout/gtm.component';
 
 // Who an event is about, for the tags that match by it: Meta (Advanced
 // Matching), X (email_address) and TikTok (identify)
-export interface PixelUser {
+interface PixelUser {
   email?: string | null;
   id?: string | null;
   name?: string | null;
@@ -65,33 +68,28 @@ export const readClickIdsFromUrl = (): Record<string, string> => {
 // (ads_consent, adsConsentValue). None without the visitor's consent. Read
 // when the request is sent.
 export const useAdIds = () => {
-  const { xPixel, linkedinPixel, tiktokPixel } = useVariables();
+  const { facebookPixel, xPixel, linkedinPixel, tiktokPixel } = useVariables();
   return useCallback((): Record<string, string> => {
     if (!readAdsConsent().marketing) {
       return {};
     }
-    const tiktok: { ttclid?: string; ttp?: string } = tiktokPixel
-      ? readTikTokIds()
-      : {};
     const ids: Record<string, string | undefined> = {
-      fbc: readCookie('_fbc'),
-      fbp: readCookie('_fbp'),
+      ...(facebookPixel ? readFacebookIds() : {}),
       twclid: xPixel ? readXClickId() : undefined,
       li_fat_id: linkedinPixel ? readLinkedInClickId() : undefined,
-      ttclid: tiktok.ttclid,
-      ttp: tiktok.ttp,
+      ...(tiktokPixel ? readTikTokIds() : {}),
     };
     return Object.fromEntries(
       Object.entries(ids).filter(([, value]) => !!value)
     ) as Record<string, string>;
-  }, [xPixel, linkedinPixel, tiktokPixel]);
+  }, [facebookPixel, xPixel, linkedinPixel, tiktokPixel]);
 };
 
 // Fires the event on the browser pixels with the id the server event got, so
 // every platform keeps one of the two copies. A refusal given on the site
 // since the page loaded stops it.
 export const usePixelEvent = () => {
-  const { facebookPixel } = useVariables();
+  const facebookPixelEvent = useFacebookPixelEvent();
   const xPixelEvent = useXPixelEvent();
   const linkedinPixelEvent = useLinkedInPixelEvent();
   const tiktokPixelEvent = useTikTokPixelEvent();
@@ -105,23 +103,89 @@ export const usePixelEvent = () => {
       if (!readAdsConsent().marketing) {
         return;
       }
-      try {
-        if (window.fbq) {
-          // the person's details, while the pixel has none yet
-          initFacebookUserData(facebookPixel, facebookUserData(user));
-          window.fbq('track', TrackEnum[track], additional, {
-            eventID: eventId,
-          });
-        }
-      } catch (e) {
-        console.log(e);
-      }
+      facebookPixelEvent(track, additional, eventId, user);
       xPixelEvent(track, additional, eventId, user);
       linkedinPixelEvent(track, additional, eventId);
       tiktokPixelEvent(track, additional, eventId, user);
     },
-    [facebookPixel, xPixelEvent, linkedinPixelEvent, tiktokPixelEvent]
+    [facebookPixelEvent, xPixelEvent, linkedinPixelEvent, tiktokPixelEvent]
   );
+};
+
+// A sign-up whose page is left before its pixels can fire: Google and Apple
+// (/auth/oauth/:provider/exists), the emailed code (/auth/otp/verify) and the
+// sign-up form without an activation step all navigate away as they succeed.
+// The event id the server answered waits in session storage, and the
+// signed-in app fires the event (PixelsUserData).
+const SIGNUP_EVENT_KEY = 'pq-signup-event';
+export const rememberSignupEvent = (eventId?: unknown) => {
+  if (typeof eventId !== 'string' || !eventId) {
+    return;
+  }
+  try {
+    sessionStorage.setItem(SIGNUP_EVENT_KEY, eventId);
+  } catch (err) {}
+};
+const takeSignupEvent = () => {
+  try {
+    const eventId = sessionStorage.getItem(SIGNUP_EVENT_KEY);
+    sessionStorage.removeItem(SIGNUP_EVENT_KEY);
+    return eventId || undefined;
+  } catch (err) {
+    return undefined;
+  }
+};
+
+// As the server hashes the email and the account id it sends with its copy
+// of an event: SHA-256 of the trimmed, lowercased value
+export const hashLikeServer = (value?: string | null) => {
+  const text = (value || '').trim().toLowerCase();
+  return text ? sha256Hex(text).catch(() => '') : Promise.resolve('');
+};
+
+// In the signed-in app, once per person: who they are for the tags that
+// match by it (Meta Advanced Matching, TikTok identify), with the same
+// hashed account id and email as the server's copy of each event, and then
+// a sign-up event that was waiting.
+export const PixelsUserData: FC = () => {
+  const user = useUser();
+  const consent = useAdsConsent();
+  const { facebookPixel, tiktokPixel } = useVariables();
+  const pixelEvent = usePixelEvent();
+  const userId = user?.id;
+  const email = user?.email;
+
+  useEffect(() => {
+    if (!consent?.marketing || !userId || !user) {
+      return;
+    }
+    let left = false;
+    Promise.all([hashLikeServer(userId), hashLikeServer(email)]).then(
+      ([externalId, hashedEmail]) => {
+        if (left) {
+          return;
+        }
+        if (externalId) {
+          matchFacebookUser(facebookPixel, user, externalId);
+        }
+        identifyTikTokUser(tiktokPixel, {
+          email: hashedEmail,
+          external_id: externalId,
+        });
+        const signup = takeSignupEvent();
+        if (signup) {
+          pixelEvent(TrackEnum.CompleteRegistration, undefined, signup, user);
+        }
+      }
+    );
+    return () => {
+      left = true;
+    };
+    // The person, not the object ContextWrapper rebuilds on every render:
+    // TikTok would be told again on every page.
+  }, [userId, email, consent?.marketing, facebookPixel, tiktokPixel]);
+
+  return null;
 };
 
 export const useTrack = () => {

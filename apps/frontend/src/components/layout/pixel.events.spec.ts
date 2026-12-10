@@ -6,6 +6,7 @@ import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { VariableContextComponent } from '@gitroom/react/helpers/variable.context';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
+import { createHash } from 'node:crypto';
 
 // The components render through the classic JSX transform here, which looks
 // React up as a global.
@@ -27,6 +28,12 @@ const listeners = { addEventListener() {}, removeEventListener() {} };
   ...listeners,
   location: { hostname: 'app.postqueen.ai', protocol: 'https:', search: '' },
 };
+const session = new Map<string, string>();
+(globalThis as any).sessionStorage = {
+  getItem: (key: string) => session.get(key) ?? null,
+  setItem: (key: string, value: string) => session.set(key, value),
+  removeItem: (key: string) => session.delete(key),
+};
 (globalThis as any).document = {
   ...listeners,
   get cookie() {
@@ -35,11 +42,12 @@ const listeners = { addEventListener() {}, removeEventListener() {} };
   set cookie(_value: string) {},
 };
 
-let usePixelEvent: typeof import('@gitroom/react/helpers/use.track').usePixelEvent;
-let useAdIds: typeof import('@gitroom/react/helpers/use.track').useAdIds;
+let track: typeof import('@gitroom/react/helpers/use.track');
+let usePixelEvent: typeof track.usePixelEvent;
+let useAdIds: typeof track.useAdIds;
 before(async () => {
-  ({ usePixelEvent, useAdIds } =
-    await import('@gitroom/react/helpers/use.track'));
+  track = await import('@gitroom/react/helpers/use.track');
+  ({ usePixelEvent, useAdIds } = track);
 });
 
 beforeEach(() => {
@@ -93,10 +101,9 @@ describe('a browser event', () => {
       { email: ' Jane@Example.com ', id: 'user-1' },
     );
 
-    // Meta: the person's details first (Advanced Matching, which the pixel
-    // hashes), then the event
+    // Meta: the event alone, the signed-in app gave the person's details
+    // already (PixelsUserData)
     assert.deepEqual(calls.fbq, [
-      ['init', '111', { em: 'jane@example.com', external_id: 'user-1' }],
       [
         'track',
         'InitiateCheckout',
@@ -137,15 +144,19 @@ describe('a browser event', () => {
         { event_id: 'visitor1-ev42' },
       ],
     ]);
+    assert.deepEqual(calls.identify, []);
   });
 
-  it('identifies the person to TikTok right before, in plain text the pixel hashes', () => {
+  it('on the sign-up form, gives Meta and TikTok the email right before the event, in plain text the pixels hash', () => {
     hook(usePixelEvent)(TrackEnum.CompleteRegistration, undefined, 'ev1', {
-      email: 'Jane@Example.com',
-      id: 'user-1',
+      email: ' Jane@Example.com ',
     });
+    assert.deepEqual(calls.fbq, [
+      ['init', '111', { em: 'jane@example.com' }],
+      ['track', 'CompleteRegistration', undefined, { eventID: 'ev1' }],
+    ]);
     assert.deepEqual(calls.identify, [
-      [{ email: 'jane@example.com', phone_number: '', external_id: 'user-1' }],
+      [{ email: 'jane@example.com', phone_number: '', external_id: '' }],
     ]);
     assert.deepEqual(calls.ttq, [
       ['CompleteRegistration', {}, { event_id: 'ev1' }],
@@ -153,7 +164,7 @@ describe('a browser event', () => {
   });
 
   it("gives Meta's pixel the person's details once a page: fbevents.js takes them only while it has none", () => {
-    // the first test of this file gave them already
+    // the test above gave them already
     hook(usePixelEvent)(TrackEnum.InitiateCheckout, undefined, 'ev2', {
       email: 'other@example.com',
     });
@@ -230,5 +241,67 @@ describe('the sign-up form', () => {
         file,
       );
     }
+  });
+});
+
+describe('the signed-in person, as the server sends them', () => {
+  it('is SHA-256 of the trimmed, lowercased account id and email', async () => {
+    const sha = (value: string) =>
+      createHash('sha256').update(value).digest('hex');
+    assert.equal(
+      await track.hashLikeServer(' 3F2504E0-4F89-11D3-9A0C-0305E82C3301 '),
+      sha('3f2504e0-4f89-11d3-9a0c-0305e82c3301'),
+    );
+    assert.equal(
+      await track.hashLikeServer(' Jane.Doe@Example.com '),
+      sha('jane.doe@example.com'),
+    );
+    assert.equal(await track.hashLikeServer(''), '');
+  });
+
+  it('goes to Meta and TikTok from the signed-in app, then a sign-up event that was waiting', () => {
+    const code = read(
+      '../../../../../libraries/react-shared-libraries/src/helpers/use.track.tsx',
+    );
+    assert.match(
+      code,
+      /Promise\.all\(\[hashLikeServer\(userId\), hashLikeServer\(email\)\]\)[\s\S]*?matchFacebookUser\(facebookPixel, user, externalId\);[\s\S]*?identifyTikTokUser\(tiktokPixel, \{\s*email: hashedEmail,\s*external_id: externalId,\s*\}\);[\s\S]*?const signup = takeSignupEvent\(\);[\s\S]*?pixelEvent\(TrackEnum\.CompleteRegistration, undefined, signup, user\);/,
+    );
+    assert.match(
+      read('../new-layout/layout.component.tsx'),
+      /<TrialTracker \/>\s*<PixelsUserData \/>/,
+    );
+  });
+});
+
+describe('a sign-up whose page is left at once', () => {
+  it('keeps the event id of the server for the next page', () => {
+    track.rememberSignupEvent('visitor1-ev7');
+    assert.equal(session.get('pq-signup-event'), 'visitor1-ev7');
+    track.rememberSignupEvent(undefined);
+    track.rememberSignupEvent({});
+    assert.equal(session.get('pq-signup-event'), 'visitor1-ev7');
+  });
+
+  it('Google, Apple and the emailed code say the answer and keep the id', () => {
+    const register = read('../auth/register.tsx');
+    assert.match(
+      register,
+      /code,\s*state,[\s\S]*?ads_consent: adsConsentValue\(\),\s*\}\),/,
+    );
+    assert.match(
+      register,
+      /const body = await res\.json\(\);[\s\S]*?rememberSignupEvent\(body\.track\);/,
+    );
+    assert.match(
+      register,
+      /if \(response\.headers\.get\('activate'\) !== 'true'\) \{\s*rememberSignupEvent\(track\);/,
+    );
+    const otp = read('../auth/otp-email-step.tsx');
+    assert.match(
+      otp,
+      /JSON\.stringify\(\{ email, code, ads_consent: adsConsentValue\(\) \}\)/,
+    );
+    assert.match(otp, /if \(res\.status === 200\) \{\s*rememberSignupEvent\(/);
   });
 });

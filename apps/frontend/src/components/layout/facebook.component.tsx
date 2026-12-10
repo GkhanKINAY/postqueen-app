@@ -1,11 +1,11 @@
 'use client';
 
 import Script from 'next/script';
-import { FC, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { useTrackingAllowed } from '@gitroom/frontend/components/layout/untracked.pages';
 import { useAdsConsent } from '@gitroom/frontend/components/layout/ads.consent';
-import { useUser } from '@gitroom/frontend/components/layout/user.context';
+import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import {
   readCookie,
   setRootDomainCookie,
@@ -48,13 +48,13 @@ export const saveFacebookClickIdFromUrl = (frontEndUrl: string) => {
   } catch (err) {}
 };
 
-// Advanced Matching takes the person's details with the pixel's init, and
-// the pixel hashes them itself. fbevents.js applies them on a second
-// fbq('init') of the same pixel only while the first one had none (it reports
-// a duplicate pixel id otherwise), so they go once per page: from the
-// sign-up form or from the signed-in app, whichever comes first.
+// Advanced Matching takes the person's details with the pixel's init.
+// fbevents.js applies them on a second fbq('init') of the same pixel only
+// while the first one had none (it reports a duplicate pixel id otherwise),
+// so they go once per page: from the sign-up form or from the signed-in app,
+// whichever comes first.
 let matched = false;
-export const initFacebookUserData = (
+const initFacebookUserData = (
   pixel: string,
   userData: Record<string, string | undefined>
 ) => {
@@ -73,41 +73,38 @@ export const initFacebookUserData = (
   } catch (err) {}
 };
 
-// Normalized as Meta matches them: the email trimmed and lowercased, the
-// account id as it is (the server sends the same id, hashed). The account
-// keeps one full name: its first word is the first name and its last word
-// the last name, unless a last name of its own is set.
-export const facebookUserData = (user?: {
-  email?: string | null;
-  id?: string | null;
-  name?: string | null;
-  lastName?: string | null;
-}) => {
+// The person's details as Meta matches them. The email, first and last name
+// go in plain text, trimmed and lowercased, and the pixel hashes them. The
+// account id goes as the server sends it, SHA-256 of the lowercased id
+// (hashedExternalId), which the pixel passes on as it is, so both copies of
+// an event carry the same one. The account keeps one full name: its first
+// word is the first name and its last word the last name, unless a last name
+// of its own is set.
+export const facebookUserData = (
+  user?: {
+    email?: string | null;
+    name?: string | null;
+    lastName?: string | null;
+  },
+  hashedExternalId?: string
+) => {
   const email = (user?.email || '').trim().toLowerCase();
   const words = (user?.name || '').trim().toLowerCase().split(/\s+/);
   const lastName = (user?.lastName || '').trim().toLowerCase();
   return {
     em: email.includes('@') ? email : undefined,
-    external_id: user?.id || undefined,
+    external_id: hashedExternalId || undefined,
     fn: words[0] || undefined,
     ln: lastName || (words.length > 1 ? words[words.length - 1] : undefined),
   };
 };
 
-// In the signed-in app: the person's details for the pixel, once it runs.
-export const FacebookUserData: FC = () => {
-  const { facebookPixel } = useVariables();
-  const user = useUser();
-  const consent = useAdsConsent();
-
-  useEffect(() => {
-    if (consent?.marketing && user?.id) {
-      initFacebookUserData(facebookPixel, facebookUserData(user));
-    }
-  }, [facebookPixel, user, consent?.marketing]);
-
-  return null;
-};
+// The signed-in person, for the pixel's Advanced Matching
+export const matchFacebookUser = (
+  pixel: string,
+  user: { email?: string | null; name?: string | null; lastName?: string | null },
+  hashedExternalId: string
+) => initFacebookUserData(pixel, facebookUserData(user, hashedExternalId));
 
 // Postiz's base code (init with Meta's automatic events on), plus the first
 // PageView: Meta counts the later pages of the app itself, as fbevents.js
@@ -166,3 +163,43 @@ fbq('track', 'PageView');
     </Script>
   );
 };
+
+// Fires the event on the Meta pixel with the id the server event got, so
+// Meta keeps one of the two. On the sign-up form, where nobody is signed in
+// yet, the email goes first for Advanced Matching; the signed-in app gives
+// the pixel the person's details on its own (PixelsUserData).
+export const useFacebookPixelEvent = () => {
+  const { facebookPixel } = useVariables();
+
+  return useCallback(
+    (
+      track: TrackEnum,
+      additional: Record<string, any> | undefined,
+      eventId: string,
+      user?: { email?: string | null; id?: string | null }
+    ) => {
+      if (!facebookPixel || !window.fbq) {
+        return;
+      }
+
+      try {
+        if (!user?.id) {
+          initFacebookUserData(facebookPixel, facebookUserData(user));
+        }
+        window.fbq('track', TrackEnum[track], additional, {
+          eventID: eventId,
+        });
+      } catch (err) {
+        console.log(err);
+      }
+    },
+    [facebookPixel]
+  );
+};
+
+// The ad click and the browser id, for the server events of a sign-up or a
+// checkout
+export const readFacebookIds = () => ({
+  fbc: readFacebookClickId(),
+  fbp: readCookie('_fbp') || undefined,
+});

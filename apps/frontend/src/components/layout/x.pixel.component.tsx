@@ -157,6 +157,8 @@ export const useXPixelEvent = () => {
   );
 };
 
+// Postiz's checkouts read the click with this; ours read every ads id at
+// once (useAdIds, use.track.tsx). Kept as Postiz has it, for upstream syncs.
 export const useXClickId = () => {
   const { xPixel } = useVariables();
   if (!xPixel) return undefined;

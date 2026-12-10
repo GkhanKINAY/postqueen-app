@@ -5,7 +5,10 @@ import { FC, useEffect, useRef } from 'react';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { useTrackingAllowed } from '@gitroom/frontend/components/layout/untracked.pages';
-import { useAdsConsent } from '@gitroom/frontend/components/layout/ads.consent';
+import {
+  readAdsConsent,
+  useAdsConsent,
+} from '@gitroom/frontend/components/layout/ads.consent';
 
 // Google's tag installs itself on window (the inline script below declares
 // it); nothing in the app types it.
@@ -53,11 +56,11 @@ export const sha256Hex = async (value: string) => {
 // payment returns to the app, so the Google conversion carries its value: the
 // gross price (prices include VAT), in USD as on the plans. Session storage,
 // so it is gone with the tab; the id is the conversion's reference for a
-// credits pack. Only while Google's tag runs on the page (it loads with the
-// visitor's consent), as nothing else reads it.
+// credits pack. Only while Google's tag runs on the page with the visitor's
+// consent, as nothing else reads it.
 const CHECKOUT_VALUE_KEY = 'pq-checkout-value';
 export const rememberCheckoutValue = (value: number) => {
-  if (!window.gtag) {
+  if (!window.gtag || !readAdsConsent().marketing) {
     return;
   }
   try {
@@ -122,7 +125,9 @@ export const TrialTracker: FC = () => {
       typeof window === 'undefined' ||
       !user?.id ||
       !window.gtag ||
-      !isGoogleAdsId(googleAdsId)
+      !isGoogleAdsId(googleAdsId) ||
+      // a refusal on the site since the tag loaded
+      !readAdsConsent().marketing
     )
       return;
     const kind = checkoutConversion(new URLSearchParams(window.location.search));
@@ -179,6 +184,7 @@ export const TrialTracker: FC = () => {
 // Switzerland), as Google asks for these regions. The tag only loads with
 // the visitor's consent anyway, and the update right after says so; the
 // region default covers the moment in between.
+// prettier-ignore
 const CONSENT_DENIED_REGIONS = [
   'AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU',
   'IE', 'IT', 'LV', 'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES',

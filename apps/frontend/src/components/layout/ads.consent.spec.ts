@@ -53,6 +53,23 @@ describe("the site's pq_consent cookie", () => {
     }
   });
 
+  it('is no answer from a dialog older than version 4, as for the server', () => {
+    for (const raw of [
+      'marketing=1&analytics=1',
+      'v=3&marketing=1&analytics=1',
+      'v=&marketing=1',
+      'v=x&marketing=1',
+      '{"marketing":true}',
+      '{"v":2,"marketing":true}',
+    ]) {
+      assert.equal(parseConsentCookie(raw), null, raw);
+    }
+    assert.deepEqual(parseConsentCookie('v=5&marketing=0&analytics=1'), {
+      marketing: false,
+      analytics: true,
+    });
+  });
+
   it('takes a missing analytics answer as a no', () => {
     assert.deepEqual(parseConsentCookie('v=4&marketing=1'), {
       marketing: true,

@@ -35,12 +35,15 @@ export const rootDomain = () => {
 };
 
 // DataFast loads on every page once DATAFAST_WEBSITE_ID is set, as in Postiz,
+// but only with the visitor's yes to analytics on the site (below), and
 // except a page whose address carries a secret (untracked.pages.ts): its
 // script reports each page's address, so a reset, activation, invite or
 // connect link would reach DataFast with its token. Like the ads tags, it
 // then loads on the next ordinary page the visitor opens. It follows the
 // visitor's answer for analytics on the site, and stays off for a browser
-// that sends Global Privacy Control (ads.consent.ts).
+// that sends Global Privacy Control (ads.consent.ts): an install whose site
+// writes no pq_consent cookie never loads it. A script already running stays
+// until the next full page load after a refusal, as it has no switch.
 export const DataFastComponent = () => {
   const { dataFastWebsiteId } = useVariables();
   const trackingAllowed = useTrackingAllowed();

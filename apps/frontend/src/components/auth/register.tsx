@@ -18,6 +18,7 @@ import clsx from 'clsx';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import {
   readClickIdsFromUrl,
+  rememberSignupEvent,
   useAdIds,
   usePixelEvent,
   usePixelsEnabled,
@@ -64,6 +65,9 @@ export function Register() {
         body: JSON.stringify({
           code,
           state,
+          // A new account opens here: its sign-up goes to the ads platforms
+          // only with the visitor's yes
+          ads_consent: adsConsentValue(),
         }),
       },
     );
@@ -79,6 +83,8 @@ export function Register() {
       return;
     }
     const body = await res.json();
+    // A new account: the page is left at once, its pixels fire on the next
+    rememberSignupEvent(body.track);
     if (body.linked) {
       router.replace('/settings?tab=account');
       return;
@@ -191,10 +197,13 @@ export function RegisterAfter({
         setLoading(false);
         if (response.status === 200) {
           // the server sent the sign-up to the ads platforms, the browser
-          // pixels get the same event id
+          // pixels get the same event id: here when the activation step
+          // follows on this page, else on the page the sign-up opens
           if (pixelsEnabled) {
             const { track } = await response.json().catch(() => ({}));
-            if (track) {
+            if (response.headers.get('activate') !== 'true') {
+              rememberSignupEvent(track);
+            } else if (track) {
               pixelEvent(TrackEnum.CompleteRegistration, undefined, track, {
                 email: data.email,
               });
