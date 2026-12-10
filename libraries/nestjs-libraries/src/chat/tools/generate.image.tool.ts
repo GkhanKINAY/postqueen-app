@@ -63,7 +63,7 @@ export class GenerateImageTool implements AgentToolInterface {
           // The same envelope and prompt expansion as the dashboard's AI
           // Image (media.controller.ts /generate-image-with-prompt): a short
           // brief becomes a full render prompt before the image is drawn.
-          return await this._mediaService.generateImageToLibrary(
+          const media = await this._mediaService.generateImageToLibrary(
             org,
             `
 <!-- description -->
@@ -77,6 +77,14 @@ ${inputData.style || 'Realistic'}
             inputData.orientation,
             inputData.quality
           );
+          // Only what the output schema declares: the rest of the library
+          // row was taken off before the agent saw it anyway
+          return {
+            id: media.id,
+            path: media.path,
+            alt: media.alt,
+            thumbnail: media.thumbnail,
+          };
         } catch (err) {
           // A short balance is refused before anything is generated, and its
           // message says what the image costs and what is left.

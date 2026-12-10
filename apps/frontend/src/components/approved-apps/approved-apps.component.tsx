@@ -105,6 +105,14 @@ export const ApprovedAppsComponent: FC = () => {
                     {app.oauthApp.description}
                   </div>
                 )}
+                {/* An approval is per workspace: the same app approved in
+                    two of them is two rows, told apart by this */}
+                {app.organization?.name && (
+                  <div className="truncate text-[12px] text-pqMuted">
+                    {t('approved_app_workspace', 'Workspace')}:{' '}
+                    {app.organization.name}
+                  </div>
+                )}
                 <div className="text-[12px] text-pqMuted">
                   {t('authorized_on', 'Authorized on')}{' '}
                   {formatDate(app.createdAt)}

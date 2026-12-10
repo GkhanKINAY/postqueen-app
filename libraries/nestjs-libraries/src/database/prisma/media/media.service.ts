@@ -539,6 +539,17 @@ export class MediaService {
   }
 
   /**
+   * What the public API answers: the row as it always was, with the status
+   * MCP callers see over it. An mp4 whose conversion failed is ready there
+   * too, with the warning, instead of failed; `processingError` stays for a
+   * caller that reads it. Fields are only added: n8n and the SDK read these.
+   */
+  async getPublicMediaStatus(org: string, id: string) {
+    const media = await this.getMediaStatus(org, id);
+    return { ...media, ...this.toUploadStatus(media) };
+  }
+
+  /**
    * The body of the `normalizeMedia` activity. Reads the upload back out of
    * storage, brings it to the rules, cuts a poster, and writes the result on
    * the row. Idempotent: a row that is no longer `processing` was finished by

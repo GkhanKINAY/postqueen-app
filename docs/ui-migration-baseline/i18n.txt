@@ -203,6 +203,7 @@ apply_coupon_subtitle
 apply_coupon_success
 apply_coupon_type
 apply_coupon_value
+approved_app_workspace
 approved_apps
 apps_you_have_authorized
 are_you_sure_delete_channel

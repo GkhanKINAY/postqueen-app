@@ -462,6 +462,49 @@ describe('GET /public/v1/integrations', { skip: !canLoad }, () => {
   });
 });
 
+// It answered the bare row, so an mp4 whose conversion failed read as
+// failed here and as ready to an agent (mediaStatusTool), though it posts
+describe('GET /public/v1/media/:id/status', { skip: !canLoad }, () => {
+  it('gives the readiness MCP gives, on top of the row as it was', async () => {
+    const { MediaService } = await import(
+      `${libraries}database/prisma/media/media.service.ts`
+    );
+    const mediaService = Object.create(MediaService.prototype);
+    const row = {
+      id: 'media-1',
+      name: 'a.mp4',
+      originalName: 'clip.mp4',
+      path: 'https://cdn.example/a.mp4',
+      thumbnail: null,
+      alt: null,
+      status: 'failed',
+      processingError: 'ffmpeg exited',
+    };
+    mediaService._mediaRepository = { getMediaStatus: async () => row };
+    const controller = new PublicIntegrationsController(
+      {},
+      {},
+      {},
+      mediaService,
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {}
+    );
+
+    const status = await controller.mediaStatus({ id: 'org-1' }, 'media-1');
+
+    assert.deepEqual(
+      { ...status, warning: undefined },
+      { ...row, status: 'ready', warning: undefined }
+    );
+    assert.match(status.warning, /original file was kept/);
+  });
+});
+
 describe('GET /public/v1/social/:integration', { skip: !canLoad }, () => {
   const connect = async (
     integration: string,

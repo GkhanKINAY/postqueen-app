@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaRepository } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 
 @Injectable()
@@ -204,24 +204,47 @@ export class OAuthRepository {
     });
   }
 
-  exchangeCodeForToken(id: string, encryptedToken: string) {
-    return this._oauthAuth.model.oAuthAuthorization.update({
+  // A code is good for one token. The update that writes the token clears
+  // the code, and matches only while the row still holds the code that was
+  // looked up, so of two exchanges of one code at once (or one racing a new
+  // consent, which writes a new code) only the first changes the row. The
+  // other matches nothing and gets null. It used to update by id alone, and
+  // both were handed a token.
+  async exchangeCodeForToken(
+    id: string,
+    encryptedCode: string,
+    encryptedToken: string
+  ) {
+    const { count } = await this._oauthAuth.model.oAuthAuthorization.updateMany(
+      {
+        where: {
+          id,
+          authorizationCode: encryptedCode,
+          revokedAt: null,
+        },
+        data: {
+          accessToken: encryptedToken,
+          authorizationCode: null,
+          codeExpiresAt: null,
+          codeChallenge: null,
+          codeChallengeMethod: null,
+          redirectUri: null,
+        },
+      }
+    );
+    if (!count) {
+      return null;
+    }
+
+    return this._oauthAuth.model.oAuthAuthorization.findUnique({
       where: { id },
       select: {
         organizationId: true,
         organization: {
           select: {
             paymentId: true,
-          }
-        }
-      },
-      data: {
-        accessToken: encryptedToken,
-        authorizationCode: null,
-        codeExpiresAt: null,
-        codeChallenge: null,
-        codeChallengeMethod: null,
-        redirectUri: null,
+          },
+        },
       },
     });
   }
@@ -288,6 +311,13 @@ export class OAuthRepository {
             },
           },
         },
+        // An approval is per workspace: the same app approved in two of
+        // them is two rows, told apart by this
+        organization: {
+          select: {
+            name: true,
+          },
+        },
       },
       orderBy: {
         createdAt: 'desc',
@@ -295,16 +325,25 @@ export class OAuthRepository {
     });
   }
 
-  revokeAuthorization(userId: string, authId: string) {
-    return this._oauthAuth.model.oAuthAuthorization.update({
-      where: {
-        id: authId,
-        userId,
-      },
-      data: {
-        revokedAt: new Date(),
-      },
-    });
+  // An unknown id used to answer 500 (P2025): the count answers 404, as
+  // deleteSignature does. One already revoked is not in the list either,
+  // and keeps the date it was revoked on.
+  async revokeAuthorization(userId: string, authId: string) {
+    const { count } = await this._oauthAuth.model.oAuthAuthorization.updateMany(
+      {
+        where: {
+          id: authId,
+          userId,
+          revokedAt: null,
+        },
+        data: {
+          revokedAt: new Date(),
+        },
+      }
+    );
+    if (!count) {
+      throw new NotFoundException('App not found');
+    }
   }
 
   revokeAllForApp(oauthAppId: string) {

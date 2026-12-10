@@ -59,6 +59,14 @@ export const attachment = z.union([
 
 type Attachment = z.infer<typeof attachment>;
 
+const createdPost = z.object({
+  postId: z.string(),
+  integration: z.string(),
+  previewUrl: z
+    .string()
+    .describe('Public preview page of the created post, share it with the user'),
+});
+
 export const toMedia = (a: Attachment) =>
   typeof a === 'string'
     ? { path: a }
@@ -104,7 +112,8 @@ A single LinkedIn post with one comment
 
 Do not use this to update or delete existing posts.
 On success, each item in output contains a previewUrl the user can open to see the post.
-If validation fails, the result contains output.errors describing what to fix; the call can be retried with corrected parameters.
+If validation fails, the result contains output.errors describing what to fix and nothing is created; the call can be retried with corrected parameters.
+If a channel fails while the posts are being saved, the other channels are still saved: output.errors says so, output.created lists the posts that were created (do not send them again) and output.failed names each channel that failed and why. Retry only the failed ones.
 `,
       inputSchema: z.object({
         socialPost: z
@@ -178,19 +187,27 @@ If validation fails, the result contains output.errors describing what to fix; t
           .describe('Individual post'),
       }),
       outputSchema: z.object({
-        output: z
-          .array(
-            z.object({
-              postId: z.string(),
-              integration: z.string(),
-              previewUrl: z
-                .string()
-                .describe(
-                  'Public preview page of the created post, share it with the user'
-                ),
-            })
-          )
-          .or(z.object({ errors: z.string() })),
+        output: z.array(createdPost).or(
+          z.object({
+            errors: z.string(),
+            created: z
+              .array(createdPost)
+              .optional()
+              .describe(
+                'Posts that were created before or after a channel failed: they exist, do not send them again'
+              ),
+            failed: z
+              .array(
+                z.object({
+                  integration: z.string().describe('The integration id'),
+                  date: z.string(),
+                  error: z.string(),
+                })
+              )
+              .optional()
+              .describe('The channels that could not be saved, and why'),
+          })
+        ),
       }),
       execute: async (inputData, context) => {
         checkAuth(inputData, context);
@@ -408,19 +425,54 @@ If validation fails, the result contains output.errors describing what to fix; t
           }
         }
 
+        // Each channel is its own createPost, and saving one can still fail
+        // after the checks above passed for all of them (a media row removed
+        // in between, the link shortener, the database). An error thrown from
+        // here read as "nothing was created" while the channels before it
+        // were saved and scheduled, so an agent that retried posted them
+        // twice. The other channels are saved, and the answer names what
+        // exists and what failed.
+        const failed: { integration: string; date: string; error: string }[] =
+          [];
         for (const request of requests) {
-          const output = await this._postsService.createPost(
-            organizationId,
-            request,
-            'MCP'
-          );
-          // Same public preview page the calendar "Preview Post" button opens.
-          finalOutput.push(
-            ...output.map((p) => ({
-              ...p,
-              previewUrl: `${process.env.FRONTEND_URL}/p/${p.postId}?share=true`,
-            }))
-          );
+          try {
+            const output = await this._postsService.createPost(
+              organizationId,
+              request,
+              'MCP'
+            );
+            // Same public preview page the calendar "Preview Post" button opens.
+            finalOutput.push(
+              ...output.map((p) => ({
+                ...p,
+                previewUrl: `${process.env.FRONTEND_URL}/p/${p.postId}?share=true`,
+              }))
+            );
+          } catch (err: any) {
+            failed.push({
+              integration: request.posts[0].integration.id,
+              date: request.date,
+              error: err?.message || 'The post could not be saved',
+            });
+          }
+        }
+
+        if (failed.length) {
+          const reasons = failed
+            .map(
+              (f) =>
+                `${integrations[f.integration].name} (${f.date}): ${f.error.replace(/\.?$/, '.')}`
+            )
+            .join(' ');
+          return {
+            output: {
+              errors: finalOutput.length
+                ? `${reasons} The other posts were created and are listed in output.created, do not send them again. Fix the channels in output.failed and try integrationSchedulePostTool again for those only.`
+                : `${reasons} Nothing was created.`,
+              created: finalOutput,
+              failed,
+            },
+          };
         }
 
         return {

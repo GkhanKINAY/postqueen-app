@@ -76,7 +76,7 @@ const service = () =>
         clientId === app.clientId ? app : null,
       findByCode: async (code: string) =>
         authorization.authorizationCode === code ? authorization : null,
-      exchangeCodeForToken: async (id: string, token: string) => {
+      exchangeCodeForToken: async (_id: string, _code: string, token: string) => {
         tokens.set(token, { ...authorization, accessToken: token });
         return { organizationId: 'org-1', organization: { paymentId: null } };
       },

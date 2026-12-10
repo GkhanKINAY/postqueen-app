@@ -140,14 +140,15 @@ export class PublicIntegrationsController {
   }
 
   // A video answers the two upload routes with `status: "processing"`; it is
-  // ready to put on a post once this says so (a few seconds to a few minutes).
+  // ready to put on a post once this says so (a few seconds to a few minutes),
+  // as mediaStatusTool says it to an agent.
   @Get('/media/:id/status')
   async mediaStatus(
     @GetOrgFromRequest() org: Organization,
     @Param('id') id: string
   ) {
     Sentry.metrics.count('public_api-request', 1);
-    return this._mediaService.getMediaStatus(org.id, id);
+    return this._mediaService.getPublicMediaStatus(org.id, id);
   }
 
   @Post('/upload-from-url')

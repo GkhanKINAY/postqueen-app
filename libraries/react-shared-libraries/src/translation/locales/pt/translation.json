@@ -1016,6 +1016,7 @@
   "post_unconfirmed_check_first": "Verifique primeiro na rede. Se a publicação não estiver lá, agende-a novamente ou publique-a agora.",
   "oauth_consent_workspace": "O acesso será concedido a este espaço de trabalho",
   "oauth_consent_workspace_switch": "Para conectar outro espaço de trabalho, mude para ele no PostQueen e abra esta página novamente.",
+  "approved_app_workspace": "Espaço de trabalho",
   "oauth_consent_redirect_to": "Depois de escolher, você será enviado para",
   "oauth_consent_self_registered": "Este app se registrou sozinho, então o PostQueen não verificou o nome dele. Continue apenas se você iniciou esta conexão e reconhece este endereço.",
   "oauth_consent_unverified_app": "O PostQueen não verificou este app nem o nome dele. Continue apenas se você iniciou esta conexão e reconhece este endereço.",

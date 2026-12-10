@@ -1034,6 +1034,7 @@
   "post_unconfirmed_check_first": "Önce platformu kontrol edin. Gönderi orada değilse yeniden zamanlayın ya da şimdi paylaşın.",
   "oauth_consent_workspace": "Erişim bu çalışma alanına verilecek",
   "oauth_consent_workspace_switch": "Başka bir çalışma alanını bağlamak için PostQueen'de o çalışma alanına geçin ve bu sayfayı yeniden açın.",
+  "approved_app_workspace": "Çalışma alanı",
   "oauth_consent_redirect_to": "Seçiminizden sonra şuraya yönlendirileceksiniz",
   "oauth_consent_self_registered": "Bu uygulama kendini kaydetti, bu yüzden PostQueen adını doğrulamadı. Yalnızca bu bağlantıyı siz başlattıysanız ve bu adresi tanıyorsanız devam edin.",
   "oauth_consent_unverified_app": "PostQueen bu uygulamayı ve adını doğrulamadı. Yalnızca bu bağlantıyı siz başlattıysanız ve bu adresi tanıyorsanız devam edin.",
