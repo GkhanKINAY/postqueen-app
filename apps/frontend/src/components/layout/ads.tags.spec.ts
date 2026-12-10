@@ -169,16 +169,28 @@ const mount = async (
 };
 
 describe("the app's copy of the decision (pq_ads_consent)", () => {
+  let requests: { url: string; options: any }[];
+  beforeEach(() => {
+    requests = [];
+    g.fetch = async (url: string, options: any) => {
+      requests.push({ url, options });
+      return new Response('{}', { status: 200 });
+    };
+  });
+
   it('is 1 with the yes', async () => {
     answer(1);
     const page = await mount(React.createElement(ads.AdsConsentSaver));
     assert.equal(cookie('pq_ads_consent'), '1');
+    // the server is told nothing
+    assert.deepEqual(requests, []);
     await page.unmount();
   });
 
   it('is 0 with the no, which also removes the ad clicks the app kept', async () => {
     for (const name of [
       '_fbc',
+      '_fbp',
       'ttclid',
       '_twclid',
       'li_fat_id',
@@ -198,7 +210,24 @@ describe("the app's copy of the decision (pq_ads_consent)", () => {
         .sort(),
       ['pq_ads_consent', 'pq_consent'],
     );
+    // and has the server remove the visitor id the page cannot reach
+    assert.equal(requests.length, 1);
+    assert.match(requests[0].url, /\/public\/t$/);
+    assert.equal(requests[0].options.method, 'POST');
+    assert.equal(requests[0].options.credentials, 'include');
+    assert.deepEqual(JSON.parse(requests[0].options.body), {
+      ads_consent: '0',
+    });
     await page.unmount();
+  });
+
+  it('tells the server once, not on every page', async () => {
+    answer(0);
+    const first = await mount(React.createElement(ads.AdsConsentSaver));
+    await first.unmount();
+    const second = await mount(React.createElement(ads.AdsConsentSaver));
+    await second.unmount();
+    assert.equal(requests.length, 1);
   });
 });
 

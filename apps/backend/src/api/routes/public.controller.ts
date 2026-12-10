@@ -277,7 +277,10 @@ export class PublicController {
   ) {
     // Without the visitor's yes to ads measurement nothing is sent and no
     // cookie is set, and with no id the browser pixels fire nothing either.
+    // The ids an earlier yes kept are removed: the app asks this with a
+    // refusal for the visitor id, which the page cannot remove itself.
     if (adsConsent(req, body) !== '1') {
+      this._trackService.forget(req, res);
       res.status(200).json({});
       return;
     }

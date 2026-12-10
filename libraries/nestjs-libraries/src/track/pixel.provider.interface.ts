@@ -78,6 +78,10 @@ export abstract class PixelProviderAbstract {
     body: Record<string, any>
   ): Record<string, string | undefined>;
 
+  // The cookies `identify` keeps the visitor's ids in, which a no to ads
+  // measurement removes (TrackService.forget)
+  abstract readonly cookies: readonly string[];
+
   // Called in the background, an event the platform has nothing to match
   // with is skipped.
   abstract track(event: PixelEvent): Promise<PixelOutcome>;

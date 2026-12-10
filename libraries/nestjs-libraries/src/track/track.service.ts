@@ -3,7 +3,10 @@ import { Request, Response } from 'express';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { timer } from '@gitroom/helpers/utils/timer';
-import { trackCookieOptions } from '@gitroom/nestjs-libraries/track/track.cookies';
+import {
+  expiredTrackCookieOptions,
+  trackCookieOptions,
+} from '@gitroom/nestjs-libraries/track/track.cookies';
 import { PixelProviderManager } from '@gitroom/nestjs-libraries/track/pixel.provider.manager';
 import {
   PixelEvent,
@@ -90,6 +93,33 @@ export class TrackService {
         eventId,
         identifiers: {} as Record<string, string | undefined>,
       };
+    }
+  }
+
+  // A no to ads measurement: removes the visitor id and the ids every
+  // platform of this build keeps in its cookies (`PixelProviderAbstract`
+  // `cookies`), configured on this instance or not, the ones the request
+  // carries. The visitor id is httpOnly, out of the page's reach. Never
+  // throws: a cookie failure costs the clearing, not the request.
+  forget(req: Request, res: Response) {
+    try {
+      const written = [
+        { name: 'track', httpOnly: true },
+        ...this._pixelProviderManager
+          .getAllProviders()
+          .flatMap(({ provider }) =>
+            provider.cookies.map((name) => ({ name, httpOnly: false }))
+          ),
+      ];
+      for (const { name, httpOnly } of written) {
+        if (req?.cookies?.[name] !== undefined) {
+          res.cookie(name, '', expiredTrackCookieOptions(httpOnly));
+        }
+      }
+    } catch (err: any) {
+      Logger.warn(
+        `[pixel] could not forget the visitor: ${String(err?.name || err)}`
+      );
     }
   }
 

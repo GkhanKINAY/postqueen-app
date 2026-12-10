@@ -140,6 +140,7 @@
 /public/emails/unsubscribe
 /public/posts/${previewId}/comments
 /public/review-ask/${action}
+/public/t
 /sets
 /sets/${data.id}
 /settings/organization

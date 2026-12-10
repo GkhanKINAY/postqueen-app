@@ -217,7 +217,8 @@ describe('POST /auth/register', () => {
 
 // The AuthService over fakes of what a sign-up, the activation link and a
 // checkout reach.
-const makeAuth = (canSend = true) => {
+// `measuring`: an ads platform is configured (TrackService.isEnabled)
+const makeAuth = (canSend = true, measuring = true) => {
   const sent: { to: string; subject: string }[] = [];
   const rows: Record<string, any> = {};
   const proven: string[] = [];
@@ -264,7 +265,7 @@ const makeAuth = (canSend = true) => {
     {},
     {},
     { challenge: async () => ({ allow: true }) },
-    { track: async () => undefined },
+    { track: async () => undefined, isEnabled: () => measuring },
   );
   return { service, usersService, sent, rows, proven };
 };
@@ -432,6 +433,31 @@ describe('the visit a sign-up came from', () => {
     });
     assert.equal(filled.fbp, 'fb.1.3.browser');
     assert.equal('ads_consent' in filled, false);
+  });
+
+  it('keeps no ad id, read or sent, while no ads platform is configured', async () => {
+    // the form asks for the visitor while a browser pixel is set up, which
+    // needs no server token: a yes, and no platform to send the ids to
+    const { service } = makeAuth(true, false);
+    await service.routeAuth(
+      'LOCAL',
+      Object.assign(new CreateOrgUserDto(), {
+        email: 'new.person@example.com',
+        password: 'correct horse battery',
+        provider: 'LOCAL',
+        company: 'Acme',
+        attribution: { ...visit, fbc: 'fb.1.1.from-form', gclid: 'g1' },
+      }),
+      '203.0.113.7',
+      'spec',
+      undefined,
+      {
+        uniqueId: 'visitor1',
+        eventId: 'visitor1-ev',
+        identifiers: { fbp: 'fb.1.3.browser' },
+      },
+    );
+    assert.deepEqual(JSON.parse(redis.get('signupAttribution:user-new')!), visit);
   });
 
   it('reaches the activation, for the sign-up goal, when that browser has none', async () => {

@@ -207,8 +207,9 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             <TikTokPixelComponent />
             <GoogleTagManagerComponent gtmId={process.env.NEXT_PUBLIC_GTM_ID} />
             <DataFastComponent />
-            <AdsConsentSaver />
             <LayoutContext>
+              {/* inside: a refusal is sent to the API (useFetch) */}
+              <AdsConsentSaver />
               <UtmSaver />
               {children}
             </LayoutContext>

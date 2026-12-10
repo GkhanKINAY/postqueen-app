@@ -2,6 +2,7 @@
 
 import { FC, useEffect, useState } from 'react';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
+import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import {
   clearRootDomainCookie,
   readCookie,
@@ -227,10 +228,11 @@ export const useConsentTags = () => {
   };
 };
 
-// The ad clicks the app (or the server) keeps on the root domain: Meta's,
-// TikTok's, X's, LinkedIn's and Google Ads'
+// The ad clicks and the browser id the app (or the server) keeps on the root
+// domain: Meta's, TikTok's, X's, LinkedIn's and Google Ads'
 const APP_AD_COOKIES = [
   '_fbc',
+  '_fbp',
   'ttclid',
   '_twclid',
   'li_fat_id',
@@ -242,11 +244,13 @@ const APP_AD_COOKIES = [
 // Keeps pq_ads_consent in step with the decision, while an ads tag is set up
 // on this install (the server has nothing to send otherwise): written for 12
 // months, again whenever the decision changes. A no also removes the ad
-// clicks the app kept.
+// clicks the app kept, and tells the server (/t), which removes the visitor
+// id it keeps out of the page's reach.
 export const AdsConsentSaver: FC = () => {
   const { frontEndUrl } = useVariables();
   const { ads } = useConsentTags();
   const consent = useAdsConsent();
+  const fetch = useFetch();
 
   useEffect(() => {
     if (!consent || !ads) {
@@ -261,8 +265,13 @@ export const AdsConsentSaver: FC = () => {
       APP_AD_COOKIES.forEach((name) =>
         clearRootDomainCookie(name, frontEndUrl),
       );
+      fetch('/public/t', {
+        method: 'POST',
+        credentials: 'include',
+        body: JSON.stringify({ ads_consent: '0' }),
+      }).catch(() => {});
     }
-  }, [consent, ads, frontEndUrl]);
+  }, [consent, ads, frontEndUrl, fetch]);
 
   return null;
 };

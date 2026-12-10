@@ -240,6 +240,54 @@ describe('the visitor cookies of /t', () => {
   });
 });
 
+describe('the visitor cookies after a no', () => {
+  const kept = {
+    track: 't1',
+    _fbc: 'fb.1.5.abc',
+    _fbp: 'fb.1.5.9',
+    fbclid: 'abc',
+    _twclid: JSON.stringify({ twclid: 'tw1' }),
+    li_fat_id: 'li1',
+    ttclid: 'ttc1',
+  };
+
+  it('are removed where they were written, the visitor id with them', () => {
+    meta();
+    service().forget(req({ ...kept, _ttp: 'ttp1', pq_ads_consent: '0' }), res);
+    // the ones the server writes, never the pixel's own (_ttp) or the answer
+    assert.deepEqual(Object.keys(set).sort(), Object.keys(kept).sort());
+    for (const [name, { value, options }] of Object.entries(set)) {
+      assert.equal(value, '', name);
+      assert.equal(options.domain, '.example.com', name);
+      assert.equal(options.expires.getTime(), 0, name);
+      assert.equal(options.maxAge, -1, name);
+      assert.equal(options.secure, true, name);
+      assert.equal(options.sameSite, 'none', name);
+    }
+    // the flags they were written with
+    assert.equal(set.track.options.httpOnly, true);
+    assert.equal(set._fbp.options.httpOnly, false);
+  });
+
+  it('are removed whatever this instance has configured since', () => {
+    // no platform is on: an earlier configuration wrote them
+    service().forget(req(kept), res);
+    assert.deepEqual(Object.keys(set).sort(), Object.keys(kept).sort());
+  });
+
+  it('are left alone where the request has none', () => {
+    service().forget(req({ pq_ads_consent: '0' }), res);
+    service().forget({} as any, res);
+    assert.deepEqual(set, {});
+  });
+
+  it('are removed on the host for localhost', () => {
+    process.env.FRONTEND_URL = 'http://localhost:4200';
+    service().forget(req({ track: 't1' }), res);
+    assert.equal(set.track.options.domain, 'localhost');
+  });
+});
+
 describe('the answer on ads measurement', () => {
   const ask = (body: unknown, cookies: Record<string, string> = {}) =>
     adsConsent({ cookies } as any, body as any);
