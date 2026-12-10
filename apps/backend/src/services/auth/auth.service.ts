@@ -439,16 +439,16 @@ export class AuthService {
 
   /**
    * What an invite link names, for the question the app asks before joining
-   * with it (InviteJoin): the workspace and the admin who made the link, as
-   * the invitation email names them. A link that would join nobody names
-   * nothing and says why instead, as the join would: one that is no longer
-   * valid, and an emailed invite opened by another account.
+   * with it (InviteJoin): the workspace and the admin who made the link
+   * (getInvitePreview). A link that would join nobody names nothing: it says
+   * why, as the join would, or answers empty where the join would have
+   * nothing to tell either.
    */
   async previewInviteLink(
     user: { id: string; email: string },
     cookie?: string,
   ): Promise<
-    { organization: string; inviter?: string } | { reason: InviteLinkRefusal }
+    { organization: string; inviter?: string } | { reason?: InviteLinkRefusal }
   > {
     const invite = this.getOrgFromCookie(cookie);
     if (!invite) {
@@ -457,11 +457,11 @@ export class AuthService {
     if (this.isInviteForAnotherAddress(user, invite)) {
       return { reason: 'other_email' };
     }
-    return (
-      (await this._organizationService.getInvitePreview(invite)) || {
-        reason: 'expired',
-      }
+    const preview = await this._organizationService.getInvitePreview(
+      user.id,
+      invite,
     );
+    return typeof preview === 'string' ? { reason: preview } : preview || {};
   }
 
   /**

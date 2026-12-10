@@ -54,18 +54,21 @@ const dropImageWithoutUrl = (node: Node, data: { tagName: string }) => {
   }
 };
 
-// The one class the editor writes is its mention's (`class="mention"`). Any
-// other would let a post put on the app's own styles where it is shown as
+// The one class the editor writes is its mention's, `<span class="mention">`.
+// Any other would let a post put on the app's own styles where it is shown as
 // HTML, the shared preview page among them, so it is dropped. Added for this
 // call only, as above.
 const keepMentionClassOnly = (
-  _node: Node,
+  node: Node,
   data: { attrName: string; attrValue: string; keepAttr: boolean }
 ) => {
   if (data.attrName !== 'class') {
     return;
   }
-  if (data.attrValue.split(/\s+/).includes('mention')) {
+  if (
+    node.nodeName === 'SPAN' &&
+    data.attrValue.split(/\s+/).includes('mention')
+  ) {
     data.attrValue = 'mention';
   } else {
     data.keepAttr = false;

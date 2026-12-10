@@ -1,6 +1,6 @@
 'use client';
 
-import { FC, useCallback, useEffect, useRef } from 'react';
+import { FC, useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import useSWR from 'swr';
 import { useToaster } from '@gitroom/react/toaster/toaster';
@@ -72,13 +72,13 @@ export const InviteNotice: FC = () => {
  * admin who made it, or why joining with it would be refused. Asked once per
  * link; a failure leaves the question without the names.
  */
-const useInvitePreview = (join: string | null) => {
+const useInvitePreview = (link: string | null) => {
   const fetch = useFetch();
   const load = useCallback(async () => {
     // As the join below: the selected workspace plays no part.
     const response = await fetch('/user/invite-preview', {
       method: 'POST',
-      body: JSON.stringify({ org: join }),
+      body: JSON.stringify({ org: link }),
       headers: { showorg: '' },
     });
     if (!response.ok) {
@@ -89,8 +89,8 @@ const useInvitePreview = (join: string | null) => {
       inviter?: string;
       reason?: string;
     };
-  }, [fetch, join]);
-  return useSWR(join ? `invite-preview:${join}` : null, load, {
+  }, [fetch, link]);
+  return useSWR(link ? `invite-preview:${link}` : null, load, {
     revalidateOnFocus: false,
     revalidateOnReconnect: false,
     revalidateIfStale: false,
@@ -111,30 +111,47 @@ const useInvitePreview = (join: string | null) => {
 export const InviteJoin: FC = () => {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const pathname = usePathname();
   const fetch = useFetch();
   const toaster = useToaster();
   const t = useT();
-  const asked = useRef(false);
   const join = searchParams.get('join');
-  const { data: preview, isLoading } = useInvitePreview(join);
+  // The link being asked about, kept from the moment it shows up: the
+  // address can change while its preview loads (a page that moves on by
+  // itself), and the question is still asked. A new link replaces it.
+  const [link, setLink] = useState(join);
+  if (join && join !== link) {
+    setLink(join);
+  }
+  const asked = useRef<string | null>(null);
+  const { data: preview, isLoading } = useInvitePreview(link);
 
   useEffect(() => {
-    if (!join || asked.current || isLoading) {
+    if (!link || isLoading || asked.current === link) {
       return;
     }
-    asked.current = true;
-    const params = new URLSearchParams(searchParams.toString());
-    params.delete('join');
-    const leave = () => {
+    asked.current = link;
+    // From the address as it is when the answer comes, which may have moved
+    // since the link showed up: the link leaves it, and a refusal joins it
+    // for InviteNotice.
+    const leave = (reason?: string) => {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('join') === link) {
+        params.delete('join');
+      }
+      if (reason) {
+        params.set('invite', reason);
+      }
       const rest = params.toString();
-      router.replace(rest ? `${pathname}?${rest}` : pathname);
+      router.replace(
+        rest ? `${window.location.pathname}?${rest}` : window.location.pathname
+      );
     };
 
     (async () => {
-      if (preview?.reason) {
-        params.set('invite', preview.reason);
-        leave();
+      // An answer without a workspace: the join would refuse, with a reason
+      // to show or with nothing to tell. Nothing to ask either way.
+      if (preview && !preview.organization) {
+        leave(preview.reason);
         return;
       }
       // Names the inviter typed: React escapes them, so i18next must not.
@@ -169,7 +186,7 @@ export const InviteJoin: FC = () => {
       // page keeps (NOT_SECURED) is left out, as the proxy's join left it.
       const response = await fetch('/user/join-org', {
         method: 'POST',
-        body: JSON.stringify({ org: join }),
+        body: JSON.stringify({ org: link }),
         headers: { showorg: '' },
       });
       if (!response.ok) {
@@ -194,12 +211,9 @@ export const InviteJoin: FC = () => {
         window.location.href = '/';
         return;
       }
-      if (reason) {
-        params.set('invite', reason);
-      }
-      leave();
+      leave(reason);
     })();
-  }, [join, isLoading, preview, fetch, pathname, router, searchParams, t, toaster]);
+  }, [link, isLoading, preview, fetch, router, t, toaster]);
 
   return null;
 };

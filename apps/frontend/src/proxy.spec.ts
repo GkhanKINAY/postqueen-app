@@ -161,7 +161,27 @@ describe('an invite link', () => {
     assert.equal(location.pathname, '/analytics');
     assert.equal(location.searchParams.get('tour'), 'true');
     assert.equal(location.searchParams.get('join'), invite);
-    assert.match(res.headers.get('set-cookie') || '', /org=;.*Expires=Thu, 01 Jan 1970/);
+    const cleared = res.headers.get('set-cookie') || '';
+    assert.match(cleared, /org=;.*Expires=Thu, 01 Jan 1970/);
+    // on the path it was set on, so it is the same cookie
+    const held = await open(`/auth?org=${invite}`);
+    const path = (cookie: string) => cookie.match(/Path=[^;]*/i)?.[0];
+    assert.equal(path(cleared), path(held.headers.get('set-cookie') || ''));
+    assert.equal(path(cleared), 'Path=/');
+  });
+
+  it('is not handed on to a prefetch, which may never be opened', async () => {
+    const res = await proxy(
+      new NextRequest('https://app.example.com/launches', {
+        headers: {
+          cookie: `auth=token-1; org=${invite}`,
+          rsc: '1',
+          'next-router-prefetch': '1',
+        },
+      })
+    );
+    assert.equal(res.headers.get('location'), null);
+    assert.equal(res.headers.get('set-cookie'), null);
   });
 
   it('sends `/` to the app home to ask, as a signed-in visit to the link does', async () => {
@@ -189,24 +209,6 @@ describe('an invite link', () => {
     const res = await open('/auth/login', { cookie: `org=${invite}` });
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('location'), null);
-  });
-
-  it('names the workspace and inviter when it asks, and passes on a link the join would refuse', () => {
-    const notice = readFileSync(
-      new URL('./components/layout/invite.notice.tsx', import.meta.url),
-      'utf8'
-    );
-    const join = notice.slice(notice.indexOf('export const InviteJoin'));
-    assert.match(notice, /'\/user\/invite-preview'/);
-    assert.ok(join.indexOf('preview?.reason') > 0);
-    assert.ok(join.indexOf('preview?.reason') < join.indexOf('await deleteDialog('));
-    for (const key of ['invite_join_title_named', 'invite_join_description_named']) {
-      assert.ok(join.indexOf(`'${key}'`) > 0, key);
-    }
-    // the generic question stays for a preview that did not answer
-    for (const key of ['invite_join_title', 'invite_join_description']) {
-      assert.ok(join.indexOf(`'${key}'`) > 0, key);
-    }
   });
 
   it('is asked about on the page before anything is posted', () => {

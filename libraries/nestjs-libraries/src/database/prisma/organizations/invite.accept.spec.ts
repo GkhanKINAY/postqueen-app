@@ -48,12 +48,14 @@ let members: {
   user?: { deletedAt: Date | null };
 }[];
 let subscription: { subscriptionTier: string; deletedAt: Date | null } | null;
+let workspace: { id: string; name: string; deletedAt: Date | null } | null;
 let inviteIdWriteFails: boolean;
 
 beforeEach(() => {
   store = new Map();
   members = [];
   subscription = { subscriptionTier: 'PRO', deletedAt: null };
+  workspace = { id: 'org-1', name: 'Acme Studio', deletedAt: null };
   inviteIdWriteFails = false;
   billing(true);
   mock.restoreAll();
@@ -75,6 +77,8 @@ const service = () =>
         model: {
           organization: {
             findFirst: async () => ({ subscription }),
+            findUnique: async ({ where }: any) =>
+              workspace?.id === where.id ? workspace : null,
           },
         },
       },
@@ -275,5 +279,90 @@ describe('an invite link and the admin who made it', () => {
   it('still joins with a link made before links named their admin', async () => {
     const added = await service().acceptInvite('user-a', link);
     assert.equal(added.organizationId, 'org-1');
+  });
+});
+
+// What the app asks with before the join (InviteJoin): only for a join that
+// would happen, read without using the link up; otherwise the join's own
+// refusal, or false where the join has nothing to tell either.
+describe('what an invite link names before the join', () => {
+  const made = { ...link, invitedBy: 'admin-1' };
+  const admin = (user: Record<string, unknown> = {}, extra = {}) =>
+    members.push({
+      userId: 'admin-1',
+      organizationId: 'org-1',
+      role: 'ADMIN',
+      disabled: false,
+      user: { deletedAt: null, email: 'ana@acme.example', ...user } as any,
+      ...extra,
+    });
+
+  it('names the workspace and the admin, and does not use the link up', async () => {
+    admin({ name: 'Ana Admin' });
+    assert.deepEqual(await service().getInvitePreview('user-a', made), {
+      organization: 'Acme Studio',
+      inviter: 'Ana Admin',
+    });
+    assert.equal(store.size, 0);
+    // the join still works afterwards
+    const added = await service().acceptInvite('user-a', made);
+    assert.equal(added.userId, 'user-a');
+  });
+
+  it("names a nameless admin by address on an emailed invite only", async () => {
+    admin({ name: null });
+    assert.deepEqual(
+      await service().getInvitePreview('user-a', {
+        ...made,
+        email: 'member@example.com',
+      }),
+      { organization: 'Acme Studio', inviter: 'ana@acme.example' }
+    );
+    // a copied link can be passed on: no address in it
+    assert.deepEqual(await service().getInvitePreview('user-a', made), {
+      organization: 'Acme Studio',
+    });
+  });
+
+  it('names only the workspace for a link made before links named their admin', async () => {
+    assert.deepEqual(await service().getInvitePreview('user-a', link), {
+      organization: 'Acme Studio',
+    });
+  });
+
+  it('says used, and names nothing, once someone else joined with it', async () => {
+    admin({ name: 'Ana Admin' });
+    await service().acceptInvite('user-a', made);
+    assert.equal(await service().getInvitePreview('user-b', made), 'used');
+  });
+
+  it('has nothing to tell the person who joined with it, or a member already there', async () => {
+    admin({ name: 'Ana Admin' });
+    await service().acceptInvite('user-a', made);
+    assert.equal(await service().getInvitePreview('user-a', made), false);
+    // a link nobody used yet, opened by someone already in the workspace
+    assert.equal(
+      await service().getInvitePreview('admin-1', { ...link, id: 'inv02' }),
+      false
+    );
+  });
+
+  it("says no_team_seats for a plan without team members, as the join does", async () => {
+    admin({ name: 'Ana Admin' });
+    subscription = { subscriptionTier: 'CREATOR', deletedAt: null };
+    assert.equal(
+      await service().getInvitePreview('user-a', made),
+      'no_team_seats'
+    );
+  });
+
+  it('says expired once the admin is no longer one, or the workspace is gone', async () => {
+    assert.equal(await service().getInvitePreview('user-a', made), 'expired');
+    admin({ name: 'Ana Admin' }, { role: 'USER' });
+    assert.equal(await service().getInvitePreview('user-a', made), 'expired');
+    workspace = { id: 'org-1', name: 'Gone', deletedAt: new Date() };
+    assert.equal(await service().getInvitePreview('user-a', link), 'expired');
+    workspace = null;
+    assert.equal(await service().getInvitePreview('user-a', link), 'expired');
   });
 });

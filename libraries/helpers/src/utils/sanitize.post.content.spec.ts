@@ -392,9 +392,9 @@ describe('sanitizePostContent', () => {
   it("keeps the mention's class and drops every other", () => {
     assert.equal(
       sanitizePostContent(
-        '<p class="fixed inset-0 z-50">a <a href="https://e.example" class="x">b</a> <span class="mention x">@c</span></p>'
+        '<p class="fixed inset-0 z-50">a <a href="https://e.example" class="x">b</a> <span class="mention x">@c</span> <strong class="mention">d</strong></p>'
       ),
-      '<p>a <a href="https://e.example">b</a> <span class="mention">@c</span></p>'
+      '<p>a <a href="https://e.example">b</a> <span class="mention">@c</span> <strong>d</strong></p>'
     );
   });
 

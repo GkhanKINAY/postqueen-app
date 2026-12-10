@@ -121,16 +121,11 @@ export class OrganizationService {
       return 'expired';
     }
 
-    if (isBillingEnabled()) {
-      const tier = await this._organizationRepository.getLiveSubscriptionTier(
-        invite.orgId
-      );
-      if (!pricing[tier || 'FREE']?.team_members) {
-        return 'no_team_seats';
-      }
+    if (await this.hasNoTeamSeats(invite.orgId)) {
+      return 'no_team_seats';
     }
 
-    const key = `invite:used:${invite.orgId}:${invite.id}`;
+    const key = this.inviteUsedKey(invite);
     const ttl = Math.max(
       1,
       invite.timeLimit
@@ -191,30 +186,69 @@ export class OrganizationService {
       : null;
   }
 
+  /** With billing on, a workspace whose plan has no team members. */
+  private async hasNoTeamSeats(orgId: string) {
+    if (!isBillingEnabled()) {
+      return false;
+    }
+    const tier = await this._organizationRepository.getLiveSubscriptionTier(
+      orgId
+    );
+    return !pricing[tier || 'FREE']?.team_members;
+  }
+
+  /** Who claimed an invite link (acceptInvite), for as long as it lives. */
+  private inviteUsedKey(invite: { orgId: string; id: string }) {
+    return `invite:used:${invite.orgId}:${invite.id}`;
+  }
+
   /**
-   * The workspace an invite link joins and the admin who made it, named as
-   * the invitation email names them, for the question the app asks before
-   * joining. Null when acceptInvite would answer `expired`: the admin is no
-   * longer one, or the workspace is gone. A link made before links named
-   * their admin names the workspace only.
+   * The workspace an invite link joins and the admin who made it, for the
+   * question the app asks before joining: only when acceptInvite would join
+   * this person, read without claiming the link. Otherwise its refusal, in
+   * the order acceptInvite makes them (a workspace that is gone reads as
+   * `expired`), or false where the join has nothing to tell: the person is
+   * a member already, or joined with this link.
+   *
+   * The admin is named by their address only on an emailed invite, which
+   * reaches this account alone and whose email shows that address too. A
+   * copied link can be passed on, so it names the admin by name or not at
+   * all. A link made before links named their admin names the workspace.
    */
-  async getInvitePreview(invite: { orgId: string; invitedBy?: string }) {
-    const [organization, inviter] = await Promise.all([
+  async getInvitePreview(
+    userId: string,
+    invite: { id: string; orgId: string; email?: string; invitedBy?: string }
+  ): Promise<{ organization: string; inviter?: string } | InviteRefusal | false> {
+    const [organization, inviter, claimedBy, member] = await Promise.all([
       this._organizationRepository.getOrgById(invite.orgId),
+      // Present whenever the link carries it, as acceptInvite reads it.
       invite.invitedBy !== undefined
         ? this.getInviter(invite.orgId, invite.invitedBy)
         : undefined,
+      ioRedis.get(this.inviteUsedKey(invite)),
+      this._organizationRepository.getMembership(invite.orgId, userId),
     ]);
     if (
       !organization ||
       organization.deletedAt ||
       (invite.invitedBy !== undefined && !inviter)
     ) {
-      return null;
+      return 'expired';
     }
+    if (await this.hasNoTeamSeats(invite.orgId)) {
+      return 'no_team_seats';
+    }
+    if (claimedBy && claimedBy !== userId) {
+      return 'used';
+    }
+    if (claimedBy || member) {
+      return false;
+    }
+    const inviterName =
+      inviter?.user.name || (invite.email?.trim() ? inviter?.user.email : '');
     return {
       organization: organization.name,
-      ...(inviter ? { inviter: inviter.user.name || inviter.user.email } : {}),
+      ...(inviterName ? { inviter: inviterName } : {}),
     };
   }
 

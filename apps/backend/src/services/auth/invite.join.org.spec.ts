@@ -246,16 +246,32 @@ describe('what an invite link names before the join', { skip: !canLoad }, () => 
     assert.deepEqual(body, { organization: 'Acme Studio', inviter: 'Ana Admin' });
   });
 
-  it('names the admin by address when they have no name, as the email does', async () => {
+  it('names a nameless admin by address on the emailed invite only, as its email does', async () => {
+    const rows = { members: { 'admin-1': admin({ name: null }) } };
     const body = await preview(
       { id: 'user-a', email: 'member@example.com' },
       invite('member@example.com', 86_400_000, 'admin-1'),
-      { members: { 'admin-1': admin({ name: null }) } }
+      rows
     );
     assert.deepEqual(body, {
       organization: 'Acme Studio',
       inviter: 'ana@acme.example',
     });
+    // a copied link can be passed on to anyone
+    assert.deepEqual(
+      await preview(someone, invite(undefined, 86_400_000, 'admin-1'), rows),
+      { organization: 'Acme Studio' }
+    );
+  });
+
+  it('names nothing and tells nothing to someone already in the workspace', async () => {
+    const body = await preview(someone, invite(undefined, 86_400_000, 'admin-1'), {
+      members: {
+        'admin-1': admin({ name: 'Ana Admin' }),
+        'user-b': { role: 'USER', disabled: false, user: {} },
+      },
+    });
+    assert.deepEqual(body, {});
   });
 
   it('names only the workspace for a link made before links named their admin', async () => {
