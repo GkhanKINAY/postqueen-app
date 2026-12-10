@@ -7,6 +7,7 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import {
   CreateOrgUserDto,
+  SIGNUP_AD_KEYS,
   SignupAttributionDto,
 } from '@gitroom/nestjs-libraries/dtos/auth/create.org.user.dto';
 import { LoginUserDto } from '@gitroom/nestjs-libraries/dtos/auth/login.user.dto';
@@ -689,7 +690,10 @@ export class AuthService {
 
   // What the sign-up knew of its visit (the form's attribution, the ids the
   // server read), kept for the checkout, which may run in another browser
-  // (UsersService.keepSignupAttribution). Never fails the sign-up.
+  // (UsersService.keepSignupAttribution). The ad click and browser ids only
+  // with the visitor's yes to ads measurement, which is when the routes read
+  // the visitor (`pixel`): without it the form's own are left out too. Never
+  // fails the sign-up.
   private async keepSignupVisit(
     userId: string,
     attribution?: SignupAttributionDto,
@@ -698,8 +702,16 @@ export class AuthService {
     if (!attribution && !pixel) {
       return;
     }
+    const visit =
+      pixel || !attribution
+        ? attribution
+        : (Object.fromEntries(
+            Object.entries(attribution).filter(
+              ([key]) => !(SIGNUP_AD_KEYS as readonly string[]).includes(key),
+            ),
+          ) as SignupAttributionDto);
     await this._userService
-      .keepSignupAttribution(userId, attribution, pixel?.identifiers)
+      .keepSignupAttribution(userId, visit, pixel?.identifiers)
       .catch((err) => this._logger.warn(`Sign-up attribution not kept: ${err}`));
   }
 

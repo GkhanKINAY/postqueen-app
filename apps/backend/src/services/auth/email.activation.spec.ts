@@ -375,6 +375,25 @@ describe('the visit a sign-up came from', () => {
     assert.equal(redis.size, 0);
   });
 
+  it("keeps the form's ad ids only with the visitor's yes to ads measurement", async () => {
+    const { service } = makeAuth(true);
+    // no yes: the routes do not read the visitor, so there is no `pixel`
+    await signUp(service, {
+      ...visit,
+      fbc: 'fb.1.1.from-form',
+      fbp: 'fb.1.2.from-form',
+      twclid: 'tw1',
+      li_fat_id: 'li1',
+      ttclid: 'ttc1',
+      ttp: 'ttp1',
+      gclid: 'g1',
+      wbraid: 'w1',
+      gbraid: 'gb1',
+    });
+    // the visit's attribution as before, none of the ad ids
+    assert.deepEqual(JSON.parse(redis.get('signupAttribution:user-new')!), visit);
+  });
+
   it('takes the ad ids the server read, under what the form sent', async () => {
     const { service, usersService } = makeAuth(true);
     await service.routeAuth(

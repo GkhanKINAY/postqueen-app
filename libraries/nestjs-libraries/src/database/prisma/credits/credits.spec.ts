@@ -437,7 +437,8 @@ describe('The right of withdrawal', () => {
   it('keeps the flag an older app still sends out of Stripe', () => {
     // A body reaches Stripe only through the fields picked by name, in both
     // checkouts and a plan change, and the flag is not one of them.
-    assert.equal((stripe.match(/\.\.\.bodyMetadata\(body\),/g) || []).length, 3);
+    // (with the checkout's answer on ads measurement, which decides the ad ids)
+    assert.equal((stripe.match(/\.\.\.bodyMetadata\(body, client\),/g) || []).length, 3);
     const picked = between(stripe, 'const BODY_METADATA_KEYS = [', '] as const;');
     assert.doesNotMatch(picked, /withdrawalWaiver|credits_schedule|credit_pricing/);
     assert.doesNotMatch(stripe, /\.\.\.body,/);
@@ -449,14 +450,14 @@ describe('The right of withdrawal', () => {
     // both checkouts, after the body, so a body cannot unset it
     for (const from of ['private async createEmbeddedCheckout(', 'private async createCheckoutSession(']) {
       const checkout = between(stripe, from, 'line_items:');
-      const body = checkout.indexOf('...bodyMetadata(body),');
+      const body = checkout.indexOf('...bodyMetadata(body, client),');
       assert.ok(body >= 0 && checkout.indexOf('credits_schedule: MONTHLY_CREDITS,') > body, from);
     }
     assert.equal((stripe.match(/credits_schedule: MONTHLY_CREDITS,/g) || []).length, 2);
     // a plan change keeps what the subscription has, and no body writes it
     const change = between(stripe, 'async subscribe(', 'async paymentSucceeded(');
     assert.doesNotMatch(change, /credits_schedule: MONTHLY_CREDITS/);
-    assert.match(change, /\.\.\.bodyMetadata\(body\),/);
+    assert.match(change, /\.\.\.bodyMetadata\(body, client\),/);
   });
 });
 

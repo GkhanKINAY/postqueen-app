@@ -2890,14 +2890,73 @@ describe('a plan change', () => {
       assert.equal(yes[key], value, key);
     }
 
-    // without a yes no address or browser is kept, and a body's yes is not
-    // the server's
+    // without a yes no address, browser or ad id is kept, and a body's yes
+    // is not the server's; the plan and the visit's attribution are, as before
     const no = (
-      await checkoutOnce(false, { ...forged, ads_consent: '1' }, '0')
+      await checkoutOnce(
+        false,
+        { ...forged, ads_consent: '1', utm: 'newsletter' },
+        '0',
+      )
     ).subscription_data.metadata;
     assert.equal(no.ads_consent, '0');
-    assert.equal('client_ip' in no, false);
-    assert.equal('client_ua' in no, false);
+    for (const key of [
+      'client_ip',
+      'client_ua',
+      'fbc',
+      'fbp',
+      'twclid',
+      'li_fat_id',
+      'ttclid',
+      'ttp',
+      'gclid',
+      'wbraid',
+      'gbraid',
+    ]) {
+      assert.equal(key in no, false, key);
+    }
+    assert.equal(no.utm, 'newsletter');
+    assert.equal(no.billing, 'PRO');
+  });
+
+  it('says on the way back from the embedded checkout whether it had a trial', async () => {
+    subs = [];
+    localPlan = null;
+    calls = [];
+    const checkout = Object.getPrototypeOf(probe.checkout.sessions).create;
+    fake(probe.checkout.sessions, {
+      create: record('checkout.sessions.create', () => ({
+        client_secret: 'cs_secret',
+      })),
+    });
+    try {
+      const embedding = new StripeService(
+        { ...subscriptionService, getCode: async () => null } as any,
+        organizationService as any,
+        { getUserById: async () => ({ id: 'user1', email: 'a@b.co' }) } as any,
+        {} as any,
+        { inAppNotification: async () => ({}) } as any,
+        { announce: async () => false } as any,
+      );
+      for (const allowTrial of [false, true]) {
+        await embedding.embedded(
+          'unique',
+          'org1',
+          'user1',
+          { billing: 'PRO', period: 'YEARLY' } as any,
+          allowTrial,
+        );
+      }
+    } finally {
+      fake(probe.checkout.sessions, { create: checkout });
+    }
+    const [noTrial, trial] = called('checkout.sessions.create').map(
+      ([session]: any[]) => session,
+    );
+    assert.match(noTrial.return_url, /[?&]trialStart=false&/);
+    assert.equal('trial_period_days' in noTrial.subscription_data, false);
+    assert.match(trial.return_url, /[?&]trialStart=true&/);
+    assert.equal(trial.subscription_data.trial_period_days, 7);
   });
 
   it('says on the way back whether the checkout had a trial', async () => {
@@ -4703,6 +4762,8 @@ describe('the ads pixel conversion', () => {
     assert.equal(tracked.length, 0);
     assert.equal(askedForUser, false);
     assert.equal(called('customers.retrieve').length, 0);
+    // a renewal of an unstamped subscription costs no Stripe call either
+    assert.equal(called('invoices.list').length, 0);
   });
 
   it("is a StartTrial at the plan's listed price, when the trial started, with the customer's billing details", async () => {
@@ -4830,9 +4891,11 @@ describe('the ads pixel conversion', () => {
     // the same on the payment and the invoice the refund paths read
     assert.deepEqual(yes.payment_intent_data.metadata, yes.metadata);
     assert.deepEqual(yes.invoice_creation.invoice_data.metadata, yes.metadata);
-    assert.equal(no.metadata.ads_consent, '0');
-    assert.equal('client_ip' in no.metadata, false);
-    assert.equal('client_ua' in no.metadata, false);
+    // without a yes: the pack, its buyer and the answer, nothing else
+    assert.deepEqual(
+      { ...no.metadata, credits: undefined },
+      { ads_consent: '0', userId: 'user1', ...server, credits: undefined },
+    );
   });
 
   it('is a Purchase once a credits pack is granted, and never for a pack granted before', async () => {

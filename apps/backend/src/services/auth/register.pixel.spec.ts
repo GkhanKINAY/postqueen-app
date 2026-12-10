@@ -168,7 +168,9 @@ describe('the sign-up and the ads pixels', () => {
       [{}, {}],
       [{ ads_consent: '0' }, {}],
       [{ ads_consent: '0' }, { pq_ads_consent: '1' }],
-      [{}, { pq_consent: 'v=1&marketing=0&analytics=1' }],
+      [{}, { pq_consent: 'v=4&marketing=0&analytics=1' }],
+      // a yes under an older consent version is no answer
+      [{}, { pq_consent: 'v=1&marketing=1&analytics=1' }],
     ] as const) {
       const { res, routed, identified } = await register(
         { trackSignup: true, ...body },
@@ -185,7 +187,7 @@ describe('the sign-up and the ads pixels', () => {
     for (const [body, cookies] of [
       [{ ads_consent: '1' }, {}],
       [{}, { pq_ads_consent: '1' }],
-      [{}, { pq_consent: 'v=1&marketing=1&analytics=0' }],
+      [{}, { pq_consent: 'v=4&marketing=1&analytics=0' }],
     ] as const) {
       const { identified, res } = await register(
         { trackSignup: true, ...body },
@@ -453,7 +455,8 @@ describe('the Google, Apple and emailed code routes', () => {
       [false, { pq_ads_consent: '1' }],
       [true, {}],
       [true, { pq_ads_consent: '0' }],
-      [true, { pq_consent: 'v=1&marketing=0&analytics=1' }],
+      [true, { pq_consent: 'v=4&marketing=0&analytics=1' }],
+      [true, { pq_consent: 'v=3&marketing=1&analytics=1' }],
     ] as const) {
       const { call, handed, identified } = routes(enabled, { ...cookies });
       const { google, code } = await call();

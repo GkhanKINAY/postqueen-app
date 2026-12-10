@@ -172,7 +172,8 @@ describe('the /t routes', { skip: !canLoad }, () => {
         [{}, {}],
         [{ ads_consent: '0' }, { pq_ads_consent: '1' }],
         [{}, { pq_ads_consent: '0' }],
-        [{}, { pq_consent: 'v=1&marketing=0&analytics=1' }],
+        [{}, { pq_consent: 'v=4&marketing=0&analytics=1' }],
+        [{}, { pq_consent: 'v=1&marketing=1&analytics=1' }],
       ] as const) {
         const res = response();
         await route.call(res, { tt: 2, ...body }, { ...cookies });
@@ -187,7 +188,7 @@ describe('the /t routes', { skip: !canLoad }, () => {
     for (const route of routes()) {
       for (const cookies of [
         { pq_ads_consent: '1' },
-        { pq_consent: 'v=1&marketing=1&analytics=0' },
+        { pq_consent: 'v=4&marketing=1&analytics=0' },
       ]) {
         const res = response();
         await route.call(res, { tt: 2 }, cookies);

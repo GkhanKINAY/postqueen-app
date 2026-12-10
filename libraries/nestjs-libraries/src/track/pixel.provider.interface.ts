@@ -99,15 +99,22 @@ export abstract class PixelProviderAbstract {
     return text ? sha256(text) : undefined;
   }
 
-  // A state only as a two letter code (a US state, a Canadian province),
-  // lowercased, then sha256: a region's full name is matched by no one.
-  protected hashState(value?: string | null) {
+  // A state, then sha256: in the US only its two letter code, lowercased (a
+  // full name would match no one); elsewhere as Meta asks for one outside
+  // the US, lowercased without punctuation, special characters or spaces,
+  // which keeps a two letter code (a Canadian province) as it is.
+  protected hashState(value?: string | null, country?: string | null) {
+    if (country?.trim().toUpperCase() !== 'US') {
+      return this.hashText(value);
+    }
     const code = (value || '').trim().toLowerCase();
     return /^[a-z]{2}$/.test(code) ? sha256(code) : undefined;
   }
 
   // A postal code lowercased, without spaces and dashes, then sha256. A US
-  // ZIP code keeps its first five digits.
+  // ZIP code keeps its first five digits. A UK postcode stays whole, as in
+  // Meta's own example ("m11ae" for M1 1AE): the area, district and sector
+  // Meta names, with the unit its example keeps.
   protected hashPostalCode(value?: string | null, country?: string | null) {
     const code = (value || '').toLowerCase().replace(/[\s-]/g, '');
     const zip = country?.trim().toUpperCase() === 'US' ? code.slice(0, 5) : code;

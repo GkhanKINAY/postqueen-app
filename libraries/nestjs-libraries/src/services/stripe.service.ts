@@ -9,7 +9,7 @@ import {
   BillingSubscribeDto,
   CheckoutAdIdsDto,
 } from '@gitroom/nestjs-libraries/dtos/billing/billing.subscribe.dto';
-import { groupBy, omit, pick } from 'lodash';
+import { groupBy, omit, pick, without } from 'lodash';
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
 import { isBillingEnabled } from '@gitroom/helpers/utils/billing.enabled';
@@ -142,8 +142,15 @@ const BODY_METADATA_KEYS = [
   'datafast_visitor_id',
   ...AD_METADATA_KEYS,
 ] as const;
-const bodyMetadata = (body: BillingSubscribeDto) =>
-  pick(body, BODY_METADATA_KEYS);
+// The ad ids only with the buyer's yes to ads measurement; the plan and the
+// visit's attribution always.
+const bodyMetadata = (body: BillingSubscribeDto, client?: CheckoutClient) =>
+  pick(
+    body,
+    client?.adsConsent === '1'
+      ? BODY_METADATA_KEYS
+      : without(BODY_METADATA_KEYS, ...AD_METADATA_KEYS)
+  );
 
 /**
  * The buyer's answer on ads measurement as the checkout's request gave it
@@ -3134,7 +3141,7 @@ export class StripeService extends PaymentProviderAbstract {
           // Only the fields meant for it (`BODY_METADATA_KEYS`), then the
           // server's: not the withdrawal flag an app loaded before the box
           // was removed still sends, nor anything else a request adds.
-          ...bodyMetadata(body),
+          ...bodyMetadata(body, client),
           ...clientMetadata(client),
           service: SUBSCRIPTION_SERVICE_TAG,
           userId,
@@ -3227,7 +3234,7 @@ export class StripeService extends PaymentProviderAbstract {
           // Only the fields meant for it (`BODY_METADATA_KEYS`), then the
           // server's: not the withdrawal flag an app loaded before the box
           // was removed still sends, nor anything else a request adds.
-          ...bodyMetadata(body),
+          ...bodyMetadata(body, client),
           ...clientMetadata(client),
           service: SUBSCRIPTION_SERVICE_TAG,
           userId,
@@ -4177,7 +4184,7 @@ export class StripeService extends PaymentProviderAbstract {
       // removed still sends, nor a credits schedule or price list, nor a blank
       // one to remove them: a plan change keeps the ones the subscription has
       // (see `MONTHLY_CREDITS` and `credit_pricing`).
-      ...bodyMetadata(body),
+      ...bodyMetadata(body, client),
       service: SUBSCRIPTION_SERVICE_TAG,
       userId,
       id,
@@ -4798,11 +4805,15 @@ export class StripeService extends PaymentProviderAbstract {
       return;
     }
     try {
-      // Invoices of the other services sharing the Stripe account stop here.
+      // Invoices of the other services sharing the Stripe account stop here,
+      // and so does a subscription its checkout did not stamp with the
+      // buyer's yes to ads measurement, before the Stripe call below: every
+      // renewal of one made before the answer was kept comes this way.
       if (
         invoice.amount_paid <= 0 ||
         subscription.metadata?.service !== SUBSCRIPTION_SERVICE_TAG ||
-        !subscription.metadata?.userId
+        !subscription.metadata?.userId ||
+        subscription.metadata?.ads_consent !== '1'
       ) {
         return;
       }
@@ -6710,9 +6721,10 @@ export class StripeService extends PaymentProviderAbstract {
 
     const customer = await this.createOrGetCustomer(organization);
     const metadata = {
-      // Only the ads fields of the body (`AD_METADATA_KEYS`), then the
-      // server's, as a plan's checkout does.
-      ...pick(body || {}, AD_METADATA_KEYS),
+      // Only the ads fields of the body (`AD_METADATA_KEYS`), and only with
+      // the buyer's yes to ads measurement, then the server's, as a plan's
+      // checkout does.
+      ...(client?.adsConsent === '1' ? pick(body || {}, AD_METADATA_KEYS) : {}),
       ...clientMetadata(client),
       ...(userId ? { userId } : {}),
       service: SUBSCRIPTION_SERVICE_TAG,

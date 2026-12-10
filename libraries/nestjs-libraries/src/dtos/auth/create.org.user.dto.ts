@@ -28,6 +28,20 @@ const adId = ({ value }: { value: unknown }) =>
 
 // The attribution half of the checkout's own fields (`BillingSubscribeDto`,
 // and `BODY_METADATA_KEYS` in stripe.service.ts): keep them in step.
+// The ads platforms' click and browser ids among them, kept only with the
+// visitor's yes to ads measurement (AuthService.keepSignupVisit), like
+// `AD_METADATA_KEYS` in stripe.service.ts.
+export const SIGNUP_AD_KEYS = [
+  'fbc',
+  'fbp',
+  'twclid',
+  'li_fat_id',
+  'ttclid',
+  'ttp',
+  'gclid',
+  'wbraid',
+  'gbraid',
+] as const;
 export const SIGNUP_ATTRIBUTION_KEYS = [
   'utm',
   'utm_medium',
@@ -39,15 +53,7 @@ export const SIGNUP_ATTRIBUTION_KEYS = [
   'dub',
   'datafast_visitor_id',
   'datafast_session_id',
-  'fbc',
-  'fbp',
-  'twclid',
-  'li_fat_id',
-  'ttclid',
-  'ttp',
-  'gclid',
-  'wbraid',
-  'gbraid',
+  ...SIGNUP_AD_KEYS,
 ] as const;
 
 /**

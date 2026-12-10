@@ -78,7 +78,7 @@ export class FacebookPixelProvider extends PixelProviderAbstract {
         fn: this.hashText(customer.firstName),
         ln: this.hashText(customer.lastName),
         ct: this.hashText(customer.city),
-        st: this.hashState(customer.state),
+        st: this.hashState(customer.state, customer.country),
         zp: this.hashPostalCode(customer.postalCode, customer.country),
         country: this.hashCountry(customer.country),
       };

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { TrackService } from './track.service.ts';
 import { PixelProviderManager } from './pixel.provider.manager.ts';
 import { XPixelProvider } from './providers/x.pixel.provider.ts';
-import { adsConsent } from './track.cookies.ts';
+import { adsConsent, SITE_CONSENT_VERSION } from './track.cookies.ts';
 import './providers/facebook.pixel.provider.ts';
 import './providers/linkedin.pixel.provider.ts';
 import './providers/tiktok.pixel.provider.ts';
@@ -250,7 +250,7 @@ describe('the answer on ads measurement', () => {
     // a value that is not a yes or a no is no answer
     assert.equal(ask({ ads_consent: 'yes' }, { pq_ads_consent: 'true' }), '0');
     assert.equal(ask({ ads_consent: 1 }), '0');
-    assert.equal(ask({}, { pq_consent: 'v=1&analytics=1' }), '0');
+    assert.equal(ask({}, { pq_consent: 'v=4&analytics=1' }), '0');
   });
 
   it("takes the request's own answer first", () => {
@@ -262,11 +262,30 @@ describe('the answer on ads measurement', () => {
   it("then the app's cookie, then the website's marketing choice", () => {
     assert.equal(ask({}, { pq_ads_consent: '1' }), '1');
     assert.equal(
-      ask({}, { pq_ads_consent: '0', pq_consent: 'v=2&marketing=1&analytics=1' }),
+      ask({}, { pq_ads_consent: '0', pq_consent: 'v=4&marketing=1&analytics=1' }),
       '0'
     );
-    assert.equal(ask({}, { pq_consent: 'v=2&marketing=1&analytics=0' }), '1');
-    assert.equal(ask({}, { pq_consent: 'v=2&marketing=0&analytics=1' }), '0');
+    assert.equal(ask({}, { pq_consent: 'v=4&marketing=1&analytics=0' }), '1');
+    assert.equal(ask({}, { pq_consent: 'v=5&marketing=1&analytics=0' }), '1');
+    assert.equal(ask({}, { pq_consent: 'v=4&marketing=0&analytics=1' }), '0');
+  });
+
+  it("counts the website's answer only from its current consent version", () => {
+    assert.equal(SITE_CONSENT_VERSION, 4);
+    // given to older wording, or with no version at all: no answer
+    for (const cookie of [
+      'v=1&marketing=1&analytics=1',
+      'v=3&marketing=1&analytics=0',
+      'marketing=1&analytics=1',
+      'v=abc&marketing=1',
+    ]) {
+      assert.equal(ask({}, { pq_consent: cookie }), '0', cookie);
+    }
+    // and the app's own cookie still answers under an old site cookie
+    assert.equal(
+      ask({}, { pq_consent: 'v=1&marketing=0', pq_ads_consent: '1' }),
+      '1'
+    );
   });
 
   it("reads the request's body when it is not handed one", () => {

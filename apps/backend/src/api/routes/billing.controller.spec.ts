@@ -387,7 +387,8 @@ describe('the checkout of an email sign-up', () => {
     it(`hands /billing/${route} the yes of the body or the cookies`, async () => {
       for (const [cookies, answer, expected] of [
         [{ pq_ads_consent: '1' }, {}, '1'],
-        [{ pq_consent: 'v=1&marketing=1&analytics=0' }, {}, '1'],
+        [{ pq_consent: 'v=4&marketing=1&analytics=0' }, {}, '1'],
+        [{ pq_consent: 'v=3&marketing=1&analytics=0' }, {}, '0'],
         [{}, { ads_consent: '1' }, '1'],
         [{ pq_ads_consent: '1' }, { ads_consent: '0' }, '0'],
       ] as const) {

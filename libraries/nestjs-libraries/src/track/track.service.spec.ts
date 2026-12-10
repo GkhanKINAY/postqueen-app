@@ -129,6 +129,14 @@ const SHA256 = {
   '10115': 'ac7bb74de6884ffce919c15fef4193749d4588026c643973946713ac46da540d',
   us: '79adb2a2fce5c6ba215fe5f27f532d4e7edbac4b6a5e09e1ef3a08084a904621',
   gb: '0b407281768f0e833afef47ed464b6571d01ca4d53c12ce5c51d1462f4ad6677',
+  // Meta's own UK example
+  m11ae: '1dc694c2070e697769fb959b50671d76cafd430d8ca191fbdd0affcaea344ac5',
+  bayern: '52b07f18c831ba4b08ba0b8bc84c6e023a825dfd385d20d8dcbf410d11c546e7',
+  // composed î (U+00EE)
+  îledefrance:
+    '7f2f97f2a36f4cae0d099b382c08f83ec00532733befa7a2831942ab70360a48',
+  on: 'b8d31e852725afb1e26d53bab6095b2bff1749c9275be13ed1c05a56ed31ec09',
+  nsw: 'd3ef3c33db1fb92a87bc9b67e495a01e181a1c47c22e3aa32158e4500eeab448',
 };
 
 describe('ads pixels with no id set', () => {
@@ -589,18 +597,30 @@ describe('the hashed match keys', () => {
     }
   });
 
-  it('hash a state only as a two letter code', () => {
-    assert.equal(keys.hashState('CA'), SHA256.ca);
-    assert.equal(keys.hashState(' ca '), SHA256.ca);
+  it('hash a US state only as its two letter code', () => {
+    assert.equal(keys.hashState('CA', 'US'), SHA256.ca);
+    assert.equal(keys.hashState(' ca ', 'us'), SHA256.ca);
     for (const name of ['California', 'C1', 'C', '', null]) {
-      assert.equal(keys.hashState(name), undefined, String(name));
+      assert.equal(keys.hashState(name, 'US'), undefined, String(name));
     }
+  });
+
+  it('hash a state outside the US lowercased, without punctuation, special characters or spaces', () => {
+    assert.equal(keys.hashState('Bayern', 'DE'), SHA256.bayern);
+    // decomposed î (i + U+0302) is composed first
+    assert.equal(keys.hashState('I\u0302le-de-France', 'FR'), SHA256['îledefrance']);
+    assert.equal(keys.hashState('ON', 'CA'), SHA256.on);
+    // no country: a code or a name, normalized the same way
+    assert.equal(keys.hashState('NSW'), SHA256.nsw);
+    assert.equal(keys.hashState(' - ', 'DE'), undefined);
   });
 
   it('hash a postal code without spaces or dashes, a US one by its first five digits', () => {
     assert.equal(keys.hashPostalCode('94035-1234', 'US'), SHA256['94035']);
     assert.equal(keys.hashPostalCode('94035', 'us'), SHA256['94035']);
     assert.equal(keys.hashPostalCode('SW1A 1AA', 'GB'), SHA256.sw1a1aa);
+    // the format of Meta's example for the UK ("m11ae")
+    assert.equal(keys.hashPostalCode('M1 1AE', 'GB'), SHA256.m11ae);
     assert.equal(keys.hashPostalCode('10115', 'DE'), SHA256['10115']);
     assert.equal(keys.hashPostalCode(' - ', 'US'), undefined);
     assert.equal(keys.hashPostalCode(null, 'US'), undefined);
@@ -680,19 +700,20 @@ describe('the Meta match keys and custom data', () => {
     });
   });
 
-  it('leaves out a key it has nothing for, and a state that is not a code', async () => {
+  it('leaves out a key it has nothing for, and a US state that is not a code', async () => {
     meta();
     await service().track({
       eventId: 'v1-abc',
       event: TrackEnum.InitiateCheckout,
       ip: '203.0.113.1',
       userAgent: 'UA',
-      customer: { state: 'Bavaria', city: ' ' },
+      customer: { state: 'California', city: ' ', country: 'US' },
       identifiers: {},
     });
     assert.deepEqual(sent[0].body.data[0].user_data, {
       client_user_agent: 'UA',
       client_ip_address: '203.0.113.1',
+      country: [SHA256.us],
     });
     assert.equal('custom_data' in sent[0].body.data[0], false);
   });
@@ -776,12 +797,19 @@ describe('the TikTok Events API', () => {
             user_agent: 'UA',
           },
           page: { url: 'https://app.example.com' },
+          // as TikTok's own server tag builds them: the content type on the
+          // content, and no order id
           properties: {
             value: 60,
             currency: 'EUR',
-            content_type: 'product',
-            contents: [{ content_id: 'credits_500' }],
-            order_id: 'in_9',
+            contents: [
+              {
+                content_id: 'credits_500',
+                content_type: 'product',
+                quantity: 1,
+                price: 60,
+              },
+            ],
           },
         },
       ],

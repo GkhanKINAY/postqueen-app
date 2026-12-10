@@ -104,6 +104,8 @@ export class TikTokPixelProvider extends PixelProviderAbstract {
                   ...(userAgent ? { user_agent: userAgent } : {}),
                 },
                 page: { url: process.env.FRONTEND_URL },
+                // as TikTok's own server tag builds them: the content type on
+                // each content, and no order id
                 properties: {
                   ...(Number(event.value) > 0
                     ? {
@@ -113,11 +115,18 @@ export class TikTokPixelProvider extends PixelProviderAbstract {
                     : {}),
                   ...(event.contentId
                     ? {
-                        content_type: 'product',
-                        contents: [{ content_id: event.contentId }],
+                        contents: [
+                          {
+                            content_id: event.contentId,
+                            content_type: 'product',
+                            quantity: 1,
+                            ...(Number(event.value) > 0
+                              ? { price: Number(event.value) }
+                              : {}),
+                          },
+                        ],
                       }
                     : {}),
-                  ...(event.orderId ? { order_id: event.orderId } : {}),
                 },
               },
             ],
