@@ -705,10 +705,13 @@ describe('a $1 card check left held', () => {
   });
 
   it('is released by the nightly pass, and nothing else is touched', async () => {
+    const check = { capture_method: 'manual', amount: 100 } as const;
     listed = [
-      { id: 'pi_held', status: 'requires_capture', metadata: { trial_card_check: 'sub_1' } },
-      { id: 'pi_released', status: 'canceled', metadata: { trial_card_check: 'sub_2' } },
-      { id: 'pi_other_hold', status: 'requires_capture', metadata: {} },
+      { id: 'pi_held', status: 'requires_capture', ...check, metadata: { trial_card_check: 'sub_1' } },
+      { id: 'pi_released', status: 'canceled', ...check, metadata: { trial_card_check: 'sub_2' } },
+      { id: 'pi_other_hold', status: 'requires_capture', ...check, metadata: {} },
+      // Not a $1 check, whatever its metadata says.
+      { id: 'pi_big_hold', status: 'requires_capture', capture_method: 'manual', amount: 9900, metadata: { trial_card_check: 'sub_3' } },
       { id: 'pi_paid', status: 'succeeded', metadata: {} },
     ];
     assert.equal(await service().releaseTrialCardHolds(), 1);
@@ -719,15 +722,31 @@ describe('a $1 card check left held', () => {
     assert.ok(created.lte <= Date.now() / 1000 - 10 * 60);
   });
 
-  it('never stops the nightly pass when Stripe fails', async (t) => {
-    t.mock.method(Logger, 'warn', () => undefined);
-    intents.cancel = record('paymentIntents.cancel', () => {
-      throw new Error('stripe down');
+  it('goes on past a check it cannot release, and never throws', async (t) => {
+    const warn = t.mock.method(Logger, 'warn', () => undefined);
+    intents.cancel = record('paymentIntents.cancel', (id) => {
+      if (id === 'pi_gone') {
+        throw Object.assign(new Error('already released'), {
+          code: 'payment_intent_unexpected_state',
+        });
+      }
+      if (id === 'pi_down') {
+        throw new Error('stripe down');
+      }
+      return { id };
     });
+    const check = { status: 'requires_capture', capture_method: 'manual', amount: 100 } as const;
     listed = [
-      { id: 'pi_held', status: 'requires_capture', metadata: { trial_card_check: 'sub_1' } },
+      { id: 'pi_gone', ...check, metadata: { trial_card_check: 'sub_1' } },
+      { id: 'pi_down', ...check, metadata: { trial_card_check: 'sub_2' } },
+      { id: 'pi_held', ...check, metadata: { trial_card_check: 'sub_3' } },
     ];
-    assert.equal(await service().releaseTrialCardHolds(), 0);
+    assert.equal(await service().releaseTrialCardHolds(), 1);
+    assert.deepEqual(called('paymentIntents.cancel'), [['pi_gone'], ['pi_down'], ['pi_held']]);
+    // Only the real failure is logged.
+    const lines = warn.mock.calls.map((c) => String(c.arguments[0]));
+    assert.equal(lines.filter((line) => line.includes('not released')).length, 1);
+    assert.ok(lines.some((line) => line.includes('pi_down')));
     intents.cancel = record('paymentIntents.cancel', (id) => ({ id }));
   });
 });
@@ -5299,6 +5318,7 @@ describe('the retention offer on a plan with a downgrade waiting', () => {
     schedules.retrieve = record('subscriptionSchedules.retrieve', () => ({
       id: 'sub_sched_1',
       status: 'active',
+      current_phase: { start_date: 2, end_date: end },
       phases,
     }));
     schedules.update = record('subscriptionSchedules.update', () => ({}));
@@ -5334,7 +5354,7 @@ describe('the retention offer on a plan with a downgrade waiting', () => {
         items: [{ price: monthly('price_creator'), quantity: 1 }],
         proration_behavior: 'none',
         automatic_tax: { enabled: true, liability: null },
-        metadata: { credit_pricing: 'v2' },
+        metadata: { service: 'postqueen', credit_pricing: 'v2' },
         discounts: [],
       },
     ];
@@ -5357,7 +5377,7 @@ describe('the retention offer on a plan with a downgrade waiting', () => {
         end_date: null,
         proration_behavior: 'none',
         automatic_tax: { enabled: true },
-        metadata: { credit_pricing: 'v2' },
+        metadata: { service: 'postqueen', credit_pricing: 'v2' },
         discounts: [{ discount: 'di_offer' }],
       },
     ]);
@@ -5370,14 +5390,49 @@ describe('the retention offer on a plan with a downgrade waiting', () => {
         start_date: end,
         end_date: null,
         items: [{ price: { id: 'price_creator_year', recurring: { interval: 'year' } }, quantity: 1 }],
-        discounts: [{ discount: 'di_forever', coupon: null }],
+        metadata: { service: 'postqueen' },
+        discounts: [
+          { discount: 'di_forever', coupon: null, promotion_code: null },
+          { discount: null, coupon: null, promotion_code: 'promo_1' },
+        ],
       },
     ];
     subs = [sub('sub_1', 100, { schedule: 'sub_sched_1', discounts: ['di_offer'] as any })];
     await offer(t);
     const [[, body]] = called('subscriptionSchedules.update') as any;
     assert.deepEqual(body.phases[0].discounts, [{ discount: 'di_offer' }]);
-    assert.deepEqual(body.phases[1].discounts, [{ discount: 'di_forever' }]);
+    assert.deepEqual(body.phases[1].discounts, [
+      { discount: 'di_forever' },
+      { promotion_code: 'promo_1' },
+    ]);
+  });
+
+  it('leaves a schedule our code did not write', async (t) => {
+    // Made in the Dashboard: it may hold a trial or a coupon of its own.
+    phases = [
+      { start_date: 2, end_date: end, items: [{ price: monthly('price_pro'), quantity: 1 }], discounts: [] },
+      { start_date: end, end_date: end + 1, items: [{ price: monthly('price_creator'), quantity: 1 }], metadata: {}, discounts: [] },
+    ];
+    subs = [sub('sub_1', 100, { schedule: 'sub_sched_1', discounts: ['di_offer'] as any })];
+    assert.equal(await offer(t), true);
+    assert.equal(called('subscriptionSchedules.update').length, 0);
+    assert.equal(called('createUsedCode').length, 1);
+  });
+
+  it('keeps the offer, and its record, when the schedule cannot take it', async (t) => {
+    const logged = t.mock.method(Logger, 'error', () => undefined);
+    schedules.update = record('subscriptionSchedules.update', () => {
+      throw new Error('stripe down');
+    });
+    phases = [
+      { start_date: 2, end_date: end, items: [{ price: monthly('price_pro'), quantity: 1 }], discounts: [] },
+      { start_date: end, end_date: end + 1, items: [{ price: monthly('price_creator'), quantity: 1 }], metadata: { service: 'postqueen' }, discounts: [] },
+    ];
+    subs = [sub('sub_1', 100, { schedule: 'sub_sched_1', discounts: ['di_offer'] as any })];
+    assert.equal(await offer(t), true);
+    assert.equal(called('createUsedCode').length, 1);
+    assert.equal(logged.mock.calls.length, 1);
+    schedules.update = record('subscriptionSchedules.update', () => ({}));
   });
 
   it('touches no schedule when nothing is waiting', async (t) => {

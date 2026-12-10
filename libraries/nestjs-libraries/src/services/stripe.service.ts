@@ -332,6 +332,27 @@ const discountsOnYearly = (subscription: Stripe.Subscription) => {
   return kept.length ? kept : ('' as const);
 };
 
+/** Whether a schedule phase bills a yearly price. */
+const isYearlyPhase = (phase: Stripe.SubscriptionSchedule.Phase) =>
+  phase.items.some(
+    (item) =>
+      typeof item.price !== 'string' &&
+      'recurring' in item.price &&
+      item.price.recurring?.interval === 'year'
+  );
+
+/** A schedule phase's own discounts, in the form an update takes them back. */
+const phaseDiscounts = (phase: Stripe.SubscriptionSchedule.Phase) =>
+  (phase.discounts || []).map((discount) => {
+    const id = (value: string | { id: string } | null) =>
+      typeof value === 'string' ? value : value?.id;
+    return discount.discount
+      ? { discount: id(discount.discount) }
+      : discount.promotion_code
+      ? { promotion_code: id(discount.promotion_code) }
+      : { coupon: id(discount.coupon) };
+  });
+
 @PaymentProvider({ provider: STRIPE_PROVIDER })
 export class StripeService extends PaymentProviderAbstract {
   platform: PaymentPlatform = 'web';
@@ -2510,6 +2531,9 @@ export class StripeService extends PaymentProviderAbstract {
       // Every price is charged in dollars; the account's own default is EUR,
       // so a same-amount price made in the Dashboard must not be picked.
       currency: 'usd',
+      // Stripe's default is 10, and the tax-inclusive prices came on top of
+      // the ones before them.
+      limit: 100,
     });
 
     const findPrice =
@@ -3699,11 +3723,21 @@ export class StripeService extends PaymentProviderAbstract {
         ],
       }
     );
-    await this.carryDiscountsIntoSchedule(updated);
     await this._subscriptionService.createUsedCode(
       organization.id,
       `retention:${customer}`
     );
+    // The offer is on and recorded; a schedule that cannot take it is logged,
+    // not reported to the customer as an offer that failed.
+    try {
+      await this.carryDiscountsIntoSchedule(updated);
+    } catch (err) {
+      Logger.error(
+        `[stripe] retention offer on ${updated.id} not carried into its schedule: ${
+          (err as Error)?.message || err
+        }`
+      );
+    }
 
     return true;
   }
@@ -3713,10 +3747,15 @@ export class StripeService extends PaymentProviderAbstract {
    * with the discounts the subscription had then (`changePlan`). An offer
    * taken after it lasted one month: at the change, Stripe applied the next
    * phase as written, without it, and billed the lower plan in full. The
-   * phases still running or to come get the subscription's discounts, the
-   * same discount objects, so the offer keeps its own end. A yearly phase
-   * keeps what it was given (`discountsOnYearly`): the offer is for monthly
-   * plans, and on a yearly invoice it would come off the whole year.
+   * phases running or to come get the subscription's discounts, the same
+   * discount objects, so the offer keeps its own end. A yearly phase keeps
+   * what it was given (`discountsOnYearly`): the offer is for monthly plans,
+   * and on a yearly invoice it would come off the whole year.
+   *
+   * Only a schedule `changePlan` wrote (its last phase carries our service
+   * tag) is rewritten: it sets nothing but what is echoed here, while one
+   * made in the Dashboard can hold a trial, invoice items or a coupon of its
+   * own that a rewrite would drop.
    */
   private async carryDiscountsIntoSchedule(subscription: Stripe.Subscription) {
     const scheduleId =
@@ -3729,16 +3768,22 @@ export class StripeService extends PaymentProviderAbstract {
     const schedule = await stripe.subscriptionSchedules.retrieve(scheduleId, {
       expand: ['phases.items.price'],
     });
-    if (schedule.status !== 'active' && schedule.status !== 'not_started') {
+    if (
+      (schedule.status !== 'active' && schedule.status !== 'not_started') ||
+      schedule.phases.at(-1)?.metadata?.service !== SUBSCRIPTION_SERVICE_TAG
+    ) {
       return;
     }
     const discounts = (subscription.discounts || []).map((discount) => ({
       discount: typeof discount === 'string' ? discount : discount.id,
     }));
-    const now = Math.floor(Date.now() / 1000);
+    // From the phase running now, as `changePlan` counts it: Stripe's clock,
+    // not this server's, which near a renewal can be past the phase's end
+    // while Stripe has not moved on yet.
+    const from = schedule.current_phase?.start_date ?? 0;
     await stripe.subscriptionSchedules.update(scheduleId, {
       phases: schedule.phases
-        .filter((phase) => !phase.end_date || phase.end_date > now)
+        .filter((phase) => phase.start_date >= from)
         .map((phase) => ({
           items: phase.items.map((item) => ({
             price: typeof item.price === 'string' ? item.price : item.price.id,
@@ -3753,28 +3798,7 @@ export class StripeService extends PaymentProviderAbstract {
           ...(Object.keys(phase.metadata || {}).length
             ? { metadata: phase.metadata! }
             : {}),
-          discounts: phase.items.some(
-            (item) =>
-              typeof item.price !== 'string' &&
-              'recurring' in item.price &&
-              item.price.recurring?.interval === 'year'
-          )
-            ? (phase.discounts || []).map((discount) =>
-                discount.discount
-                  ? {
-                      discount:
-                        typeof discount.discount === 'string'
-                          ? discount.discount
-                          : discount.discount.id,
-                    }
-                  : {
-                      coupon:
-                        typeof discount.coupon === 'string'
-                          ? discount.coupon
-                          : discount.coupon!.id,
-                    }
-              )
-            : discounts,
+          discounts: isYearlyPhase(phase) ? phaseDiscounts(phase) : discounts,
         })),
     });
   }
@@ -3931,6 +3955,9 @@ export class StripeService extends PaymentProviderAbstract {
       // Every price is charged in dollars; the account's own default is EUR,
       // so a same-amount price made in the Dashboard must not be picked.
       currency: 'usd',
+      // Stripe's default is 10, and the tax-inclusive prices came on top of
+      // the ones before them.
+      limit: 100,
     });
 
     const findPrice =
@@ -4013,6 +4040,9 @@ export class StripeService extends PaymentProviderAbstract {
       // Every price is charged in dollars; the account's own default is EUR,
       // so a same-amount price made in the Dashboard must not be picked.
       currency: 'usd',
+      // Stripe's default is 10, and the tax-inclusive prices came on top of
+      // the ones before them.
+      limit: 100,
     });
 
     const findPrice =
@@ -5776,12 +5806,29 @@ export class StripeService extends PaymentProviderAbstract {
       })) {
         if (
           intent.status !== 'requires_capture' ||
+          intent.capture_method !== 'manual' ||
+          intent.amount !== 100 ||
           !intent.metadata?.trial_card_check
         ) {
           continue;
         }
-        await stripe.paymentIntents.cancel(intent.id);
-        released++;
+        try {
+          await stripe.paymentIntents.cancel(intent.id);
+          released++;
+        } catch (err) {
+          // Released meanwhile by its own event; any other failure waits for
+          // the next night, and the rest go on.
+          if (
+            (err as Stripe.errors.StripeError)?.code !==
+            'payment_intent_unexpected_state'
+          ) {
+            Logger.warn(
+              `[stripe] trial card check ${intent.id} not released: ${
+                (err as Error)?.message || err
+              }`
+            );
+          }
+        }
       }
     } catch (err) {
       Logger.warn(
