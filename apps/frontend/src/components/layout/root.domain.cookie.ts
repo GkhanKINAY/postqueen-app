@@ -1,6 +1,7 @@
 import { setCookie } from 'react-use-cookie';
 
-// A cookie's value, whole. react-use-cookie's getCookie stops a value at its
+// A cookie's value, whole: the first one of that name the browser lists (the
+// most specific path). react-use-cookie's getCookie stops a value at its
 // first "=", which cuts the site's pq_consent (v=4&marketing=1&analytics=0)
 // and any id a script wrote without encoding it.
 export const readCookie = (name: string) => {
@@ -56,4 +57,19 @@ export const setRootDomainCookie = (
   }
 
   setCookie(name, value, options);
+};
+
+// Removes a cookie setRootDomainCookie (or the server, on the same root
+// domain) wrote: on every domain it can have been written on, and on the
+// host.
+export const clearRootDomainCookie = (name: string, frontEndUrl: string) => {
+  let host = window.location.hostname;
+  try {
+    host = new URL(frontEndUrl).hostname || host;
+  } catch (err) {}
+  const labels = host.split('.');
+  for (let i = 2; i <= labels.length; i++) {
+    setCookie(name, '', { days: -1, domain: `.${labels.slice(-i).join('.')}` });
+  }
+  setCookie(name, '', { days: -1 });
 };

@@ -26,7 +26,10 @@ import {
   readAdsConsent,
   useAdsConsent,
 } from '@gitroom/frontend/components/layout/ads.consent';
-import { sha256Hex } from '@gitroom/frontend/components/layout/gtm.component';
+import {
+  readGoogleClickIds,
+  sha256Hex,
+} from '@gitroom/frontend/components/layout/gtm.component';
 
 // Who an event is about, for the tags that match by it: Meta (Advanced
 // Matching), X (email_address) and TikTok (identify)
@@ -63,12 +66,14 @@ export const readClickIdsFromUrl = (): Record<string, string> => {
 };
 
 // The ad click and browser ids this browser holds (Meta _fbc / _fbp, X
-// _twclid, LinkedIn li_fat_id, TikTok ttclid / _ttp), for the server events
+// _twclid, LinkedIn li_fat_id, TikTok ttclid / _ttp, Google Ads gclid /
+// wbraid / gbraid), for the server events
 // of a sign-up or a checkout, which also say the visitor's answer
 // (ads_consent, adsConsentValue). None without the visitor's consent. Read
 // when the request is sent.
 export const useAdIds = () => {
-  const { facebookPixel, xPixel, linkedinPixel, tiktokPixel } = useVariables();
+  const { facebookPixel, xPixel, linkedinPixel, tiktokPixel, googleAdsId } =
+    useVariables();
   return useCallback((): Record<string, string> => {
     if (!readAdsConsent().marketing) {
       return {};
@@ -78,11 +83,12 @@ export const useAdIds = () => {
       twclid: xPixel ? readXClickId() : undefined,
       li_fat_id: linkedinPixel ? readLinkedInClickId() : undefined,
       ...(tiktokPixel ? readTikTokIds() : {}),
+      ...(googleAdsId ? readGoogleClickIds() : {}),
     };
     return Object.fromEntries(
       Object.entries(ids).filter(([, value]) => !!value)
     ) as Record<string, string>;
-  }, [facebookPixel, xPixel, linkedinPixel, tiktokPixel]);
+  }, [facebookPixel, xPixel, linkedinPixel, tiktokPixel, googleAdsId]);
 };
 
 // Fires the event on the browser pixels with the id the server event got, so

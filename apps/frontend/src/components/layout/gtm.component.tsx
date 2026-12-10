@@ -9,6 +9,10 @@ import {
   readAdsConsent,
   useAdsConsent,
 } from '@gitroom/frontend/components/layout/ads.consent';
+import {
+  readCookie,
+  setRootDomainCookie,
+} from '@gitroom/frontend/components/layout/root.domain.cookie';
 
 // Google's tag installs itself on window (the inline script below declares
 // it); nothing in the app types it.
@@ -201,30 +205,66 @@ const consentState = (consent: { marketing: boolean; analytics: boolean }) => {
   };
 };
 
+// The Google Ads clicks: gclid, and wbraid / gbraid from Apple devices
+const GOOGLE_CLICK_IDS = ['gclid', 'wbraid', 'gbraid'];
+
+// Google's tag keeps an ad click in its own _gcl_ cookies, which hold more
+// than the click. The app keeps the clicks of the url itself, each in a
+// cookie of its name, for 90 days on the root domain (setRootDomainCookie),
+// so a sign-up or a checkout can hand them to the server; one longer than a
+// Stripe metadata value (500) would be dropped there, so it is not kept.
+export const saveGoogleClickIdsFromUrl = (frontEndUrl: string) => {
+  try {
+    const search = new URLSearchParams(window.location.search);
+    for (const name of GOOGLE_CLICK_IDS) {
+      const value = search.get(name);
+      if (value && value.length <= 500 && value !== readCookie(name)) {
+        setRootDomainCookie(name, value, 90, frontEndUrl);
+      }
+    }
+  } catch (err) {}
+};
+
+// The Google Ads clicks the app kept, for the server events of a sign-up or a
+// checkout
+export const readGoogleClickIds = () =>
+  Object.fromEntries(
+    GOOGLE_CLICK_IDS.map((name) => [name, readCookie(name) || undefined])
+  ) as { gclid?: string; wbraid?: string; gbraid?: string };
+
 // Google's basic consent mode: the tag loads only with the visitor's consent
 // (ads.consent.ts), never on a page whose address carries a secret
 // (untracked.pages.ts), and tells Google the answer before anything else.
 export const GoogleTagManagerComponent: FC<{ gtmId?: string }> = ({
   gtmId,
 }) => {
+  const { frontEndUrl } = useVariables();
   const trackingAllowed = useTrackingAllowed();
   const consent = useAdsConsent();
+  const allowed = !!gtmId && trackingAllowed && !!consent?.marketing;
   const applied = useRef<string | null>(null);
 
-  // An answer changed on the site (in another tab) reaches a tag that already
-  // runs on this page
   useEffect(() => {
-    if (!consent || !window.gtag) {
+    if (allowed) {
+      saveGoogleClickIdsFromUrl(frontEndUrl);
+    }
+  }, [allowed, frontEndUrl]);
+
+  // An answer changed on the site (in another tab) reaches a tag that already
+  // runs on this page. The answer is noted even before the tag runs, so a
+  // refusal after it loads is never missed.
+  useEffect(() => {
+    if (!consent) {
       return;
     }
     const state = JSON.stringify(consentState(consent));
-    if (applied.current !== null && applied.current !== state) {
+    if (applied.current !== null && applied.current !== state && window.gtag) {
       window.gtag('consent', 'update', consentState(consent));
     }
     applied.current = state;
   }, [consent]);
 
-  if (!gtmId || !trackingAllowed || !consent?.marketing) {
+  if (!allowed) {
     return null;
   }
   return (
