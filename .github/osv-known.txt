@@ -72,9 +72,24 @@
 # 2026-12-09 (third-party SDKs): Prisma 7.10.1's config loader takes
 # deepmerge-ts 8, so that entry stopped appearing and is gone. 23 findings
 # down to 22, none new.
+# 2026-12-10 (security advisories): five published since. protobufjs 7.6.6
+# (the `protobufjs@7` override, the Temporal gRPC client's copy) closed two;
+# the 8.x copy was already past them. ws moved to 8.23.2 for two advisories
+# OSV does not list yet. The three css-what ones below need a major the
+# holders have not taken. 25 findings, none new.
 # @ag-ui/mastra 1.1 -> @ai-sdk/ui-utils 1.2 pins provider-utils 2; there is no
 # 2.x fix, and ui-utils does not use the affected response handlers.
 @ai-sdk/provider-utils GHSA-866g-f22w-33x8
+# 2026-12-10: cheerio 1.2 (the latest) holds cheerio-select 2.1, and
+# @crxjs/vite-plugin holds node-html-parser 7; both take css-select 5 and
+# css-what 6. The fix is css-what 8.1.0, which only css-select 7 accepts.
+# cheerio is an optional dependency of @langchain/classic under
+# @langchain/community, whose cheerio loader and web-browser tool nothing
+# loads; crxjs runs at extension build time and selects "script" in our own
+# HTML. All three need a selector an attacker wrote.
+css-what GHSA-2xp8-p559-r942
+css-what GHSA-4x64-245j-54h4
+css-what GHSA-9j36-46c5-8qff
 # query-string 7.1.3 pins decode-uri-component 0.2.2; the fix is 0.5, a line
 # query-string 7 does not accept.
 decode-uri-component GHSA-vcc3-ghjq-m6fr
