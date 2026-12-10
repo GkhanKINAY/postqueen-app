@@ -1209,6 +1209,66 @@ Lessons:
   out of it and send them at once, with the throttle the activity already
   had.
 
+## December 2026 (third sync): what happened
+
+**Three commits past the watermark (`820a02f08..630f52f10`, merges not
+counted), all of 2026-12-10, all taken: the two logging commits, one line
+narrowed, and one Instagram fix adapted down to the one part this tree did
+not have.** One PR, #NNN, in date order. No workflow file, no activity
+parameter and no migration. The `-s ours` merge of `630f52f10` follows in
+its own PR.
+
+- `388ba9031`: **a refused connect or reconnect is logged.** The connect
+  route logs an expired or used link with its workspace, a rejection from
+  the provider or its reconnect check with the provider, workspace and the
+  channel being reconnected, and a reconnect refused by the account check
+  (`migrateIntegration`). Here the workspace is read before the link check,
+  as upstream does, so the first line can name it. Adapted for this fork:
+  the last line carries the error's message only, as our other connect logs
+  do, not the whole error object; a handle in it reads `@[hidden]`, because
+  our logs name a channel by its id; and the id of the account that logged
+  in is left out, since it is not a channel of the workspace. All three are
+  `console.log`, which stays out of Sentry (only warnings and errors go
+  there: `initialize.sentry.ts` and `sentry.scrub.ts`).
+- `fa8c47c88`: **2207032 on `media_publish` is no longer sent again.**
+  - Upstream's loop that creates a container again on 2207032 (three
+    attempts, 5 seconds apart) was already here in another shape: our
+    `handleErrors` has answered 2207032 with `retry` since `f305e9368`, so
+    `fetch` sends the same container request again up to three times more,
+    5 seconds apart. Not taken.
+  - Upstream's probe (`igPublishedFailedMediaCreate`) reads the container
+    after a 2207032 refusal on `media_publish` and reports a published one.
+    Our `igMediaPublish` already reads the container after any
+    `media_publish` refusal that comes back as a bad body (#514), so the
+    probe was not taken either.
+  - What this tree lacked: that `retry` also applied to `media_publish`, so
+    `fetch` sent the same container up to three more times before our read
+    ever ran, and a container Instagram had published could go out twice.
+    2207032 is now a bad body on `media_publish`, as 2207001 and 2207082
+    are, and `retry` everywhere else. It is not one of the passing errors
+    that are published once more: a published container is reported, and
+    anything else fails with "Failed to create media, please try again", as
+    upstream does.
+- `f1d789285`: **Google Business logs why a location check failed.**
+  Taken as it is, with one code comment added: the status and body of a refused accounts or locations
+  listing, and the location id with the number of listed locations when it
+  is missing. Google's error body carries no token. These are
+  `console.error`, so they reach Sentry's logs through `scrubForSentry`.
+
+Lessons:
+
+- **A mapped `retry` is read on every call that can get the code.** Our
+  2207032 mapping was right for creating a container and wrong for
+  publishing one, and the media_publish rule from #514 was written per code,
+  so this one was missed. Upstream's own comment ("not a 'retry' in
+  handleErrors: that would also resend media_publish") is what showed it.
+- **Left open: 2207008** ("media builder expired") is still `retry` on
+  every call, `media_publish` included, so if Instagram sends it there the
+  same resend can happen. Upstream maps it to a bad body everywhere. It is
+  not part of these commits; the fix (a bad body on `media_publish`, and
+  perhaps one more publish while the container is still unpublished, as
+  for 2207001) wants its own spec and PR.
+
 ## Ours after the December sync (#466 to #486)
 
 Twenty-one PRs of our own merged on 2026-12-08 and 2026-12-09, after the
@@ -1872,12 +1932,13 @@ activity parameter changed.
 
 ## Where the sync currently stands
 
-Watermark: `820a02f08` (upstream head 2026-12-09, the end of the second
-December sync, merged with `-s ours` in the PR that follows #519).
+Watermark: `630f52f10` (upstream head 2026-12-10, the end of the third
+December sync, merged with `-s ours` in the PR that follows #NNN).
 
 Everything upstream had written by that commit is either in this tree or
 listed below with a reason, and `main` has that commit as an ancestor through
-a `-s ours` merge (see "Next time"). The previous watermarks were `2a4f078e5`
+a `-s ours` merge (see "Next time"). The previous watermarks were `820a02f08`
+(2026-12-09, #520), `2a4f078e5`
 (2026-12-08, #457; that range ended at `74534b681`, and the two upstream
 commits after it were taken in a follow-up, see December), `44df988cb`
 (2026-11-24, #432), `a5affe62c` (2026-10-24),
@@ -2029,6 +2090,12 @@ strings of `337cff8b2`; the onboarding modal and launches menu hunks of
 `fe82ea298`; and, of `bc0bd2df2`, the removal of `@tailwindcss/postcss` (the
 frontend's PostCSS config uses it), of the `fast-xml-parser` override and of
 `@typescript-eslint/parser`.
+
+In the third December sync, the same: of `fa8c47c88`, its loop that
+creates a container again and its `igPublishedFailedMediaCreate` probe,
+both already here (`retry` on creation, the read in `igMediaPublish`); of
+`388ba9031`, the whole error object, the handle and the logged-in account's
+id in the reconnect line.
 
 In the second December sync, the same: the `photo_stories` half of
 `e97d5c2e6` (held above); the LinkedIn half of `b84d72c3a`, comments and
