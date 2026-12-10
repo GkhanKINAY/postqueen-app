@@ -181,3 +181,41 @@ describe('the key on /mcp', () => {
     assert.doesNotMatch(startMcp, /replace\('Bearer ', ''\)/);
   });
 });
+
+// An OAuth token whose approver is no longer a workspace admin works again
+// once an admin approves the app. The public API says so; MCP answered the
+// same token "Invalid API Key or OAuth token".
+describe('an OAuth token whose approver is no longer an admin', () => {
+  const publicAuth = read(
+    '../../../../apps/backend/src/services/auth/public.auth.middleware.ts',
+  );
+  const notAdmin = publicAuth.match(
+    /grant\.refused === 'not_admin'\s*\?\s*'([^']+)'/,
+  )?.[1];
+
+  it('is told what the public API tells it, from the same grant lookup', () => {
+    assert.ok(notAdmin, 'the public API message not found');
+    const refusal = startMcp.match(
+      /const refusal = async \(token: string, invalid: string\) => \{[\s\S]*?\n  \};/,
+    )?.[0];
+    assert.ok(refusal, 'refusal not found');
+    assert.match(refusal, /if \(!token\.startsWith\('pos_'\)\) \{\s*return invalid;/);
+    assert.match(refusal, /await oauthService\.getOAuthGrant\(token\)/);
+    assert.match(refusal, /grant\.refused === 'not_admin'/);
+    assert.ok(refusal.includes(`'${notAdmin}'`));
+  });
+
+  it('is still an invalid_token to the OAuth paths', () => {
+    assert.match(
+      startMcp,
+      /if \(!org\) \{\s*return \{\s*valid: false,\s*error: 'invalid_token',\s*errorDescription: await refusal\(token, 'Invalid API Key or OAuth token'\),\s*\};/,
+    );
+  });
+
+  it('is told the same on /mcp, which takes an OAuth token too', () => {
+    assert.match(
+      startMcp,
+      /\.status\(401\)\s*\.send\(\s*await refusal\(\s*token,\s*'Invalid API Key or OAuth token, or no active subscription'\s*\)\s*\)/,
+    );
+  });
+});
