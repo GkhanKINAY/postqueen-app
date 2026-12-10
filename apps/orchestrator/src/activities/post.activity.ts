@@ -1286,9 +1286,11 @@ export class PostActivity {
       return;
     }
 
-    // A channel notice is emailed at once (see CHANNEL_NOTICES), and a send
-    // that fails never fails the run: the workflow still has to mark the post
-    // once this returns, and a retry would find the notice above and skip it.
+    // A channel notice is emailed at once (see CHANNEL_NOTICES). Its row is
+    // written before the email, and a retry would find it above and skip the
+    // notice, so once the row is there a send that fails is only logged: the
+    // workflow still has to mark the post. Without the row, the run tries
+    // again as before.
     try {
       await this._notificationService.inAppNotification(
         orgId,
@@ -1302,7 +1304,18 @@ export class PostActivity {
         n.row
       );
     } catch (err) {
-      if (!aboutChannel) {
+      if (
+        !aboutChannel ||
+        !post?.integration ||
+        !(await this._notificationService
+          .hasNotificationSince(
+            orgId,
+            n.message,
+            channelLink,
+            new Date(Date.now() - CHANNEL_NOTICE_EVERY_MS)
+          )
+          .catch(() => false))
+      ) {
         throw err;
       }
       console.error(

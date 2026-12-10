@@ -107,12 +107,30 @@ describe('publishingNotice', () => {
   });
 
   it('never fails the run over a channel notice that could not be sent', async () => {
+    // the row was written (the stand-in records it before it throws)
     await assert.doesNotReject(
       run('reconnect', undefined, [], post, true)
     );
     await assert.rejects(
       run('bad_body', 'Duplicate content', [], post, true),
       /The email provider is down/
+    );
+  });
+
+  it('tries a channel notice again when its row could not be written', async () => {
+    const activity = new (PostActivity as any)(
+      { getPostsRecursively: async () => [post] },
+      {
+        inAppNotification: async () => {
+          throw new Error('The database is down');
+        },
+        hasNotificationSince: async () => false,
+      },
+      { getSocialIntegrationName: () => 'LinkedIn Page', getSocialIntegration: () => ({}) }
+    );
+    await assert.rejects(
+      activity.publishingNotice('org1', 'p1', 'reconnect'),
+      /The database is down/
     );
   });
 

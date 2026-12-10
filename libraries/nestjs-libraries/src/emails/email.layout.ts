@@ -359,7 +359,7 @@ const FOOTER_WHY: Record<EmailFooter, string> = {
     'You get this summary because success or failure emails are on for your account.',
   streak: 'You get this because streak emails are on for your account.',
   alert:
-    'Channel alerts are always on, because they decide whether your posts go out.',
+    'These alerts are always on, because they decide whether your posts go out.',
   channel:
     'You get this because channel status emails are on for your account.',
   billing: 'Billing emails about your plan are always on.',

@@ -868,7 +868,7 @@
   "email_off_title_streak": "Desativar os e-mails de sequência?",
   "email_off_title_publishing": "Desativar o resumo de publicações por hora?",
   "info_emails": "E-mails sobre o status dos canais",
-  "info_emails_description": "Receba um e-mail quando um canal precisar ser reconectado, estiver desativado ou não tiver a conexão concluída",
+  "info_emails_description": "Receba um e-mail quando um canal precisar ser reconectado, estiver desativado ou nunca tiver concluído a conexão",
   "email_off_title_channel": "Desativar os e-mails sobre o status dos canais?",
   "email_off_body": "Você deixará de receber estes e-mails neste endereço. Os e-mails de login, segurança e cobrança continuam chegando.",
   "email_off_invalid_title": "Este link não funciona mais",

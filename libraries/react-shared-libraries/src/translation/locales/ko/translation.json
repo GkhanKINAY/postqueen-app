@@ -868,7 +868,7 @@
   "email_off_title_streak": "연속 게시 이메일을 끌까요?",
   "email_off_title_publishing": "매시간 게시 요약을 끌까요?",
   "info_emails": "채널 상태 이메일",
-  "info_emails_description": "채널을 다시 연결해야 하거나, 꺼져 있거나, 연결이 완료되지 않았을 때 이메일을 받습니다",
+  "info_emails_description": "채널을 다시 연결해야 하거나, 꺼져 있거나, 연결이 완료되지 않았을 때 이메일 받기",
   "email_off_title_channel": "채널 상태 이메일을 끌까요?",
   "email_off_body": "이 주소로 더 이상 이 이메일을 받지 않습니다. 로그인, 보안, 결제 이메일은 계속 받습니다.",
   "email_off_invalid_title": "이 링크는 더 이상 작동하지 않습니다",
