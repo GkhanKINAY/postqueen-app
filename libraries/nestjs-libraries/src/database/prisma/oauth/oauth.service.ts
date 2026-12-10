@@ -514,17 +514,22 @@ export class OAuthService {
 
     const token = 'pos_' + makeId(40);
     const encryptedToken = AuthService.fixedEncryption(token);
-    const {
-      organizationId,
-      organization: { paymentId },
-    } = await this._oauthRepository.exchangeCodeForToken(
+    // Nothing changed when another exchange of this code got there first
+    const exchanged = await this._oauthRepository.exchangeCodeForToken(
       auth.id,
+      encryptedCode,
       encryptedToken
     );
+    if (!exchanged) {
+      throw new HttpException(
+        { error: 'invalid_grant', error_description: 'Code has already been used' },
+        HttpStatus.BAD_REQUEST
+      );
+    }
 
     return {
-      id: organizationId,
-      cus: paymentId,
+      id: auth.organizationId,
+      cus: auth.organization.paymentId,
       access_token: token,
       token_type: 'bearer',
       scope: this.grantedScope(app),

@@ -47,6 +47,8 @@ describe('the MCP channel list', { skip: !canLoadService }, () => {
       id,
       name: id,
       providerIdentifier: provider,
+      // as Prisma reads every row: the output schema requires the type
+      type: 'social',
       internalId: 'login-1',
       rootInternalId: 'login-1',
       inBetweenSteps: false,

@@ -48,7 +48,10 @@ export const ApprovedAppsComponent: FC = () => {
           const response = await fetch(`/user/approved-apps/${app.id}`, {
             method: 'DELETE',
           });
-          if (!response.ok) {
+          // A 404 is an approval revoked already (in another tab, or with its
+          // app): it is gone, so the list, which never revalidates on its
+          // own, is refreshed as for a revoke
+          if (!response.ok && response.status !== 404) {
             toaster.show(
               t('failed_to_revoke', 'Failed to revoke access'),
               'warning'
@@ -103,6 +106,14 @@ export const ApprovedAppsComponent: FC = () => {
                 {app.oauthApp?.description && (
                   <div className="text-[12px] text-pqMuted">
                     {app.oauthApp.description}
+                  </div>
+                )}
+                {/* An approval is per workspace: the same app approved in
+                    two of them is two rows, told apart by this */}
+                {app.organization?.name && (
+                  <div className="truncate text-[12px] text-pqMuted">
+                    {t('approved_app_workspace', 'Workspace')}:{' '}
+                    {app.organization.name}
                   </div>
                 )}
                 <div className="text-[12px] text-pqMuted">

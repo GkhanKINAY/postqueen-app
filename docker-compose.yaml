@@ -84,7 +84,6 @@ services:
       DISCORD_BOT_TOKEN_ID: ''
       SLACK_ID: ''
       SLACK_SECRET: ''
-      SLACK_SIGNING_SECRET: ''
       MASTODON_URL: 'https://mastodon.social'
       MASTODON_CLIENT_ID: ''
       MASTODON_CLIENT_SECRET: ''
@@ -95,7 +94,6 @@ services:
       # NEXT_PUBLIC_POSTQUEEN_OAUTH_DISPLAY_NAME: 'Authentik'
       # NEXT_PUBLIC_POSTQUEEN_OAUTH_LOGO_URL: 'https://raw.githubusercontent.com/walkxcode/dashboard-icons/master/png/authentik.png'
       # POSTQUEEN_GENERIC_OAUTH: 'true'
-      # POSTQUEEN_OAUTH_URL: 'https://auth.example.com'
       # POSTQUEEN_OAUTH_AUTH_URL: 'https://auth.example.com/application/o/authorize'
       # POSTQUEEN_OAUTH_TOKEN_URL: 'https://auth.example.com/application/o/token'
       # POSTQUEEN_OAUTH_USERINFO_URL: 'https://authentik.example.com/application/o/userinfo'
@@ -115,17 +113,12 @@ services:
       API_LIMIT: 30
 
       # === Payment / Stripe Settings
-      FEE_AMOUNT: 0.05
       STRIPE_PUBLISHABLE_KEY: ''
       STRIPE_SECRET_KEY: ''
       STRIPE_SIGNING_KEY: ''
-      STRIPE_SIGNING_KEY_CONNECT: ''
       # 'true' holds X, Seedance video, clipping and AI Copilot back until the
       # trial's first payment. Off, a trial uses everything on its credits.
       TRIAL_FEATURE_LOCKS: 'false'
-
-      # === Developer Settings
-      NX_ADD_PLUGINS: false
 
       # === Short Link Service Settings (Optional - leave blank if unused)
       # DUB_TOKEN: ""

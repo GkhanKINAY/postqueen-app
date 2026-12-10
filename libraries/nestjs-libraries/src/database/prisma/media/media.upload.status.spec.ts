@@ -71,6 +71,62 @@ describe('What MCP callers see of an upload', { skip: !canLoadService }, () => {
   });
 });
 
+// GET /public/v1/media/:id/status: the row exactly as it always was (n8n,
+// the SDK and callers' scripts branch on `status`), with what MCP callers are
+// told added beside it
+describe('What the public API says of an upload', { skip: !canLoadService }, () => {
+  const publicStatus = async (media: Record<string, unknown>) => {
+    const instance = Object.create(Object.getPrototypeOf(service));
+    instance._mediaRepository = {
+      getMediaStatus: async (org: string, id: string) =>
+        org === 'org-1' && id === 'media-1' ? media : null,
+    };
+    return instance.getPublicMediaStatus('org-1', 'media-1');
+  };
+  const full = (name: string, status: string, processingError?: string) => ({
+    ...row(name, status, processingError),
+    originalName: `original-${name}`,
+    thumbnail: null,
+    alt: null,
+  });
+
+  it('keeps a failed mp4 failed, and adds that it is ready, with the warning', async () => {
+    const media = full('a.mp4', 'failed', 'ffmpeg exited');
+    const { ready, warning, ...rest } = await publicStatus(media);
+    assert.deepEqual(rest, media);
+    assert.equal(ready, true);
+    assert.match(warning, /original file was kept/);
+  });
+
+  it('keeps a failed .mov failed, not ready, with the reason as error too', async () => {
+    const media = full('a.mov', 'failed', 'ffmpeg exited');
+    const { ready, error, ...rest } = await publicStatus(media);
+    assert.deepEqual(rest, media);
+    assert.equal(ready, false);
+    assert.equal(error, 'ffmpeg exited');
+  });
+
+  it('only adds ready to a file that is processing or ready', async () => {
+    assert.deepEqual(await publicStatus(full('a.mp4', 'processing')), {
+      ...full('a.mp4', 'processing'),
+      ready: false,
+    });
+    assert.deepEqual(await publicStatus(full('a.png', 'ready')), {
+      ...full('a.png', 'ready'),
+      ready: true,
+    });
+  });
+
+  it('answers 404 for media of another workspace, as before', async () => {
+    const instance = Object.create(Object.getPrototypeOf(service));
+    instance._mediaRepository = { getMediaStatus: async () => null };
+    await assert.rejects(
+      instance.getPublicMediaStatus('org-2', 'media-1'),
+      (err: any) => err.getStatus() === 404
+    );
+  });
+});
+
 describe('Saving media settings', { skip: !canLoadService }, () => {
   const withRows = (owned: string[]) => {
     const saved: string[] = [];

@@ -1016,6 +1016,7 @@
   "post_unconfirmed_check_first": "まず投稿先のサービスで確認してください。投稿が見当たらない場合は、もう一度予約するか、今すぐ投稿してください。",
   "oauth_consent_workspace": "このワークスペースへのアクセスが許可されます",
   "oauth_consent_workspace_switch": "別のワークスペースを接続するには、PostQueen でそのワークスペースに切り替えてから、このページを開き直してください。",
+  "approved_app_workspace": "ワークスペース",
   "oauth_consent_redirect_to": "選択後の移動先",
   "oauth_consent_self_registered": "このアプリは自身で登録されたため、PostQueen はその名前を確認していません。この接続をご自身で開始し、このアドレスに心当たりがある場合のみ続行してください。",
   "oauth_consent_unverified_app": "PostQueen はこのアプリとその名前を確認していません。この接続をご自身で開始し、このアドレスに心当たりがある場合のみ続行してください。",

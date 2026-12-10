@@ -1016,6 +1016,7 @@
   "post_unconfirmed_check_first": "먼저 해당 네트워크에서 확인하세요. 게시물이 없다면 다시 예약하거나 지금 게시하세요.",
   "oauth_consent_workspace": "이 워크스페이스에 대한 액세스 권한이 부여됩니다",
   "oauth_consent_workspace_switch": "다른 워크스페이스를 연결하려면 PostQueen에서 해당 워크스페이스로 전환한 뒤 이 페이지를 다시 여세요.",
+  "approved_app_workspace": "워크스페이스",
   "oauth_consent_redirect_to": "선택한 후 이동할 곳",
   "oauth_consent_self_registered": "이 앱은 스스로 등록했으므로 PostQueen이 이름을 확인하지 않았습니다. 이 연결을 직접 시작했고 이 주소를 알아보는 경우에만 계속하세요.",
   "oauth_consent_unverified_app": "PostQueen은 이 앱과 앱 이름을 확인하지 않았습니다. 이 연결을 직접 시작했고 이 주소를 알아보는 경우에만 계속하세요.",

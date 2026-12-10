@@ -462,6 +462,52 @@ describe('GET /public/v1/integrations', { skip: !canLoad }, () => {
   });
 });
 
+// It answered the bare row, so an mp4 whose conversion failed read only as
+// failed here and as ready to an agent (mediaStatusTool), though it posts.
+// `status` stays what it was: n8n flows and callers' scripts branch on it.
+describe('GET /public/v1/media/:id/status', { skip: !canLoad }, () => {
+  it('keeps the row as it was, and adds the readiness MCP gives', async () => {
+    const { MediaService } = await import(
+      `${libraries}database/prisma/media/media.service.ts`
+    );
+    const mediaService = Object.create(MediaService.prototype);
+    const row = {
+      id: 'media-1',
+      name: 'a.mp4',
+      originalName: 'clip.mp4',
+      path: 'https://cdn.example/a.mp4',
+      thumbnail: null,
+      alt: null,
+      status: 'failed',
+      processingError: 'ffmpeg exited',
+    };
+    mediaService._mediaRepository = { getMediaStatus: async () => row };
+    const controller = new PublicIntegrationsController(
+      {},
+      {},
+      {},
+      mediaService,
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {}
+    );
+
+    const { ready, warning, ...rest } = await controller.mediaStatus(
+      { id: 'org-1' },
+      'media-1'
+    );
+
+    assert.deepEqual(rest, row);
+    assert.equal(rest.status, 'failed');
+    assert.equal(ready, true);
+    assert.match(warning, /original file was kept/);
+  });
+});
+
 describe('GET /public/v1/social/:integration', { skip: !canLoad }, () => {
   const connect = async (
     integration: string,

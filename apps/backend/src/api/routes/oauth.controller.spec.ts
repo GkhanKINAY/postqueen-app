@@ -413,6 +413,8 @@ describe('what the OAuth routes answer', { skip: !canLoad }, () => {
     assert.equal(bare.app.picture, null);
   });
 
+  // with the name of the workspace each approval is for: the same app
+  // approved in two workspaces is two rows
   it('lists approved apps without their tokens, codes or client secrets', async () => {
     const row = {
       id: 'auth-1',
@@ -425,6 +427,7 @@ describe('what the OAuth routes answer', { skip: !canLoad }, () => {
       createdAt: new Date('2026-12-01T00:00:00Z'),
       revokedAt: null,
       oauthApp,
+      organization: { id: 'org-1', name: 'Acme', apiKey: 'encrypted-api-key' },
     };
     const repository = new OAuthRepository(
       {},
@@ -448,6 +451,7 @@ describe('what the OAuth routes answer', { skip: !canLoad }, () => {
         description: 'Posts for you',
         picture: { path: 'https://uploads.example/logo.png' },
       },
+      organization: { name: 'Acme' },
     });
   });
 });

@@ -80,8 +80,20 @@ A video is converted for the platforms in the background: an mp4 comes back with
             org.id,
             inputData.url
           );
+          // A .mov whose conversion could not even start was removed: say
+          // why, as the wait below does. The row went out whole before, and
+          // the output schema took the reason off it.
+          if (saved.status === 'failed') {
+            return {
+              error:
+                ('processingError' in saved && saved.processingError) ||
+                'The video could not be converted.',
+            };
+          }
+          // Only what the output schema declares: the rest of the row was
+          // taken off before the agent saw it anyway
           if (saved.status !== 'processing' || /\.mp4$/i.test(saved.name)) {
-            return saved;
+            return { id: saved.id, path: saved.path, status: saved.status };
           }
           // A .mov is of no use to a post until the normalizer has made an
           // mp4 of it; wait for that here, within the time a tool call has.
@@ -91,7 +103,7 @@ A video is converted for the platforms in the background: an mp4 comes back with
             const latest = await this._mediaService.getMediaStatus(org.id, saved.id);
             if (latest.status !== 'processing') {
               return latest.status === 'ready'
-                ? latest
+                ? { id: latest.id, path: latest.path, status: latest.status }
                 : { error: latest.processingError || 'The video could not be converted.' };
             }
           }

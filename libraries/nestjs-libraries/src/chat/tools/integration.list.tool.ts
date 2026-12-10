@@ -55,6 +55,21 @@ export class IntegrationListTool implements AgentToolInterface {
               .describe(
                 'Its connection was never finished (no page or account picked): it publishes nothing until that is done in Channels'
               ),
+            // Returned below from the start, but left out here, so the
+            // schema took them off every answer before the agent saw it
+            display: z
+              .string()
+              .nullable()
+              .describe('The handle or profile name of the account on the network'),
+            type: z
+              .string()
+              .describe('The kind of channel, as stored on it (social)'),
+            customer: z
+              .object({ id: z.string(), name: z.string() })
+              .optional()
+              .describe(
+                'The group (customer) the channel belongs to, as the groupList tool lists it; missing when it is in none'
+              ),
           })
         ),
       }),
@@ -86,7 +101,7 @@ export class IntegrationListTool implements AgentToolInterface {
               ),
               picture: p.picture || '/no-picture.jpg',
               platform: p.providerIdentifier,
-              display: p.profile,
+              display: p.profile ?? null,
               type: p.type,
               customer: p.customer
                 ? {

@@ -72,7 +72,7 @@ describe('Uploaded video normalization', () => {
     assert.match(publicController, /@Get\('\/media\/:id\/status'\)/);
     assert.match(uploadTool, /status: z\.string\(\)\.optional\(\),/);
     // A .mov is waited on: a post takes no .mov, so "attach it now" would be a lie.
-    assert.match(uploadTool, /if \(saved\.status !== 'processing' \|\| \/\\\.mp4\$\/i\.test\(saved\.name\)\) \{\n\s+return saved;/);
+    assert.match(uploadTool, /if \(saved\.status !== 'processing' \|\| \/\\\.mp4\$\/i\.test\(saved\.name\)\) \{\n\s+return \{ id: saved\.id, path: saved\.path, status: saved\.status \};/);
     assert.match(thirdParty, /file\.split\('\/'\)\.pop\(\),\n\s+file,\n\s+item\.name \|\| undefined/);
     // An import keeps the provider's word on whether its AI made the file.
     assert.match(thirdParty, /item\.name \|\| undefined,\n\s+undefined,\n\s+item\.aiGenerated === true\n/);

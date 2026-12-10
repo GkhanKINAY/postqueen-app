@@ -539,6 +539,24 @@ export class MediaService {
   }
 
   /**
+   * What the public API answers: the row exactly as it always was (n8n flows,
+   * the SDK and callers' scripts branch on `status`), with what MCP callers
+   * are told added beside it. `ready` says whether the file can go on a post
+   * now: an mp4 whose conversion failed keeps `status: "failed"` but is
+   * ready, with the warning, since the original is kept and published.
+   */
+  async getPublicMediaStatus(org: string, id: string) {
+    const media = await this.getMediaStatus(org, id);
+    const upload = this.toUploadStatus(media);
+    return {
+      ...media,
+      ready: upload.status === 'ready',
+      ...('warning' in upload ? { warning: upload.warning } : {}),
+      ...('error' in upload ? { error: upload.error } : {}),
+    };
+  }
+
+  /**
    * The body of the `normalizeMedia` activity. Reads the upload back out of
    * storage, brings it to the rules, cuts a poster, and writes the result on
    * the row. Idempotent: a row that is no longer `processing` was finished by

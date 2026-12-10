@@ -1492,6 +1492,7 @@
   "post_unconfirmed_check_first": "Check the network first. If the post isn't there, schedule it again or post it now.",
   "oauth_consent_workspace": "Access will be granted to this workspace",
   "oauth_consent_workspace_switch": "To connect another workspace, switch to it in PostQueen and open this page again.",
+  "approved_app_workspace": "Workspace",
   "oauth_consent_redirect_to": "After you choose, you will be sent to",
   "oauth_consent_self_registered": "This app registered itself, so PostQueen has not checked its name. Continue only if you started this connection and recognize this address.",
   "oauth_consent_unverified_app": "PostQueen has not checked this app or its name. Continue only if you started this connection and recognize this address.",
