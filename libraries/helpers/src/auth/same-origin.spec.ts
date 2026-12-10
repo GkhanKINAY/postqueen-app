@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  isAppRedirectTarget,
   isForeignCrossSiteRequest,
   isSameFrontendOrigin,
   isSessionWriteAllowed,
@@ -277,5 +278,46 @@ describe('isForeignCrossSiteRequest', () => {
       ),
       false
     );
+  });
+});
+
+describe('isAppRedirectTarget', () => {
+  it('takes a page of this app, as a path or an address', () => {
+    for (const url of [
+      '/channels',
+      '/launches?added=x',
+      'https://app.postqueen.ai/settings',
+    ]) {
+      assert.equal(isAppRedirectTarget(url, FRONTEND), true, url);
+    }
+  });
+
+  it("takes the mobile app's deep link", () => {
+    assert.equal(isAppRedirectTarget('postqueen://integrations', FRONTEND), true);
+  });
+
+  it('refuses every other address', () => {
+    for (const url of [
+      'https://evil.example/x',
+      '//evil.example/x',
+      '/\\evil.example/x',
+      'https://app.postqueen.ai.evil.example/',
+      'http://app.postqueen.ai/x',
+      'javascript:alert(1)',
+      'data:text/html,x',
+      'otherapp://integrations',
+      '',
+      undefined,
+      ['/channels'],
+    ]) {
+      assert.equal(isAppRedirectTarget(url, FRONTEND), false, String(url));
+    }
+  });
+
+  it('refuses pages and scripts alike without a usable FRONTEND_URL', () => {
+    for (const frontend of [undefined, '', 'app.postqueen.ai']) {
+      assert.equal(isAppRedirectTarget('/channels', frontend), false);
+      assert.equal(isAppRedirectTarget('javascript:alert(1)', frontend), false);
+    }
   });
 });

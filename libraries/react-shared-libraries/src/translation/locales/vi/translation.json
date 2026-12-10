@@ -1146,6 +1146,8 @@
   "invite_join_title": "Tham gia không gian làm việc này?",
   "invite_join_description": "Bạn đã mở lời mời tham gia một không gian làm việc PostQueen. Chỉ tham gia nếu bạn đang chờ lời mời này.",
   "invite_join_confirm": "Tham gia",
+  "invite_join_title_named": "Tham gia {{workspace}}?",
+  "invite_join_description_named": "{{inviter}} đã mời bạn tham gia không gian làm việc {{workspace}} trên PostQueen. Chỉ tham gia nếu bạn đang chờ lời mời này.",
   "page_limits_load_failed": "Không thể kiểm tra gói của bạn cho phép thêm bao nhiêu kênh. Việc lưu vẫn sẽ kiểm tra điều này.",
   "search_media_by_name": "Tìm theo tên tệp",
   "no_media_match_search": "Không có tệp phương tiện nào khớp với tìm kiếm của bạn",

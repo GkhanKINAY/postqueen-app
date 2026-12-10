@@ -537,6 +537,8 @@ export class AuthController {
    * After a sign-in that read a logged-out invite (the `org` cookie): open the
    * workspace it joined, and drop the cookie, which would otherwise ride along
    * on every sign-in in this browser for the two days the proxy gives it.
+   * A copied link joined nothing and keeps its cookie: the first page after
+   * the sign-in hands it to the app, which asks first (isLinkInvite).
    */
   private setInvitedOrg(
     req: Request,
@@ -561,7 +563,12 @@ export class AuthController {
       }
     }
 
-    if (req?.cookies?.org) {
+    if (
+      req?.cookies?.org &&
+      !this._authService.isLinkInvite(
+        this._authService.getOrgFromCookie(req.cookies.org),
+      )
+    ) {
       // The proxy sets it with the domain only when cookies are secured.
       response.cookie('org', '', {
         ...(areCookiesSecured()

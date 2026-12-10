@@ -404,33 +404,75 @@ export class AuthService {
   }
 
   /**
-   * Joins the workspace a logged-out invite was opened for, on whichever path
-   * signs the person in. The join comes with the sign-in, so it never fails
-   * it: an invite already used, a member already there (409), a plan without
-   * team members or a database error signs the person in to their own
-   * workspace as before.
+   * Joins the workspace an emailed invite opened while logged out was sent
+   * for, on whichever path signs the person in. The join comes with the
+   * sign-in, so it never fails it: an invite already used, a member already
+   * there (409), a plan without team members or a database error signs the
+   * person in to their own workspace as before.
    *
    * The invite rides in a cookie that lives two days, so on a shared browser
    * the next person to sign in would take someone else's invite. An emailed
-   * invite therefore joins only the account with the address it was sent to;
-   * a copied link names no one and joins whoever signs in, as it always has.
-   * Sign-up follows the same rule, and so does a signed-in visit to an invite
-   * link (POST /user/join-org).
+   * invite therefore joins only the account with the address it was sent to.
+   * A copied link names no one, so signing in joins nothing with it: the app
+   * asks first, as it does for a signed-in visit (isLinkInvite).
    */
   async joinInvitedOrg(
     user: { id: string; email: string },
     addToOrg?: InviteToOrg,
   ) {
+    if (this.isLinkInvite(addToOrg)) {
+      return false as const;
+    }
     const joined = await this.joinInvite(user, addToOrg);
     return typeof joined === 'string' ? (false as const) : joined;
   }
 
   /**
-   * A signed-in visit to an invite link (POST /user/join-org), joined as
-   * signing in with it joins: the workspace it joined, or why it joined none,
-   * for the app to say (InviteNotice). `expired` is also a link that is not
-   * an invite at all. A refusal with nothing to tell the person, such as a
-   * member already there or a database error, has no reason, as before.
+   * A copied invite link, which names no address. Signing in with one joins
+   * nothing: the `org` cookie stays, and the first page after the sign-in
+   * hands it to the app as `?join=` (proxy.ts), which asks before it joins
+   * (InviteJoin, POST /user/join-org).
+   */
+  isLinkInvite(invite?: InviteToOrg) {
+    return !!invite && typeof invite !== 'boolean' && !invite.email?.trim();
+  }
+
+  /**
+   * What an invite link names, for the question the app asks before joining
+   * with it (InviteJoin): the workspace and the admin who made the link, as
+   * the invitation email names them. A link that would join nobody names
+   * nothing and says why instead, as the join would: one that is no longer
+   * valid, and an emailed invite opened by another account.
+   */
+  async previewInviteLink(
+    user: { id: string; email: string },
+    cookie?: string,
+  ): Promise<
+    { organization: string; inviter?: string } | { reason: InviteLinkRefusal }
+  > {
+    const invite = this.getOrgFromCookie(cookie);
+    if (!invite) {
+      return { reason: 'expired' };
+    }
+    if (this.isInviteForAnotherAddress(user, invite)) {
+      return { reason: 'other_email' };
+    }
+    return (
+      (await this._organizationService.getInvitePreview(invite)) || {
+        reason: 'expired',
+      }
+    );
+  }
+
+  /**
+   * The join the app asks about (InviteJoin posts it to /user/join-org), for
+   * a signed-in visit to an invite link and for a copied link a sign-in left
+   * unjoined. An emailed invite joins only the account it was sent to, as on
+   * sign-in; a copied link joins whoever said yes. Answers the workspace it
+   * joined, or why it joined none, for the app to say (InviteNotice).
+   * `expired` is also a link that is not an invite at all. A refusal with
+   * nothing to tell the person, such as a member already there or a
+   * database error, has no reason, as before.
    */
   async joinInviteLink(
     user: { id: string; email: string },

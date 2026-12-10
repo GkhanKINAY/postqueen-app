@@ -1,7 +1,8 @@
 'use client';
 
-import { FC, useEffect, useRef } from 'react';
+import { FC, useCallback, useEffect, useRef } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import useSWR from 'swr';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
@@ -67,12 +68,45 @@ export const InviteNotice: FC = () => {
 };
 
 /**
- * Asks before joining the workspace an invite link names, for someone already
- * signed in (proxy.ts hands the link on as `?join=`): opening a link joins
- * nothing by itself. The join is POST /user/join-org from this page; it opens
- * the workspace it joined, and a refusal goes to InviteNotice as `?invite=`.
- * The link leaves the address whatever the answer, so a reload does not ask
- * again.
+ * What an invite link names (POST /user/invite-preview): its workspace and the
+ * admin who made it, or why joining with it would be refused. Asked once per
+ * link; a failure leaves the question without the names.
+ */
+const useInvitePreview = (join: string | null) => {
+  const fetch = useFetch();
+  const load = useCallback(async () => {
+    // As the join below: the selected workspace plays no part.
+    const response = await fetch('/user/invite-preview', {
+      method: 'POST',
+      body: JSON.stringify({ org: join }),
+      headers: { showorg: '' },
+    });
+    if (!response.ok) {
+      throw new Error(`invite preview ${response.status}`);
+    }
+    return (await response.json()) as {
+      organization?: string;
+      inviter?: string;
+      reason?: string;
+    };
+  }, [fetch, join]);
+  return useSWR(join ? `invite-preview:${join}` : null, load, {
+    revalidateOnFocus: false,
+    revalidateOnReconnect: false,
+    revalidateIfStale: false,
+    shouldRetryOnError: false,
+  });
+};
+
+/**
+ * Asks before joining the workspace an invite link names (proxy.ts hands the
+ * link on as `?join=`, for someone signed in, and after a sign-in with a
+ * copied link): opening a link joins nothing by itself. The question names
+ * the workspace and the admin who made the link. A link the join would
+ * refuse is not asked about: its reason goes to InviteNotice as `?invite=`.
+ * The join is POST /user/join-org from this page; it opens the workspace it
+ * joined, and a refusal goes to InviteNotice too. The link leaves the address
+ * whatever the answer, so a reload does not ask again.
  */
 export const InviteJoin: FC = () => {
   const searchParams = useSearchParams();
@@ -83,9 +117,10 @@ export const InviteJoin: FC = () => {
   const t = useT();
   const asked = useRef(false);
   const join = searchParams.get('join');
+  const { data: preview, isLoading } = useInvitePreview(join);
 
   useEffect(() => {
-    if (!join || asked.current) {
+    if (!join || asked.current || isLoading) {
       return;
     }
     asked.current = true;
@@ -97,14 +132,31 @@ export const InviteJoin: FC = () => {
     };
 
     (async () => {
+      if (preview?.reason) {
+        params.set('invite', preview.reason);
+        leave();
+        return;
+      }
+      // Names the inviter typed: React escapes them, so i18next must not.
+      const workspace = preview?.organization;
+      const inviter = preview?.inviter;
+      const named = { workspace, inviter, interpolation: { escapeValue: false } };
       if (
         !(await deleteDialog(
-          t(
-            'invite_join_description',
-            'You opened an invitation to a PostQueen workspace. Join it only if you expected this invitation.'
-          ),
+          workspace && inviter
+            ? t(
+                'invite_join_description_named',
+                '{{inviter}} invited you to the {{workspace}} workspace on PostQueen. Join it only if you expected this invitation.',
+                named
+              )
+            : t(
+                'invite_join_description',
+                'You opened an invitation to a PostQueen workspace. Join it only if you expected this invitation.'
+              ),
           t('invite_join_confirm', 'Join'),
-          t('invite_join_title', 'Join this workspace?'),
+          workspace
+            ? t('invite_join_title_named', 'Join {{workspace}}?', named)
+            : t('invite_join_title', 'Join this workspace?'),
           t('cancel', 'Cancel'),
           false
         ))
@@ -147,7 +199,7 @@ export const InviteJoin: FC = () => {
       }
       leave();
     })();
-  }, [join, fetch, pathname, router, searchParams, t, toaster]);
+  }, [join, isLoading, preview, fetch, pathname, router, searchParams, t, toaster]);
 
   return null;
 };

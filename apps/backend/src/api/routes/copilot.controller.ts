@@ -163,17 +163,22 @@ export class CopilotController {
     // A thread id is client-minted, so a run or a connect can name any id.
     // Runs create the thread under this organization's resource; a connect
     // replays from it. Either way an id that already belongs to another
-    // organization is refused here, before the runtime sees it.
-    const threadId = req?.body?.body?.threadId;
+    // organization is refused here, before the runtime sees it. A run and a
+    // connect name it in their body; a stop names it in its params, and the
+    // runtime stops it in a store every workspace shares (threadRunner keeps
+    // only the history apart), so each id the request names is checked.
+    const threadIds = [
+      req?.body?.body?.threadId,
+      req?.body?.params?.threadId,
+    ].filter((id): id is string => typeof id === 'string');
     if (req?.body?.body?.messages) {
       req.body.body.messages = this.currentTurnMessages(req.body.body.messages);
     }
-    if (
-      typeof threadId === 'string' &&
-      (await this._mastraService.isForeignThread(organization.id, threadId))
-    ) {
-      res.status(HttpStatus.FORBIDDEN).json({ msg: 'Not your thread.' });
-      return;
+    for (const threadId of threadIds) {
+      if (await this._mastraService.isForeignThread(organization.id, threadId)) {
+        res.status(HttpStatus.FORBIDDEN).json({ msg: 'Not your thread.' });
+        return;
+      }
     }
 
     const mastra = await this._mastraService.mastra();

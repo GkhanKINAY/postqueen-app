@@ -54,6 +54,24 @@ const dropImageWithoutUrl = (node: Node, data: { tagName: string }) => {
   }
 };
 
+// The one class the editor writes is its mention's (`class="mention"`). Any
+// other would let a post put on the app's own styles where it is shown as
+// HTML, the shared preview page among them, so it is dropped. Added for this
+// call only, as above.
+const keepMentionClassOnly = (
+  _node: Node,
+  data: { attrName: string; attrValue: string; keepAttr: boolean }
+) => {
+  if (data.attrName !== 'class') {
+    return;
+  }
+  if (data.attrValue.split(/\s+/).includes('mention')) {
+    data.attrValue = 'mention';
+  } else {
+    data.keepAttr = false;
+  }
+};
+
 // Tags that never take a closing tag, so they never nest. In HTML a `/>` on
 // any other tag is ignored: `<code/>` opens a `<code>` like `<code>` does.
 const VOID_TAGS = new Set([
@@ -604,6 +622,7 @@ export const sanitizePostContent = (value: unknown): string => {
   }
 
   DOMPurify.addHook('uponSanitizeElement', dropImageWithoutUrl);
+  DOMPurify.addHook('uponSanitizeAttribute', keepMentionClassOnly);
   try {
     return DOMPurify.sanitize(markup, {
       ALLOWED_TAGS,
@@ -620,6 +639,7 @@ export const sanitizePostContent = (value: unknown): string => {
     });
   } finally {
     DOMPurify.removeHook('uponSanitizeElement', dropImageWithoutUrl);
+    DOMPurify.removeHook('uponSanitizeAttribute', keepMentionClassOnly);
   }
 };
 

@@ -1146,6 +1146,8 @@
   "invite_join_title": "¿Unirte a este espacio de trabajo?",
   "invite_join_description": "Abriste una invitación a un espacio de trabajo de PostQueen. Únete solo si esperabas esta invitación.",
   "invite_join_confirm": "Unirme",
+  "invite_join_title_named": "¿Unirte a {{workspace}}?",
+  "invite_join_description_named": "{{inviter}} te invitó al espacio de trabajo {{workspace}} en PostQueen. Únete solo si esperabas esta invitación.",
   "page_limits_load_failed": "No se pudo comprobar cuántos canales más permite tu plan. Se comprobará igualmente al guardar.",
   "search_media_by_name": "Buscar por nombre de archivo",
   "no_media_match_search": "Ningún archivo multimedia coincide con tu búsqueda",

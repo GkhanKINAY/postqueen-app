@@ -169,8 +169,10 @@ export class AuthService {
     const right = Buffer.from(b);
     return left.length === right.length && crypto.timingSafeEqual(left, right);
   }
+  // HS256 is what signJWT signs with (jsonwebtoken's default), so it is the
+  // one algorithm a token of this app's own can carry.
   static verifyJWT(token: string) {
-    return verify(token, process.env.JWT_SECRET!);
+    return verify(token, process.env.JWT_SECRET!, { algorithms: ['HS256'] });
   }
 
   /**

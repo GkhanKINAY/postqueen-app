@@ -1145,6 +1145,8 @@
   "invite_join_title": "এই ওয়ার্কস্পেসে যোগ দেবেন?",
   "invite_join_description": "আপনি একটি PostQueen ওয়ার্কস্পেসের আমন্ত্রণ খুলেছেন। এই আমন্ত্রণটি আপনি আশা করে থাকলে তবেই যোগ দিন।",
   "invite_join_confirm": "যোগ দিন",
+  "invite_join_title_named": "{{workspace}}-এ যোগ দেবেন?",
+  "invite_join_description_named": "{{inviter}} আপনাকে PostQueen-এ {{workspace}} ওয়ার্কস্পেসে আমন্ত্রণ জানিয়েছেন। এই আমন্ত্রণটি আপনি আশা করে থাকলে তবেই যোগ দিন।",
   "page_limits_load_failed": "আপনার প্ল্যানে আর কতগুলো চ্যানেল যোগ করা যাবে তা যাচাই করা যায়নি। সেভ করার সময় এটি আবার যাচাই করা হবে।",
   "search_media_by_name": "ফাইলের নাম দিয়ে খুঁজুন",
   "no_media_match_search": "আপনার অনুসন্ধানের সাথে কোনো মিডিয়া মেলেনি",

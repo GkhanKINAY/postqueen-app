@@ -114,19 +114,11 @@ export class OrganizationService {
     }
   ): Promise<UserOrganization | InviteRefusal | false> {
     // Present whenever the link carries it, an empty value included.
-    if (invite.invitedBy !== undefined) {
-      const inviter = await this._organizationRepository.getMembership(
-        invite.orgId,
-        invite.invitedBy
-      );
-      if (
-        !inviter ||
-        inviter.disabled ||
-        inviter.user.deletedAt ||
-        !['ADMIN', 'SUPERADMIN'].includes(inviter.role)
-      ) {
-        return 'expired';
-      }
+    if (
+      invite.invitedBy !== undefined &&
+      !(await this.getInviter(invite.orgId, invite.invitedBy))
+    ) {
+      return 'expired';
     }
 
     if (isBillingEnabled()) {
@@ -180,6 +172,50 @@ export class OrganizationService {
       }
       throw err;
     }
+  }
+
+  /**
+   * The admin an invite link acts for, while they still are one: a member
+   * removed, disabled, made a USER or with their account deleted is not.
+   */
+  private async getInviter(orgId: string, invitedBy: string) {
+    const inviter = await this._organizationRepository.getMembership(
+      orgId,
+      invitedBy
+    );
+    return inviter &&
+      !inviter.disabled &&
+      !inviter.user.deletedAt &&
+      ['ADMIN', 'SUPERADMIN'].includes(inviter.role)
+      ? inviter
+      : null;
+  }
+
+  /**
+   * The workspace an invite link joins and the admin who made it, named as
+   * the invitation email names them, for the question the app asks before
+   * joining. Null when acceptInvite would answer `expired`: the admin is no
+   * longer one, or the workspace is gone. A link made before links named
+   * their admin names the workspace only.
+   */
+  async getInvitePreview(invite: { orgId: string; invitedBy?: string }) {
+    const [organization, inviter] = await Promise.all([
+      this._organizationRepository.getOrgById(invite.orgId),
+      invite.invitedBy !== undefined
+        ? this.getInviter(invite.orgId, invite.invitedBy)
+        : undefined,
+    ]);
+    if (
+      !organization ||
+      organization.deletedAt ||
+      (invite.invitedBy !== undefined && !inviter)
+    ) {
+      return null;
+    }
+    return {
+      organization: organization.name,
+      ...(inviter ? { inviter: inviter.user.name || inviter.user.email } : {}),
+    };
   }
 
   getOrgById(id: string) {

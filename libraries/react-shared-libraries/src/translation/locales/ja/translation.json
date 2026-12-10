@@ -1146,6 +1146,8 @@
   "invite_join_title": "このワークスペースに参加しますか？",
   "invite_join_description": "PostQueen のワークスペースへの招待を開きました。この招待に心当たりがある場合のみ参加してください。",
   "invite_join_confirm": "参加する",
+  "invite_join_title_named": "{{workspace}} に参加しますか？",
+  "invite_join_description_named": "{{inviter}} から PostQueen のワークスペース「{{workspace}}」に招待されました。この招待に心当たりがある場合のみ参加してください。",
   "page_limits_load_failed": "プランであと何件のチャンネルを追加できるか確認できませんでした。保存時には引き続き確認されます。",
   "search_media_by_name": "ファイル名で検索",
   "no_media_match_search": "検索に一致するメディアはありません",

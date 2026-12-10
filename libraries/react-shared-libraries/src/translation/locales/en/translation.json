@@ -1620,6 +1620,8 @@
   "invite_join_title": "Join this workspace?",
   "invite_join_description": "You opened an invitation to a PostQueen workspace. Join it only if you expected this invitation.",
   "invite_join_confirm": "Join",
+  "invite_join_title_named": "Join {{workspace}}?",
+  "invite_join_description_named": "{{inviter}} invited you to the {{workspace}} workspace on PostQueen. Join it only if you expected this invitation.",
   "page_limits_load_failed": "Could not check how many more channels your plan allows. Saving still checks it.",
   "search_media_by_name": "Search by file name",
   "no_media_match_search": "No media matches your search",
