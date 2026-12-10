@@ -351,11 +351,11 @@ export const useProviderGuides = (): {
       skool: {
         summary: t(
           'guide_skool',
-          'Skool has no public API, so posting goes through the PostQueen browser extension using your own logged-in session.'
+          'Skool has no public API, so the PostQueen browser extension passes your logged-in Skool session to PostQueen, which posts with it.'
         ),
         requirement: t(
           'guide_skool_req',
-          'The extension has to be installed and you have to be signed in to Skool in the same browser.'
+          'The extension has to be installed and you have to be signed in to Skool in the same browser. Keep it installed: while Chrome is open, it sends PostQueen your current Skool session once a day so the channel stays connected.'
         ),
         // Only a deployment that published the extension has somewhere to send people.
         ...(extensionStoreUrl
