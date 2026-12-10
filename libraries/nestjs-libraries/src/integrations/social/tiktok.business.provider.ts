@@ -30,6 +30,12 @@ import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorato
 import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 
+// The Business API's codes for a rate limit (40016 and 40100 per app, 40133
+// per account) and for a problem on its side (50000 and 50002, 60001
+// maintenance), matched as a value in a JSON body.
+const TIKTOK_BUSINESS_RATE_LIMITED = /"code":\s*(40016|40100|40133)\b/;
+const TIKTOK_BUSINESS_SERVER_ERROR = /"code":\s*(50000|50002|60001)\b/;
+
 // Who sees a photo post: the person's choice, or only them when none came
 // with it (a post made through the API or by an agent), as TikTok's own
 // provider does. Never public by default.
@@ -211,7 +217,7 @@ export class TiktokBusinessProvider
     }
 
     // Rate limiting errors: 40016 and 40100 per app, 40133 per account.
-    if (/"code":\s*(40016|40100|40133)\b/.test(body)) {
+    if (TIKTOK_BUSINESS_RATE_LIMITED.test(body)) {
       return {
         type: 'bad-body' as const,
         value:
@@ -224,7 +230,7 @@ export class TiktokBusinessProvider
     // through, and sending it again could publish the post twice. Matched as
     // a value, not as text, so a message saying "international" is not a
     // server error.
-    if (/"code":\s*(50000|50002|60001)\b/.test(body)) {
+    if (TIKTOK_BUSINESS_SERVER_ERROR.test(body)) {
       return {
         type: 'bad-body' as const,
         value:
@@ -415,7 +421,11 @@ export class TiktokBusinessProvider
     // The Business API says a rate limit or a problem on its side with HTTP
     // 200 and a code (handleErrors lists them): the token is not known to be
     // gone, so the channel is not flagged and the next attempt renews.
-    if (/^(40016|40100|40133|50000|50002|60001)$/.test(String(response?.code))) {
+    const asString = JSON.stringify(response);
+    if (
+      TIKTOK_BUSINESS_RATE_LIMITED.test(asString) ||
+      TIKTOK_BUSINESS_SERVER_ERROR.test(asString)
+    ) {
       throw new RefreshUnavailable(
         `tiktok-business could not renew the token just now: ${response.code}`
       );
@@ -424,7 +434,6 @@ export class TiktokBusinessProvider
     // OAuth failures also arrive as HTTP 200 with a non-zero code and no data -
     // without this check the destructure below throws an unclassified TypeError.
     if (response?.code !== 0 || !response?.data?.access_token) {
-      const asString = JSON.stringify(response);
       const handleError = this.handleErrors(asString);
       throw new BadBody(
         'tiktok-business',

@@ -1139,11 +1139,12 @@ export abstract class SocialAbstract {
   /**
    * A provider's token renewal, sent and read, for its refreshToken. One the
    * network did not answer this time throws RefreshUnavailable: no answer at
-   * all, a rate limit (429), a server error (5xx), or an answer that is not
-   * JSON (a gateway's error page). Nothing in those says the token is gone,
-   * so the channel is not flagged for a reconnect and the next attempt
-   * renews, as X's renewal does. Any other answer, a refusal included, is
-   * returned for the provider to read as before.
+   * all, a rate limit (429), a server error (5xx), or a success that is not
+   * JSON (a gateway's page in front of the network). Nothing in those says
+   * the token is gone, so the channel is not flagged for a reconnect and the
+   * next attempt renews. Any other answer is returned for the provider to
+   * read as before: a refusal (4xx) whose body is not JSON comes back as {},
+   * which carries no token, so it is still a refusal.
    */
   protected async renewalAnswer(
     url: string,
@@ -1173,6 +1174,9 @@ export abstract class SocialAbstract {
     try {
       return JSON.parse(text);
     } catch {
+      if (response.status >= 400) {
+        return {};
+      }
       throw new RefreshUnavailable(
         `${this.identifier} answered the token renewal with something that is not JSON: ${response.status}`
       );

@@ -47,6 +47,9 @@ import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashbo
 const INSTAGRAM_SENDS = /\/(comments|replies|messages)\?/;
 // The call that publishes a container Instagram has finished processing.
 const INSTAGRAM_PUBLISHES = /\/media_publish\?/;
+// A passing server error on media_publish. A container Instagram still says
+// is unpublished after one is published once more (igMediaPublish).
+const INSTAGRAM_PUBLISH_PASSING = /\b(2207001|2207082)\b|An unknown error occurred/;
 
 // A story refuses the post metrics as a whole ("does not support the saved,
 // likes, comments metric for this media product type") and has a set of its own.
@@ -359,10 +362,12 @@ export class InstagramProvider
     // Subcodes arrive in the JSON body ("error_subcode":2207001) and in a
     // failed container's status text ("error code 2207001"), so they are
     // matched as whole numbers, never inside a longer id.
-    // media_publish makes the post live, so an answer is never 'retry' there:
-    // fetch would send the same container again, and Instagram has published
-    // a container it answered with an error (2207051). igMediaPublish reads
-    // the container instead, and publishes once more only when it is safe.
+    // media_publish makes the post live, so a server error there is never
+    // 'retry': fetch would send the same container again, and Instagram has
+    // published a container it answered with an error (2207051).
+    // igMediaPublish reads the container instead, and publishes once more
+    // only when it still says unpublished. (2207027, not finished yet, is
+    // still sent again: that container cannot have been published.)
     const publishing =
       request?.method === 'POST' && INSTAGRAM_PUBLISHES.test(request.url);
     if (/\b2207081\b/.test(body)) {
@@ -749,6 +754,12 @@ export class InstagramProvider
     if (body.indexOf('An unknown error occurred') > -1) {
       // A comment, a reply or a private message may have gone out before the
       // error, so it is not sent again; elsewhere it is asked again.
+      if (publishing) {
+        return {
+          type: 'bad-body' as const,
+          value: 'An unknown error occurred, please try again later',
+        };
+      }
       if (request?.method === 'POST' && INSTAGRAM_SENDS.test(request.url)) {
         return {
           type: 'bad-body' as const,
@@ -1145,8 +1156,10 @@ export class InstagramProvider
   // answered with an error (2207051), so the container is read before the
   // post fails. PUBLISHED: the post is live and is reported, its id looked
   // up in the account's feed for a feed post (`feedPost`). Still FINISHED
-  // after a passing server error (2207001, 2207082), read again after a
-  // pause: nothing went out, so it is published once more, never twice.
+  // after a passing server error (2207001, 2207082, an unknown error), and
+  // again after a pause: Instagram says it did not publish it, so it is
+  // published once more, and never a third time. That is far less likely to
+  // post twice than the three immediate resends before, though not proof.
   // Anything else fails with the refusal.
   // A 2207085 refusal comes after Instagram took the media, and has been
   // seen on reels of accounts whose Facebook Page had lost its link to them.
@@ -1182,7 +1195,7 @@ export class InstagramProvider
       if (
         status === 'FINISHED' &&
         !retried &&
-        /\b(2207001|2207082)\b/.test(json)
+        INSTAGRAM_PUBLISH_PASSING.test(json)
       ) {
         // A publish still on its way shows by then
         await timer(RETRY_WAIT_DEFAULT_MS);

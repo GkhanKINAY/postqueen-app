@@ -239,7 +239,7 @@ export class PinterestProvider
     // (refresh_token_expires_in) is not stored: the channel row has a column
     // for the access token's expiry only, and a refresh that fails asks for a
     // reconnect either way.
-    const { access_token, expires_in, refresh_token } =
+    const { access_token, expires_in, refresh_token, ...answer } =
       await this.renewalAnswer(this.apiUrl('/oauth/token'), {
         method: 'POST',
         headers: {
@@ -255,6 +255,18 @@ export class PinterestProvider
           redirect_uri: `${process.env.FRONTEND_URL}/integrations/social/pinterest`,
         }),
       });
+
+    // A refusal names itself in its message, or in error / error_description.
+    if (!access_token) {
+      throw new BadBody(
+        this.identifier,
+        JSON.stringify(answer),
+        Buffer.from('{}'),
+        answer.message ||
+          [answer.error, answer.error_description].filter(Boolean).join(': ') ||
+          'Could not refresh the Pinterest access token'
+      );
+    }
 
     const {
       id = '',

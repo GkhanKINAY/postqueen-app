@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { describe, it, type TestContext } from 'node:test';
 import { google } from 'googleapis';
-import { RefreshUnavailable } from '../social.abstract.ts';
+import { BadBody, RefreshUnavailable } from '../social.abstract.ts';
 import { DiscordProvider } from './discord.provider.ts';
 import { GmbProvider } from './gmb.provider.ts';
 import { InstagramStandaloneProvider } from './instagram.standalone.provider.ts';
@@ -20,11 +20,11 @@ import { WhopProvider } from './whop.provider.ts';
 import { YoutubeProvider } from './youtube.provider.ts';
 
 // A renewal the network did not answer (no answer, a rate limit, a server
-// error, a gateway's error page) is RefreshUnavailable, which flags nothing:
-// a TikTok channel was flagged and its person emailed to reconnect over one.
-// A refusal still flags the channel, as before: a thrown error that is not
-// RefreshUnavailable, or an answer without an access token. A read after a
-// renewal that worked never throws its new tokens away.
+// error, a gateway's page in front of a success) is RefreshUnavailable, which
+// flags nothing: a TikTok channel was flagged and its person emailed to
+// reconnect over one. A refusal still flags the channel, as before: every
+// provider here throws it as a BadBody with the network's reason. A read
+// after a renewal that worked never throws its new tokens away.
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -133,21 +133,10 @@ const renew = (
 
 const notAnswered = (err: unknown) => err instanceof RefreshUnavailable;
 
-// What refreshProcess flags: a thrown refusal, or an answer with no token
-const flags = async (renewal: Promise<any>) => {
-  const outcome = await renewal.then(
-    (details) => ({ details }),
-    (err) => ({ err })
-  );
-  if ('err' in outcome) {
-    assert.ok(
-      !(outcome.err instanceof RefreshUnavailable),
-      `a refusal must flag the channel, got RefreshUnavailable: ${outcome.err?.message}`
-    );
-  } else {
-    assert.ok(!outcome.details?.accessToken);
-  }
-};
+// What refreshProcess flags: the provider's own refusal, never a TypeError
+// on the way to it
+const flags = (renewal: Promise<any>) =>
+  assert.rejects(renewal, (err) => err instanceof BadBody);
 
 describe('a token renewal the network did not answer flags nothing', () => {
   for (const provider of renewing) {
@@ -205,6 +194,17 @@ describe('a token renewal the network did not answer flags nothing', () => {
               },
               400
             )
+        )
+      );
+    });
+
+    // a token endpoint's own refusal page is still a refusal
+    it(`${provider.name}: a refusal that is not JSON still flags the channel`, async (t) => {
+      await flags(
+        renew(
+          t,
+          provider,
+          () => new Response('Unauthorized', { status: 401 })
         )
       );
     });

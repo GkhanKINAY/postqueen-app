@@ -1853,3 +1853,47 @@ describe('the reconnect alert on a Disconnect', { skip: !canLoad }, () => {
     assert.match(alerts[0], /^TikTok channel ch1 now waits for a reconnect\. Refused https:\/\/open\.tiktokapis\.com\/v2\/x for/);
   });
 });
+
+// A renewal the network did not answer flags nothing, so the alerts channel
+// is told instead, at most once an hour per network: an endpoint that never
+// answers again, or app keys PostQueen's network refuses, would otherwise go
+// unseen while every post to those channels fails.
+describe('the alert on a renewal the network did not answer', { skip: !canLoad }, () => {
+  it('goes out once an hour per network, with the reason cleaned', async () => {
+    const { RefreshUnavailable } = await import(
+      '../../../integrations/social.abstract.ts'
+    );
+    const once: [string, number, string][] = [];
+    const service = new IntegrationService(
+      {},
+      {},
+      { getSocialIntegrationName: () => 'YouTube' },
+      {},
+      {},
+      {},
+      {},
+      {
+        alertOnce: async (key: string, seconds: number, text: string) => {
+          once.push([key, seconds, text]);
+          return true;
+        },
+      }
+    );
+    const later = await service.refreshToken(
+      {
+        identifier: 'youtube',
+        refreshToken: async () => {
+          throw new RefreshUnavailable(
+            'youtube could not renew the token just now: 503 at https://oauth2.googleapis.com/token?refresh_token=1//0abcdefghijklmnopqrstuvwxyz0123456789'
+          );
+        },
+      },
+      'refresh-old'
+    );
+    assert.equal(later, 'later');
+    assert.equal(once.length, 1);
+    assert.deepEqual(once[0].slice(0, 2), ['renewal-unanswered:youtube', 3600]);
+    assert.match(once[0][2], /^YouTube did not answer a channel's sign-in renewal, so the channel was not flagged\./);
+    assert.doesNotMatch(once[0][2], /refresh_token|abcdefghijklmnopqrstuvwxyz0123456789/);
+  });
+});

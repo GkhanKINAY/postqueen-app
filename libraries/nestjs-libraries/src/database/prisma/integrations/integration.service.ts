@@ -1215,7 +1215,11 @@ export class IntegrationService implements OnModuleInit {
       return { refreshToken, accessToken, expiresIn };
     } catch (e) {
       // Not answered this time: the token is not known to be gone
-      return e instanceof RefreshUnavailable ? ('later' as const) : false;
+      if (e instanceof RefreshUnavailable) {
+        await this.alertRenewalUnanswered(provider.identifier, e.message);
+        return 'later' as const;
+      }
+      return false;
     }
   }
 
@@ -1424,7 +1428,7 @@ export class IntegrationService implements OnModuleInit {
         `[integrations] refresh failed for ${integration.providerIdentifier} ${integration.id}: ${err.trim()}`
       );
     }
-    await this.alertChannelWaits(integration, reason || err);
+    this.alertChannelWaits(integration, reason || err);
   }
 
   // Every caller above has just flagged the channel or put it between steps
@@ -1432,17 +1436,40 @@ export class IntegrationService implements OnModuleInit {
   // alerts channel hears of each change once, as the person does: the
   // network, the channel id and why, cleaned as a platform's reason is (no
   // query string, nothing token-shaped). Never an account name or a post.
-  // Off without SLACK_ALERT_WEBHOOK_URL, and never fails what flagged it.
-  private async alertChannelWaits(integration: Integration, why = '') {
+  // Off without SLACK_ALERT_WEBHOOK_URL, and never fails or holds up what
+  // flagged it.
+  private alertChannelWaits(integration: Integration, why = '') {
     const providerName = this._integrationManager.getSocialIntegrationName(
       integration.providerIdentifier
     );
     const cause =
       platformMessage({ message: why }) ||
       'The network did not renew its sign-in.';
-    await this._opsAlertService
+    // Not awaited: a burst of flags must not each wait on Slack
+    this._opsAlertService
       .alert(
         `${providerName} channel ${integration.id} now waits for a reconnect. ${cause}`
+      )
+      .catch(() => false);
+  }
+
+  // A renewal the network did not answer flags nothing (RefreshUnavailable),
+  // so one that is never answered would go unseen: a token endpoint that
+  // moved, or PostQueen's own app keys refused. The alerts channel hears of
+  // it at most once an hour per network, with the reason cleaned as the flag
+  // alert's is. Off without SLACK_ALERT_WEBHOOK_URL, and never fails the
+  // renewal it is called from.
+  async alertRenewalUnanswered(providerIdentifier: string, reason = '') {
+    const providerName =
+      this._integrationManager.getSocialIntegrationName(providerIdentifier);
+    const cause = platformMessage({ message: reason });
+    await this._opsAlertService
+      .alertOnce(
+        `renewal-unanswered:${providerIdentifier}`,
+        60 * 60,
+        `${providerName} did not answer a channel's sign-in renewal, so the channel was not flagged.${
+          cause ? ` ${cause}` : ''
+        } If this repeats, check ${providerName}'s status and PostQueen's app keys for it.`
       )
       .catch(() => false);
   }

@@ -1034,6 +1034,25 @@ describe('Instagram media_publish refused with a passing server error', () => {
     });
   }
 
+  // Graph's generic code 1 on media_publish is read the same way
+  it('reads the container after an unknown error too, and publishes once more only while it is unpublished', async (t) => {
+    const unknown = { error: { message: 'An unknown error occurred', code: 1, type: 'OAuthException' } };
+    const { result, publishes } = await publish(
+      t,
+      ['FINISHED', 'FINISHED'],
+      [[500, unknown], [200, { id: 'media-2' }]]
+    );
+    assert.equal((result as any).postId, 'media-2');
+    assert.equal(publishes.length, 2);
+  });
+
+  it('reports a post Instagram published after an unknown error, without sending it again', async (t) => {
+    const unknown = { error: { message: 'An unknown error occurred', code: 1, type: 'OAuthException' } };
+    const { result, publishes } = await publish(t, ['PUBLISHED'], [[500, unknown]]);
+    assert.equal((result as any).postId, 'media-live');
+    assert.equal(publishes.length, 1);
+  });
+
   // 2207085 is not a passing error: a FINISHED container is not published
   // again, but one Instagram published is reported.
   it('reports a container published after a 2207085 refusal, and never sends one again', async (t) => {

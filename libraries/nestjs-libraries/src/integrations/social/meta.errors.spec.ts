@@ -267,14 +267,17 @@ describe('Instagram error mapping', () => {
       url: 'https://graph.facebook.com/v25.0/ig-1/media?image_url=x&access_token=t',
       method: 'POST',
     };
-    for (const subcode of [2207001, 2207082]) {
-      const body = graph({ message: 'x', code: -2, error_subcode: subcode });
-      assert.equal(instagram.handleErrors(body, 400, publish)?.type, 'bad-body', String(subcode));
-      assert.equal(instagram.handleErrors(body, 400, create)?.type, 'retry', String(subcode));
-      assert.equal(instagram.handleErrors(body, 400)?.type, 'retry', String(subcode));
+    for (const body of [
+      graph({ message: 'x', code: -2, error_subcode: 2207001 }),
+      graph({ message: 'x', code: -2, error_subcode: 2207082 }),
+      graph({ message: 'An unknown error occurred', code: 1 }),
+    ]) {
+      assert.equal(instagram.handleErrors(body, 500, publish)?.type, 'bad-body', body);
+      assert.equal(instagram.handleErrors(body, 500, create)?.type, 'retry', body);
+      assert.equal(instagram.handleErrors(body, 500)?.type, 'retry', body);
       assert.equal(
-        instagram.handleErrors(body, 400, publish)?.value,
-        instagram.handleErrors(body, 400, create)?.value
+        instagram.handleErrors(body, 500, publish)?.value,
+        instagram.handleErrors(body, 500, create)?.value
       );
     }
   });

@@ -12,6 +12,7 @@ import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { parseMetaSignedRequest } from '@gitroom/nestjs-libraries/integrations/social/meta.signed.request';
 import dayjs from 'dayjs';
 import {
+  BadBody,
   FailedRequest,
   SocialAbstract,
   ValidityMedia,
@@ -145,9 +146,20 @@ export class InstagramStandaloneProvider
   }
 
   async refreshToken(refresh_token: string): Promise<AuthTokenDetails> {
-    const { access_token } = await this.renewalAnswer(
+    const answer = await this.renewalAnswer(
       `https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${refresh_token}`
     );
+    const { access_token } = answer;
+
+    // A refusal names itself in Graph's error message, as Threads' does.
+    if (!access_token) {
+      throw new BadBody(
+        this.identifier,
+        JSON.stringify(answer),
+        Buffer.from('{}'),
+        answer.error?.message || 'Could not refresh the Instagram access token'
+      );
+    }
 
     const {
       user_id = '',

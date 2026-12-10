@@ -294,6 +294,7 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
       access_token: accessToken,
       refresh_token: refreshToken,
       expires_in,
+      ...answer
     } = await this.renewalAnswer(
       'https://www.linkedin.com/oauth/v2/accessToken',
       {
@@ -309,6 +310,17 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
         }),
       }
     );
+
+    // An OAuth failure names itself in error / error_description.
+    if (!accessToken) {
+      throw new BadBody(
+        this.identifier,
+        JSON.stringify(answer),
+        Buffer.from('{}'),
+        [answer.error, answer.error_description].filter(Boolean).join(': ') ||
+          'Could not refresh the LinkedIn access token'
+      );
+    }
 
     const { vanityName = '' } =
       (await this.readAfterRenewal(async () =>

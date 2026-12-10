@@ -282,7 +282,7 @@ export class PostsService {
     } catch (e) {
       console.log(e);
       // Once, and not for a provider with nothing to renew with: as in
-      // checkPostAnalytics, a refused read never flags its channel.
+      // checkPostAnalytics, a refused read never flags such a channel.
       if (
         e instanceof RefreshToken &&
         !forceRefresh &&

@@ -104,6 +104,18 @@ export class WhopProvider extends SocialAbstract implements SocialProvider {
       }
     );
 
+    // An OAuth failure names itself in error / error_description.
+    if (!response?.access_token) {
+      throw new BadBody(
+        this.identifier,
+        JSON.stringify(response),
+        Buffer.from('{}'),
+        [response?.error, response?.error_description]
+          .filter(Boolean)
+          .join(': ') || 'Could not refresh the Whop access token'
+      );
+    }
+
     const userInfo =
       (await this.readAfterRenewal(async () =>
         (

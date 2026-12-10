@@ -425,8 +425,13 @@ export class RefreshIntegrationService {
       );
 
       // The platform did not answer this time: the token is not known to be
-      // gone, so the channel stays as it is and the next attempt renews.
+      // gone, so the channel stays as it is and the next attempt renews. The
+      // alerts channel hears of it, at most once an hour per network.
       if (refreshError instanceof RefreshUnavailable) {
+        await this._integrationService.alertRenewalUnanswered(
+          integration.providerIdentifier,
+          refreshError.message
+        );
         return false;
       }
 
