@@ -142,7 +142,7 @@ export const SignaturesComponent: FC<{
           <div className="mt-[4px] text-[14px] text-pqMuted">
             {t(
               'you_can_add_signatures_to_your_account_to_be_used_in_your_posts',
-              'You can add signatures to your account to be used in your posts.'
+              'You can add signatures to this workspace to be used in your posts.'
             )}
           </div>
         </>

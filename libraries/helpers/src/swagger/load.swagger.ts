@@ -8,7 +8,7 @@ export const loadSwagger = (app: INestApplication, include: Type<unknown>[]) => 
   const config = new DocumentBuilder()
     .setTitle('PostQueen public API')
     .setDescription(
-      'Send your API key, from Connections > API Keys, as the Authorization header. No Bearer prefix.'
+      'Send your API key, from Connections > API key, as the Authorization header, with or without a Bearer prefix.'
     )
     .setVersion('1.0')
     .build();

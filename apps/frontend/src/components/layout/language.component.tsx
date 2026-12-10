@@ -121,7 +121,8 @@ export const ChangeLanguageComponent = ({
   const t = useT();
 
   const handleLanguageChange = (language: string) => {
-    setCookie(language);
+    // kept for a year, as the other preferences are
+    setCookie(language, { days: 365 });
     i18next.changeLanguage(language);
     modals.closeCurrent();
     const rtlLanguages = ['he', 'ar'];

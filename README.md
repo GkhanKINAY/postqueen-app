@@ -213,7 +213,7 @@ npm install -g postqueen
 postqueen auth:login   # or, on a machine with no browser: export POSTQUEEN_API_KEY=YOUR_API_KEY
 postqueen integrations:list
 
-# The REST API: the raw key goes in the Authorization header, with no Bearer prefix
+# The REST API: the key goes in the Authorization header, with or without a Bearer prefix
 curl https://api.postqueen.ai/public/v1/integrations -H "Authorization: YOUR_API_KEY"
 ```
 

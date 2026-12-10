@@ -48,10 +48,6 @@
 /billing/refund-charges
 /billing/renewal
 /billing/subscribe
-/comments
-/comments/${comment.id}
-/comments/${date.utc().format(
-/comments/${id}
 /copilot
 /copilot/${id}
 /copilot/${routeId}/state
@@ -145,12 +141,7 @@
 /public/review-ask/${action}
 /sets
 /sets/${data.id}
-/settings/github
-/settings/github/url
 /settings/organization
-/settings/organizations/${emptyOnes.id}
-/settings/organizations/${id}
-/settings/repository/${id}
 /settings/shortlink
 /settings/team
 /settings/team/${member.user.id}

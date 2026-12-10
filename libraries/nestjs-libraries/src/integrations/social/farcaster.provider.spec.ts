@@ -64,7 +64,12 @@ describe('Farcaster casts', () => {
  * showed the bare axios message ("Request failed with status code 429").
  */
 describe('Farcaster connect', () => {
-  const KEYS = ['NEYNAR_APP_FID', 'NEYNAR_APP_MNEMONIC'];
+  const KEYS = [
+    'NEYNAR_APP_FID',
+    'NEYNAR_APP_MNEMONIC',
+    'STRIPE_PUBLISHABLE_KEY',
+    'STRIPE_SECRET_KEY',
+  ];
   const previous = Object.fromEntries(
     KEYS.map((key) => [key, process.env[key]])
   );
@@ -109,6 +114,30 @@ describe('Farcaster connect', () => {
       provider.createSigner(),
       /Request failed with status code 500/
     );
+  });
+
+  // A customer of the hosted service cannot set the app up, so only a
+  // self-hosted instance is told which variables are missing
+  it('names the missing variables to a self-hosted instance only', async () => {
+    delete process.env.NEYNAR_APP_FID;
+    delete process.env.NEYNAR_APP_MNEMONIC;
+    delete process.env.STRIPE_PUBLISHABLE_KEY;
+    delete process.env.STRIPE_SECRET_KEY;
+    await assert.rejects(
+      provider.createSigner(),
+      /^Error: Farcaster is not configured: set NEYNAR_APP_FID and NEYNAR_APP_MNEMONIC$/
+    );
+
+    process.env.STRIPE_PUBLISHABLE_KEY = 'pk_test';
+    process.env.STRIPE_SECRET_KEY = 'sk_test';
+    await assert.rejects(provider.createSigner(), (err: Error) => {
+      assert.equal(
+        err.message,
+        'Farcaster is not available right now. Please contact support.'
+      );
+      assert.doesNotMatch(err.message, /NEYNAR/);
+      return true;
+    });
   });
 });
 
