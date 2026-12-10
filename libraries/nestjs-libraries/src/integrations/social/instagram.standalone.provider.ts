@@ -12,7 +12,9 @@ import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { parseMetaSignedRequest } from '@gitroom/nestjs-libraries/integrations/social/meta.signed.request';
 import dayjs from 'dayjs';
 import {
+  BadBody,
   FailedRequest,
+  RefreshUnavailable,
   SocialAbstract,
   ValidityMedia,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
@@ -145,22 +147,47 @@ export class InstagramStandaloneProvider
   }
 
   async refreshToken(refresh_token: string): Promise<AuthTokenDetails> {
-    const { access_token } = await (
-      await fetch(
-        `https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${refresh_token}`
-      )
-    ).json();
+    const answer = await this.renewalAnswer(
+      refresh_token,
+      `https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${refresh_token}`
+    );
+    const { access_token } = answer;
+
+    // Graph answers a rate limit (codes 4, 17, 32, 613) or a passing problem
+    // (is_transient) with a 400 or a 403: the token is not known to be gone,
+    // so the channel is not flagged and the next attempt renews.
+    if (
+      [4, 17, 32, 613].includes(answer.error?.code) ||
+      answer.error?.is_transient === true
+    ) {
+      throw new RefreshUnavailable(
+        `instagram-standalone could not renew the token just now: ${answer.error?.code}`
+      );
+    }
+
+    // A refusal names itself in Graph's error message, as Threads' does.
+    if (!access_token) {
+      throw new BadBody(
+        this.identifier,
+        JSON.stringify(answer),
+        Buffer.from('{}'),
+        answer.error?.message || 'Could not refresh the Instagram access token'
+      );
+    }
 
     const {
-      user_id,
-      name,
-      username,
+      user_id = '',
+      name = '',
+      username = '',
       profile_picture_url = '',
-    } = await (
-      await fetch(
-        `https://graph.instagram.com/${META_GRAPH_API_VERSION}/me?fields=user_id,username,name,profile_picture_url&access_token=${access_token}`
-      )
-    ).json();
+    } =
+      (await this.readAfterRenewal(async () =>
+        (
+          await fetch(
+            `https://graph.instagram.com/${META_GRAPH_API_VERSION}/me?fields=user_id,username,name,profile_picture_url&access_token=${access_token}`
+          )
+        ).json()
+      )) || {};
 
     return {
       id: user_id,

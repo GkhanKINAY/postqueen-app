@@ -300,6 +300,46 @@ describe('post metrics read after a refused token', () => {
       delete integrations['int-revoked'];
     }
   });
+
+  // Its refresh could only flag the channel and email a reconnect request,
+  // and one refused read says nothing about publishing (Instagram, Facebook).
+  it('never refreshes a provider that cannot renew a token', async () => {
+    const { RefreshToken, Disconnect } = await import(
+      '../../../integrations/social.abstract.ts'
+    );
+    for (const refusal of [
+      new RefreshToken('meta', '{}', '{}'),
+      new Disconnect('meta', '{}', '{}'),
+    ]) {
+      const tokens: string[] = [];
+      const renewals: string[] = [];
+      providers.meta = {
+        cannotRefreshToken: true,
+        postsAnalytics: async (_: string, token: string) => {
+          tokens.push(token);
+          throw refusal;
+        },
+      };
+      integrations['int-meta'] = { id: 'int-meta', providerIdentifier: 'meta' };
+      try {
+        const svc = service();
+        svc._refreshIntegrationService.refresh = async (channel: {
+          id: string;
+        }) => {
+          renewals.push(channel.id);
+          return { accessToken: 'fresh' };
+        };
+        assert.deepEqual(await svc.syncIntegration('org-1', 'int-meta'), {
+          synced: 0,
+        });
+        assert.deepEqual(tokens, ['token']);
+        assert.deepEqual(renewals, []);
+      } finally {
+        delete providers.meta;
+        delete integrations['int-meta'];
+      }
+    }
+  });
 });
 
 describe('automatic post metrics sync', () => {

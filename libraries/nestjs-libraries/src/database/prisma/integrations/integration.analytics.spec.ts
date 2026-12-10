@@ -557,3 +557,76 @@ describe(
     });
   }
 );
+
+// A read the platform refused for its token. A provider that renews tokens
+// is refreshed once and read again; one with nothing to renew with
+// (Instagram and Facebook) is not refreshed at all: its refresh could only
+// flag the channel and email a reconnect request, which one refused
+// insights read did on 2026-12-10 for a channel that was publishing.
+describe(
+  'channel analytics refused for their token',
+  { skip: !canLoadService && 'needs Node 22.15+ for registerHooks' },
+  () => {
+    const refused = async (provider: Record<string, unknown>) => {
+      const { RefreshToken } = await import(
+        '../../../integrations/social.abstract.ts'
+      );
+      const renewals: string[] = [];
+      const answer = await new IntegrationService(
+        {
+          getIntegrationById: async (_org: string, id: string) => ({
+            id,
+            type: 'social',
+            providerIdentifier: 'refused',
+            internalId: 'internal',
+            token: 'token',
+            refreshNeeded: false,
+            inBetweenSteps: false,
+            deletedAt: null,
+          }),
+        },
+        {},
+        {
+          getSocialIntegration: () => ({
+            ...provider,
+            analytics: async () => {
+              reads.push(7);
+              throw new RefreshToken('refused', '{}', '{}', 'refused');
+            },
+          }),
+        },
+        {},
+        {
+          isExpired: () => false,
+          refresh: async (integration: { id: string }) => {
+            renewals.push(integration.id);
+            return { accessToken: 'renewed' };
+          },
+        },
+        {},
+        {}
+      )
+        .checkAnalytics({ id: 'org-d' }, 'refused-1', '7')
+        .then(
+          () => undefined,
+          (err: any) => err
+        );
+      return { answer, renewals };
+    };
+
+    it('does not refresh a provider that cannot renew a token, and flags nothing', async () => {
+      const { answer, renewals } = await refused({ cannotRefreshToken: true });
+      assert.equal(answer?.getStatus(), 400);
+      assert.match(answer.message, /needs to be refreshed/);
+      assert.deepEqual(renewals, []);
+      assert.deepEqual(reads, [7]);
+    });
+
+    it('refreshes a provider that renews tokens once, then reads again', async () => {
+      const { answer, renewals } = await refused({});
+      assert.equal(answer?.getStatus(), 400);
+      assert.equal(renewals.length, 1);
+      assert.deepEqual(reads, [7, 7]);
+    });
+  }
+);

@@ -294,8 +294,11 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
       access_token: accessToken,
       refresh_token: refreshToken,
       expires_in,
-    } = await (
-      await fetch('https://www.linkedin.com/oauth/v2/accessToken', {
+      ...answer
+    } = await this.renewalAnswer(
+      refresh_token,
+      'https://www.linkedin.com/oauth/v2/accessToken',
+      {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -306,28 +309,45 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
           client_id: process.env.LINKEDIN_CLIENT_ID!,
           client_secret: process.env.LINKEDIN_CLIENT_SECRET!,
         }),
-      })
-    ).json();
+      }
+    );
 
-    const { vanityName } = await (
-      await fetch('https://api.linkedin.com/v2/me', {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-        },
-      })
-    ).json();
+    // An OAuth failure names itself in error / error_description.
+    if (!accessToken) {
+      throw new BadBody(
+        this.identifier,
+        JSON.stringify(answer),
+        Buffer.from('{}'),
+        [answer.error, answer.error_description].filter(Boolean).join(': ') ||
+          'Could not refresh the LinkedIn access token'
+      );
+    }
+
+    const { vanityName = '' } =
+      (await this.readAfterRenewal(async () =>
+        (
+          await fetch('https://api.linkedin.com/v2/me', {
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
+          })
+        ).json()
+      )) || {};
 
     const {
-      name,
-      sub: id,
+      name = '',
+      sub: id = '',
       picture,
-    } = await (
-      await fetch('https://api.linkedin.com/v2/userinfo', {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-        },
-      })
-    ).json();
+    } =
+      (await this.readAfterRenewal(async () =>
+        (
+          await fetch('https://api.linkedin.com/v2/userinfo', {
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
+          })
+        ).json()
+      )) || {};
 
     return {
       id,

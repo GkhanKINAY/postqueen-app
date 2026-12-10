@@ -1131,6 +1131,7 @@ describe('a LinkedIn Page, end to end', { skip: !canLoad }, () => {
 describe('the exchange of stored X tokens', { skip: !canLoad }, () => {
   let asked: string[];
   let notices: string[];
+  let alerts: string[];
   let answers: Record<string, any>;
 
   const xProvider = {
@@ -1162,7 +1163,7 @@ describe('the exchange of stored X tokens', { skip: !canLoad }, () => {
       {},
       {},
       {},
-      {}
+      { alert: async (text: string) => alerts.push(text) }
     );
 
   const xChannel = (fields: Row) =>
@@ -1189,6 +1190,7 @@ describe('the exchange of stored X tokens', { skip: !canLoad }, () => {
   beforeEach(() => {
     asked = [];
     notices = [];
+    alerts = [];
     answers = {};
   });
 
@@ -1351,6 +1353,11 @@ describe('the exchange of stored X tokens', { skip: !canLoad }, () => {
     assert.deepEqual(notices, [
       'org-a Reconnect your X channel',
       'org-b Reconnect your X channel',
+    ]);
+    // and the alerts channel, once per channel flagged
+    assert.deepEqual(alerts, [
+      `X channel ${a.id} now waits for a reconnect. The network did not renew its sign-in.`,
+      `X channel ${b.id} now waits for a reconnect. The network did not renew its sign-in.`,
     ]);
   });
 
@@ -1784,6 +1791,7 @@ describe('the posting times of a channel', { skip: !canLoad }, () => {
 describe('the reconnect alert on a Disconnect', { skip: !canLoad }, () => {
   const disconnecting = (flips: boolean[]) => {
     const sent: unknown[][] = [];
+    const alerts: string[] = [];
     const service = new IntegrationService(
       { refreshNeeded: async () => flips.shift() ?? false },
       {},
@@ -1796,7 +1804,7 @@ describe('the reconnect alert on a Disconnect', { skip: !canLoad }, () => {
       {},
       {},
       {},
-      {}
+      { alert: async (text: string) => alerts.push(text) }
     );
     const channel = {
       id: 'ch1',
@@ -1804,24 +1812,89 @@ describe('the reconnect alert on a Disconnect', { skip: !canLoad }, () => {
       providerIdentifier: 'tiktok',
       name: 'Shop',
     };
-    return { service, channel, sent };
+    return { service, channel, sent, alerts };
   };
 
   it('is sent by the Disconnect that flags the channel, and not by the ones after it', async () => {
-    const { service, channel, sent } = disconnecting([true, false, false]);
+    const { service, channel, sent, alerts } = disconnecting([true, false, false]);
     for (let i = 0; i < 3; i++) {
-      await service.disconnectChannel('org-a', channel, 'revoked');
+      await service.disconnectChannel('org-a', channel, 'The access was revoked.');
     }
     assert.equal(sent.length, 1);
     assert.equal(sent[0][1], 'Reconnect your TikTok channel');
     assert.equal(sent[0][3], true);
+    // The alerts channel hears of it once too, with the network, the
+    // channel id and the reason, and never the account's name.
+    assert.deepEqual(alerts, [
+      'TikTok channel ch1 now waits for a reconnect. The access was revoked.',
+    ]);
   });
 
   it('is sent again when the channel breaks again after a reconnect', async () => {
     // Reconnecting clears the flag, so the next Disconnect flips it again.
-    const { service, channel, sent } = disconnecting([true, true]);
+    const { service, channel, sent, alerts } = disconnecting([true, true]);
     await service.disconnectChannel('org-a', channel);
     await service.disconnectChannel('org-a', channel);
     assert.equal(sent.length, 2);
+    assert.equal(alerts.length, 2);
+  });
+
+  // The reason is a platform's, so it is cleaned as the post failure line
+  // is: one line, no query string, nothing token-shaped.
+  it('keeps tokens and query strings out of the alert', async () => {
+    const { service, channel, alerts } = disconnecting([true]);
+    await service.disconnectChannel(
+      'org-a',
+      channel,
+      'Refused https://open.tiktokapis.com/v2/x?access_token=abc for act.ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdef\nsecond line'
+    );
+    assert.equal(alerts.length, 1);
+    assert.doesNotMatch(alerts[0], /access_token|ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789|second line|Shop/);
+    assert.match(alerts[0], /^TikTok channel ch1 now waits for a reconnect\. Refused https:\/\/open\.tiktokapis\.com\/v2\/x for/);
+  });
+});
+
+// A renewal the network did not answer flags nothing, so the alerts channel
+// is told instead, at most once an hour per network: an endpoint that never
+// answers again, or app keys PostQueen's network refuses, would otherwise go
+// unseen while every post to those channels fails.
+describe('the alert on a renewal the network did not answer', { skip: !canLoad }, () => {
+  it('goes out once an hour per network, with the reason cleaned', async () => {
+    const { RefreshUnavailable } = await import(
+      '../../../integrations/social.abstract.ts'
+    );
+    const once: [string, number, string][] = [];
+    const service = new IntegrationService(
+      {},
+      {},
+      { getSocialIntegrationName: () => 'YouTube' },
+      {},
+      {},
+      {},
+      {},
+      {
+        alertOnce: async (key: string, seconds: number, text: string) => {
+          once.push([key, seconds, text]);
+          return true;
+        },
+      }
+    );
+    const later = await service.refreshToken(
+      {
+        identifier: 'youtube',
+        refreshToken: async () => {
+          throw new RefreshUnavailable(
+            'youtube could not renew the token just now: 503 at https://oauth2.googleapis.com/token?refresh_token=1//0abcdefghijklmnopqrstuvwxyz0123456789'
+          );
+        },
+      },
+      'refresh-old',
+      { id: 'ch-7' }
+    );
+    assert.equal(later, 'later');
+    assert.equal(once.length, 1);
+    assert.deepEqual(once[0].slice(0, 2), ['renewal-unanswered:youtube', 3600]);
+    assert.match(once[0][2], /^YouTube did not answer the sign-in renewal of channel ch-7, so the channel was not flagged\. youtube could not renew the token just now: 503/);
+    assert.doesNotMatch(once[0][2], /refresh_token|abcdefghijklmnopqrstuvwxyz0123456789/);
   });
 });

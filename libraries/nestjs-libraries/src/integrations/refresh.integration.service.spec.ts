@@ -702,11 +702,23 @@ describe('A refresh that lost a race to another', { skip: !canLoad }, () => {
           informAboutRefreshError: async () => {
             log.push('notify');
           },
+          // the alerts channel hears of it instead, by network
+          alertRenewalUnanswered: async (
+            channel: { id: string; providerIdentifier: string },
+            reason: string
+          ) => {
+            log.push(`alert ${channel.providerIdentifier} ${channel.id}: ${reason}`);
+          },
         } as any,
         {} as any,
       ).refresh(held);
       assert.equal(result, false);
-      assert.deepEqual(log, ['read', 'read', 'read']);
+      assert.deepEqual(log, [
+        'read',
+        'read',
+        'read',
+        `alert ${held.providerIdentifier} ${held.id}: X did not answer`,
+      ]);
     } finally {
       globalThis.setTimeout = realSetTimeout;
     }

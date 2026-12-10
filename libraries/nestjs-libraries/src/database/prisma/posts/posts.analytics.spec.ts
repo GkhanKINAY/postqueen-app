@@ -306,3 +306,111 @@ describe('Post analytics of a provider that bills every read', { skip: !canLoadS
     assert.deepEqual(calls, []);
   });
 });
+
+// A read the platform refused for its token: a provider that renews tokens
+// is refreshed once and asked again; one with nothing to renew with
+// (Instagram, Facebook) is never refreshed, since its refresh could only
+// flag the channel and email a reconnect request.
+describe('Post reads refused for their token', { skip: !canLoadService }, () => {
+  const refusedReader = async (
+    extra: Record<string, unknown>,
+    stored: Record<string, unknown> = {}
+  ) => {
+    const { RefreshToken } = await import(
+      '../../../integrations/social.abstract.ts'
+    );
+    const calls: string[] = [];
+    const refuse = async () => {
+      calls.push('read');
+      throw new RefreshToken('refused', '{}', '{}', 'refused');
+    };
+    const service = new PostsService(
+      {
+        getPostById: async () =>
+          post({
+            id: `post-refused-${Math.random()}`,
+            releaseURL: 'https://network.test/p/1',
+            ...stored,
+          }),
+      },
+      {
+        getSocialIntegration: () => ({
+          ...extra,
+          postAnalytics: refuse,
+          resolveReleaseId: refuse,
+          missing: refuse,
+        }),
+      },
+      Object.create(IntegrationService.prototype),
+      {},
+      {},
+      {},
+      {},
+      {
+        isExpired: () => false,
+        refresh: async () => {
+          calls.push('refresh');
+          // a renewal that worked; a refresh that keeps being asked for is
+          // stopped here rather than hanging the test
+          if (calls.filter((call) => call === 'refresh').length > 2) {
+            throw new Error('refreshed again and again');
+          }
+          return { accessToken: 'renewed' };
+        },
+      },
+      {},
+      {},
+      {}
+    );
+    return { service, calls };
+  };
+
+  it('never refreshes a provider that cannot renew a token', async () => {
+    const cannot = { cannotRefreshToken: true };
+
+    const stats = await refusedReader(cannot);
+    assert.deepEqual(
+      await stats.service.checkPostAnalytics('org-r1', 'post-1', 7),
+      []
+    );
+    assert.deepEqual(stats.calls, ['read']);
+
+    const link = await refusedReader(cannot);
+    assert.deepEqual(await link.service.getReleaseURL('org-r1', 'post-1'), {
+      releaseURL: 'https://network.test/p/1',
+      reconnect: true,
+    });
+    assert.deepEqual(link.calls, ['read']);
+
+    const missing = await refusedReader(cannot, { releaseId: 'missing' });
+    assert.deepEqual(
+      await missing.service.getMissingContent('org-r1', 'post-1'),
+      []
+    );
+    assert.deepEqual(missing.calls, ['read']);
+  });
+
+  it('refreshes a provider that renews tokens once, and asks once more', async () => {
+    const stats = await refusedReader({});
+    assert.deepEqual(
+      await stats.service.checkPostAnalytics('org-r2', 'post-1', 7),
+      []
+    );
+    assert.deepEqual(stats.calls, ['read', 'refresh', 'read']);
+
+    const link = await refusedReader({});
+    assert.deepEqual(await link.service.getReleaseURL('org-r2', 'post-1'), {
+      releaseURL: 'https://network.test/p/1',
+      reconnect: true,
+    });
+    assert.deepEqual(link.calls, ['read', 'refresh', 'read']);
+
+    // getMissingContent asked again after every refresh, without end
+    const missing = await refusedReader({}, { releaseId: 'missing' });
+    assert.deepEqual(
+      await missing.service.getMissingContent('org-r2', 'post-1'),
+      []
+    );
+    assert.deepEqual(missing.calls, ['read', 'refresh', 'read']);
+  });
+});

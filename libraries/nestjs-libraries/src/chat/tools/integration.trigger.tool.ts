@@ -118,7 +118,13 @@ export class IntegrationTriggerTool implements AgentToolInterface {
 
             return { output: load };
           } catch (err) {
-            if (err instanceof RefreshToken && !refreshed) {
+            // Not for a provider with nothing to renew with: its refresh could
+            // only flag the channel
+            if (
+              err instanceof RefreshToken &&
+              !refreshed &&
+              !integrationProvider.cannotRefreshToken
+            ) {
               refreshed = true;
               const data = await this._refreshIntegrationService.refresh(
                 getIntegration
@@ -126,8 +132,19 @@ export class IntegrationTriggerTool implements AgentToolInterface {
 
               // A failed refresh has already flagged the channel and told
               // its person, once (refreshProcess); disconnectChannel here
-              // sent the notice again on every later trigger.
+              // sent the notice again on every later trigger. A renewal the
+              // network did not answer flagged nothing.
               if (!data) {
+                if (
+                  !(await this._integrationService.waitsForReconnect(
+                    organizationId,
+                    getIntegration.id
+                  ))
+                ) {
+                  throw new Error(
+                    'The network did not answer the renewal of the channel\'s sign-in just now. Try again shortly; the channel does not need a reconnect.'
+                  );
+                }
                 throw new Error(
                   'The channel was disconnected because its token expired, the user needs to reconnect it in PostQueen'
                 );
@@ -148,7 +165,9 @@ export class IntegrationTriggerTool implements AgentToolInterface {
 
             if (err instanceof RefreshToken) {
               throw new Error(
-                'The provider rejected the credentials even after refreshing the token, the user needs to reconnect the channel in PostQueen'
+                refreshed
+                  ? 'The provider rejected the credentials even after refreshing the token, the user needs to reconnect the channel in PostQueen'
+                  : 'The provider rejected the credentials, the user needs to reconnect the channel in PostQueen'
               );
             }
 

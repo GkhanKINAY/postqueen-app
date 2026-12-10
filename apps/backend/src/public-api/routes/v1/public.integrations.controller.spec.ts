@@ -513,3 +513,104 @@ describe('the public API counters the MCP tools share', { skip: !canLoad }, () =
     }
   });
 });
+
+// POST /public/v1/integration-trigger/:id renewed the channel on every
+// refused call and asked again, without end: a Discord tool runs on
+// PostQueen's bot token, which a renewal of the person's token never fixes.
+describe('POST /public/v1/integration-trigger/:id refused for its token', { skip: !canLoad }, () => {
+  const trigger = async (
+    provider: string,
+    refresh: () => Promise<unknown>,
+    waits = true
+  ) => {
+    const { socialIntegrationList } = await import(
+      `${libraries}integrations/integration.manager.ts`
+    );
+    const { RefreshToken } = await import(`${libraries}integrations/social.abstract.ts`);
+    const target: any = socialIntegrationList.find((p: any) => p.identifier === provider);
+    const real = target.channels;
+    let calls = 0;
+    let renewals = 0;
+    target.channels = async () => {
+      calls++;
+      if (calls > 5) {
+        throw new Error('asked again and again');
+      }
+      throw new RefreshToken(provider, '{}', '{}', 'refused');
+    };
+    try {
+      const answer = await new PublicIntegrationsController(
+        {
+          getIntegrationByIdNotDeleted: async () => ({
+            id: 'ch-1',
+            providerIdentifier: provider,
+            token: 'token',
+            internalId: 'guild-1',
+          }),
+          waitsForReconnect: async () => waits,
+        },
+        {},
+        {},
+        {},
+        {},
+        { getAllTools: () => ({ [provider]: [{ methodName: 'channels' }] }) },
+        {
+          refresh: async () => {
+            renewals++;
+            return refresh();
+          },
+        },
+        {},
+        {},
+        {},
+        {}
+      )
+        .triggerIntegrationTool({ id: 'org-1' }, 'ch-1', { methodName: 'channels', data: {} })
+        .then(
+          () => undefined,
+          (err: any) => ({ status: err.getStatus(), msg: err.getResponse()?.msg })
+        );
+      return { answer, calls, renewals };
+    } finally {
+      target.channels = real;
+    }
+  };
+
+  it('renews once, asks once more, then says the network refused it again', async () => {
+    const { answer, calls, renewals } = await trigger('discord', async () => ({
+      accessToken: 'renewed',
+    }));
+    assert.equal(renewals, 1);
+    assert.equal(calls, 2);
+    assert.equal(answer?.status, 401);
+    assert.match(answer!.msg, /refused the channel again after a refresh/);
+  });
+
+  it('answers 503, not a disconnect, when the network did not answer the renewal', async () => {
+    const unanswered = await trigger('discord', async () => false, false);
+    assert.equal(unanswered.answer?.status, 503);
+    assert.doesNotMatch(unanswered.answer!.msg, /disconnected/);
+
+    const refused = await trigger('discord', async () => false, true);
+    assert.equal(refused.answer?.status, 401);
+    assert.match(refused.answer!.msg, /disconnected/);
+  });
+
+  it('never renews a provider that cannot renew a token', async () => {
+    const { socialIntegrationList } = await import(
+      `${libraries}integrations/integration.manager.ts`
+    );
+    const discord: any = socialIntegrationList.find((p: any) => p.identifier === 'discord');
+    discord.cannotRefreshToken = true;
+    try {
+      const { answer, renewals, calls } = await trigger('discord', async () => ({
+        accessToken: 'renewed',
+      }));
+      assert.equal(renewals, 0);
+      assert.equal(calls, 1);
+      assert.equal(answer?.status, 401);
+    } finally {
+      delete discord.cannotRefreshToken;
+    }
+  });
+});

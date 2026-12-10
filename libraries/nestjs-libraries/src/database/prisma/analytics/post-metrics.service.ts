@@ -571,7 +571,14 @@ export class PostMetricsService {
         ...byReleaseId.keys(),
       ]);
     } catch (err) {
-      if (err instanceof RefreshToken || err instanceof Disconnect) {
+      // Not for a provider with nothing to renew with (cannotRefreshToken):
+      // its refresh could only flag the channel and email a reconnect
+      // request, and one refused read says nothing about publishing. Its
+      // posts flag it if the platform refuses the token for one of them.
+      if (
+        (err instanceof RefreshToken || err instanceof Disconnect) &&
+        !provider.cannotRefreshToken
+      ) {
         const refreshed =
           await this._refreshIntegrationService.refresh(integration);
         if (!refreshed || !refreshed.accessToken) {

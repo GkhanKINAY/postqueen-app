@@ -94,6 +94,28 @@ describe('Facebook error mapping', () => {
     );
   });
 
+  // (#324) "Missing or invalid image file": Meta marks it is_transient when
+  // the fetch failed on its side, and the request created nothing, so it is
+  // sent again; without the mark it stays a refusal of the file.
+  it('sends an image Facebook could not fetch again when Meta calls it transient', () => {
+    const answer = (is_transient: boolean) =>
+      facebook.handleErrors(
+        graph({
+          message: '(#324) Missing or invalid image file',
+          code: 324,
+          error_subcode: 2069019,
+          is_transient,
+        }),
+        400
+      );
+    assert.deepEqual(answer(true), {
+      type: 'retry',
+      value:
+        'Facebook could not fetch the image from PostQueen. Please try again in a few minutes.',
+    });
+    assert.deepEqual(answer(false), { type: 'bad-body', value: 'Invalid file' });
+  });
+
   it('warns that the post may be live after a temporary failure', () => {
     for (const subcode of [1363047, 1609010]) {
       assert.deepEqual(
@@ -198,12 +220,66 @@ describe('Instagram error mapping', () => {
     );
   });
 
-  it('retries a failed media download (2207052)', () => {
+  // Instagram could not fetch the file from PostQueen's storage: the line
+  // shown once the retries run out does not ask for the file again.
+  it('retries a failed media download (2207052), without blaming the file', () => {
     assert.deepEqual(handle(graph({ message: 'x', code: -1, error_subcode: 2207052 })), {
       type: 'retry',
       value:
-        'Instagram could not download the media file. Please try again. If it keeps failing, upload the file again.',
+        'Instagram could not fetch the media file from PostQueen. Please try again in a few minutes.',
     });
+  });
+
+  // Meta's own "media not found": the container on media_publish, the file
+  // it was asked to fetch elsewhere. Neither is the person's file.
+  it('does not ask for the file again on 2207006', () => {
+    const body = graph({ message: 'x', code: -1, error_subcode: 2207006 });
+    assert.deepEqual(handle(body), {
+      type: 'bad-body',
+      value: 'Instagram could not fetch the media file from PostQueen. Please try again.',
+    });
+    assert.deepEqual(
+      instagram.handleErrors(body, 400, {
+        url: 'https://graph.facebook.com/v25.0/ig-1/media_publish?creation_id=c-1&access_token=t',
+        method: 'POST',
+      }),
+      {
+        type: 'bad-body',
+        value:
+          'Instagram could not find the media it had prepared for this post, so it was not published. Please try again.',
+      }
+    );
+    for (const answer of [handle(body), instagram.handleErrors(body, 400, { url: 'https://graph.facebook.com/v25.0/ig-1/media_publish?creation_id=c-1', method: 'POST' })]) {
+      assert.doesNotMatch(answer!.value, /upload/i);
+    }
+  });
+
+  // media_publish makes the post live: fetch resent the same container up to
+  // three times on these, which could publish it twice. igMediaPublish reads
+  // the container instead. Creating a container is still resent: a spare
+  // one is never published.
+  it('never resends media_publish on a passing server error, and still resends the rest', () => {
+    const publish = {
+      url: 'https://graph.facebook.com/v25.0/ig-1/media_publish?creation_id=c-1&access_token=t',
+      method: 'POST',
+    };
+    const create = {
+      url: 'https://graph.facebook.com/v25.0/ig-1/media?image_url=x&access_token=t',
+      method: 'POST',
+    };
+    for (const body of [
+      graph({ message: 'x', code: -2, error_subcode: 2207001 }),
+      graph({ message: 'x', code: -2, error_subcode: 2207082 }),
+      graph({ message: 'An unknown error occurred', code: 1 }),
+    ]) {
+      assert.equal(instagram.handleErrors(body, 500, publish)?.type, 'bad-body', body);
+      assert.equal(instagram.handleErrors(body, 500, create)?.type, 'retry', body);
+      assert.equal(instagram.handleErrors(body, 500)?.type, 'retry', body);
+      assert.equal(
+        instagram.handleErrors(body, 500, publish)?.value,
+        instagram.handleErrors(body, 500, create)?.value
+      );
+    }
   });
 
   it('says a refused comment left the post itself published', () => {

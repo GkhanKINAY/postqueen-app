@@ -121,6 +121,8 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
   // The channel holds the Page token, which does not expire when it comes
   // from a long-lived user token (Meta's access token guide).
   tokenNeverExpires = true;
+  // refreshToken below answers no token: there is nothing to renew with.
+  cannotRefreshToken = true;
   scopes = [
     'pages_show_list',
     'business_management',
@@ -278,7 +280,18 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
       };
     }
 
+    // (#324) "Missing or invalid image file". Meta marks it is_transient
+    // when Facebook could not fetch the image this time, and the refused
+    // request created nothing, so it is sent again, and the line shown once
+    // the retries run out does not blame the file.
     if (/\b2069019\b/.test(body)) {
+      if (/"is_transient"\s*:\s*true/.test(body)) {
+        return {
+          type: 'retry' as const,
+          value:
+            'Facebook could not fetch the image from PostQueen. Please try again in a few minutes.',
+        };
+      }
       return {
         type: 'bad-body' as const,
         value: 'Invalid file',

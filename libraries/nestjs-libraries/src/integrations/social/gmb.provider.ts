@@ -11,6 +11,7 @@ import { OAuth2Client } from 'google-auth-library';
 import {
   BadBody,
   RefreshToken,
+  RefreshUnavailable,
   SocialAbstract,
   stripQuery,
   ValidityMedia,
@@ -263,23 +264,55 @@ export class GmbProvider extends SocialAbstract implements SocialProvider {
   }
 
   async refreshToken(refresh_token: string): Promise<AuthTokenDetails> {
+    // Nothing to renew with until a reconnect. Google's client would throw a
+    // plain "No refresh token is set." that reads as not answered below.
+    if (!refresh_token) {
+      throw new BadBody(
+        this.identifier,
+        '{}',
+        '{}',
+        'There is no refresh token stored for this channel'
+      );
+    }
     const { client, oauth2 } = clientAndGmb();
     client.setCredentials({ refresh_token });
-    const { credentials } = await client.refreshAccessToken();
+    // Only invalid_grant says Google will not renew this refresh token
+    // (revoked, expired, or ended by a Workspace session policy, which
+    // arrives as invalid_grant with the subtype invalid_rapt). Anything else
+    // (no answer, a busy server, PostQueen's own client settings) is nothing
+    // a reconnect would fix: the channel is not flagged, and the next attempt
+    // renews.
+    const { credentials } = await client
+      .refreshAccessToken()
+      .catch((err: any) => {
+        if (err?.response?.data?.error === 'invalid_grant') {
+          throw err;
+        }
+        throw new RefreshUnavailable(
+          `gmb could not renew the token just now: ${
+            [err?.response?.status, err?.response?.data?.error]
+              .filter(Boolean)
+              .join(' ') ||
+            err?.message ||
+            String(err)
+          }`
+        );
+      });
     const user = oauth2(client);
     const expiryDate = new Date(credentials.expiry_date!);
     const unixTimestamp =
       Math.floor(expiryDate.getTime() / 1000) -
       Math.floor(new Date().getTime() / 1000);
 
-    const { data } = await user.userinfo.get();
+    const data = (await this.readAfterRenewal(() => user.userinfo.get()))
+      ?.data;
 
     return {
       accessToken: credentials.access_token!,
       expiresIn: unixTimestamp!,
       refreshToken: credentials.refresh_token || refresh_token,
-      id: data.id!,
-      name: data.name!,
+      id: data?.id || '',
+      name: data?.name || '',
       picture: upgradeProfileImageUrl(data?.picture),
       username: '',
     };

@@ -427,15 +427,13 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
     // name and picture.
     // https://developers.tiktok.com/doc/oauth-user-access-token-management
     const { access_token, refresh_token, expires_in, open_id, ...answer } =
-      await (
-        await fetch('https://open.tiktokapis.com/v2/oauth/token/', {
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-          },
-          method: 'POST',
-          body: new URLSearchParams(value).toString(),
-        })
-      ).json();
+      await this.renewalAnswer(refreshToken, 'https://open.tiktokapis.com/v2/oauth/token/', {
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        method: 'POST',
+        body: new URLSearchParams(value).toString(),
+      });
 
     // An OAuth failure names itself in error / error_description, as the
     // Business tile's refresh does in its code and message.

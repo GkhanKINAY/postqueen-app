@@ -571,3 +571,82 @@ describe('a provider function refused after its renewal', { skip: !canLoad }, ()
     assert.deepEqual(refreshes, ['channel-1']);
   });
 });
+
+// A provider function the platform refused for its token: renewed once and
+// called again. A renewal that failed answered nothing at all, which the
+// app's fetch cannot read; it answers false as every other failure does.
+describe('a provider function refused for its token', { skip: !canLoad }, () => {
+  const refused = async (
+    renewal: unknown,
+    cannotRefreshToken?: boolean
+  ) => {
+    const { RefreshToken } = await import(
+      '../../../../../libraries/nestjs-libraries/src/integrations/social.abstract.ts'
+    );
+    let calls = 0;
+    const renewals: string[] = [];
+    const controller = new IntegrationsController(
+      {
+        getSocialIntegration: () => ({
+          cannotRefreshToken,
+          pages: async () => {
+            calls++;
+            throw new RefreshToken('network', '{}', '{}', 'refused');
+          },
+        }),
+      },
+      {
+        getIntegrationByIdNotDeleted: async () => ({
+          id: 'channel-1',
+          providerIdentifier: 'network',
+          token: 'stored-token',
+          internalId: 'page-1',
+          rootInternalId: 'user-1',
+          inBetweenSteps: false,
+        }),
+        isCallableFunction: () => true,
+        needsPageSelection: () => false,
+        withFunctionCredits: async (
+          _org: string,
+          _integration: unknown,
+          _name: string,
+          _data: unknown,
+          run: () => Promise<unknown>
+        ) => run(),
+      },
+      {},
+      {
+        isExpired: () => false,
+        refresh: async (integration: { id: string }) => {
+          renewals.push(integration.id);
+          return renewal;
+        },
+      }
+    );
+    const result = await controller.functionIntegration(
+      { id: 'org-1' },
+      { id: 'channel-1', name: 'pages' }
+    );
+    return { result, calls, renewals };
+  };
+
+  it('answers false when the renewal fails, refused or not answered', async () => {
+    const { result, renewals } = await refused(false);
+    assert.equal(result, false);
+    assert.deepEqual(renewals, ['channel-1']);
+  });
+
+  it('renews once and asks once more', async () => {
+    const { result, calls, renewals } = await refused({ accessToken: 'fresh' });
+    assert.equal(result, false);
+    assert.equal(calls, 2);
+    assert.equal(renewals.length, 1);
+  });
+
+  it('never renews a provider that cannot renew a token', async () => {
+    const { result, calls, renewals } = await refused({ accessToken: 'fresh' }, true);
+    assert.equal(result, false);
+    assert.equal(calls, 1);
+    assert.deepEqual(renewals, []);
+  });
+});

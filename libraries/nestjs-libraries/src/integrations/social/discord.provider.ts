@@ -57,8 +57,8 @@ export class DiscordProvider extends SocialAbstract implements SocialProvider {
   dto = DiscordDto;
 
   async refreshToken(refreshToken: string): Promise<AuthTokenDetails> {
-    const { access_token, expires_in, refresh_token } = await (
-      await this.fetch(`${DISCORD_API}/oauth2/token`, {
+    const { access_token, expires_in, refresh_token, ...answer } =
+      await this.renewalAnswer(refreshToken, `${DISCORD_API}/oauth2/token`, {
         method: 'POST',
         body: new URLSearchParams({
           refresh_token: refreshToken,
@@ -73,24 +73,37 @@ export class DiscordProvider extends SocialAbstract implements SocialProvider {
               process.env.DISCORD_CLIENT_SECRET
           ).toString('base64')}`,
         },
-      })
-    ).json();
+      });
 
-    const { application } = await (
-      await this.fetch(`${DISCORD_API}/oauth2/@me`, {
-        headers: {
-          'User-Agent': discordUserAgent(),
-          Authorization: `Bearer ${access_token}`,
-        },
-      })
-    ).json();
+    // An OAuth failure names itself in error / error_description.
+    if (!access_token) {
+      throw new BadBody(
+        this.identifier,
+        JSON.stringify(answer),
+        Buffer.from('{}'),
+        [answer.error, answer.error_description].filter(Boolean).join(': ') ||
+          'Could not refresh the Discord access token'
+      );
+    }
+
+    const { application } =
+      (await this.readAfterRenewal(async () =>
+        (
+          await this.fetch(`${DISCORD_API}/oauth2/@me`, {
+            headers: {
+              'User-Agent': discordUserAgent(),
+              Authorization: `Bearer ${access_token}`,
+            },
+          })
+        ).json()
+      )) || {};
 
     return {
       refreshToken: refresh_token,
       expiresIn: expires_in,
       accessToken: access_token,
       id: '',
-      name: application.name,
+      name: application?.name || '',
       picture: '',
       username: '',
     };

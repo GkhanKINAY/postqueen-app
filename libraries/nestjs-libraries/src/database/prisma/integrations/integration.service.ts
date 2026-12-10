@@ -32,6 +32,7 @@ import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import {
   Disconnect,
   NotEnoughScopes,
+  platformMessage,
   RefreshToken,
   RefreshUnavailable,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
@@ -1202,7 +1203,12 @@ export class IntegrationService implements OnModuleInit {
     );
   }
 
-  async refreshToken(provider: SocialProvider, refresh: string) {
+  async refreshToken(
+    provider: SocialProvider,
+    refresh: string,
+    // the channel renewed, named in the alert when the network does not answer
+    channel?: Pick<Integration, 'id'>
+  ) {
     try {
       const { refreshToken, accessToken, expiresIn } =
         await provider.refreshToken(refresh);
@@ -1214,7 +1220,14 @@ export class IntegrationService implements OnModuleInit {
       return { refreshToken, accessToken, expiresIn };
     } catch (e) {
       // Not answered this time: the token is not known to be gone
-      return e instanceof RefreshUnavailable ? ('later' as const) : false;
+      if (e instanceof RefreshUnavailable) {
+        await this.alertRenewalUnanswered(
+          { id: channel?.id || '', providerIdentifier: provider.identifier },
+          e.message
+        );
+        return 'later' as const;
+      }
+      return false;
     }
   }
 
@@ -1423,6 +1436,57 @@ export class IntegrationService implements OnModuleInit {
         `[integrations] refresh failed for ${integration.providerIdentifier} ${integration.id}: ${err.trim()}`
       );
     }
+    this.alertChannelWaits(integration, reason || err);
+  }
+
+  // Every caller above has just flagged the channel or put it between steps
+  // (the compare-and-set refreshNeeded and setBetweenRefreshSteps), so the
+  // alerts channel hears of each change once, as the person does: the
+  // network, the channel id and why, cleaned as a platform's reason is (no
+  // query string, nothing token-shaped). Never an account name or a post.
+  // Off without SLACK_ALERT_WEBHOOK_URL, and never fails or holds up what
+  // flagged it.
+  private alertChannelWaits(integration: Integration, why = '') {
+    const providerName = this._integrationManager.getSocialIntegrationName(
+      integration.providerIdentifier
+    );
+    const cause =
+      platformMessage({ message: why }) ||
+      'The network did not renew its sign-in.';
+    // Not awaited: a burst of flags must not each wait on Slack
+    this._opsAlertService
+      .alert(
+        `${providerName} channel ${integration.id} now waits for a reconnect. ${cause}`
+      )
+      .catch(() => false);
+  }
+
+  // A renewal the network did not answer flags nothing (RefreshUnavailable),
+  // so one that is never answered would go unseen: a token endpoint that
+  // moved, or PostQueen's own app keys refused. The alerts channel hears of
+  // it at most once an hour per network, naming the channel that met it and
+  // the reason (with the network's error code), cleaned as the flag alert's
+  // is. Off without SLACK_ALERT_WEBHOOK_URL, and never fails the renewal it
+  // is called from.
+  async alertRenewalUnanswered(
+    integration: Pick<Integration, 'id' | 'providerIdentifier'>,
+    reason = ''
+  ) {
+    const providerName = this._integrationManager.getSocialIntegrationName(
+      integration.providerIdentifier
+    );
+    const cause = platformMessage({ message: reason });
+    await this._opsAlertService
+      .alertOnce(
+        `renewal-unanswered:${integration.providerIdentifier}`,
+        60 * 60,
+        `${providerName} did not answer the sign-in renewal of channel ${
+          integration.id || 'unknown'
+        }, so the channel was not flagged.${
+          cause ? ` ${cause}` : ''
+        } If this repeats, check ${providerName}'s status and PostQueen's app keys for it.`
+      )
+      .catch(() => false);
   }
 
   async refreshNeeded(org: string, id: string) {
@@ -1472,7 +1536,11 @@ export class IntegrationService implements OnModuleInit {
         integration = { ...integration, rootInternalId: row.rootInternalId };
       }
 
-      const data = await this.refreshToken(provider, integration.refreshToken!);
+      const data = await this.refreshToken(
+        provider,
+        integration.refreshToken!,
+        integration
+      );
       if (data === 'later') {
         continue;
       }
@@ -2485,7 +2553,12 @@ export class IntegrationService implements OnModuleInit {
         return analytics;
       } catch (e) {
         if (e instanceof RefreshToken) {
-          if (forceRefresh) {
+          // A provider with nothing to renew with is not refreshed after a
+          // refused read: its refresh could only flag the channel and email
+          // a reconnect request, and a read refused for a missing insights
+          // permission says nothing about publishing. The pane still says
+          // the read needs a reconnect.
+          if (forceRefresh || integrationProvider.cannotRefreshToken) {
             throw new HttpException(
               'This channel needs to be refreshed',
               HttpStatus.BAD_REQUEST

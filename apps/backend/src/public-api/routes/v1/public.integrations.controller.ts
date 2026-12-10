@@ -882,6 +882,12 @@ export class PublicIntegrationsController {
       throw new HttpException({ msg: 'Tool not found' }, 404);
     }
 
+    // Renewed once at most, as the MCP trigger does: a tool refused again
+    // with a new token (a Discord tool runs on PostQueen's bot token, which
+    // no renewal of the person's token fixes) renewed and asked again
+    // without end. A provider with nothing to renew with is not refreshed:
+    // its refresh could only flag the channel.
+    let renewed = false;
     while (true) {
       try {
         // @ts-ignore
@@ -894,15 +900,33 @@ export class PublicIntegrationsController {
 
         return { output: result };
       } catch (err) {
-        if (err instanceof RefreshToken) {
+        if (
+          err instanceof RefreshToken &&
+          !renewed &&
+          !integrationProvider.cannotRefreshToken
+        ) {
+          renewed = true;
           const data = await this._refreshIntegrationService.refresh(
             getIntegration
           );
 
           // A failed refresh has already flagged the channel and told its
           // person, once (refreshProcess); disconnectChannel here sent the
-          // notice again on every later call.
+          // notice again on every later call. A renewal the network did not
+          // answer flagged nothing: asking again shortly helps, a reconnect
+          // does not.
           if (!data) {
+            if (
+              !(await this._integrationService.waitsForReconnect(
+                org.id,
+                getIntegration.id
+              ))
+            ) {
+              throw new HttpException(
+                { msg: 'The network did not answer just now. Try again shortly.' },
+                503
+              );
+            }
             throw new HttpException(
               { msg: 'Channel disconnected due to expired token' },
               401
@@ -920,6 +944,16 @@ export class PublicIntegrationsController {
 
             continue;
           }
+        }
+        if (err instanceof RefreshToken) {
+          throw new HttpException(
+            {
+              msg: renewed
+                ? 'The network refused the channel again after a refresh. Reconnect the channel in PostQueen.'
+                : 'The network refused the channel. Reconnect the channel in PostQueen.',
+            },
+            401
+          );
         }
         // Anything that is not an expired token. The caller still gets a
         // generic 500 because the provider's own message can carry account

@@ -456,15 +456,19 @@ export interface SocialProvider
    * token taken from a long-lived user token has no expiration date, and the
    * provider has nothing to refresh it with: a refresh only fails and asks
    * the person to reconnect a channel that works. A token the platform
-   * rejects still goes through refresh as before.
+   * rejects on a post still goes through refresh as before. Such a provider
+   * says cannotRefreshToken as well.
    */
   tokenNeverExpires?: boolean;
   /**
    * Whether this provider has nothing to renew a token with: its
    * refreshToken answers no access token, so a refresh can only fail, flag
    * the channel and email its person to reconnect. A refresh the code starts
-   * on its own, before the token was refused, is then skipped; a token the
-   * platform rejects still goes through refresh as before.
+   * on its own, before the token was refused, is then skipped, and so is one
+   * after a read the platform refused (analytics, a post's statistics or
+   * link): one refused read says nothing about publishing, as an insights
+   * permission can be missing while posts go out. A token the platform
+   * rejects on a post still goes through refresh as before.
    */
   cannotRefreshToken?: boolean;
   /**

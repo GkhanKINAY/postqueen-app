@@ -146,3 +146,31 @@ describe(
     });
   }
 );
+
+// A read the platform refuses (analytics, a post's statistics or link) is
+// not followed by a refresh for a provider that says cannotRefreshToken, so
+// the read never flags its channel. A provider whose token never expires has
+// nothing to renew it with either, and has to say so too.
+describe(
+  'providers whose token never expires',
+  { skip: !canLoad && 'needs Node 22.15+ for registerHooks' },
+  () => {
+    it('say they cannot renew a token, and answer none when asked', async () => {
+      const lasting = socialIntegrationList.filter(
+        (provider: any) => provider.tokenNeverExpires
+      ) as any[];
+      assert.deepEqual(
+        lasting.map((provider) => provider.identifier).sort(),
+        ['facebook', 'instagram']
+      );
+      for (const provider of lasting) {
+        assert.equal(provider.cannotRefreshToken, true, provider.identifier);
+        assert.equal(
+          (await provider.refreshToken('refresh')).accessToken,
+          '',
+          provider.identifier
+        );
+      }
+    });
+  }
+);

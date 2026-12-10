@@ -91,8 +91,10 @@ export class WhopProvider extends SocialAbstract implements SocialProvider {
   }
 
   async refreshToken(refreshToken: string): Promise<AuthTokenDetails> {
-    const response = await (
-      await fetch('https://api.whop.com/oauth/token', {
+    const response = await this.renewalAnswer(
+      refreshToken,
+      'https://api.whop.com/oauth/token',
+      {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -100,14 +102,29 @@ export class WhopProvider extends SocialAbstract implements SocialProvider {
           refresh_token: refreshToken,
           client_id: process.env.WHOP_CLIENT_ID,
         }),
-      })
-    ).json();
+      }
+    );
 
-    const userInfo = await (
-      await fetch('https://api.whop.com/oauth/userinfo', {
-        headers: { Authorization: `Bearer ${response.access_token}` },
-      })
-    ).json();
+    // An OAuth failure names itself in error / error_description.
+    if (!response?.access_token) {
+      throw new BadBody(
+        this.identifier,
+        JSON.stringify(response),
+        Buffer.from('{}'),
+        [response?.error, response?.error_description]
+          .filter(Boolean)
+          .join(': ') || 'Could not refresh the Whop access token'
+      );
+    }
+
+    const userInfo =
+      (await this.readAfterRenewal(async () =>
+        (
+          await fetch('https://api.whop.com/oauth/userinfo', {
+            headers: { Authorization: `Bearer ${response.access_token}` },
+          })
+        ).json()
+      )) || {};
 
     return {
       id: userInfo.sub,

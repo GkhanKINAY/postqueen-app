@@ -569,4 +569,27 @@ describe("The didn't go out notice", () => {
     await run('postWorkflowV1012', refused);
     assert.equal(notified, 0);
   });
+
+  // A reason that ends its own sentence read "...happening.. Open the post"
+  it('puts one full stop after the reason, whether or not it ends with one', async () => {
+    channel = { name: 'Brand', providerIdentifier: 'x' };
+    for (const [message, line] of [
+      [
+        'Instagram had a problem on its side while this was happening.',
+        "We couldn't publish your post to Brand: Instagram had a problem on its side while this was happening. Open the post on your calendar to see the details.",
+      ],
+      [
+        'Is the account still connected?',
+        "We couldn't publish your post to Brand: Is the account still connected? Open the post on your calendar to see the details.",
+      ],
+      [
+        'socket hang up',
+        "We couldn't publish your post to Brand: socket hang up. Open the post on your calendar to see the details.",
+      ],
+    ]) {
+      sent = [];
+      await run('postWorkflowV105', message);
+      assert.equal(sent[0]?.message, line);
+    }
+  });
 });

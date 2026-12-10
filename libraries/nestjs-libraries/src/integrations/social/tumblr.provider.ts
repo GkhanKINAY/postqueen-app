@@ -22,6 +22,12 @@ import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashbo
 
 const TUMBLR_API_URL = 'https://api.tumblr.com/v2';
 const TUMBLR_USER_AGENT = 'PostQueen/1.0 (+https://github.com/GkhanKINAY/postqueen-app)';
+// The token endpoint, for a connect (requestToken) and a renewal alike
+const TUMBLR_TOKEN_URL = `${TUMBLR_API_URL}/oauth2/token`;
+const TUMBLR_TOKEN_HEADERS = {
+  'Content-Type': 'application/x-www-form-urlencoded',
+  'User-Agent': TUMBLR_USER_AGENT,
+};
 const TUMBLR_TEXT_BLOCK_LIMIT = 4096;
 const TUMBLR_DEFAULT_VIDEO_WIDTH = 540;
 const TUMBLR_DEFAULT_VIDEO_HEIGHT = 405;
@@ -249,17 +255,33 @@ export class TumblrProvider extends SocialAbstract implements SocialProvider {
   }
 
   async refreshToken(refreshToken: string): Promise<AuthTokenDetails> {
-    const token = await this.requestToken(
-      new URLSearchParams({
-        grant_type: 'refresh_token',
-        refresh_token: refreshToken,
-        client_id: process.env.TUMBLR_CLIENT_ID!,
-        client_secret: process.env.TUMBLR_CLIENT_SECRET!,
-      })
-    );
+    const token: TumblrTokenResponse & Record<string, any> =
+      await this.renewalAnswer(refreshToken, TUMBLR_TOKEN_URL, {
+        method: 'POST',
+        headers: TUMBLR_TOKEN_HEADERS,
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          refresh_token: refreshToken,
+          client_id: process.env.TUMBLR_CLIENT_ID!,
+          client_secret: process.env.TUMBLR_CLIENT_SECRET!,
+        }),
+      });
 
-    const userInfo = await this.getUserInfo(token.access_token);
-    const user = userInfo.response?.user;
+    // An OAuth failure names itself in error / error_description.
+    if (!token.access_token) {
+      throw new BadBody(
+        this.identifier,
+        JSON.stringify(token),
+        Buffer.from('{}'),
+        [token.error, token.error_description].filter(Boolean).join(': ') ||
+          'Could not refresh the Tumblr access token'
+      );
+    }
+
+    const userInfo = await this.readAfterRenewal(() =>
+      this.getUserInfo(token.access_token)
+    );
+    const user = userInfo?.response?.user;
     const primaryBlog = this.getPrimaryBlog(user?.blogs || []);
 
     return {
@@ -556,12 +578,9 @@ export class TumblrProvider extends SocialAbstract implements SocialProvider {
 
   private async requestToken(body: URLSearchParams) {
     return (await (
-      await this.fetch(`${TUMBLR_API_URL}/oauth2/token`, {
+      await this.fetch(TUMBLR_TOKEN_URL, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-          'User-Agent': TUMBLR_USER_AGENT,
-        },
+        headers: TUMBLR_TOKEN_HEADERS,
         body,
       })
     ).json()) as TumblrTokenResponse;
