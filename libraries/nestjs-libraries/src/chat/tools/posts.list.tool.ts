@@ -86,11 +86,14 @@ This tool deletes nothing. Over MCP, deletePostTool deletes a post by its id; in
           (context?.requestContext as any)?.get('organization') as string
         ).id;
 
-        const posts = await this._postsService.getPosts(organizationId, {
-          startDate: inputData.startDate,
-          endDate: inputData.endDate,
-          customer: inputData.customer,
-        } as any);
+        const posts = await this._postsService.getPostsWithReasons(
+          organizationId,
+          {
+            startDate: inputData.startDate,
+            endDate: inputData.endDate,
+            customer: inputData.customer,
+          } as any
+        );
 
         return {
           output: {

@@ -14,6 +14,7 @@ import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integ
 import {
   INTERNAL_FAILURE_RETRYING,
   isUnconfirmedPostError,
+  stoppedPostReason,
   UNCONFIRMED_POST_ERRORS,
   unconfirmedPostError,
 } from '@gitroom/helpers/utils/post.error.message';
@@ -785,6 +786,27 @@ export class PostsService {
     return (await this._postRepository.getPosts(orgId, query)).map((post) =>
       this.readablePostError(post)
     );
+  }
+
+  /**
+   * The posts as the public API and the agent tools list them: as getPosts,
+   * with a post stopped because its channel needs reconnecting, is turned off
+   * or was never finished read as a sentence (stoppedPostReason). The
+   * calendar reads getPosts and translates the stored reason itself.
+   */
+  async getPostsWithReasons(orgId: string, query: GetPostsDto) {
+    return (await this.getPosts(orgId, query)).map((post) => {
+      const reason = post.integration
+        ? stoppedPostReason(
+            post.error,
+            this._integrationManager.getSocialIntegrationName(
+              post.integration.providerIdentifier
+            ),
+            post.integration.name
+          )
+        : undefined;
+      return reason ? { ...post, error: reason } : post;
+    });
   }
 
   async getPostsMinified(orgId: string, query: GetPostsDto) {
