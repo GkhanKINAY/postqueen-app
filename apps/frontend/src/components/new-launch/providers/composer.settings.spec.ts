@@ -206,10 +206,10 @@ describe('composer channel settings controls', () => {
     assert.match(linkedin, /layout="segment"/);
   });
 
-  // Only where Meta documents the label: Instagram posts, reels and
-  // carousels (not stories), Facebook text, link and photo posts (edit, v27.0)
-  // and video stories (the finish call). Never a disabled box, which the AI
-  // media tick could still show ticked.
+  // Only where Meta documents the label: Instagram posts, reels, carousels
+  // and stories, every Facebook post (edit, v27.0; a video once it is
+  // processed) and video stories (the finish call), never a photo story.
+  // Never a disabled box, which the AI media tick could still show ticked.
   it('offers Made with AI only where the network documents its label', () => {
     const instagram = read('./instagram/instagram.collaborators.tsx');
     const facebook = read('./facebook/facebook.provider.tsx');
@@ -221,7 +221,7 @@ describe('composer channel settings controls', () => {
     );
     assert.match(
       facebook,
-      /postCurrentType === 'story' \? storyHasVideo : !isVideo/
+      /const aiLabelApplies = postCurrentType !== 'story' \|\| storyHasVideo;/
     );
     assert.match(facebook, /\{aiLabelApplies && \(\s*<Checkbox\s+icon="ai"/);
     assert.doesNotMatch(facebook, /disabled=\{isVideo\}/);

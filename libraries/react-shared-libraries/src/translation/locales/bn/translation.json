@@ -993,7 +993,6 @@
   "label_description": "বিবরণ",
   "youtube_description_is_post_text": "আপনার পোস্টের লেখাই ভিডিওর বিবরণ। এডিটরে এটি সম্পাদনা করুন।",
   "label_made_with_ai": "এআই দিয়ে তৈরি",
-  "facebook_made_with_ai": "এআই দিয়ে তৈরি (শুধুমাত্র টেক্সট ও ছবির পোস্টের জন্য)",
   "youtube_made_with_ai": "এআই দিয়ে তৈরি (বাস্তবসম্মত পরিবর্তিত বা কৃত্রিম কনটেন্ট)",
   "youtube_paid_promotion": "পেইড প্রমোশন রয়েছে",
   "youtube_made_for_kids_default": "শিশুদের জন্য তৈরি",

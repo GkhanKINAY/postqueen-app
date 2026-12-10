@@ -994,7 +994,6 @@
   "label_description": "Descrizione",
   "youtube_description_is_post_text": "Il testo del tuo post è la descrizione del video. Modificalo nell'editor.",
   "label_made_with_ai": "Realizzato con l'IA",
-  "facebook_made_with_ai": "Realizzato con l'IA (solo per post di testo e foto)",
   "youtube_made_with_ai": "Realizzato con l'IA (contenuti alterati o sintetici realistici)",
   "youtube_paid_promotion": "Include promozione a pagamento",
   "youtube_made_for_kids_default": "Destinato ai bambini",

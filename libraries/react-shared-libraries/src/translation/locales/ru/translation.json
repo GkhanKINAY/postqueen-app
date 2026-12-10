@@ -994,7 +994,6 @@
   "label_description": "Описание",
   "youtube_description_is_post_text": "Текст вашего поста является описанием видео. Отредактируйте его в редакторе.",
   "label_made_with_ai": "Создано с помощью ИИ",
-  "facebook_made_with_ai": "Создано с помощью ИИ (только для текстовых постов и постов с фото)",
   "youtube_made_with_ai": "Создано с помощью ИИ (реалистичный изменённый или синтетический контент)",
   "youtube_paid_promotion": "Есть платное продвижение",
   "youtube_made_for_kids_default": "Для детей",
