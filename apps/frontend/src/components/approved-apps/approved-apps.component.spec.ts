@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 import * as React from 'react';
+
+const component = readFileSync(
+  fileURLToPath(new URL('./approved-apps.component.tsx', import.meta.url)),
+  'utf8',
+);
 
 // Approved Apps as a browser renders it, set up as in
 // settings/user.account.component.spec.ts.
@@ -52,7 +59,7 @@ describe('Approved Apps', () => {
           approval('auth-1', 'Acme'),
           approval('auth-2', 'Side project'),
         ]),
-        { status: 200 }
+        { status: 200 },
       );
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -62,9 +69,9 @@ describe('Approved Apps', () => {
         React.createElement(
           VariableContextComponent,
           { isGeneral: true },
-          React.createElement(ApprovedAppsComponent)
-        )
-      )
+          React.createElement(ApprovedAppsComponent),
+        ),
+      ),
     );
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
@@ -74,5 +81,16 @@ describe('Approved Apps', () => {
     assert.match(text, /Workspace: Acme/);
     assert.match(text, /Workspace: Side project/);
     await act(async () => root.unmount());
+  });
+
+  // The revoke answers 404 for an approval revoked already: it is gone, and
+  // the list, which never revalidates on its own, must drop it
+  it('takes a 404 on revoke as revoked and refreshes the list', () => {
+    const revoke = component.slice(component.indexOf("method: 'DELETE'"));
+    assert.match(revoke, /if \(!response\.ok && response\.status !== 404\) \{/);
+    assert.match(
+      revoke,
+      /t\('access_revoked', 'Access revoked successfully'\),\s*'success'\s*\);\s*mutate\(\);/,
+    );
   });
 });

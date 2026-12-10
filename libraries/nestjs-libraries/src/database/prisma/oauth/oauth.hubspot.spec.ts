@@ -78,7 +78,7 @@ const service = () =>
         authorization.authorizationCode === code ? authorization : null,
       exchangeCodeForToken: async (_id: string, _code: string, token: string) => {
         tokens.set(token, { ...authorization, accessToken: token });
-        return { organizationId: 'org-1', organization: { paymentId: null } };
+        return 1;
       },
       findByAccessToken: async (token: string) => tokens.get(token) || null,
     },
@@ -105,6 +105,8 @@ beforeEach(() => {
   authorization = {
     id: 'auth-1',
     oauthAppId: 'app-1',
+    organizationId: 'org-1',
+    organization: { paymentId: null },
     authorizationCode: AuthService?.fixedEncryption('the-code'),
     codeExpiresAt: new Date(Date.now() + 60_000),
     codeChallenge: challenge,

@@ -17,6 +17,7 @@ import {
   ValidUrlExtension,
   ValidUrlPath,
 } from '@gitroom/helpers/utils/valid.url.path';
+import * as Sentry from '@sentry/nestjs';
 
 const validUrlExtension = new ValidUrlExtension();
 const validUrlPath = new ValidUrlPath();
@@ -199,6 +200,9 @@ If a channel fails while the posts are being saved, the other channels are still
             failed: z
               .array(
                 z.object({
+                  index: z
+                    .number()
+                    .describe('Position of the item in socialPost, from 0'),
                   integration: z.string().describe('The integration id'),
                   date: z.string(),
                   error: z.string(),
@@ -432,9 +436,17 @@ If a channel fails while the posts are being saved, the other channels are still
         // were saved and scheduled, so an agent that retried posted them
         // twice. The other channels are saved, and the answer names what
         // exists and what failed.
-        const failed: { integration: string; date: string; error: string }[] =
-          [];
-        for (const request of requests) {
+        const failed: {
+          index: number;
+          integration: string;
+          date: string;
+          error: string;
+        }[] = [];
+        // createPost refuses with an HttpException before it writes. Any
+        // other error came while saving, which writes a thread one item at
+        // a time, so part of that post may exist.
+        let maybePartly = false;
+        for (const [index, request] of requests.entries()) {
           try {
             const output = await this._postsService.createPost(
               organizationId,
@@ -449,7 +461,19 @@ If a channel fails while the posts are being saved, the other channels are still
               }))
             );
           } catch (err: any) {
+            if (!(err instanceof HttpException)) {
+              maybePartly = true;
+              // Thrown, Mastra logged it; answered, it is recorded here
+              Sentry.captureException(err, {
+                tags: { area: 'mcp_schedule_post' },
+                extra: {
+                  organizationId,
+                  integrationId: request.posts[0].integration.id,
+                },
+              });
+            }
             failed.push({
+              index,
               integration: request.posts[0].integration.id,
               date: request.date,
               error: err?.message || 'The post could not be saved',
@@ -464,11 +488,16 @@ If a channel fails while the posts are being saved, the other channels are still
                 `${integrations[f.integration].name} (${f.date}): ${f.error.replace(/\.?$/, '.')}`
             )
             .join(' ');
+          const retry = maybePartly
+            ? ' A post that failed while it was being saved may exist in part: look for it with postsListTool before sending it again.'
+            : '';
           return {
             output: {
               errors: finalOutput.length
-                ? `${reasons} The other posts were created and are listed in output.created, do not send them again. Fix the channels in output.failed and try integrationSchedulePostTool again for those only.`
-                : `${reasons} Nothing was created.`,
+                ? `${reasons} The other posts were created and are listed in output.created, do not send them again. Fix the channels in output.failed and try integrationSchedulePostTool again for those only.${retry}`
+                : maybePartly
+                  ? `${reasons}${retry}`
+                  : `${reasons} Nothing was created.`,
               created: finalOutput,
               failed,
             },

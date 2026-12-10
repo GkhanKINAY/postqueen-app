@@ -514,7 +514,7 @@ export class OAuthService {
 
     const token = 'pos_' + makeId(40);
     const encryptedToken = AuthService.fixedEncryption(token);
-    // Null when another exchange of this code got there first
+    // Nothing changed when another exchange of this code got there first
     const exchanged = await this._oauthRepository.exchangeCodeForToken(
       auth.id,
       encryptedCode,
@@ -528,8 +528,8 @@ export class OAuthService {
     }
 
     return {
-      id: exchanged.organizationId,
-      cus: exchanged.organization.paymentId,
+      id: auth.organizationId,
+      cus: auth.organization.paymentId,
       access_token: token,
       token_type: 'bearer',
       scope: this.grantedScope(app),

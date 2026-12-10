@@ -201,6 +201,14 @@ export class OAuthRepository {
         authorizationCode: encryptedCode,
         revokedAt: null,
       },
+      // what the token answer names, read here so the exchange is one write
+      include: {
+        organization: {
+          select: {
+            paymentId: true,
+          },
+        },
+      },
     });
   }
 
@@ -208,7 +216,7 @@ export class OAuthRepository {
   // the code, and matches only while the row still holds the code that was
   // looked up, so of two exchanges of one code at once (or one racing a new
   // consent, which writes a new code) only the first changes the row. The
-  // other matches nothing and gets null. It used to update by id alone, and
+  // other matches nothing: a count of 0. It used to update by id alone, and
   // both were handed a token.
   async exchangeCodeForToken(
     id: string,
@@ -232,21 +240,7 @@ export class OAuthRepository {
         },
       }
     );
-    if (!count) {
-      return null;
-    }
-
-    return this._oauthAuth.model.oAuthAuthorization.findUnique({
-      where: { id },
-      select: {
-        organizationId: true,
-        organization: {
-          select: {
-            paymentId: true,
-          },
-        },
-      },
-    });
+    return count;
   }
 
   findByAccessToken(encryptedToken: string) {

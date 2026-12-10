@@ -8,6 +8,7 @@ import { noopLogger } from '@mastra/core/logger';
 import { MCPServer } from '@mastra/mcp';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { BadRequestException } from '@nestjs/common';
 import { runWithContext } from '../async.storage.ts';
 
 // Same loader hook as upload.from.url.tool.spec.ts: the media tools read the
@@ -98,7 +99,7 @@ const buildTools = async () => {
       } as any,
       { getSocialIntegration: () => ({}) } as any,
     ).run(),
-    schedulePostTool: new IntegrationSchedulePostTool(
+    integrationSchedulePostTool: new IntegrationSchedulePostTool(
       {
         validatePosts: async () => [{ valid: true, errors: true }],
         assertPostsQuota: async () => undefined,
@@ -230,7 +231,7 @@ describe(
       });
     });
 
-    describe('schedulePostTool', () => {
+    describe('integrationSchedulePostTool', () => {
       const post = (integrationId: string) => ({
         integrationId,
         date: '2026-12-11T10:00:00',
@@ -245,7 +246,7 @@ describe(
       it('answers a schedule to every channel as a list', async () => {
         failing = {};
         created.length = 0;
-        const { output } = await call('schedulePostTool', {
+        const { output } = await call('integrationSchedulePostTool', {
           socialPost: [post('int-1'), post('int-2')],
         });
         assert.deepEqual(
@@ -257,9 +258,10 @@ describe(
       // Saved before the error, the first channel used to be reported as an
       // error alone, and an agent that retried posted it twice
       it('names the posts created and the channel that failed, when one fails while saving', async () => {
-        failing = { 'int-2': new Error('Media not found') };
+        // createPost refuses with an HttpException before it writes
+        failing = { 'int-2': new BadRequestException('Media not found') };
         created.length = 0;
-        const { output } = await call('schedulePostTool', {
+        const { output } = await call('integrationSchedulePostTool', {
           socialPost: [post('int-1'), post('int-2'), post('int-3')],
         });
 
@@ -285,6 +287,7 @@ describe(
         );
         assert.deepEqual(output.failed, [
           {
+            index: 1,
             integration: 'int-2',
             date: '2026-12-11T10:00:00',
             error: 'Media not found',
@@ -296,20 +299,38 @@ describe(
         );
       });
 
-      it('says nothing was created when every channel failed', async () => {
+      it('says nothing was created when every channel was refused', async () => {
         failing = {
-          'int-1': new Error('Media not found.'),
-          'int-2': new Error(''),
+          'int-1': new BadRequestException('Media not found.'),
+          'int-2': new BadRequestException(
+            'This post was already published, so it cannot be saved as a draft',
+          ),
         };
         created.length = 0;
-        const { output } = await call('schedulePostTool', {
+        const { output } = await call('integrationSchedulePostTool', {
           socialPost: [post('int-1'), post('int-2')],
         });
         assert.deepEqual(output.created, []);
         assert.equal(
           output.errors,
-          'Channel int-1 (2026-12-11T10:00:00): Media not found. Channel int-2 (2026-12-11T10:00:00): The post could not be saved. Nothing was created.',
+          'Channel int-1 (2026-12-11T10:00:00): Media not found. Channel int-2 (2026-12-11T10:00:00): This post was already published, so it cannot be saved as a draft. Nothing was created.',
         );
+      });
+
+      // Any other error came while saving, which writes a thread one item
+      // at a time: part of that post may exist, so "nothing" would be a lie
+      it('says a post that failed while being saved may exist in part', async () => {
+        failing = { 'int-1': new Error('Connection terminated') };
+        created.length = 0;
+        const { output } = await call('integrationSchedulePostTool', {
+          socialPost: [post('int-1')],
+        });
+        assert.deepEqual(output.created, []);
+        assert.equal(
+          output.errors,
+          'Channel int-1 (2026-12-11T10:00:00): Connection terminated. A post that failed while it was being saved may exist in part: look for it with postsListTool before sending it again.',
+        );
+        assert.doesNotMatch(output.errors, /Nothing was created/);
       });
     });
 

@@ -541,8 +541,9 @@ export class MediaService {
   /**
    * What the public API answers: the row as it always was, with the status
    * MCP callers see over it. An mp4 whose conversion failed is ready there
-   * too, with the warning, instead of failed; `processingError` stays for a
-   * caller that reads it. Fields are only added: n8n and the SDK read these.
+   * too, with the warning, instead of failed, since it posts; that is the
+   * one value that changes. No field is removed or renamed (n8n and the SDK
+   * read them), `processingError` included.
    */
   async getPublicMediaStatus(org: string, id: string) {
     const media = await this.getMediaStatus(org, id);

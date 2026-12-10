@@ -15,7 +15,7 @@ if (canLoadService) {
         ? {
             url: new URL(
               '../../../../../../node_modules/file-type/source/index.js',
-              import.meta.url
+              import.meta.url,
             ).href,
             shortCircuit: true,
           }
@@ -29,9 +29,8 @@ before(async () => {
   process.env.JWT_SECRET = process.env.JWT_SECRET || 'spec-secret';
   if (canLoadService) {
     ({ OAuthService } = await import('./oauth.service.ts'));
-    ({ AuthService } = await import(
-      '../../../../../helpers/src/auth/auth.service.ts'
-    ));
+    ({ AuthService } =
+      await import('../../../../../helpers/src/auth/auth.service.ts'));
   }
 });
 
@@ -45,7 +44,7 @@ const matches = (row: Row, where: Record<string, any>) =>
   Object.entries(where).every(([key, value]) =>
     value && typeof value === 'object' && 'not' in value
       ? row[key] !== value.not
-      : row[key] === value
+      : row[key] === value,
   );
 
 const turn = () => new Promise((resolve) => setImmediate(resolve));
@@ -54,10 +53,6 @@ const table = (rows: Row[]) => {
   return {
     rows,
     findFirst: async ({ where }: any) => {
-      await turn();
-      return rows.find((row) => matches(row, where)) ?? null;
-    },
-    findUnique: async ({ where }: any) => {
       await turn();
       return rows.find((row) => matches(row, where)) ?? null;
     },
@@ -77,13 +72,17 @@ describe('revoking an approved app', () => {
   const repository = () =>
     new OAuthRepository(
       {} as any,
-      { model: { oAuthAuthorization: authorizations } } as any
+      { model: { oAuthAuthorization: authorizations } } as any,
     );
 
   beforeEach(() => {
     authorizations = table([
       { id: 'auth-own', userId: 'user-1', revokedAt: null },
-      { id: 'auth-revoked', userId: 'user-1', revokedAt: new Date('2026-12-01') },
+      {
+        id: 'auth-revoked',
+        userId: 'user-1',
+        revokedAt: new Date('2026-12-01'),
+      },
       { id: 'auth-other', userId: 'user-2', revokedAt: null },
     ]);
   });
@@ -93,14 +92,11 @@ describe('revoking an approved app', () => {
       await assert.rejects(
         repository().revokeAuthorization('user-1', id),
         isNotFound,
-        id
+        id,
       );
     }
     assert.equal(authorizations.rows[2].revokedAt, null);
-    assert.deepEqual(
-      authorizations.rows[1].revokedAt,
-      new Date('2026-12-01')
-    );
+    assert.deepEqual(authorizations.rows[1].revokedAt, new Date('2026-12-01'));
   });
 
   it('revokes its own', async () => {
@@ -116,22 +112,26 @@ describe('the authorization code', { skip: !canLoadService }, () => {
     new OAuthService(
       new OAuthRepository(
         { model: { oAuthApp: apps } } as any,
-        { model: { oAuthAuthorization: authorizations } } as any
+        { model: { oAuthAuthorization: authorizations } } as any,
       ),
       {},
-      {}
+      {},
     );
+  let answered: any;
   const exchange = () =>
     service()
       .exchangeCodeForToken('the-code', 'pca_app', 'pcs_secret')
       .then(
-        (token: any) => token.access_token as string,
+        (token: any) => {
+          answered = token;
+          return token.access_token as string;
+        },
         (err: any) => {
           const { error, error_description } = err.getResponse();
           return `${err.getStatus()} ${error}${
             error_description ? `: ${error_description}` : ''
           }`;
-        }
+        },
       );
 
   beforeEach(() => {
@@ -164,9 +164,12 @@ describe('the authorization code', { skip: !canLoadService }, () => {
   it('is exchanged once, and the token stored is the one handed out', async () => {
     const token = await exchange();
     assert.match(token, /^pos_/);
+    // the workspace and its customer, read with the code
+    assert.equal(answered.id, 'org-1');
+    assert.equal(answered.cus, 'cus_1');
     assert.equal(
       authorizations.rows[0].accessToken,
-      AuthService.fixedEncryption(token)
+      AuthService.fixedEncryption(token),
     );
     assert.equal(authorizations.rows[0].authorizationCode, null);
     assert.equal(await exchange(), '400 invalid_grant');
@@ -180,11 +183,11 @@ describe('the authorization code', { skip: !canLoadService }, () => {
     assert.equal(tokens.length, 1);
     assert.deepEqual(
       results.filter((r) => !r.startsWith('pos_')),
-      ['400 invalid_grant: Code has already been used']
+      ['400 invalid_grant: Code has already been used'],
     );
     assert.equal(
       authorizations.rows[0].accessToken,
-      AuthService.fixedEncryption(tokens[0])
+      AuthService.fixedEncryption(tokens[0]),
     );
   });
 
@@ -198,11 +201,14 @@ describe('the authorization code', { skip: !canLoadService }, () => {
         AuthService.fixedEncryption('a-newer-code');
       return row;
     };
-    assert.equal(await exchange(), '400 invalid_grant: Code has already been used');
+    assert.equal(
+      await exchange(),
+      '400 invalid_grant: Code has already been used',
+    );
     assert.equal(authorizations.rows[0].accessToken, null);
     assert.equal(
       authorizations.rows[0].authorizationCode,
-      AuthService.fixedEncryption('a-newer-code')
+      AuthService.fixedEncryption('a-newer-code'),
     );
   });
 });

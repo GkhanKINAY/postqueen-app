@@ -48,7 +48,10 @@ export const ApprovedAppsComponent: FC = () => {
           const response = await fetch(`/user/approved-apps/${app.id}`, {
             method: 'DELETE',
           });
-          if (!response.ok) {
+          // A 404 is an approval revoked already (in another tab, or with its
+          // app): it is gone, so the list, which never revalidates on its
+          // own, is refreshed as for a revoke
+          if (!response.ok && response.status !== 404) {
             toaster.show(
               t('failed_to_revoke', 'Failed to revoke access'),
               'warning'
