@@ -1043,26 +1043,15 @@ describe('RefreshIntegrationService renewal workflows', { skip: !canLoad }, () =
     await service.resumeRefreshWorkflows();
     assert.deepEqual(listed, ['renewing']);
     // a start that fails leaves the others to go on
-    assert.deepEqual(
-      started.map(({ name, options }) => [
-        name,
-        options.workflowId,
-        options.args[0].organizationId,
-        options.workflowIdConflictPolicy,
-      ]),
-      [
-        ['refreshTokenWorkflowV2', 'refresh_ch1', 'org-a', 'USE_EXISTING'],
-        ['refreshTokenWorkflowV2', 'refresh_ch3', 'org-b', 'USE_EXISTING'],
-      ],
-    );
-    for (const { options } of started) {
-      assert.equal(options.taskQueue, 'main');
-      assert.deepEqual(options.args, [
-        {
-          integrationId: options.workflowId.replace('refresh_', ''),
-          organizationId: options.args[0].organizationId,
-        },
-      ]);
-    }
+    const sweep = (id: string, organizationId: string) => ({
+      name: 'refreshTokenWorkflowV2',
+      options: {
+        workflowId: `refresh_${id}`,
+        args: [{ integrationId: id, organizationId }],
+        taskQueue: 'main',
+        workflowIdConflictPolicy: 'USE_EXISTING',
+      },
+    });
+    assert.deepEqual(started, [sweep('ch1', 'org-a'), sweep('ch3', 'org-b')]);
   });
 });

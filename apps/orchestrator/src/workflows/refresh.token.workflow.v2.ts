@@ -22,8 +22,10 @@ const { getIntegrationsById, refreshToken } =
 // And after a renewal that left the channel neither renewed nor waiting for
 // its person (flagged, between steps or removed), it asks again, 15 minutes
 // later, then twice as long each time up to an hour, for 36 hours from the
-// first such try. Then it returns, and the channel's next post finds out, as
-// before.
+// first such try. Then it returns. The refresh sweep starts it again within
+// six hours while the channel is still live, so the tries go on until the
+// platform answers: a renewal, or a refusal once its own expiry has passed,
+// which flags the channel.
 const FIRST_RETRY_MS = 15 * 60 * 1000;
 const MAX_RETRY_MS = 60 * 60 * 1000;
 const GRACE_MS = 36 * 60 * 60 * 1000;

@@ -212,6 +212,20 @@ describe('refreshTokenWorkflowV2', () => {
     ]);
   });
 
+  it('gives a later failure its own 36 hours after a renewal', async () => {
+    // Unanswered, then renewed; at the next expiry never answered again.
+    const { result, tries } = await run(
+      refreshTokenWorkflowV2,
+      channel(DAY),
+      (row, n) => n === 1 && renewed(row)
+    );
+    assert.equal(result, false);
+    const second = tries.slice(2);
+    assert.equal(second[0], tries[1] + 58 * DAY);
+    assert.equal(second.length, 38);
+    assert.equal(second.at(-1)! - second[0], 35 * HOUR + 45 * MINUTE);
+  });
+
   it('takes a renewal whose activity failed as one that did not take', async () => {
     let calls = 0;
     const { result, tries, sleeps } = await run(
@@ -320,12 +334,12 @@ describe('Where the renewal workflows are started', () => {
   });
 
   it('starts only v2, and the sweep with the other crons', () => {
-    assert.doesNotMatch(service, /start\(`refreshTokenWorkflow`/);
-    assert.match(service, /start\(`refreshTokenWorkflowV2`, \{\n\s+workflowId: `refresh_\$\{id\}`,/);
-    const cron = register.slice(
-      register.indexOf('if (!!process.env.RUN_CRON) {'),
-      register.indexOf('// Its own switch rather than RUN_CRON')
-    );
+    // what v2 is started with is checked by running the service in its spec
+    assert.doesNotMatch(service, /['"`]refreshTokenWorkflow['"`]/);
+    const from = register.indexOf('if (!!process.env.RUN_CRON) {');
+    const to = register.indexOf('// Its own switch rather than RUN_CRON');
+    assert.ok(from >= 0 && to > from, 'the RUN_CRON block');
+    const cron = register.slice(from, to);
     assert.match(
       cron,
       /workflow\?\.start\('refreshTokenSweepWorkflowV1', \{\n\s+workflowId: 'refresh-token-sweep-v1',/

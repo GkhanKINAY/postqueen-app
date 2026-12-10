@@ -296,11 +296,10 @@ export class RefreshIntegrationService {
             channel.id,
             'USE_EXISTING'
           );
-        } catch (err: any) {
+        } catch (err) {
           failed++;
-          console.error(
-            `Could not start the token renewal of ${identifier} integration ${channel.id}`,
-            err?.message || String(err)
+          Logger.warn(
+            `[refresh-sweep] channel=${channel.id} failed: ${(err as Error).message}`
           );
         }
       }
