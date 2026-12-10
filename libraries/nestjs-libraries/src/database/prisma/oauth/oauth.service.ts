@@ -13,12 +13,10 @@ import {
   hubspotAppCredentials,
   hubspotInstallRedirectUri,
   isHubspotOAuthApp,
+  openAiOAuthClientId,
 } from '@gitroom/nestjs-libraries/chat/oauth-types';
 import { createHash } from 'crypto';
 import { OAuthApp } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
-
-const openAiOAuthClientId = () =>
-  process.env.OPENAI_OAUTH_CLIENT_ID?.trim();
 
 const enableOidcEmailClaims = () => Boolean(openAiOAuthClientId());
 
@@ -655,25 +653,41 @@ export class OAuthService {
   }
 
   async getOrgByOAuthToken(token: string) {
+    const grant = await this.getOAuthGrant(token);
+    return 'authorization' in grant ? grant.authorization : null;
+  }
+
+  /**
+   * The grant a token belongs to, or why it does not work: `not_admin` when
+   * its approver is no longer an admin of the workspace, which an admin
+   * approving the app again mends; `invalid` for anything else.
+   */
+  async getOAuthGrant(token: string) {
     const encrypted = AuthService.fixedEncryption(token);
     const authorization = await this._oauthRepository.findByAccessToken(
       encrypted
     );
     if (!authorization) {
-      return null;
+      return { refused: 'invalid' as const };
     }
 
     // The token acts for the person who approved it, so it stops working once
     // they are removed or disabled in the workspace, or delete their account.
+    // Only an admin can approve an app (OAuthAuthorizedController), and the
+    // token acts with the whole workspace's rights, so it also stops once its
+    // approver is no longer an admin there.
     const membership = await this._organizationRepository.getMembership(
       authorization.organizationId,
       authorization.userId
     );
     if (!membership || membership.disabled || membership.user.deletedAt) {
-      return null;
+      return { refused: 'invalid' as const };
+    }
+    if (!['ADMIN', 'SUPERADMIN'].includes(membership.role)) {
+      return { refused: 'not_admin' as const };
     }
 
-    return authorization;
+    return { authorization };
   }
 
   async getUserInfo(authorization?: string) {

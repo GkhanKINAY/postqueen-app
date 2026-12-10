@@ -2992,6 +2992,17 @@ export class IntegrationService implements OnModuleInit {
     integrationId: string,
     body: PlugDto
   ) {
+    // The plug is written under this workspace with the channel id it was
+    // sent, so the channel has to be one of this workspace's, and not removed.
+    const integration =
+      await this._integrationRepository.getIntegrationByIdNotDeleted(
+        orgId,
+        integrationId
+      );
+    if (!integration) {
+      throw new HttpException('Integration not found', HttpStatus.NOT_FOUND);
+    }
+
     const { activated } = await this._integrationRepository.createOrUpdatePlug(
       orgId,
       integrationId,

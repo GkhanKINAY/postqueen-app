@@ -241,10 +241,11 @@ export default function OAuthAuthorizePage() {
             )}
           </div>
 
-          {/* A client that registered itself chose the name above and
-              nobody checked it; where the answer goes is the part it
-              cannot make up */}
-          {appInfo.app.dynamic && appInfo.app.redirectHost && (
+          {/* Only the apps this install connects itself had their name
+              checked; any other chose the name above, whether it
+              registered itself or a workspace admin created it. Where the
+              answer goes is the part it cannot make up */}
+          {!appInfo.app.firstParty && appInfo.app.redirectHost && (
             <div className="rounded-[8px] bg-pqInner shadow-[inset_0_0_0_1px_var(--border)] px-[16px] py-[12px] flex flex-col gap-[4px]">
               <div className="text-[13px] text-pqMuted">
                 {t(
@@ -256,10 +257,15 @@ export default function OAuthAuthorizePage() {
                 <bdi>{appInfo.app.redirectHost}</bdi>
               </div>
               <div className="text-[13px] text-pqMuted">
-                {t(
-                  'oauth_consent_self_registered',
-                  'This app registered itself, so PostQueen has not checked its name. Continue only if you started this connection and recognize this address.'
-                )}
+                {appInfo.app.dynamic
+                  ? t(
+                      'oauth_consent_self_registered',
+                      'This app registered itself, so PostQueen has not checked its name. Continue only if you started this connection and recognize this address.'
+                    )
+                  : t(
+                      'oauth_consent_unverified_app',
+                      'PostQueen has not checked this app or its name. Continue only if you started this connection and recognize this address.'
+                    )}
               </div>
             </div>
           )}

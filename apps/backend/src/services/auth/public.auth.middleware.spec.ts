@@ -35,6 +35,8 @@ after(() => {
 
 const API_KEY = 'org-api-key';
 const OAUTH_TOKEN = 'pos_oauth-token';
+// approved by someone who is no longer an admin of the workspace
+const DEMOTED_TOKEN = 'pos_demoted-token';
 
 const run = async (authorization?: string) => {
   const asked: { apiKey?: string; oauth?: string } = {};
@@ -46,11 +48,19 @@ const run = async (authorization?: string) => {
       },
     },
     {
-      getOrgByOAuthToken: async (token: string) => {
+      getOAuthGrant: async (token: string) => {
         asked.oauth = token;
+        if (token === DEMOTED_TOKEN) {
+          return { refused: 'not_admin' };
+        }
         return token === OAUTH_TOKEN
-          ? { organization: { id: 'org-oauth', paymentId: null }, userId: 'u1' }
-          : null;
+          ? {
+              authorization: {
+                organization: { id: 'org-oauth', paymentId: null },
+                userId: 'u1',
+              },
+            }
+          : { refused: 'invalid' };
       },
     },
   );
@@ -113,6 +123,22 @@ describe('public API authorization header', () => {
     assert.equal(asked.apiKey, undefined);
     assert.equal(req.org.id, 'org-oauth');
     assert.equal(req.isOAuthApp, true);
+  });
+
+  it('tells a client whose approver is no longer an admin to have an admin approve it again', async () => {
+    const { res, nexted } = await run(`Bearer ${DEMOTED_TOKEN}`);
+    assert.equal(nexted, false);
+    assert.equal(res.statusCode, 401);
+    assert.deepEqual(res.body, {
+      msg: 'A workspace admin needs to approve this app again',
+    });
+  });
+
+  it('answers an unknown OAuth token as invalid', async () => {
+    const { res, nexted } = await run('Bearer pos_unknown');
+    assert.equal(nexted, false);
+    assert.equal(res.statusCode, 401);
+    assert.deepEqual(res.body, { msg: 'Invalid OAuth token' });
   });
 
   it('answers 401 with no header', async () => {

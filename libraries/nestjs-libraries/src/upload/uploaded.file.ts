@@ -5,7 +5,8 @@ import {
   promises as fsp,
   statSync,
 } from 'fs';
-import { basename, dirname } from 'path';
+import { basename, dirname, join } from 'path';
+import { randomUUID } from 'crypto';
 import { Readable, Transform } from 'stream';
 import { pipeline } from 'stream/promises';
 import { tmpdir } from 'os';
@@ -14,6 +15,7 @@ import { ssrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { fileTypeFromBuffer } from 'file-type';
+import { parseDataUrl } from '@gitroom/nestjs-libraries/upload/data.url';
 
 /**
  * An upload arrives in one of two shapes: held in memory, or spooled to disk.
@@ -174,9 +176,9 @@ export class DownloadTooLargeError extends Error {
 }
 
 /**
- * Streams a public https URL to a file, the way `uploadSimple` fetches one
- * but without holding it in memory, and refuses anything past `maxBytes`
- * whether the server said so up front or not.
+ * Streams a public https URL to a file without holding it in memory, and
+ * refuses anything past `maxBytes` whether the server said so up front or
+ * not, or after `timeoutMs` (five minutes unless given).
  *
  * `allowHttp` is passed by MediaService.uploadFromUrl, which serves the public
  * /upload-from-url route (its DTO already requires https) and the agent's
@@ -188,7 +190,7 @@ export async function downloadToFile(
   url: string,
   dest: string,
   maxBytes = MAX_UPLOAD_BYTES,
-  options: { allowHttp?: boolean } = {}
+  options: { allowHttp?: boolean; timeoutMs?: number } = {}
 ): Promise<void> {
   const plainHttp = options.allowHttp && /^http:\/\//i.test(url);
   if (!plainHttp && !(await isSafePublicHttpsUrl(url))) {
@@ -197,7 +199,7 @@ export async function downloadToFile(
   const response = await fetch(url, {
     // @ts-ignore — undici option, not in lib.dom fetch types
     dispatcher: ssrfSafeDispatcher,
-    signal: AbortSignal.timeout(5 * 60 * 1000),
+    signal: AbortSignal.timeout(options.timeoutMs ?? 5 * 60 * 1000),
   });
   if (!response.ok || !response.body) {
     throw new Error(`Could not download ${url}: HTTP ${response.status}`);
@@ -224,4 +226,67 @@ export async function downloadToFile(
     counted,
     createWriteStream(dest)
   );
+}
+
+/** How much `uploadSimple` fetches, and for how long, before it gives up. */
+export type SimpleUploadLimits = { maxBytes: number; timeoutMs: number };
+
+/**
+ * What `uploadSimple` takes unless its caller says otherwise: a picture (a
+ * channel's avatar, a generated image), up to what an image may be stored at
+ * (MAX_IMAGE_UPLOAD_BYTES), within a minute. Written out rather than
+ * imported: custom.upload.validation.ts imports this file.
+ */
+export const SIMPLE_UPLOAD_PICTURE: SimpleUploadLimits = {
+  maxBytes: 10 * 1024 * 1024,
+  timeoutMs: 60 * 1000,
+};
+
+/**
+ * A video a generator or a third party left at an address of its own: up to
+ * the upload ceiling, within the five minutes `downloadToFile` gives by default.
+ */
+export const SIMPLE_UPLOAD_VIDEO: SimpleUploadLimits = {
+  maxBytes: MAX_UPLOAD_BYTES,
+  timeoutMs: 5 * 60 * 1000,
+};
+
+/**
+ * The file `uploadSimple` stores, in the shape `uploadFile` takes: the bytes
+ * of a data URL, or a public https URL streamed to a spooled file by
+ * `downloadToFile`. Either is refused past `limits.maxBytes`, and a download
+ * is given up on after `limits.timeoutMs`. It used to read any response into
+ * memory whole, with no limit and no timeout. Delete it with
+ * `discardTempFile` once it is stored.
+ */
+export async function loadSimpleUpload(
+  path: string,
+  limits: SimpleUploadLimits
+): Promise<Express.Multer.File> {
+  const dataUrl = path.startsWith('data:') ? parseDataUrl(path) : null;
+  if (dataUrl) {
+    if (dataUrl.buffer.length > limits.maxBytes) {
+      throw new DownloadTooLargeError();
+    }
+    return {
+      buffer: dataUrl.buffer,
+      size: dataUrl.buffer.length,
+      mimetype: '',
+      originalname: 'upload',
+      fieldname: 'file',
+    } as Express.Multer.File;
+  }
+
+  const dir = uploadTempDir();
+  await fsp.mkdir(dir, { recursive: true });
+  const dest = join(dir, `simple-${randomUUID()}`);
+  try {
+    await downloadToFile(path, dest, limits.maxBytes, {
+      timeoutMs: limits.timeoutMs,
+    });
+  } catch (err) {
+    await fsp.unlink(dest).catch(() => undefined);
+    throw err;
+  }
+  return spooledFile(dest, '', 'upload');
 }

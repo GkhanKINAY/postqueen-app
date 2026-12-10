@@ -1,7 +1,12 @@
 import { Readable } from 'stream';
+import type { SimpleUploadLimits } from '@gitroom/nestjs-libraries/upload/uploaded.file';
 
 export interface IUploadProvider {
-  uploadSimple(path: string): Promise<string>;
+  /**
+   * Copies a data URL or a public https URL into storage. A picture unless
+   * `limits` says otherwise (SIMPLE_UPLOAD_PICTURE, SIMPLE_UPLOAD_VIDEO).
+   */
+  uploadSimple(path: string, limits?: SimpleUploadLimits): Promise<string>;
   uploadFile(file: Express.Multer.File): Promise<any>;
   /**
    * The stored file as a stream, by the URL that was saved on its media row.

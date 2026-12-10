@@ -17,6 +17,7 @@ import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { ImportMediaDto } from '@gitroom/nestjs-libraries/dtos/third-party/import-media.dto';
 import { ThirdPartyFunctionDto } from '@gitroom/nestjs-libraries/dtos/third-party/third-party.function.dto';
+import { SIMPLE_UPLOAD_VIDEO } from '@gitroom/nestjs-libraries/upload/uploaded.file';
 
 @ApiTags('Third Party')
 @Controller('/third-party')
@@ -225,7 +226,11 @@ export class ThirdPartyController {
 
     const results = [];
     for (const item of downloadUrls) {
-      const file = await this.storage.uploadSimple(item.url);
+      // a provider's media can be a video
+      const file = await this.storage.uploadSimple(
+        item.url,
+        SIMPLE_UPLOAD_VIDEO
+      );
       // A provider says which of its files its AI made.
       const saved = await this._mediaService.saveUploadedFile(
         organization.id,

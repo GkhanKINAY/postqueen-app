@@ -449,7 +449,7 @@ describe('POST /auth/activate', () => {
       {},
     );
     const res = fakeResponse();
-    await controller.activate('link', '', res);
+    await controller.activate(jsonRequest(), 'link', '', res);
     assert.deepEqual(res.body, { can: true });
     assert.equal(res.cookies.auth, 'session-token');
     assert.equal(res.headers.onboarding, 'true');

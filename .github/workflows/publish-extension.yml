@@ -9,7 +9,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
       - uses: actions/setup-node@v4
         with:
@@ -23,7 +23,7 @@ jobs:
         run: FRONTEND_URL=https://app.postqueen.ai NEXT_PUBLIC_BACKEND_URL=https://app.postqueen.ai/api pnpm run build:extension
 
       - name: Publish to Chrome Web Store
-        uses: mnao305/chrome-extension-upload@v7.0.0
+        uses: mnao305/chrome-extension-upload@f549d5d654694a7722d6abfa64c97409ad5e64c1 # v7.0.0
         with:
           extension-id: ${{ secrets.CHROME_EXTENSION_ID }}
           publisher-id: ${{ secrets.CHROME_PUBLISHER_ID }}

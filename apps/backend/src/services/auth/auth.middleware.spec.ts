@@ -300,6 +300,54 @@ describe('which tokens are a session', () => {
     assert.equal(nexted, true);
   });
 
+  // `iat` and `exp` are in seconds.
+  const daysAgo = (days: number) =>
+    Math.floor(Date.now() / 1000) - days * 24 * 60 * 60;
+
+  it('accepts a session with no lifetime for a year from when it was signed', async () => {
+    const { nexted } = await run({
+      cookies: {
+        auth: AuthChecker.signJWT({ ...user('member'), iat: daysAgo(364) }),
+      },
+    });
+    assert.equal(nexted, true);
+  });
+
+  it('refuses a session with no lifetime signed more than a year ago', async () => {
+    await refused(
+      AuthChecker.signJWT({ ...user('member'), iat: daysAgo(366) }),
+    );
+    // as cookie or header
+    await assert.rejects(
+      run({
+        headers: {
+          auth: AuthChecker.signJWT({ id: 'member', iat: daysAgo(800) }),
+        },
+      }),
+      (err: any) => err?.getStatus?.() === 403,
+    );
+  });
+
+  it('refuses a session with no lifetime and no signing time', async () => {
+    await refused(
+      AuthChecker.signJWT(user('member'), { noTimestamp: true }),
+    );
+  });
+
+  it('holds a session that has a lifetime to that lifetime alone', async () => {
+    // Signed long ago and still within its `exp`: nothing shortens it.
+    const { nexted } = await run({
+      cookies: {
+        auth: AuthChecker.signJWT({
+          ...user('member'),
+          iat: daysAgo(700),
+          exp: daysAgo(-1),
+        }),
+      },
+    });
+    assert.equal(nexted, true);
+  });
+
   it('accepts a session from before accounts had an activated flag, as cookie or header', async () => {
     // Signed before 2024-06: no `activated` key at all, and no `exp`.
     const old = AuthChecker.signJWT({

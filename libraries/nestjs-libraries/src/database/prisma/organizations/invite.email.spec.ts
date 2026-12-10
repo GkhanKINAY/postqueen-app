@@ -14,7 +14,7 @@ before(async () => {
 });
 
 const org = { id: 'org-1', name: 'Acme' } as any;
-const user = { name: 'Ada', email: 'ada@example.com' } as any;
+const user = { id: 'user-ada', name: 'Ada', email: 'ada@example.com' } as any;
 
 // The service over a repository with no member yet, and a notification
 // service whose sendEmail does what `send` does.
@@ -38,6 +38,19 @@ const invite = (body: object, send: () => Promise<unknown>) => {
     }),
   };
 };
+
+describe('the team invite link', () => {
+  it('names the admin who made it', async () => {
+    const { AuthService } = await import(
+      '../../../../../helpers/src/auth/auth.service.ts'
+    );
+    const { result } = invite({ sendEmail: false }, async () => undefined);
+    const token = new URL((await result).url).searchParams.get('org')!;
+    const claims: any = AuthService.verifyJWT(token);
+    assert.equal(claims.invitedBy, 'user-ada');
+    assert.equal(claims.orgId, 'org-1');
+  });
+});
 
 describe('team invite whose email cannot be queued', () => {
   it('answers with the link and emailFailed instead of failing', async (t) => {

@@ -1620,6 +1620,42 @@ export class IntegrationRepository {
     });
   }
 
+  // A channel removed before deleteChannel replaced its credentials still
+  // holds them (scripts/hash-removed-channel-tokens.cjs). They are replaced
+  // the way deleteChannel replaces them, and only while the row is still
+  // removed: a reconnect in between brings it back (deletedAt null) with
+  // fresh credentials, which stay. False when nothing was written.
+  async hashRemovedChannelCredentials(org: string, id: string) {
+    const integration = await this._integration.model.integration.findFirst({
+      where: {
+        id,
+        organizationId: org,
+        deletedAt: { not: null },
+      },
+    });
+    if (!integration) {
+      return false;
+    }
+
+    const { count } = await this._integration.model.integration.updateMany({
+      where: {
+        id,
+        organizationId: org,
+        deletedAt: { not: null },
+      },
+      data: {
+        token: this.hashValue(integration.token),
+        refreshToken: integration.refreshToken
+          ? this.hashValue(integration.refreshToken)
+          : null,
+        customInstanceDetails: integration.customInstanceDetails
+          ? this.hashValue(integration.customInstanceDetails)
+          : null,
+      },
+    });
+    return count > 0;
+  }
+
   // The channels, in every organization, that a platform callback about one
   // of its users can mean. New rows carry platformUserId. A personal account
   // is its own internalId, whoever connected it. A page or business account

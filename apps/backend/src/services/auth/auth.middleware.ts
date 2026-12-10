@@ -58,6 +58,10 @@ const refuseStaleSelection = (
   res.status(403).send();
 };
 
+// How long a session is good for, as sign-in signs it (SESSION_LIFETIME in
+// auth.service.ts) and as long as the cookie that carries it lives.
+const SESSION_LIFETIME_MS = 365 * 24 * 60 * 60 * 1000;
+
 // When the app's own address and FRONTEND_URL differ (a self-hosted install
 // opened at another address), every change is refused and the operator needs
 // to see why. Once a minute per address the request came from, so a page
@@ -155,6 +159,18 @@ export class AuthMiddleware implements NestMiddleware {
       // no `activated` key at all. Every session signed since carries `exp`.
       // So no session is refused here.
       if (payload.activated === false && payload.exp === undefined) {
+        throw new HttpForbiddenException();
+      }
+
+      // A session signed before sessions had a lifetime has no `exp`, so
+      // nothing ended it. It lasts as long as one signed now: a year from
+      // when it was signed. `jsonwebtoken` writes `iat` into every token it
+      // signs, so a session without one was not signed by any sign-in.
+      if (
+        payload.exp === undefined &&
+        (typeof payload.iat !== 'number' ||
+          payload.iat * 1000 < Date.now() - SESSION_LIFETIME_MS)
+      ) {
         throw new HttpForbiddenException();
       }
 

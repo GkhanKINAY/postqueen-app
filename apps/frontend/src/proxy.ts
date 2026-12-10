@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { getCookieUrlFromDomain } from '@gitroom/helpers/subdomain/subdomain.management';
-import { internalFetch } from '@gitroom/helpers/utils/internal.fetch';
 import acceptLanguage from 'accept-language';
 import { areCookiesSecured } from '@gitroom/helpers/utils/cookies.secured';
 import { isRegistrationDisabled } from '@gitroom/helpers/utils/registration.disabled';
@@ -16,15 +15,6 @@ import {
 } from '@gitroom/frontend/components/auth/google-login-return';
 import { unauthenticatedRootNeedsShareHtml } from '@gitroom/frontend/components/auth/auth.open-graph';
 acceptLanguage.languages(languages);
-
-// Why /user/join-org joined nothing (InviteLinkRefusal on the backend), each
-// of which the app explains (InviteNotice).
-const INVITE_REFUSALS: string[] = [
-  'other_email',
-  'expired',
-  'used',
-  'no_team_seats',
-];
 
 // This function can be marked `async` if using `await` inside
 export async function proxy(request: NextRequest) {
@@ -202,57 +192,23 @@ export async function proxy(request: NextRequest) {
     return topResponse;
   }
   try {
-    if (org) {
-      const { id, reason } = await (
-        await internalFetch('/user/join-org', {
-          body: JSON.stringify({
-            org,
-          }),
-          method: 'POST',
-          // joining doesn't depend on the selected org, and a stale one
-          // would be refused
-          headers: { showorg: '' },
-        })
-      ).json();
-      // An invite that joined nothing says why (InviteNotice) instead of
-      // landing on the calendar in silence.
-      const redirect = NextResponse.redirect(
-        new URL(
-          INVITE_REFUSALS.includes(reason)
-            ? `/?invite=${reason}`
-            : `/?added=true`,
-          nextUrl.href
-        )
-      );
-      if (id) {
-        redirect.cookies.set('showorg', id, {
-          ...(areCookiesSecured()
-            ? {
-                path: '/',
-                secure: true,
-                httpOnly: true,
-                sameSite: false,
-                domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
-              }
-            : {}),
-          expires: new Date(Date.now() + 1000 * 60 * 60 * 24 * 365),
-        });
-      }
-      return redirect;
-    }
-    if (nextUrl.pathname === '/') {
-      const home = new URL(
+    const home = () =>
+      new URL(
         !!process.env.IS_GENERAL
           ? `/launches?now=${Date.now()}`
           : `/analytics`,
         nextUrl.href
       );
-      // the notices the join above hands on
-      const invite = nextUrl.searchParams.get('invite');
-      if (invite && INVITE_REFUSALS.includes(invite)) {
-        home.searchParams.set('invite', invite);
-      }
-      return NextResponse.redirect(home);
+    // A signed-in visit to an invite link joins nothing by itself: opening a
+    // link is not asking to join. The app asks first (InviteJoin) and joins
+    // on that click, through POST /user/join-org from its own page.
+    if (org) {
+      const ask = home();
+      ask.searchParams.set('join', org);
+      return NextResponse.redirect(ask);
+    }
+    if (nextUrl.pathname === '/') {
+      return NextResponse.redirect(home());
     }
 
     return topResponse;

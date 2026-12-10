@@ -10,20 +10,18 @@ import { Readable } from 'stream';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import mime from 'mime-types';
 import { IUploadProvider } from './upload.interface';
-import axios from 'axios';
-import { isSafePublicHttpsUrl } from '@gitroom/nestjs-libraries/dtos/webhooks/webhook.url.validator';
-import { ssrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
-import { parseDataUrl } from '@gitroom/nestjs-libraries/upload/data.url';
 import {
   R2_WRITER_TIMEOUTS,
   r2Endpoint,
 } from '@gitroom/nestjs-libraries/upload/r2.endpoint';
 import {
   detectUploadType,
+  discardTempFile,
+  loadSimpleUpload,
+  SIMPLE_UPLOAD_PICTURE,
   uploadBody,
   uploadLength,
 } from '@gitroom/nestjs-libraries/upload/uploaded.file';
-import { fileTypeFromBuffer } from 'file-type';
 
 const ALLOWED_MIME_TYPES = new Set<string>([
   'image/jpeg',
@@ -99,42 +97,15 @@ class CloudflareStorage implements IUploadProvider {
     );
   }
 
-  async uploadSimple(path: string) {
-    const dataUrl = path.startsWith('data:') ? parseDataUrl(path) : null;
-
-    let body: Buffer;
-    if (dataUrl) {
-      body = dataUrl.buffer;
-    } else {
-      if (!(await isSafePublicHttpsUrl(path))) {
-        throw new Error('Unsafe URL');
-      }
-      const loadImage = await fetch(path, {
-        // @ts-ignore — undici option, not in lib.dom fetch types
-        dispatcher: ssrfSafeDispatcher,
-      });
-      body = Buffer.from(await loadImage.arrayBuffer());
+  // Stored as an upload is: sniffed from its first bytes, allow-listed, and
+  // streamed from the spooled file (loadSimpleUpload).
+  async uploadSimple(path: string, limits = SIMPLE_UPLOAD_PICTURE) {
+    const file = await loadSimpleUpload(path, limits);
+    try {
+      return (await this.uploadFile(file)).path as string;
+    } finally {
+      await discardTempFile(file);
     }
-    const detected = await fileTypeFromBuffer(body);
-    if (!detected || !ALLOWED_MIME_TYPES.has(detected.mime)) {
-      throw new Error('Unsupported file type.');
-    }
-    const extension = detected.ext;
-    const safeContentType = detected.mime;
-    const id = makeId(10);
-
-    // No ChecksumMode: it asks GetObject and HeadObject for the stored
-    // checksum, and PutObject has no such input
-    // (https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html).
-    const command = new PutObjectCommand({
-      Bucket: this._bucketName,
-      Key: `${id}.${extension}`,
-      Body: body,
-      ContentType: safeContentType,
-    });
-    await this._client.send(command);
-
-    return `${this._uploadUrl}/${id}.${extension}`;
   }
 
   async uploadFile(file: Express.Multer.File): Promise<any> {

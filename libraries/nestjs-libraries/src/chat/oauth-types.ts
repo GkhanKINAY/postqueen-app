@@ -172,6 +172,31 @@ export function isHubspotOAuthApp(app: {
 }
 
 /**
+ * The client id of the static OAuth app (Settings > Developers) that ChatGPT
+ * connects with. Unset, no app gets the OIDC email claims.
+ */
+export function openAiOAuthClientId(): string | undefined {
+  return process.env.OPENAI_OAUTH_CLIENT_ID?.trim() || undefined;
+}
+
+/**
+ * Whether an OAuth app is one this install connects itself, named by its
+ * operator (OPENAI_OAUTH_CLIENT_ID, HUBSPOT_OAUTH_CLIENT_ID). Every other app
+ * was named by whoever registered it: a client that registered itself, or a
+ * static app any workspace admin can create in Settings > Developers.
+ */
+export function isFirstPartyOAuthApp(app: {
+  dynamic?: boolean;
+  clientId?: string | null;
+}): boolean {
+  const openAi = openAiOAuthClientId();
+  return (
+    isHubspotOAuthApp(app) ||
+    (!app.dynamic && !!openAi && app.clientId === openAi)
+  );
+}
+
+/**
  * The HubSpot app itself (HubSpot project > app > Auth tab), not the
  * PostQueen OAuth app above. Its redirect URL finishes the install
  * (OAuthService.completeHubspotInstall).
