@@ -24,6 +24,14 @@ export class IntegrationsActivity {
     return this._integrationService.warnNearPostingAccountCaps();
   }
 
+  // Every six hours (`refreshTokenSweepWorkflowV1`): the token renewal
+  // workflow, started again for the channels whose own has ended (see
+  // `resumeRefreshWorkflows`).
+  @ActivityMethod()
+  async resumeRefreshWorkflows() {
+    return this._refreshIntegrationService.resumeRefreshWorkflows();
+  }
+
   async refreshToken(integration: Integration) {
     return this._refreshIntegrationService.refresh(integration);
   }

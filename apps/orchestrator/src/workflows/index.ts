@@ -32,7 +32,12 @@ export * from './missing.post.workflow.v2';
 export * from './send.email.workflow';
 export * from './send.single.email.workflow.v1';
 export * from './send.notice.workflow.v1';
+// v1 stays exported: each channel's renewal is one execution that sleeps for
+// weeks, and those started against v1 replay its code until they end. Only v2
+// is started now; the sweep starts it for channels whose v1 has ended.
 export * from './refresh.token.workflow';
+export * from './refresh.token.workflow.v2';
+export * from './refresh.token.sweep.workflow.v1';
 export * from './streak.workflow';
 export * from './streak.workflow.v2';
 export * from './streak.workflow.v3';
