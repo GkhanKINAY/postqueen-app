@@ -854,6 +854,8 @@
   "invite_join_title": "შეხვალთ ამ სამუშაო სივრცეში?",
   "invite_join_description": "თქვენ გახსენით მოწვევა PostQueen-ის სამუშაო სივრცეში. შედით მხოლოდ იმ შემთხვევაში, თუ ამ მოწვევას ელოდით.",
   "invite_join_confirm": "შესვლა",
+  "invite_join_title_named": "შეხვალთ სამუშაო სივრცეში „{{workspace}}“?",
+  "invite_join_description_named": "{{inviter}} გიწვევთ PostQueen-ის სამუშაო სივრცეში „{{workspace}}“. შედით მხოლოდ იმ შემთხვევაში, თუ ამ მოწვევას ელოდით.",
   "page_limits_load_failed": "ვერ შემოწმდა, კიდევ რამდენ არხს იძლევა თქვენი გეგმა. შენახვისას ეს მაინც შემოწმდება.",
   "search_media_by_name": "ძებნა ფაილის სახელით",
   "no_media_match_search": "თქვენს ძიებას არცერთი მედია არ ემთხვევა",

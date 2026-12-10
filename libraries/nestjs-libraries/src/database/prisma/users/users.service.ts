@@ -995,10 +995,10 @@ export class UsersService {
       // Always bcrypt, including a missing current password, so timing does
       // not say whether the field was omitted.
       if (
-        !AuthService.comparePassword(
+        !(await AuthService.comparePasswordAsync(
           body.currentPassword || '',
           user.password!
-        )
+        ))
       ) {
         throw new HttpException('Current password is incorrect', 400);
       }
@@ -1078,7 +1078,7 @@ export class UsersService {
     }
 
     if (hasPasswordHash(user.password)) {
-      const passwordOk = AuthService.comparePassword(
+      const passwordOk = await AuthService.comparePasswordAsync(
         password || '',
         user.password!
       );
@@ -1211,7 +1211,7 @@ export class UsersService {
       throw new HttpException('Email does not match this account', 400);
     }
     if (hasPasswordHash(user.password)) {
-      const passwordOk = AuthService.comparePassword(
+      const passwordOk = await AuthService.comparePasswordAsync(
         password || '',
         user.password!
       );

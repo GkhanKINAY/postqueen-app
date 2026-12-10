@@ -66,4 +66,21 @@ describe('product tour Connect steps', () => {
     assert.match(overlay, /isMobileTour\(vw\)/);
     assert.match(overlay, /min-h-\[44px\]/);
   });
+
+  // InviteJoin asks about an invite link (`?join=`) on the first page after
+  // a sign-up, where the tour also starts: started first, the tour moved the
+  // page, took the link off the address and covered the question.
+  it('waits while an invite link is being asked about', () => {
+    const start = overlay.slice(overlay.indexOf('if (urlStarted.current) return;'));
+    const waits = start.indexOf("if (query.get('join')) return;");
+    assert.ok(waits > 0);
+    // before anything is latched, cleared or started
+    for (const later of [
+      'urlStarted.current = true;',
+      'clearTourPending();',
+      'start();',
+    ]) {
+      assert.ok(waits < start.indexOf(later), later);
+    }
+  });
 });

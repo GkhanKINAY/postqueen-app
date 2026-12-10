@@ -382,7 +382,20 @@ describe('sanitizePostContent', () => {
         savedAgain,
         /data-mention-id="urn:li:organization:123" data-mention-label="Ana &amp; Co">@Ana &amp; Co<\/span>/
       );
+      // the class the editor writes on it, the one class kept
+      assert.match(savedAgain, /<span[^>]* class="mention"/);
     });
+  });
+
+  // Any other class would let a post put on the app's own styles where it is
+  // shown as HTML (the shared preview page).
+  it("keeps the mention's class and drops every other", () => {
+    assert.equal(
+      sanitizePostContent(
+        '<p class="fixed inset-0 z-50">a <a href="https://e.example" class="x">b</a> <span class="mention x">@c</span> <strong class="mention">d</strong></p>'
+      ),
+      '<p>a <a href="https://e.example">b</a> <span class="mention">@c</span> <strong>d</strong></p>'
+    );
   });
 
   // Shift+Enter in the editor writes a <br> inside the paragraph, and pasted
@@ -404,7 +417,7 @@ describe('sanitizePostContent', () => {
     }
     assert.equal(
       sanitizePostContent('<p>a<br class="x" onclick="alert(1)">b</p>'),
-      '<p>a<br class="x">b</p>'
+      '<p>a<br>b</p>'
     );
   });
 

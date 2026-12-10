@@ -573,6 +573,15 @@ export class UsersController {
       .json(await this._authService.joinInviteLink(user, org));
   }
 
+  // What the invite link names, for the question InviteJoin asks before it
+  // posts /user/join-org: the workspace and the admin who made the link, or
+  // why the join would refuse. A POST, as the join is, so the link stays out
+  // of the address the request is logged under.
+  @Post('/invite-preview')
+  invitePreview(@GetUserFromRequest() user: User, @Body('org') org: string) {
+    return this._authService.previewInviteLink(user, org);
+  }
+
   @Get('/organizations')
   async getOrgs(@GetUserFromRequest() user: User) {
     // The organization switcher needs an id, a name and the member's role, and

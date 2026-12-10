@@ -24,6 +24,41 @@ describe('isBlockedIp', () => {
     }
   });
 
+  it('blocks the special-purpose IPv4 blocks that no public server answers on', () => {
+    for (const ip of [
+      '192.0.0.8', // IETF protocol assignments
+      '192.0.2.10', // documentation
+      '198.51.100.7',
+      '203.0.113.7',
+      '192.88.99.1', // 6to4 relay anycast
+      '::ffff:203.0.113.7',
+    ]) {
+      assert.equal(isBlockedIp(ip), true, ip);
+    }
+    // Their neighbours are public
+    for (const ip of ['192.0.1.1', '192.0.3.1', '198.51.101.1', '203.0.114.1', '192.88.98.1']) {
+      assert.equal(isBlockedIp(ip), false, ip);
+    }
+  });
+
+  it('blocks the special-purpose IPv6 blocks that no public server answers on', () => {
+    for (const ip of [
+      '2001:db8::1', // documentation
+      '3fff::1',
+      '3fff:fff::1',
+      '100::1', // discard-only
+      '2001:2::1', // benchmarking
+      '2001:20::1', // ORCHIDv2
+      '2001:1ff::1',
+    ]) {
+      assert.equal(isBlockedIp(ip), true, ip);
+    }
+    // Their neighbours are public
+    for (const ip of ['2001:200::1', '2001:4860:4860::8888', '2001:db9::1', '3fff:1000::1', '100:0:0:1::1']) {
+      assert.equal(isBlockedIp(ip), false, ip);
+    }
+  });
+
   it('blocks loopback, unspecified and IPv4-compatible IPv6', () => {
     for (const ip of ['::1', '::', '0:0:0:0:0:0:0:1', '::7f00:1', '::127.0.0.1', '::a00:1']) {
       assert.equal(isBlockedIp(ip), true, ip);

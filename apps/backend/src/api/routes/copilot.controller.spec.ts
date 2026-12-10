@@ -254,3 +254,105 @@ describe('Copilot takes JSON only', () => {
     assert.ok(gate < main.indexOf("json({ limit: '50mb' })"));
   });
 });
+
+// A thread id is client-made, and the runtime stops runs in one store every
+// workspace shares. Each id a request names is checked before the runtime
+// sees it: a run's and a connect's in their body, a stop's in its params.
+describe('Copilot thread ids', () => {
+  const KEYS = ['OPENAI_API_KEY', 'STRIPE_SECRET_KEY'];
+  const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
+  let CopilotController: any;
+
+  before(async () => {
+    process.env.DATABASE_URL ||= 'postgresql://spec:spec@127.0.0.1:1/spec';
+    ({ CopilotController } = await import('./copilot.controller.ts'));
+  });
+  beforeEach(() => {
+    process.env.OPENAI_API_KEY = 'spec';
+    // billing off: no balance to read
+    delete process.env.STRIPE_SECRET_KEY;
+  });
+  after(() => {
+    for (const k of KEYS) {
+      if (saved[k] === undefined) {
+        delete process.env[k];
+      } else {
+        process.env[k] = saved[k];
+      }
+    }
+  });
+
+  // org-1 owns thread-own; thread-other is another workspace's. The runtime
+  // is never built in these: reaching it is recorded and stops there.
+  const send = async (body: Record<string, unknown>) => {
+    const asked: string[] = [];
+    const written: unknown[] = [];
+    let reachedRuntime = false;
+    const controller = new CopilotController(
+      {
+        isForeignThread: async (org: string, threadId: string) => {
+          asked.push(threadId);
+          return org === 'org-1' && threadId === 'thread-other';
+        },
+        mastra: async () => {
+          reachedRuntime = true;
+          throw new Error('runtime reached');
+        },
+      },
+      new CopilotCreditsService({} as any)
+    );
+    const res = {
+      setHeader: () => undefined,
+      status: (code: number) => ({
+        json: (value: unknown) => written.push([code, value]),
+      }),
+    };
+    await controller
+      .agent({ body }, res, { id: 'org-1' })
+      .catch((err: Error) => {
+        if (err.message !== 'runtime reached') {
+          throw err;
+        }
+      });
+    return { asked, written, reachedRuntime };
+  };
+
+  it("refuses to stop another workspace's run", async () => {
+    const { asked, written, reachedRuntime } = await send({
+      method: 'agent/stop',
+      params: { agentId: 'postqueen', threadId: 'thread-other' },
+    });
+    assert.deepEqual(asked, ['thread-other']);
+    assert.deepEqual(written, [[403, { msg: 'Not your thread.' }]]);
+    assert.equal(reachedRuntime, false);
+  });
+
+  it('stops a run of its own', async () => {
+    const { written, reachedRuntime } = await send({
+      method: 'agent/stop',
+      params: { agentId: 'postqueen', threadId: 'thread-own' },
+    });
+    assert.deepEqual(written, []);
+    assert.equal(reachedRuntime, true);
+  });
+
+  it('refuses a request naming its own thread in one place and another in the other', async () => {
+    const { written, reachedRuntime } = await send({
+      method: 'agent/stop',
+      params: { agentId: 'postqueen', threadId: 'thread-other' },
+      body: { threadId: 'thread-own' },
+    });
+    assert.deepEqual(written, [[403, { msg: 'Not your thread.' }]]);
+    assert.equal(reachedRuntime, false);
+  });
+
+  it("still refuses a connect to another workspace's thread", async () => {
+    const { written, reachedRuntime } = await send({
+      method: 'agent/connect',
+      params: { agentId: 'postqueen' },
+      body: { threadId: 'thread-other' },
+    });
+    assert.deepEqual(written, [[403, { msg: 'Not your thread.' }]]);
+    assert.equal(reachedRuntime, false);
+  });
+});

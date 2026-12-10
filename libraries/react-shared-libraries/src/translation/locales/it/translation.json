@@ -1147,6 +1147,8 @@
   "invite_join_title": "Unirti a questo spazio di lavoro?",
   "invite_join_description": "Hai aperto un invito a uno spazio di lavoro PostQueen. Unisciti solo se aspettavi questo invito.",
   "invite_join_confirm": "Unisciti",
+  "invite_join_title_named": "Unirti a {{workspace}}?",
+  "invite_join_description_named": "{{inviter}} ti ha invitato nello spazio di lavoro {{workspace}} su PostQueen. Unisciti solo se aspettavi questo invito.",
   "page_limits_load_failed": "Impossibile verificare quanti altri canali consente il tuo piano. Il salvataggio lo verificherà comunque.",
   "search_media_by_name": "Cerca per nome file",
   "no_media_match_search": "Nessun file multimediale corrisponde alla tua ricerca",

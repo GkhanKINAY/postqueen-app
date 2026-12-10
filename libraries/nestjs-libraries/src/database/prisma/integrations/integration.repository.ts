@@ -858,6 +858,25 @@ export class IntegrationRepository {
     });
   }
 
+  // The channels of a provider whose tokens a workflow renews (refreshCron)
+  // that should have that workflow running: not removed, not waiting for
+  // their person, with an expiry to renew by, in a workspace that is not
+  // deleted (the account purge ends a deleted workspace's workflows, and
+  // nothing may start them again). Only what starting the workflow takes.
+  listRefreshWorkflowChannels(providerIdentifier: string) {
+    return this._integration.model.integration.findMany({
+      where: {
+        providerIdentifier,
+        deletedAt: null,
+        refreshNeeded: false,
+        inBetweenSteps: false,
+        tokenExpiration: { not: null },
+        organization: { deletedAt: null },
+      },
+      select: { id: true, organizationId: true },
+    });
+  }
+
   // The name, picture and public name a channel's network reports today. The
   // picture is copied to our storage, as when the channel was connected, and
   // the copy it replaces is deleted. Without a fresh copy (the network sent

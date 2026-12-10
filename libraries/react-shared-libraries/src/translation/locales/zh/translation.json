@@ -1147,6 +1147,8 @@
   "invite_join_title": "加入此工作区？",
   "invite_join_description": "您打开了一个 PostQueen 工作区的邀请。仅当您预期收到此邀请时才加入。",
   "invite_join_confirm": "加入",
+  "invite_join_title_named": "加入 {{workspace}}？",
+  "invite_join_description_named": "{{inviter}} 邀请您加入 PostQueen 工作区 {{workspace}}。仅当您预期收到此邀请时才加入。",
   "page_limits_load_failed": "无法检查您的套餐还允许添加多少个频道。保存时仍会进行检查。",
   "search_media_by_name": "按文件名搜索",
   "no_media_match_search": "没有与您的搜索匹配的媒体",

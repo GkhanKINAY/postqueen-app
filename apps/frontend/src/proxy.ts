@@ -87,8 +87,9 @@ export async function proxy(request: NextRequest) {
     return topResponse;
   }
 
-  // If the URL is logout, delete the cookie and redirect to login
-  if (nextUrl.href.indexOf('/auth/logout') > -1) {
+  // If the URL is logout, delete the cookie and redirect to login. The path
+  // itself: a page whose query or path merely contains it is not a sign-out.
+  if (nextUrl.pathname === '/auth/logout') {
     const response = NextResponse.redirect(
       new URL('/auth/login', nextUrl.href)
     );
@@ -172,21 +173,28 @@ export async function proxy(request: NextRequest) {
   if (nextUrl.pathname.startsWith('/auth') && authCookie) {
     return NextResponse.redirect(new URL(`/${url}`, nextUrl.href));
   }
+  // The invite of a link opened while signed out, kept for two days for the
+  // sign-in that follows. The same options clear it once it is handed on.
+  const inviteCookie = (expires: Date) => ({
+    ...(areCookiesSecured()
+      ? {
+          path: '/',
+          secure: true,
+          httpOnly: true,
+          sameSite: false as const,
+          domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
+        }
+      : {}),
+    expires,
+  });
   if (nextUrl.pathname.startsWith('/auth') && !authCookie) {
     if (org) {
       const redirect = NextResponse.redirect(new URL(`/`, nextUrl.href));
-      redirect.cookies.set('org', org, {
-        ...(areCookiesSecured()
-          ? {
-              path: '/',
-              secure: true,
-              httpOnly: true,
-              sameSite: false,
-              domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
-            }
-          : {}),
-        expires: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000),
-      });
+      redirect.cookies.set(
+        'org',
+        org,
+        inviteCookie(new Date(Date.now() + 2 * 24 * 60 * 60 * 1000))
+      );
       return redirect;
     }
     return topResponse;
@@ -206,6 +214,28 @@ export async function proxy(request: NextRequest) {
       const ask = home();
       ask.searchParams.set('join', org);
       return NextResponse.redirect(ask);
+    }
+    // The same for a link opened while signed out: signing in joined nothing
+    // with a copied link (the backend keeps its cookie), so the first app
+    // page after it asks, and the cookie goes. The consent screen and the
+    // extension's modal are not app pages and cannot ask: it waits for one,
+    // as it does behind a page that is asking about another link already.
+    // It is handed on to a full page load only. A navigation inside a page
+    // (a prefetch among them) carries the `rsc` header and keeps the tags
+    // that page loaded, which would read the address with the link in it.
+    const held = request.cookies.get('org')?.value;
+    if (
+      held &&
+      !request.headers.has('rsc') &&
+      !nextUrl.searchParams.has('join') &&
+      !nextUrl.pathname.startsWith('/oauth/') &&
+      !nextUrl.pathname.startsWith('/modal/')
+    ) {
+      const ask = nextUrl.pathname === '/' ? home() : new URL(nextUrl.href);
+      ask.searchParams.set('join', held);
+      const redirect = NextResponse.redirect(ask);
+      redirect.cookies.set('org', '', inviteCookie(new Date(0)));
+      return redirect;
     }
     if (nextUrl.pathname === '/') {
       return NextResponse.redirect(home());

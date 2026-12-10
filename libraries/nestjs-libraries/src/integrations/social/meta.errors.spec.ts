@@ -282,6 +282,86 @@ describe('Instagram error mapping', () => {
     }
   });
 
+  // "Create media fail, please try to re-create media": creating a container
+  // is sent again, media_publish never, on both tiles
+  it('never resends media_publish on 2207032, and still resends creating a container', () => {
+    const body = graph({
+      message: 'Create media fail, please try to re-create media',
+      code: -1,
+      error_subcode: 2207032,
+    });
+    for (const [name, provider] of igTiles) {
+      const publish = provider.handleErrors(body, 400, {
+        url: 'https://graph.facebook.com/v25.0/ig-1/media_publish?creation_id=c-1&access_token=t',
+        method: 'POST',
+      });
+      const create = provider.handleErrors(body, 400, {
+        url: 'https://graph.facebook.com/v25.0/ig-1/media?image_url=x&access_token=t',
+        method: 'POST',
+      });
+      assert.deepEqual(
+        publish,
+        { type: 'bad-body', value: 'Failed to create media, please try again' },
+        name
+      );
+      assert.deepEqual(
+        create,
+        { type: 'retry', value: 'Failed to create media, please try again' },
+        name
+      );
+      // a container's status text comes with no request
+      assert.equal(provider.handleErrors(body, 400)?.type, 'retry', name);
+    }
+  });
+
+  // Whatever code maps to a resend, media_publish gets a bad body with the
+  // same text, so igMediaPublish reads the container. 2207027 (not finished)
+  // is still sent again. Creating a container and a status text keep theirs.
+  it('never resends media_publish on any mapped resend except 2207027', () => {
+    const publish = {
+      url: 'https://graph.facebook.com/v25.0/ig-1/media_publish?creation_id=c-1&access_token=t',
+      method: 'POST',
+    };
+    const create = {
+      url: 'https://graph.facebook.com/v25.0/ig-1/media?video_url=x&media_type=REELS&access_token=t',
+      method: 'POST',
+    };
+    // every answer the mapping resends
+    const resent = [
+      ...[2207001, 2207003, 2207008, 2207032, 2207052, 2207082].map((subcode) =>
+        graph({ message: 'x', code: -1, error_subcode: subcode })
+      ),
+      graph({ message: 'An unknown error occurred', code: 1 }),
+    ];
+    for (const [name, provider] of igTiles) {
+      for (const body of resent) {
+        const created = provider.handleErrors(body, 400, create);
+        assert.equal(created?.type, 'retry', `${name} ${body}`);
+        assert.deepEqual(
+          provider.handleErrors(body, 400, publish),
+          { type: 'bad-body', value: created!.value },
+          `${name} ${body}`
+        );
+        assert.deepEqual(provider.handleErrors(body, 400), created, `${name} ${body}`);
+      }
+      const notFinished = graph({
+        message: 'Media ID is not available',
+        code: 9007,
+        error_subcode: 2207027,
+      });
+      for (const request of [publish, create, undefined]) {
+        assert.deepEqual(
+          provider.handleErrors(notFinished, 400, request),
+          {
+            type: 'retry',
+            value: 'Instagram is still processing the media. Please try again in a minute.',
+          },
+          name
+        );
+      }
+    }
+  });
+
   it('says a refused comment left the post itself published', () => {
     assert.deepEqual(handle(graph({ message: 'x', code: 100, error_subcode: 1772107 })), {
       type: 'bad-body',

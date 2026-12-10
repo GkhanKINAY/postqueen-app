@@ -246,61 +246,77 @@ describe('the consent screen of an app nobody checked', { skip: !canLoad }, () =
   });
 });
 
-describe('dynamic client registration', { skip: !canLoad }, () => {
-  // The real route behind its guard, the service faked
-  const register = async (limit: string | undefined, times: number) => {
-    const { Module } = await import('@nestjs/common');
-    const { NestFactory } = await import('@nestjs/core');
-    const { ThrottlerModule } = await import('@nestjs/throttler');
-    const { MemoryThrottlerStorage } = await import(
-      '../../../../../libraries/nestjs-libraries/src/throttler/throttler.storage.ts'
-    );
-    const previous = process.env.OAUTH_REGISTER_LIMIT;
-    if (limit === undefined) {
-      delete process.env.OAUTH_REGISTER_LIMIT;
+// The real route behind its guard, the service faked: the status and the
+// limit header of each of `times` requests, with `env` set to `limit`
+const capped = async (
+  path: string,
+  env: string,
+  limit: string | undefined,
+  times: number,
+  service: Record<string, unknown>,
+  body: Record<string, unknown>
+) => {
+  const { Module } = await import('@nestjs/common');
+  const { NestFactory } = await import('@nestjs/core');
+  const { ThrottlerModule } = await import('@nestjs/throttler');
+  const { MemoryThrottlerStorage } = await import(
+    '../../../../../libraries/nestjs-libraries/src/throttler/throttler.storage.ts'
+  );
+  const previous = process.env[env];
+  if (limit === undefined) {
+    delete process.env[env];
+  } else {
+    process.env[env] = limit;
+  }
+
+  @Module({
+    imports: [
+      ThrottlerModule.forRoot({
+        throttlers: [{ ttl: 3600000, limit: 1000 }],
+        storage: new MemoryThrottlerStorage(),
+      }),
+    ],
+    controllers: [OAuthController],
+  })
+  class CappedModule {}
+
+  const app = await NestFactory.create(CappedModule, { logger: false });
+  // tsx emits no constructor metadata for Nest to inject by, so the
+  // service is handed to the controller instance
+  app.get(OAuthController)._oauthService = service;
+  try {
+    await app.listen(0, '127.0.0.1');
+    const url = `${await app.getUrl()}${path}`;
+    const answers: string[] = [];
+    for (let i = 0; i < times; i++) {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      answers.push(`${res.status} ${res.headers.get('x-ratelimit-limit')}`);
+    }
+    return answers;
+  } finally {
+    await app.close();
+    if (previous === undefined) {
+      delete process.env[env];
     } else {
-      process.env.OAUTH_REGISTER_LIMIT = limit;
+      process.env[env] = previous;
     }
+  }
+};
 
-    @Module({
-      imports: [
-        ThrottlerModule.forRoot({
-          throttlers: [{ ttl: 3600000, limit: 1000 }],
-          storage: new MemoryThrottlerStorage(),
-        }),
-      ],
-      controllers: [OAuthController],
-    })
-    class RegisterModule {}
-
-    const app = await NestFactory.create(RegisterModule, { logger: false });
-    // tsx emits no constructor metadata for Nest to inject by, so the
-    // service is handed to the controller instance
-    app.get(OAuthController)._oauthService = {
-      registerDynamicClient: async () => ({ client_id: 'pcd_x' }),
-    };
-    try {
-      await app.listen(0, '127.0.0.1');
-      const url = `${await app.getUrl()}/oauth/register`;
-      const answers: string[] = [];
-      for (let i = 0; i < times; i++) {
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ redirect_uris: ['https://client.example/cb'] }),
-        });
-        answers.push(`${res.status} ${res.headers.get('x-ratelimit-limit')}`);
-      }
-      return answers;
-    } finally {
-      await app.close();
-      if (previous === undefined) {
-        delete process.env.OAUTH_REGISTER_LIMIT;
-      } else {
-        process.env.OAUTH_REGISTER_LIMIT = previous;
-      }
-    }
-  };
+describe('dynamic client registration', { skip: !canLoad }, () => {
+  const register = (limit: string | undefined, times: number) =>
+    capped(
+      '/oauth/register',
+      'OAUTH_REGISTER_LIMIT',
+      limit,
+      times,
+      { registerDynamicClient: async () => ({ client_id: 'pcd_x' }) },
+      { redirect_uris: ['https://client.example/cb'] }
+    );
 
   it('is capped per client address, 60 an hour unless OAUTH_REGISTER_LIMIT says otherwise', async () => {
     assert.deepEqual(await register(undefined, 1), ['201 60']);
@@ -513,5 +529,20 @@ describe('the OAuth token route', { skip: !canLoad }, () => {
       await token({ grant_type: 'client_credentials', client_id: 'pca_app' }),
       '400 unsupported_grant_type'
     );
+  });
+
+  it('is capped per client address, 120 an hour unless OAUTH_TOKEN_LIMIT says otherwise', async () => {
+    const exchange = (limit: string | undefined, times: number) =>
+      capped(
+        '/oauth/token',
+        'OAUTH_TOKEN_LIMIT',
+        limit,
+        times,
+        { exchangeCodeForToken: async () => ({ access_token: 'pos_y' }) },
+        { grant_type: 'authorization_code', client_id: 'pca_app', code: 'c' }
+      );
+    assert.deepEqual(await exchange(undefined, 1), ['200 120']);
+    assert.deepEqual(await exchange('abc', 1), ['200 120']);
+    assert.deepEqual(await exchange('2', 3), ['200 2', '200 2', '429 null']);
   });
 });

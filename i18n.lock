@@ -972,6 +972,8 @@ checksums:
     invite_join_title: 2e8b25a7d8967b130adcaa071a372f90
     invite_join_description: cfffbabfb590236d086c3505313826e0
     invite_join_confirm: ec5c8b4b703f88fb738a51bc0a65a9ec
+    invite_join_title_named: d15a08c4d74a2e4f0401a80785ca88d6
+    invite_join_description_named: 854372c178afaf7e9648b4c10deb36bb
     page_limits_load_failed: 86d3d473d24483ba6d625e9cef308deb
     plan_meta_set_by_team: 954e6292aba75771b906d65094e61359
     search_media_by_name: e4dc47eaa978bf96b31814e8f511c14b

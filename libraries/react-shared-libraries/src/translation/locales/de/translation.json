@@ -1147,6 +1147,8 @@
   "invite_join_title": "Diesem Arbeitsbereich beitreten?",
   "invite_join_description": "Sie haben eine Einladung zu einem PostQueen-Arbeitsbereich geöffnet. Treten Sie nur bei, wenn Sie diese Einladung erwartet haben.",
   "invite_join_confirm": "Beitreten",
+  "invite_join_title_named": "{{workspace}} beitreten?",
+  "invite_join_description_named": "{{inviter}} hat Sie in den Arbeitsbereich {{workspace}} auf PostQueen eingeladen. Treten Sie nur bei, wenn Sie diese Einladung erwartet haben.",
   "page_limits_load_failed": "Es konnte nicht geprüft werden, wie viele weitere Kanäle Ihr Tarif erlaubt. Beim Speichern wird das trotzdem geprüft.",
   "search_media_by_name": "Nach Dateiname suchen",
   "no_media_match_search": "Keine Medien entsprechen Ihrer Suche",

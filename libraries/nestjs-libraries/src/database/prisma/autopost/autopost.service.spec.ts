@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import * as nodeModule from 'node:module';
 import { tmpdir } from 'node:os';
-import { before, beforeEach, describe, it } from 'node:test';
+import { afterEach, before, beforeEach, describe, it } from 'node:test';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { insufficientCredits } from '../credits/credits.repository.ts';
@@ -34,12 +34,13 @@ if (canLoadService) {
 }
 
 let AutopostService: any;
+let MAX_FETCH_BYTES: number;
 let IntegrationService: any;
 before(async () => {
   // The service builds its storage when it is made; nothing is stored here.
   process.env.UPLOAD_DIRECTORY ||= tmpdir();
   if (canLoadService) {
-    ({ AutopostService } = await import('./autopost.service.ts'));
+    ({ AutopostService, MAX_FETCH_BYTES } = await import('./autopost.service.ts'));
     ({ IntegrationService } = await import(
       '../integrations/integration.service.ts'
     ));
@@ -484,5 +485,77 @@ describe('Autopost channels', { skip: !canLoadService }, () => {
     assert.deepEqual(notifications, [
       'Autopost saved drafts instead of publishing',
     ]);
+  });
+});
+
+describe('Autopost reads a feed', { skip: !canLoadService }, () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+  const answer = (response: () => Response) => {
+    globalThis.fetch = (async () => response()) as typeof fetch;
+  };
+
+  // A body of 1 MB chunks that would run far past the cap, and what the
+  // reader took of it
+  const endless = () => {
+    const seen = { pulls: 0, cancelled: false };
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        seen.pulls += 1;
+        if (seen.pulls > 64) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(new Uint8Array(1024 * 1024).fill(0x20));
+      },
+      cancel() {
+        seen.cancelled = true;
+      },
+    });
+    return { body, seen };
+  };
+
+  it('reads a feed as before', async () => {
+    answer(
+      () =>
+        new Response(
+          '<?xml version="1.0"?><rss version="2.0"><channel><title>Blog</title>' +
+            '<item><title>Post</title><link>https://example.com/post</link>' +
+            '<pubDate>Wed, 09 Dec 2026 10:00:00 GMT</pubDate>' +
+            '<description>Hello there</description></item></channel></rss>',
+          { headers: { 'content-type': 'application/rss+xml; charset=utf-8' } }
+        )
+    );
+    const load = await service().loadXML('https://example.com/feed');
+    assert.equal(load.success, true);
+    assert.equal(load.url, 'https://example.com/post');
+    assert.equal(load.description, 'Hello there');
+  });
+
+  it('stops reading a body past the cap', async () => {
+    const { body, seen } = endless();
+    answer(() => new Response(body));
+    assert.deepEqual(await service().loadXML('https://example.com/feed'), {
+      success: false,
+    });
+    assert.ok(seen.pulls <= MAX_FETCH_BYTES / (1024 * 1024) + 2, `${seen.pulls} pulls`);
+    assert.equal(seen.cancelled, true);
+  });
+
+  it('does not read a body that says it is larger', async () => {
+    const { body, seen } = endless();
+    answer(
+      () =>
+        new Response(body, {
+          headers: { 'content-length': String(MAX_FETCH_BYTES + 1) },
+        })
+    );
+    assert.deepEqual(await service().loadXML('https://example.com/feed'), {
+      success: false,
+    });
+    assert.ok(seen.pulls <= 1, `${seen.pulls} pulls`);
+    assert.equal(seen.cancelled, true);
   });
 });

@@ -580,13 +580,13 @@ export class UsersRepository {
     });
   }
 
-  updatePassword(id: string, password: string) {
+  async updatePassword(id: string, password: string) {
     return this._user.model.user.update({
       where: {
         id,
       },
       data: {
-        password: AuthService.hashPassword(password),
+        password: await AuthService.hashPasswordAsync(password),
         // Every session signed before this second stops working (see the auth
         // middleware), so a reset also locks out whoever else held one.
         // Rounded down because a token's `iat` has one-second resolution.
@@ -613,7 +613,7 @@ export class UsersRepository {
         ],
       },
       data: {
-        password: AuthService.hashPassword(password),
+        password: await AuthService.hashPasswordAsync(password),
         // As in updatePassword: also ends every session signed before now.
         sessionsNotBefore: sessionsNotBeforeFrom(),
       },

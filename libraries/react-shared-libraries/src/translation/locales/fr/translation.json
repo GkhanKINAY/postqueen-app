@@ -1147,6 +1147,8 @@
   "invite_join_title": "Rejoindre cet espace de travail ?",
   "invite_join_description": "Vous avez ouvert une invitation à un espace de travail PostQueen. Ne le rejoignez que si vous attendiez cette invitation.",
   "invite_join_confirm": "Rejoindre",
+  "invite_join_title_named": "Rejoindre {{workspace}} ?",
+  "invite_join_description_named": "{{inviter}} vous a invité à rejoindre l'espace de travail {{workspace}} sur PostQueen. Ne le rejoignez que si vous attendiez cette invitation.",
   "page_limits_load_failed": "Impossible de vérifier combien de canaux supplémentaires votre forfait autorise. L'enregistrement le vérifiera quand même.",
   "search_media_by_name": "Rechercher par nom de fichier",
   "no_media_match_search": "Aucun média ne correspond à votre recherche",

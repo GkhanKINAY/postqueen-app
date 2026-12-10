@@ -1147,6 +1147,8 @@
   "invite_join_title": "Participar deste espaço de trabalho?",
   "invite_join_description": "Você abriu um convite para um espaço de trabalho do PostQueen. Participe apenas se estava esperando este convite.",
   "invite_join_confirm": "Participar",
+  "invite_join_title_named": "Participar de {{workspace}}?",
+  "invite_join_description_named": "{{inviter}} convidou você para o espaço de trabalho {{workspace}} no PostQueen. Participe apenas se estava esperando este convite.",
   "page_limits_load_failed": "Não foi possível verificar quantos canais a mais o seu plano permite. Isso ainda será verificado ao salvar.",
   "search_media_by_name": "Pesquisar por nome de arquivo",
   "no_media_match_search": "Nenhuma mídia corresponde à sua pesquisa",

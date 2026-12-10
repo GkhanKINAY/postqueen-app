@@ -856,6 +856,10 @@ export const Tour: FC = () => {
     // Somebody who has just connected their first channel is being shown a
     // result, not asking to be walked through the app from step one.
     if (query.get('added')) return;
+    // An invite link is being asked about (InviteJoin, `?join=`): the tour
+    // would move the page and cover the question, so it waits for the
+    // answer, which takes `join` off the address and keeps the rest.
+    if (query.get('join')) return;
     const asked =
       !!query.get('tour') || !!query.get('onboarding') || tourPending();
     if (!asked) return;

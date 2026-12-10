@@ -149,6 +149,71 @@ describe('an invite link', () => {
     assert.match(held.headers.get('set-cookie') || '', new RegExp(`org=${invite}`));
   });
 
+  // Signing in joins nothing with a copied link and leaves its cookie: the
+  // first app page after the sign-in asks, as for someone signed in already.
+  it('is asked about on the first page after signing in, and the cookie goes', async () => {
+    const res = await open('/analytics?tour=true', {
+      cookie: `auth=token-1; org=${invite}`,
+    });
+    assert.equal(res.status, 307);
+    const location = new URL(res.headers.get('location') || '');
+    // the page it was going to, with the question added
+    assert.equal(location.pathname, '/analytics');
+    assert.equal(location.searchParams.get('tour'), 'true');
+    assert.equal(location.searchParams.get('join'), invite);
+    const cleared = res.headers.get('set-cookie') || '';
+    assert.match(cleared, /org=;.*Expires=Thu, 01 Jan 1970/);
+    // on the path it was set on, so it is the same cookie
+    const held = await open(`/auth?org=${invite}`);
+    const path = (cookie: string) => cookie.match(/Path=[^;]*/i)?.[0];
+    assert.equal(path(cleared), path(held.headers.get('set-cookie') || ''));
+    assert.equal(path(cleared), 'Path=/');
+  });
+
+  // A navigation inside a page keeps the tags that page loaded, which would
+  // read the new address; a prefetch may never be opened at all.
+  it('is handed on to a full page load only', async () => {
+    for (const headers of [
+      { rsc: '1' },
+      { rsc: '1', 'next-router-prefetch': '1' },
+    ]) {
+      const res = await proxy(
+        new NextRequest('https://app.example.com/launches', {
+          headers: { cookie: `auth=token-1; org=${invite}`, ...headers },
+        })
+      );
+      assert.equal(res.headers.get('location'), null, JSON.stringify(headers));
+      assert.equal(res.headers.get('set-cookie'), null, JSON.stringify(headers));
+    }
+  });
+
+  it('sends `/` to the app home to ask, as a signed-in visit to the link does', async () => {
+    const res = await open('/', { cookie: `auth=token-1; org=${invite}` });
+    assert.equal(res.status, 307);
+    const location = new URL(res.headers.get('location') || '');
+    assert.notEqual(location.pathname, '/');
+    assert.equal(location.searchParams.get('join'), invite);
+  });
+
+  it('waits on pages that cannot ask, and behind a question already open', async () => {
+    for (const path of [
+      '/oauth/authorize?client_id=x',
+      '/modal/dark/x',
+      '/launches?join=another.token',
+    ]) {
+      const res = await open(path, { cookie: `auth=token-1; org=${invite}` });
+      assert.equal(res.status, 200, path);
+      assert.equal(res.headers.get('location'), null, path);
+      assert.equal(res.headers.get('set-cookie'), null, path);
+    }
+  });
+
+  it('is not asked about while signed out: it waits for the sign-in', async () => {
+    const res = await open('/auth/login', { cookie: `org=${invite}` });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('location'), null);
+  });
+
   it('is asked about on the page before anything is posted', () => {
     const notice = readFileSync(
       new URL('./components/layout/invite.notice.tsx', import.meta.url),
@@ -159,5 +224,26 @@ describe('an invite link', () => {
     assert.ok(
       join.indexOf('await deleteDialog(') < join.indexOf("'/user/join-org'")
     );
+  });
+});
+
+describe('signing out', () => {
+  it('happens on /auth/logout itself', async () => {
+    const res = await open('/auth/logout', { cookie: 'auth=token-1' });
+    assert.ok(redirectsTo(res, '/auth/login'), `${res.status} ${res.headers.get('location')}`);
+    assert.match(res.headers.get('set-cookie') || '', /auth=;/);
+  });
+
+  it('does not happen on a page whose address merely contains it', async () => {
+    for (const path of [
+      '/launches?next=/auth/logout',
+      '/settings?tab=%2Fauth%2Flogout',
+      '/media/auth/logout-notes',
+    ]) {
+      const res = await open(path, { cookie: 'auth=token-1' });
+      assert.equal(res.status, 200, path);
+      assert.equal(res.headers.get('location'), null, path);
+      assert.doesNotMatch(res.headers.get('set-cookie') || '', /auth=;/, path);
+    }
   });
 });

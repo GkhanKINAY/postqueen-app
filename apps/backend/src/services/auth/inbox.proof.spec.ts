@@ -23,6 +23,9 @@ const saved = Object.fromEntries(
 
 let AuthService: any;
 let AuthChecker: any;
+// bcrypt hashes of the fixtures below, made once
+let someoneElsesHash: string;
+let codeHash: string;
 let UsersService: any;
 let UsersRepository: any;
 let ioRedis: any;
@@ -35,6 +38,8 @@ before(async () => {
   ({ AuthService: AuthChecker } = await import(
     '@gitroom/helpers/auth/auth.service'
   ));
+  someoneElsesHash = await AuthChecker.hashPasswordAsync(SOMEONE_ELSES_PASSWORD);
+  codeHash = await AuthChecker.hashPasswordAsync('123456');
   ({ UsersService } = await import(
     '@gitroom/nestjs-libraries/database/prisma/users/users.service'
   ));
@@ -170,6 +175,8 @@ const makeWorld = (seed: { users: Row[]; identities?: Row[] }) => {
   const identities = (seed.identities || []).map((row) => ({ ...row }));
   const tables = makeTables(users, identities);
   const sent: { to: string; subject: string; html: string }[] = [];
+  // What the code check told the abuse guard
+  const guard: unknown[] = [];
 
   const usersService = new UsersService(
     new UsersRepository(tables, tables, tables),
@@ -255,7 +262,9 @@ const makeWorld = (seed: { users: Row[]; identities?: Row[] }) => {
         id: `user-${users.length + 1}`,
         email: body.email,
         providerName: body.provider,
-        password: body.password ? AuthChecker.hashPassword(body.password) : '',
+        password: body.password
+          ? await AuthChecker.hashPasswordAsync(body.password)
+          : '',
         providerId: body.providerId || '',
         appleProviderId: null,
         activated: true,
@@ -300,12 +309,17 @@ const makeWorld = (seed: { users: Row[]; identities?: Row[] }) => {
         id: 'otp-1',
         attempts: 0,
         expiresAt: new Date(Date.now() + 60_000),
-        codeHash: AuthChecker.hashPassword('123456'),
+        codeHash,
       }),
       consume: async () => undefined,
       incrementAttempts: async () => undefined,
     },
-    { challenge: async () => ({ allow: true }) },
+    {
+      challenge: async () => ({ allow: true }),
+      succeeded: async (input: unknown) => {
+        guard.push(input);
+      },
+    },
   );
 
   const oauth = (provider: string, code: string) =>
@@ -325,14 +339,15 @@ const makeWorld = (seed: { users: Row[]; identities?: Row[] }) => {
     users,
     identities,
     sent,
+    guard,
     usersService,
     google: (code: string) => oauth('GOOGLE', code),
     apple: (code: string) => oauth('APPLE', code),
     github: (code: string) => oauth('GITHUB', code),
     reset: (token: string, password: string) =>
       service.forgotReturn({ token, password, repeatPassword: password }),
-    code: (email = OWNER) =>
-      service.verifyOtp(email, '123456', '203.0.113.7', 'spec', false),
+    code: (email = OWNER, code = '123456') =>
+      service.verifyOtp(email, code, '203.0.113.7', 'spec', false),
     password: (email: string, password: string) =>
       service.routeAuth(
         'LOCAL',
@@ -352,7 +367,7 @@ const someoneElsesAccount = (extra: Row = {}) => ({
       id: 'user-1',
       email: OWNER,
       providerName: 'LOCAL',
-      password: AuthChecker.hashPassword(SOMEONE_ELSES_PASSWORD),
+      password: someoneElsesHash,
       providerId: 'google-someone-else',
       ...extra,
     },
@@ -599,5 +614,18 @@ describe('a new account from Google', () => {
     const [row] = world.users;
     assert.equal(row.email, 'new.person@example.com');
     assert.ok(row.emailVerifiedAt instanceof Date);
+  });
+});
+
+describe('the emailed code and the abuse guard', () => {
+  it("tells the guard a right code was the person, and keeps a wrong one counted", async () => {
+    const world = makeWorld(someoneElsesAccount());
+    await assert.rejects(world.code(OWNER, '654321'), /Invalid or expired code/);
+    assert.deepEqual(world.guard, []);
+
+    await world.code(OWNER.toUpperCase());
+    assert.deepEqual(world.guard, [
+      { action: 'otp_verify', ip: '203.0.113.7', email: OWNER.toLowerCase() },
+    ]);
   });
 });

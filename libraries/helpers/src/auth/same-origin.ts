@@ -151,3 +151,32 @@ export const isSessionWriteAllowed = (
 
   return isSameFrontendOrigin(req.headers, frontendUrl);
 };
+
+/**
+ * Where a channel connect may send the browser once it is done (the
+ * `redirectUrl` of GET /integrations/social/:provider, which the callback page
+ * follows on its own): a page of this app, as a path or an address on
+ * FRONTEND_URL, or the mobile app's `postqueen:` deep link, which its WebView
+ * hands back to the phone. A path is read against FRONTEND_URL, so
+ * `//other.site` is that site and is refused like any other.
+ */
+export const isAppRedirectTarget = (
+  url: unknown,
+  frontendUrl = process.env.FRONTEND_URL
+) => {
+  if (typeof url !== 'string' || !url || !frontendUrl) {
+    return false;
+  }
+  try {
+    const base = new URL(frontendUrl);
+    const target = new URL(url, base);
+    // Every address that is not http(s) has the origin "null", so an
+    // install whose FRONTEND_URL is not one compares as nothing at all.
+    return (
+      (/^https?:$/.test(base.protocol) && target.origin === base.origin) ||
+      target.protocol === 'postqueen:'
+    );
+  } catch {
+    return false;
+  }
+};

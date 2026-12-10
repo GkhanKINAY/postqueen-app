@@ -60,10 +60,10 @@ const RESET_LIFETIME = '20m';
 // an unknown address costs the same bcrypt round as a wrong password and the
 // response time no longer says which addresses exist. Made on first use:
 // hashing at import would put a bcrypt round in every process's boot.
-let dummyPasswordHash: string | undefined;
-const passwordHashToCompare = (hash?: string | null) =>
+let dummyPasswordHash: Promise<string> | undefined;
+const passwordHashToCompare = async (hash?: string | null) =>
   hash ||
-  (dummyPasswordHash ??= AuthChecker.hashPassword(
+  (dummyPasswordHash ??= AuthChecker.hashPasswordAsync(
     randomBytes(16).toString('hex'),
   ));
 
@@ -137,7 +137,7 @@ export class AuthService {
     await this._otpService.invalidateActive(email, OtpPurpose.LOGIN);
     await this._otpService.create({
       email,
-      codeHash: AuthChecker.hashPassword(code),
+      codeHash: await AuthChecker.hashPasswordAsync(code),
       purpose: OtpPurpose.LOGIN,
       expiresAt: dayjs().add(10, 'minutes').toDate(),
       ip,
@@ -211,12 +211,14 @@ export class AuthService {
       throw new Error('Too many attempts, request a new code');
     }
 
-    if (!AuthChecker.comparePassword(code, record.codeHash)) {
+    if (!(await AuthChecker.comparePasswordAsync(code, record.codeHash))) {
       await this._otpService.incrementAttempts(record.id);
       throw new Error('Invalid or expired code');
     }
 
     await this._otpService.consume(record.id);
+    // The guard's daily count is of wrong codes, not of sign-ins.
+    await this._abuseGuardService.succeeded({ action: 'otp_verify', ip, email });
 
     const local = await this._userService.getUserByEmail(email);
     let user: User | null = existingAccountForEmail(
@@ -358,9 +360,9 @@ export class AuthService {
 
       // Always one bcrypt round, whether or not the address exists: skipping
       // it for an unknown address answered in ~1 ms instead of ~100 ms.
-      const passwordMatches = AuthChecker.comparePassword(
+      const passwordMatches = await AuthChecker.comparePasswordAsync(
         body.password,
-        passwordHashToCompare(loginUser?.password),
+        await passwordHashToCompare(loginUser?.password),
       );
       if (!hasPasswordHash(loginUser?.password) || !passwordMatches) {
         throw new Error('Invalid user name or password');
@@ -404,33 +406,75 @@ export class AuthService {
   }
 
   /**
-   * Joins the workspace a logged-out invite was opened for, on whichever path
-   * signs the person in. The join comes with the sign-in, so it never fails
-   * it: an invite already used, a member already there (409), a plan without
-   * team members or a database error signs the person in to their own
-   * workspace as before.
+   * Joins the workspace an emailed invite opened while logged out was sent
+   * for, on whichever path signs the person in. The join comes with the
+   * sign-in, so it never fails it: an invite already used, a member already
+   * there (409), a plan without team members or a database error signs the
+   * person in to their own workspace as before.
    *
    * The invite rides in a cookie that lives two days, so on a shared browser
    * the next person to sign in would take someone else's invite. An emailed
-   * invite therefore joins only the account with the address it was sent to;
-   * a copied link names no one and joins whoever signs in, as it always has.
-   * Sign-up follows the same rule, and so does a signed-in visit to an invite
-   * link (POST /user/join-org).
+   * invite therefore joins only the account with the address it was sent to.
+   * A copied link names no one, so signing in joins nothing with it: the app
+   * asks first, as it does for a signed-in visit (isLinkInvite).
    */
   async joinInvitedOrg(
     user: { id: string; email: string },
     addToOrg?: InviteToOrg,
   ) {
+    if (this.isLinkInvite(addToOrg)) {
+      return false as const;
+    }
     const joined = await this.joinInvite(user, addToOrg);
     return typeof joined === 'string' ? (false as const) : joined;
   }
 
   /**
-   * A signed-in visit to an invite link (POST /user/join-org), joined as
-   * signing in with it joins: the workspace it joined, or why it joined none,
-   * for the app to say (InviteNotice). `expired` is also a link that is not
-   * an invite at all. A refusal with nothing to tell the person, such as a
-   * member already there or a database error, has no reason, as before.
+   * A copied invite link, which names no address. Signing in with one joins
+   * nothing: the `org` cookie stays, and the first page after the sign-in
+   * hands it to the app as `?join=` (proxy.ts), which asks before it joins
+   * (InviteJoin, POST /user/join-org).
+   */
+  isLinkInvite(invite?: InviteToOrg) {
+    return !!invite && typeof invite !== 'boolean' && !invite.email?.trim();
+  }
+
+  /**
+   * What an invite link names, for the question the app asks before joining
+   * with it (InviteJoin): the workspace and the admin who made the link
+   * (getInvitePreview). A link that would join nobody names nothing: it says
+   * why, as the join would, or answers empty where the join would have
+   * nothing to tell either.
+   */
+  async previewInviteLink(
+    user: { id: string; email: string },
+    cookie?: string,
+  ): Promise<
+    { organization: string; inviter?: string } | { reason?: InviteLinkRefusal }
+  > {
+    const invite = this.getOrgFromCookie(cookie);
+    if (!invite) {
+      return { reason: 'expired' };
+    }
+    if (this.isInviteForAnotherAddress(user, invite)) {
+      return { reason: 'other_email' };
+    }
+    const preview = await this._organizationService.getInvitePreview(
+      user.id,
+      invite,
+    );
+    return typeof preview === 'string' ? { reason: preview } : preview || {};
+  }
+
+  /**
+   * The join the app asks about (InviteJoin posts it to /user/join-org), for
+   * a signed-in visit to an invite link and for a copied link a sign-in left
+   * unjoined. An emailed invite joins only the account it was sent to, as on
+   * sign-in; a copied link joins whoever said yes. Answers the workspace it
+   * joined, or why it joined none, for the app to say (InviteNotice).
+   * `expired` is also a link that is not an invite at all. A refusal with
+   * nothing to tell the person, such as a member already there or a
+   * database error, has no reason, as before.
    */
   async joinInviteLink(
     user: { id: string; email: string },

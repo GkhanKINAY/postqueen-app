@@ -1147,6 +1147,8 @@
   "invite_join_title": "هل تريد الانضمام إلى مساحة العمل هذه؟",
   "invite_join_description": "لقد فتحت دعوة إلى مساحة عمل في PostQueen. انضم إليها فقط إذا كنت تتوقع هذه الدعوة.",
   "invite_join_confirm": "انضمام",
+  "invite_join_title_named": "هل تريد الانضمام إلى {{workspace}}؟",
+  "invite_join_description_named": "دعاك {{inviter}} إلى مساحة العمل {{workspace}} في PostQueen. انضم إليها فقط إذا كنت تتوقع هذه الدعوة.",
   "page_limits_load_failed": "تعذّر التحقق من عدد القنوات الإضافية التي تسمح بها خطتك. سيتم التحقق من ذلك عند الحفظ.",
   "search_media_by_name": "البحث باسم الملف",
   "no_media_match_search": "لا توجد وسائط تطابق بحثك",

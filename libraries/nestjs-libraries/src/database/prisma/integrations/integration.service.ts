@@ -853,6 +853,12 @@ export class IntegrationService implements OnModuleInit {
     );
   }
 
+  listRefreshWorkflowChannels(providerIdentifier: string) {
+    return this._integrationRepository.listRefreshWorkflowChannels(
+      providerIdentifier
+    );
+  }
+
   refreshProfile(
     id: string,
     profile: { name: string; picture?: string; profile?: string }

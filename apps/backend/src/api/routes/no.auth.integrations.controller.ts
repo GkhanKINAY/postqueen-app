@@ -88,18 +88,22 @@ export class NoAuthIntegrationsController {
     const getCodeVerifier = integrationProvider.customFields
       ? 'none'
       : storedVerifier;
+    // Read first, so a refused link is logged with its workspace.
+    const organization = await ioRedis.get(`organization:${body.state}`);
     // The state lives in Redis for an hour and is spent on use. A plain
     // Error here was a 500, "Internal server error", for what is an expired
     // or reused link. The wording must not match the two 400 messages the
     // frontend retries on (continue.integration.tsx).
     if (!storedVerifier || (stateProvider && stateProvider !== integration)) {
+      console.log(
+        `Connect link expired or already used for ${integration} in organization ${organization}`
+      );
       throw new HttpException(
         'This connection link has expired or was already used. Start again from Add Channel.',
         HttpStatus.BAD_REQUEST
       );
     }
 
-    const organization = await ioRedis.get(`organization:${body.state}`);
     if (!organization) {
       throw new Error('Organization not found');
     }
@@ -263,6 +267,11 @@ export class NoAuthIntegrationsController {
     });
 
     if (error) {
+      console.log(
+        `Connect rejected for ${integration} in organization ${org.id}${
+          refresh ? `, reconnect of channel ${refresh}` : ''
+        }: ${error}`
+      );
       throw new NotEnoughScopes(error);
     }
 
@@ -354,12 +363,26 @@ export class NoAuthIntegrationsController {
       // check that can reject the connect, so a rejection can never leave a
       // half-migrated channel behind. The channel limit below comes after it
       // and refuses only a connect that migrated nothing.
-      await this._integrationService.migrateIntegration(
-        org.id,
-        refresh,
-        integration,
-        { id: String(id), username }
-      );
+      try {
+        await this._integrationService.migrateIntegration(
+          org.id,
+          refresh,
+          integration,
+          { id: String(id), username }
+        );
+      } catch (err) {
+        // The message only, and without the handle one of them names: our
+        // logs name a channel by its id. Not the id of the account that
+        // logged in either, which is not a channel of this workspace.
+        console.log(
+          `Reconnect rejected for ${integration} channel ${refresh} in organization ${org.id}:`,
+          String((err as { message?: string })?.message || err).replace(
+            /@[^\s)]+/g,
+            '@[hidden]'
+          )
+        );
+        throw err;
+      }
     } else if (!refresh) {
       // A fresh connect of a migration target for an account the org already
       // has on the source provider adopts that channel instead of creating a

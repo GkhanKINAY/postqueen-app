@@ -10,9 +10,9 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 
 export function isBlockedIPv4(ip: string): boolean {
-  const [a, b] = ip.split('.').map(Number);
+  const [a, b, c] = ip.split('.').map(Number);
 
-  if ([a, b].some((n) => Number.isNaN(n))) return true;
+  if ([a, b, c].some((n) => Number.isNaN(n))) return true;
 
   return (
     a === 0 ||                       // 0.0.0.0/8
@@ -23,6 +23,11 @@ export function isBlockedIPv4(ip: string): boolean {
     (a === 192 && b === 168) ||      // 192.168.0.0/16
     (a === 100 && b >= 64 && b <= 127) || // 100.64.0.0/10
     (a === 198 && (b === 18 || b === 19)) || // 198.18.0.0/15
+    (a === 192 && b === 0 && c === 0) ||     // 192.0.0.0/24 IETF protocol assignments
+    (a === 192 && b === 0 && c === 2) ||     // 192.0.2.0/24 documentation
+    (a === 192 && b === 88 && c === 99) ||   // 192.88.99.0/24 6to4 relay anycast
+    (a === 198 && b === 51 && c === 100) ||  // 198.51.100.0/24 documentation
+    (a === 203 && b === 0 && c === 113) ||   // 203.0.113.0/24 documentation
     a >= 224                         // multicast/reserved
   );
 }
@@ -79,10 +84,14 @@ export function isBlockedIPv6(ip: string): boolean {
   }
   // 2002::/16 — 6to4: the IPv4 address sits in the next 32 bits
   if (g[0] === 0x2002) return isBlockedIPv4(embeddedIPv4(g[1], g[2]));
-  // 2001::/32 — Teredo tunnels to an obfuscated IPv4 address
-  if (g[0] === 0x2001 && g[1] === 0) return true;
+  // 2001::/23 — IETF protocol assignments: Teredo (2001::/32), which tunnels
+  // to an obfuscated IPv4 address, benchmarking, ORCHID and the like
+  if (g[0] === 0x2001 && g[1] < 0x200) return true;
 
   return (
+    (g[0] === 0x2001 && g[1] === 0xdb8) || // documentation 2001:db8::/32
+    (g[0] === 0x3fff && g[1] < 0x1000) || // documentation 3fff::/20
+    (g[0] === 0x100 && g[1] === 0 && g[2] === 0 && g[3] === 0) || // discard-only 100::/64
     (g[0] & 0xffc0) === 0xfe80 || // link-local fe80::/10
     (g[0] & 0xffc0) === 0xfec0 || // site-local fec0::/10 (deprecated)
     (g[0] & 0xfe00) === 0xfc00 || // unique local fc00::/7

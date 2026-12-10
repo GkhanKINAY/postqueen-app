@@ -1147,6 +1147,8 @@
   "invite_join_title": "이 워크스페이스에 참여할까요?",
   "invite_join_description": "PostQueen 워크스페이스 초대를 열었습니다. 이 초대를 예상했던 경우에만 참여하세요.",
   "invite_join_confirm": "참여",
+  "invite_join_title_named": "{{workspace}}에 참여할까요?",
+  "invite_join_description_named": "{{inviter}}님이 PostQueen의 {{workspace}} 워크스페이스에 초대했습니다. 이 초대를 예상했던 경우에만 참여하세요.",
   "page_limits_load_failed": "요금제에서 채널을 몇 개 더 추가할 수 있는지 확인하지 못했습니다. 저장할 때 다시 확인됩니다.",
   "search_media_by_name": "파일 이름으로 검색",
   "no_media_match_search": "검색과 일치하는 미디어가 없습니다",

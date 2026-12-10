@@ -2070,7 +2070,9 @@ invite_expired
 invite_for_other_email
 invite_join_confirm
 invite_join_description
+invite_join_description_named
 invite_join_title
+invite_join_title_named
 invite_link
 invite_link_copied_to_clipboard
 invite_link_unavailable

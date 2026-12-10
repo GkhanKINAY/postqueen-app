@@ -1165,6 +1165,8 @@
   "invite_join_title": "Bu çalışma alanına katılmak istiyor musunuz?",
   "invite_join_description": "Bir PostQueen çalışma alanı davetini açtınız. Yalnızca bu daveti bekliyorduysanız katılın.",
   "invite_join_confirm": "Katıl",
+  "invite_join_title_named": "{{workspace}} çalışma alanına katılmak istiyor musunuz?",
+  "invite_join_description_named": "{{inviter}} sizi PostQueen'deki {{workspace}} çalışma alanına davet etti. Yalnızca bu daveti bekliyorduysanız katılın.",
   "page_limits_load_failed": "Planınızın kaç kanala daha izin verdiği kontrol edilemedi. Kaydederken yine kontrol edilir.",
   "search_media_by_name": "Dosya adıyla arayın",
   "no_media_match_search": "Aramanızla eşleşen medya yok",
