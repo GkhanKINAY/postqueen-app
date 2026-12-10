@@ -13,6 +13,7 @@ import {
   hubspotOAuthClientId,
   joinBaseUrl,
   mcpOAuthBaseUrl,
+  openAiOAuthClientId,
   rootAuthorizationServerIssuer,
 } from './oauth-types';
 import { UPLOAD_WIDGET_URI, uploadWidgetHtml } from '@gitroom/nestjs-libraries/chat/ui/upload.widget';
@@ -48,8 +49,7 @@ const endListenStream = (req: Request, res: Response) => {
   res.on('close', () => clearTimeout(timer));
 };
 
-const openAiOAuthClientId = process.env.OPENAI_OAUTH_CLIENT_ID?.trim();
-const enableOidcEmailClaims = Boolean(openAiOAuthClientId);
+const enableOidcEmailClaims = Boolean(openAiOAuthClientId());
 const oauthScopes = [
   ...(enableOidcEmailClaims ? ['openid', 'email'] : []),
   'mcp:read',

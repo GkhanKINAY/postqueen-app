@@ -31,7 +31,7 @@ before(async () => {
 
 // An access token approved by user-1 for org-1, and the approver's membership
 // there as it is now.
-const lookup = (membership: Record<string, unknown> | null) =>
+const service = (membership: Record<string, unknown> | null) =>
   new OAuthService(
     {
       findByAccessToken: async () => ({
@@ -47,7 +47,11 @@ const lookup = (membership: Record<string, unknown> | null) =>
       getMembership: async (orgId: string, userId: string) =>
         orgId === 'org-1' && userId === 'user-1' ? membership : null,
     }
-  ).getOrgByOAuthToken('pos_token');
+  );
+const lookup = (membership: Record<string, unknown> | null) =>
+  service(membership).getOrgByOAuthToken('pos_token');
+const grant = (membership: Record<string, unknown> | null) =>
+  service(membership).getOAuthGrant('pos_token');
 
 const member = (extra: Record<string, unknown> = {}) => ({
   role: 'ADMIN',
@@ -64,11 +68,15 @@ describe('the person an OAuth token acts for', { skip: !canLoadService }, () => 
     });
   }
 
-  it('stops the token once its approver is no longer an admin', async () => {
+  it('stops the token once its approver is no longer an admin, and says so', async () => {
     assert.equal(await lookup(member({ role: 'USER' })), null);
+    assert.deepEqual(await grant(member({ role: 'USER' })), {
+      refused: 'not_admin',
+    });
   });
 
   it('stops the token once its approver left, was disabled or deleted the account', async () => {
+    assert.deepEqual(await grant(null), { refused: 'invalid' });
     assert.equal(await lookup(null), null);
     assert.equal(await lookup(member({ disabled: true })), null);
     assert.equal(

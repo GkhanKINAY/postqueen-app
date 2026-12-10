@@ -5,13 +5,15 @@
  * Removing a channel (IntegrationRepository.deleteChannel) replaces its token,
  * refresh token and custom instance details with their md5, so a removed
  * channel holds nothing that signs in to the platform. A channel removed
- * before deleteChannel did that still holds them. This runs each such channel
- * through deleteChannel itself, so it ends up exactly as a removal leaves a
- * channel today; its removal date and everything else stay as they are.
+ * before deleteChannel did that still holds them. Each such channel goes
+ * through IntegrationRepository.hashRemovedChannelCredentials, which hashes
+ * the same three values the same way, and writes only while the channel is
+ * still removed: one reconnected after the list was read keeps its fresh
+ * credentials. Its removal date and everything else stay as they are.
  *
  * A value counts as hashed when it is what deleteChannel writes: 32 lowercase
- * hex digits. A channel with any value that is not is passed through again,
- * and deleteChannel hashes all three of its values together, as it always has.
+ * hex digits. A channel with any value that is not is passed through, and all
+ * three of its values are hashed together, as deleteChannel does.
  *
  * Prints counts only: never an id, a name or a value. Changes nothing unless
  * given --apply.
@@ -49,10 +51,10 @@ const holds = (value) => typeof value === 'string' && !HASHED.test(value);
 
 async function main() {
   const prisma = new PrismaService();
-  // deleteChannel reads and writes the integration model only.
+  // hashRemovedChannelCredentials reads and writes the integration model only.
   const repository = new IntegrationRepository({ model: prisma });
 
-  // Read through PrismaService, as deleteChannel reads it: the stored token
+  // Read through PrismaService, as the repository reads it: the stored token
   // and refresh token come back decrypted, which is what it hashes.
   const removed = await prisma.integration.findMany({
     where: { deletedAt: { not: null } },
@@ -88,16 +90,26 @@ async function main() {
   }
 
   let hashed = 0;
+  let reconnected = 0;
   let failed = 0;
   for (const row of holding) {
     try {
-      await repository.deleteChannel(row.organizationId, row.id);
-      hashed++;
+      if (
+        await repository.hashRemovedChannelCredentials(
+          row.organizationId,
+          row.id
+        )
+      ) {
+        hashed++;
+      } else {
+        reconnected++;
+      }
     } catch {
       failed++;
     }
   }
   console.log(`Hashed: ${hashed}`);
+  console.log(`Left alone, reconnected since the list was read: ${reconnected}`);
   console.log(`Failed: ${failed}`);
   if (failed) {
     process.exitCode = 1;

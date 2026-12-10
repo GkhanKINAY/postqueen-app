@@ -113,7 +113,8 @@ export class OrganizationService {
       invitedBy?: string;
     }
   ): Promise<UserOrganization | InviteRefusal | false> {
-    if (invite.invitedBy) {
+    // Present whenever the link carries it, an empty value included.
+    if (invite.invitedBy !== undefined) {
       const inviter = await this._organizationRepository.getMembership(
         invite.orgId,
         invite.invitedBy

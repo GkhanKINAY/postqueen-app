@@ -121,8 +121,13 @@ export const InviteJoin: FC = () => {
         headers: { showorg: '' },
       });
       if (!response.ok) {
+        // The server says why when it refuses (while impersonating, say).
+        const { message } = await response
+          .json()
+          .catch(() => ({ message: '' }));
         toaster.show(
-          t('something_went_wrong', 'Something went wrong'),
+          (typeof message === 'string' && message) ||
+            t('something_went_wrong', 'Something went wrong'),
           'warning'
         );
         leave();

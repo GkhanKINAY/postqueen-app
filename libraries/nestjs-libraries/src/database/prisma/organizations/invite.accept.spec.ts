@@ -264,6 +264,14 @@ describe('an invite link and the admin who made it', () => {
     assert.deepEqual(members, []);
   });
 
+  it('joins nobody with a link that names no one in that field', async () => {
+    admin();
+    assert.equal(
+      await service().acceptInvite('user-a', { ...link, invitedBy: '' }),
+      'expired'
+    );
+  });
+
   it('still joins with a link made before links named their admin', async () => {
     const added = await service().acceptInvite('user-a', link);
     assert.equal(added.organizationId, 'org-1');

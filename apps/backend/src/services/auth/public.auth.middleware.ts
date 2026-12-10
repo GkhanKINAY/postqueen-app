@@ -39,13 +39,19 @@ export class PublicAuthMiddleware implements NestMiddleware {
       const isOAuthApp = auth.startsWith('pos_');
 
       if (isOAuthApp) {
-        const authorization = await this._oauthService.getOrgByOAuthToken(auth);
-        if (!authorization) {
-          res
-            .status(HttpStatus.UNAUTHORIZED)
-            .json({ msg: 'Invalid OAuth token' });
+        const grant = await this._oauthService.getOAuthGrant(auth);
+        if (!('authorization' in grant)) {
+          // A grant whose approver is no longer an admin works again once
+          // an admin approves the app; say so instead of "invalid".
+          res.status(HttpStatus.UNAUTHORIZED).json({
+            msg:
+              grant.refused === 'not_admin'
+                ? 'A workspace admin needs to approve this app again'
+                : 'Invalid OAuth token',
+          });
           return;
         }
+        const { authorization } = grant;
 
         org = authorization.organization;
         // The user who approved the OAuth app, so /me can say who is connected
