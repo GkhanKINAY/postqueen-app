@@ -17,8 +17,8 @@ function toQueryString(obj: Record<string, any>): string {
  * server's class, and it declares fields the API fills in itself (a post's
  * `group`, each part's `id` and `delay`) or does not need (`settings` on a
  * network without required settings), so typing the argument as the class
- * made the smallest valid body fail to compile. `shortLink`, `tags` and each
- * part's `image` are filled in below when left out.
+ * made the smallest valid body fail to compile. `shortLink`, `tags`, each
+ * part's `image` and each picture's `id` are filled in below when left out.
  */
 export type PostPartInput = {
   content: string;
@@ -32,6 +32,12 @@ export type PostInput = {
   value: PostPartInput[];
   settings?: Record<string, unknown>;
   group?: string;
+};
+
+// `customer` is optional to the API (the DTO marks it @IsOptional) but a
+// plain field on the class, so a call without it did not compile.
+export type PostListInput = Omit<GetPostsDto, 'customer'> & {
+  customer?: string;
 };
 
 export type CreatePostInput = Omit<
@@ -70,8 +76,9 @@ export default class PostQueen {
           'Content-Type': 'application/json',
           Authorization: this._apiKey,
         },
-        // The API requires `shortLink`, `tags` and an `image` array on every
-        // part; fill them in when the caller leaves them out.
+        // The API requires `shortLink`, `tags`, an `image` array on every
+        // part and an `id` on every picture; fill them in when the caller
+        // leaves them out, as the CLI does.
         body: JSON.stringify({
           shortLink: false,
           tags: [],
@@ -79,7 +86,13 @@ export default class PostQueen {
           posts: posts.posts.map((post) => ({
             ...post,
             value: post.value.map(
-              (part): PostPartInput => ({ image: [], ...part })
+              (part): PostPartInput => ({
+                ...part,
+                image: (part.image || []).map((media) => ({
+                  ...media,
+                  id: media.id || Math.random().toString(36).substring(7),
+                })),
+              })
             ),
           })),
         }),
@@ -87,7 +100,7 @@ export default class PostQueen {
     ).json();
   }
 
-  async postList(filters: GetPostsDto) {
+  async postList(filters: PostListInput) {
     return (
       await fetch(`${this._path}/public/v1/posts?${toQueryString(filters)}`, {
         method: 'GET',

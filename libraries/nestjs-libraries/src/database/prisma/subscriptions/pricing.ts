@@ -50,9 +50,10 @@ export interface PricingInterface {
  *
  * Upstream Postiz ships 60 / 120 / 300 / 600 minutes on its four plans
  * (9aad99cd). They are mapped here by rung, cheapest to dearest; retired
- * tiers take the numbers of the tier that replaced them. Nothing meters or
- * shows them while clipping is not configured (`isClippingEnabled`): the
- * routes and tools refuse first, and the plan cards leave the line out.
+ * tiers take the numbers of the tier that replaced them. Nothing meters them
+ * while clipping is not configured (`isClippingEnabled`): the routes and
+ * tools refuse first. The plan cards still list the minutes, with a Soon
+ * badge.
  */
 export const CLIPPING_MINUTES_PROPOSAL = {
   CREATOR: 60,

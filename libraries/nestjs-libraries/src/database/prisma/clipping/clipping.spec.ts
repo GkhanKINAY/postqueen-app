@@ -167,3 +167,67 @@ describe('Clipping during the trial', { skip: !canLoadService }, () => {
     });
   });
 });
+
+// A record past STALE_HOURS is closed and refunded. Its workflow may still be
+// alive behind a worker that is away, and would go on rendering clips the
+// minutes were given back for, so it is cancelled first.
+describe('A clipping that never finished', { skip: !canLoadService }, () => {
+  let ClippingService: any;
+  before(async () => {
+    ({ ClippingService } = await import('./clipping.service.ts'));
+  });
+
+  const reap = async (hours: number, cancel: () => Promise<void>) => {
+    const calls: string[] = [];
+    const service = Object.create(ClippingService.prototype);
+    service._temporalService = {
+      client: {
+        getRawClient: () => ({
+          workflow: {
+            getHandle: (workflowId: string) => {
+              calls.push(`cancel ${workflowId}`);
+              return { cancel };
+            },
+          },
+        }),
+      },
+    };
+    service._clippingRepository = {
+      getClipping: async () => ({
+        id: 'c-1',
+        status: 'clipping',
+        createdAt: new Date(Date.now() - hours * 3600 * 1000),
+        clips: [],
+      }),
+    };
+    service.failClipping = async (id: string, error: string, customer: boolean) => {
+      calls.push(`fail ${id} ${error} ${customer}`);
+    };
+    await service.getClipping('org-1', 'c-1');
+    return calls;
+  };
+
+  it('cancels its workflow, then closes and refunds it', async () => {
+    assert.deepEqual(await reap(15, async () => {}), [
+      'cancel clipping_c-1',
+      'fail c-1 The clipping never finished true',
+    ]);
+  });
+
+  it('still closes it when the workflow is already gone', async () => {
+    const gone = async () => {
+      throw Object.assign(new Error('workflow not found'), {
+        name: 'WorkflowNotFoundError',
+      });
+    };
+    assert.deepEqual(await reap(15, gone), [
+      'cancel clipping_c-1',
+      'fail c-1 The clipping never finished true',
+    ]);
+  });
+
+  // A live clipping that uses up every timeout and retry runs about 13 hours
+  it('leaves one alone that can still be running', async () => {
+    assert.deepEqual(await reap(13, async () => {}), []);
+  });
+});

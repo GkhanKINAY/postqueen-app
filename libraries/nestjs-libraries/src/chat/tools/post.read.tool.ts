@@ -28,7 +28,7 @@ export class PostReadTool implements AgentToolInterface {
       },
       description: `
 One existing post in full: its thread (the post, then its comments or thread items, each with its own id, content, media and delay in minutes), its channel, state, publish date (UTC) and provider settings.
-Use it with an id from postsListTool before changing, rescheduling or showing an existing post; the ids of the thread items are what an update needs.
+Use it with an id from postsListTool to show or check an existing post, or before changing one. Over MCP only a post's settings (postSettingsTool) and media (postAttachmentsTool) can be changed; its text, thread and publish date are changed in PostQueen, where the ids of the thread items are what an update needs.
 `,
       inputSchema: z.object({
         id: z.string().describe('The post id from postsListTool (the first item of a thread)'),

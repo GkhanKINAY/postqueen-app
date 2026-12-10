@@ -37,33 +37,41 @@ import PostQueen from '@postqueen/node';
 
 const postqueen = new PostQueen(process.env.POSTQUEEN_API_KEY!);
 
-// Which channels can I post to?
-const channels = await postqueen.integrations();
+async function main() {
+  // Which channels can I post to? The methods return the API's JSON as it
+  // comes, so say what you expect from it.
+  const channels = (await postqueen.integrations()) as Array<{ id: string }>;
 
-// Upload media first: TikTok, Instagram and YouTube only accept trusted URLs
-const media = await postqueen.upload(fs.readFileSync('./launch.png'), 'png');
+  // Upload media first: TikTok, Instagram and YouTube only accept trusted URLs
+  const media = (await postqueen.upload(
+    fs.readFileSync('./launch.png'),
+    'png'
+  )) as { id: string; path: string };
 
-// Schedule the post
-await postqueen.post({
-  type: 'schedule',
-  date: '2026-08-01T09:00:00Z',
-  posts: [
-    {
-      integration: { id: channels[0].id },
-      value: [
-        {
-          content: 'We just shipped 🎉',
-          image: [{ id: media.id, path: media.path }],
-        },
-      ],
-    },
-  ],
-});
+  // Schedule the post
+  await postqueen.post({
+    type: 'schedule',
+    date: '2026-08-01T09:00:00Z',
+    posts: [
+      {
+        integration: { id: channels[0].id },
+        value: [
+          {
+            content: 'We just shipped 🎉',
+            image: [{ id: media.id, path: media.path }],
+          },
+        ],
+      },
+    ],
+  });
+}
+
+main();
 ```
 
 `type` is one of `draft`, `schedule`, `now` or `update`. `date` (ISO 8601) and at least one entry in
-`posts` are required. `shortLink` defaults to `false`, `tags` to `[]` and each part's `image` to
-`[]`. Per-network options go into each post's `settings` object; the
+`posts` are required. `shortLink` defaults to `false`, `tags` to `[]`, each part's `image` to
+`[]` and each picture's `id` to a generated one, so `{ path }` alone is enough for a picture. Per-network options go into each post's `settings` object; the
 [posting settings](https://docs.postqueen.ai/public-api/providers/overview) list them for every
 network. A network without required settings needs none.
 
@@ -72,7 +80,7 @@ network. A network without required settings needs none.
 | Method | Returns |
 | --- | --- |
 | `post(posts: CreatePostInput)` | Schedule a post; returns parsed JSON |
-| `postList(filters: GetPostsDto)` | List posts in a date range; returns parsed JSON |
+| `postList(filters: PostListInput)` | List posts between `startDate` and `endDate`, optionally for one `customer`; returns parsed JSON |
 | `upload(file: Buffer, extension: string)` | Upload an image or video; returns parsed JSON with the hosted `path` |
 | `integrations()` | List connected channels; returns parsed JSON |
 | `deletePost(id: string)` | Delete a post; returns the raw `Response`, so call `.json()` yourself if you need the body |

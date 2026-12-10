@@ -53,7 +53,7 @@ export class ClippingTool implements AgentToolInterface {
           .max(20)
           .optional()
           .describe(
-            'Ids of the channels to create draft posts for, from integrationListTool'
+            'Ids of the channels to create draft posts for, from integrationList'
           ),
         clips: z
           .number()

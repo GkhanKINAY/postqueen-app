@@ -53,6 +53,29 @@ Use this for questions like "how did we do this month" or "total impressions on 
           reactions: z.number().nullable(),
           comments: z.number().nullable(),
           impressions: z.number().nullable(),
+          channels: z
+            .array(
+              z.object({
+                integrationId: z.string(),
+                platform: z.string(),
+                channelName: z.string(),
+                posts: z.number(),
+                impressions: z.number().nullable(),
+              })
+            )
+            .describe('The same totals per channel'),
+          weekdays: z
+            .array(z.number())
+            .describe('Posts by publish weekday in UTC, Monday first'),
+          engagementMix: z
+            .object({
+              reactions: z.number().nullable(),
+              comments: z.number().nullable(),
+            })
+            .nullable()
+            .describe(
+              'Reactions and comments of the posts that report them; null when none does'
+            ),
           notes: z.any(),
         }),
       }),

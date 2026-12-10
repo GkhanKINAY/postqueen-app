@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `post()` fills in each picture's `id` when it is left out, as the CLI does. The API refuses a picture without one, and the types already let you leave it out.
+- `postList()` takes `PostListInput`, where `customer` is optional, as it is to the API. Typed as the server's `GetPostsDto`, a call without it did not compile.
+- The README's quick start compiles with `strict` on: it runs inside an async function and says what it expects from the JSON `integrations()` and `upload()` return.
+- `package.json` declares `"engines": { "node": "^20.19.0 || >=22.12.0" }`. `node-fetch` 3 is an ES module, and the SDK is CommonJS, so it needs a Node.js that can `require()` one; `>=18` let older versions install a package they cannot load.
+
 ## [1.0.9] - 2026-12-08
 
 ### Changed
