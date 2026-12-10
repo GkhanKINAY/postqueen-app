@@ -40,6 +40,7 @@ export default async function Unsubscribe(props: {
       'email_off_title_publishing',
       'Turn off the hourly publishing summary?'
     ),
+    channel: t('email_off_title_channel', 'Turn off channel status emails?'),
   };
 
   return (

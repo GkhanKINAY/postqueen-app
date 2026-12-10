@@ -14,6 +14,7 @@ import { UserDetailDto } from '@gitroom/nestjs-libraries/dtos/users/user.details
 import { EmailNotificationsDto } from '@gitroom/nestjs-libraries/dtos/users/email-notifications.dto';
 import { TimezoneDto } from '@gitroom/nestjs-libraries/dtos/users/timezone.dto';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
+import type { EmailPreference } from '@gitroom/nestjs-libraries/emails/email.content';
 import {
   pickUserWithPassword,
   sessionsNotBeforeFrom,
@@ -682,19 +683,13 @@ export class UsersRepository {
         sendSuccessEmails: true,
         sendFailureEmails: true,
         sendStreakEmails: true,
+        sendInfoEmails: true,
       },
     });
   }
 
   /** Every account at the address, whatever the case it was typed in. */
-  turnOffEmails(
-    email: string,
-    fields: readonly (
-      | 'sendSuccessEmails'
-      | 'sendFailureEmails'
-      | 'sendStreakEmails'
-    )[]
-  ) {
+  turnOffEmails(email: string, fields: readonly EmailPreference[]) {
     return this._user.model.user.updateMany({
       where: {
         email: {
@@ -737,6 +732,8 @@ export class UsersRepository {
         sendSuccessEmails: body.sendSuccessEmails,
         sendFailureEmails: body.sendFailureEmails,
         sendStreakEmails: body.sendStreakEmails,
+        // Left out by a client that does not know it: unchanged
+        sendInfoEmails: body.sendInfoEmails,
       },
     });
   }

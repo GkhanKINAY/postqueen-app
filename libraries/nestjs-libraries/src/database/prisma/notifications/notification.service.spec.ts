@@ -142,6 +142,40 @@ describe('who an email sent at once goes to', () => {
     ]);
   });
 
+  // Channel status emails carry the 'channel' footer, and only they read
+  // sendInfoEmails: a plan, trial or billing notice, or any other 'info'
+  // email, still goes to everyone.
+  it('skips a channel status email for members who turned those off, and nothing else', async () => {
+    const team = [
+      { role: 'SUPERADMIN', disabled: false, user: { email: 'owner@example.com', deletedAt: null, sendSuccessEmails: true, sendFailureEmails: true, sendInfoEmails: true } },
+      { role: 'USER', disabled: false, user: { email: 'quiet@example.com', deletedAt: null, sendSuccessEmails: true, sendFailureEmails: true, sendInfoEmails: false } },
+    ];
+    const sent = async (footer: string) => {
+      const to: string[] = [];
+      const notifying = new NotificationService(
+        { createNotification: async () => undefined } as any,
+        { sendEmail: async (address: string) => { to.push(address); } } as any,
+        { getAllUsersOrgs: async () => ({ users: team }) } as any,
+        {} as any,
+      );
+      await notifying.inAppNotification(
+        'org1',
+        'Subject',
+        'Message',
+        true,
+        false,
+        'info',
+        '/channels',
+        { stream: 'notifications', category: 'x', preheader: 'x', tone: 'warn', icon: 'plug', title: 'x', blocks: [], footer } as any,
+      );
+      return to;
+    };
+    assert.deepEqual(await sent('channel'), ['owner@example.com']);
+    for (const footer of ['alert', 'billing', 'general']) {
+      assert.deepEqual(await sent(footer), ['owner@example.com', 'quiet@example.com'], footer);
+    }
+  });
+
   it('writes about the plan to the admins and super admins only', async () => {
     assert.deepEqual(await sentTo('admins'), [
       'owner@example.com',

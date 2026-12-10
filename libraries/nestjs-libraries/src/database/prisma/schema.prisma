@@ -139,6 +139,9 @@ model User {
   sendSuccessEmails     Boolean              @default(true)
   sendFailureEmails     Boolean              @default(true)
   sendStreakEmails      Boolean              @default(true)
+  /// Channel status emails: a channel that needs reconnecting, is turned off
+  /// or was never finished. Only those; plan and billing notices always go.
+  sendInfoEmails        Boolean              @default(true)
   /// The review ask (REVIEW_ASK_URL): how many digest emails asked in the
   /// year since the last ask, and when the last one did.
   reviewAskCount        Int                  @default(0)

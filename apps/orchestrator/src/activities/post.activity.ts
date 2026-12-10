@@ -74,6 +74,10 @@ export type PublishingNotice =
  * the same thing. A channel turned off with three posts a day still scheduled
  * sent three emails a day until it was turned back on, so each goes out once
  * a day per channel; the calendar still marks every post that failed.
+ *
+ * They are emailed at once, not with the hourly summary: they are the
+ * channel status emails a person can turn off (sendInfoEmails), which the
+ * frozen digest workflow cannot read.
  */
 const CHANNEL_NOTICES: PublishingNotice[] = ['reconnect', 'disabled', 'unfinished'];
 const CHANNEL_NOTICE_EVERY_MS = 24 * 60 * 60 * 1000;
@@ -958,8 +962,7 @@ export class PostActivity {
       chip: string,
       next: string,
       button: string,
-      icon: 'plug' | 'power',
-      short: string
+      icon: 'plug' | 'power'
     ) => ({
       subject,
       message,
@@ -979,9 +982,8 @@ export class PostActivity {
           { type: 'text', text: next },
           { type: 'button', link: { label: button, url: channelLink } },
         ],
-        footer: 'alert',
+        footer: 'channel',
       } satisfies EmailContent,
-      row: summary(short, { label: 'Open', url: channelLink }),
     });
 
     let n: {
@@ -1053,8 +1055,7 @@ export class PostActivity {
           'Needs reconnect',
           'Reconnect it, then schedule the post again from your calendar.',
           `Reconnect ${network}`,
-          'plug',
-          'Not published. The channel needs reconnecting.'
+          'plug'
         );
         break;
       case 'disabled':
@@ -1066,8 +1067,7 @@ export class PostActivity {
           'Off',
           'Turn it on from Channels, then schedule the post again.',
           'Open channels',
-          'power',
-          'Not published. The channel is turned off.'
+          'power'
         );
         break;
       case 'unfinished':
@@ -1079,8 +1079,7 @@ export class PostActivity {
           'Setup unfinished',
           'Open the channel, pick the page or account to post to, then schedule the post again.',
           'Finish connecting',
-          'plug',
-          'Not published. Connecting the channel was never finished.'
+          'plug'
         );
         break;
       case 'unconfirmed':
@@ -1270,11 +1269,13 @@ export class PostActivity {
       }
     }
 
+    const aboutChannel = CHANNEL_NOTICES.includes(notice);
+
     // Only with the channel known: without it the link is plain /channels and
     // the account "your channel", the same for every channel of the org.
     if (
       post?.integration &&
-      CHANNEL_NOTICES.includes(notice) &&
+      aboutChannel &&
       (await this._notificationService.hasNotificationSince(
         orgId,
         n.message,
@@ -1285,17 +1286,30 @@ export class PostActivity {
       return;
     }
 
-    await this._notificationService.inAppNotification(
-      orgId,
-      n.subject,
-      n.message,
-      n.sendEmail,
-      true,
-      n.type,
-      n.link,
-      n.email,
-      n.row
-    );
+    // A channel notice is emailed at once (see CHANNEL_NOTICES), and a send
+    // that fails never fails the run: the workflow still has to mark the post
+    // once this returns, and a retry would find the notice above and skip it.
+    try {
+      await this._notificationService.inAppNotification(
+        orgId,
+        n.subject,
+        n.message,
+        n.sendEmail,
+        !aboutChannel,
+        n.type,
+        n.link,
+        n.email,
+        n.row
+      );
+    } catch (err) {
+      if (!aboutChannel) {
+        throw err;
+      }
+      console.error(
+        `[publishingNotice] could not send the ${notice} notice of ${postId}`,
+        err
+      );
+    }
   }
 
   @ActivityMethod()

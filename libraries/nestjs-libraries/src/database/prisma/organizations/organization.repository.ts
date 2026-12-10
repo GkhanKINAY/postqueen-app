@@ -805,6 +805,7 @@ export class OrganizationRepository {
                 deletedAt: true,
                 sendSuccessEmails: true,
                 sendFailureEmails: true,
+                sendInfoEmails: true,
               },
             },
           },

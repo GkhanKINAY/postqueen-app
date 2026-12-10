@@ -177,21 +177,29 @@ export class NotificationService {
       return;
     }
 
+    const content = email || noticeEmail(item);
     await this.sendEmailsToOrg(
       orgId,
       subject,
-      emailContent(email || noticeEmail(item)),
+      emailContent(content),
       type,
-      sendEmail === 'admins'
+      sendEmail === 'admins',
+      content.footer === 'channel'
     );
   }
 
+  /**
+   * `channelStatus`: a channel status email (the 'channel' footer), which
+   * goes only to members who keep sendInfoEmails on. Every other 'info'
+   * email, a plan, trial or billing notice among them, goes to all of them.
+   */
   async sendEmailsToOrg(
     orgId: string,
     subject: string,
     message: string,
     type?: NotificationType,
-    adminsOnly = false
+    adminsOnly = false,
+    channelStatus = false
   ) {
     const userOrg = await this._organizationRepository.getAllUsersOrgs(orgId);
     for (const user of userOrg?.users || []) {
@@ -204,7 +212,7 @@ export class NotificationService {
       if (adminsOnly && user.role !== 'ADMIN' && user.role !== 'SUPERADMIN') {
         continue;
       }
-      // 'info' type is always sent regardless of preferences
+      // 'info' is sent regardless of the success and failure preferences
       if (type !== 'info') {
         // Filter users based on their email preferences
         if (type === 'success' && !user.user.sendSuccessEmails) {
@@ -213,6 +221,9 @@ export class NotificationService {
         if (type === 'fail' && !user.user.sendFailureEmails) {
           continue;
         }
+      }
+      if (channelStatus && !user.user.sendInfoEmails) {
+        continue;
       }
       await this.sendEmail(user.user.email, subject, message);
     }
