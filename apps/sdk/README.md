@@ -51,7 +51,7 @@ async function main() {
   // Schedule the post
   await postqueen.post({
     type: 'schedule',
-    date: '2026-08-01T09:00:00Z',
+    date: '2027-06-01T09:00:00Z',
     posts: [
       {
         integration: { id: channels[0].id },
