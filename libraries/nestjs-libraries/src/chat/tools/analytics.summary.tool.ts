@@ -63,7 +63,7 @@ Use this for questions like "how did we do this month" or "total impressions on 
                 impressions: z.number().nullable(),
               })
             )
-            .describe('The same totals per channel'),
+            .describe('Posts and impressions per channel'),
           weekdays: z
             .array(z.number())
             .describe('Posts by publish weekday in UTC, Monday first'),

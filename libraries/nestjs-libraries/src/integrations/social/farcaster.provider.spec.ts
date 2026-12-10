@@ -133,7 +133,7 @@ describe('Farcaster connect', () => {
     await assert.rejects(provider.createSigner(), (err: Error) => {
       assert.equal(
         err.message,
-        'Farcaster is not available right now. Please contact support.'
+        'Farcaster cannot be connected right now. Please contact support.'
       );
       assert.doesNotMatch(err.message, /NEYNAR/);
       return true;

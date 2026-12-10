@@ -168,7 +168,7 @@ export class FarcasterProvider
     if (!process.env.NEYNAR_APP_FID || !process.env.NEYNAR_APP_MNEMONIC) {
       throw new Error(
         isBillingEnabled()
-          ? 'Farcaster is not available right now. Please contact support.'
+          ? 'Farcaster cannot be connected right now. Please contact support.'
           : 'Farcaster is not configured: set NEYNAR_APP_FID and NEYNAR_APP_MNEMONIC'
       );
     }

@@ -202,11 +202,6 @@ export const ThirdPartyComponent = () => {
                       {isConnected ? (
                         <span className="size-[5px] shrink-0 rounded-full bg-pqOk" />
                       ) : null}
-                      {/* Not `connected` — that key is a *label* and carries its
-                          own punctuation in every locale (`Connected:`,
-                          `Connecté :`, `接続済み：`), which is right for
-                          github.component's "Connected: {login}" and leaves a
-                          dangling colon here. */}
                       {isConnected
                         ? t('third_party_status_connected', 'Connected')
                         : t('not_connected', 'Not connected')}

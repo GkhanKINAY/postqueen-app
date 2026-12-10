@@ -224,18 +224,17 @@ export class ClippingService {
   }
 
   // A record past STALE_HOURS whose workflow still runs (stuck behind a
-  // worker that is away) would go on rendering clips the minutes were given
-  // back for, and would not count as running: the workflow is cancelled, and
-  // closes and refunds the clipping itself if it is still there
+  // worker that is away) would go on to schedule more clip steps after its
+  // minutes were given back, and would no longer count as running. Its
+  // workflow is terminated first, which needs no worker and ends its clip
+  // workflows with it, as the account purge stops it; a workflow that already
+  // closed answers success: false, and there is nothing left to stop. Then
+  // the record is closed and refunded here, the only place that does.
   private async reapClipping(clippingId: string) {
-    try {
-      await this._temporalService.client
-        .getRawClient()
-        ?.workflow.getHandle(`clipping_${clippingId}`)
-        .cancel();
-    } catch (err) {
-      // already closed, or gone under retention: nothing left to stop
-    }
+    await this._temporalService.terminateWorkflow(
+      `clipping_${clippingId}`,
+      'The clipping never finished'
+    );
     return this.failClipping(clippingId, 'The clipping never finished', true);
   }
 

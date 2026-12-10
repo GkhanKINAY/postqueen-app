@@ -169,27 +169,21 @@ describe('Clipping during the trial', { skip: !canLoadService }, () => {
 });
 
 // A record past STALE_HOURS is closed and refunded. Its workflow may still be
-// alive behind a worker that is away, and would go on rendering clips the
-// minutes were given back for, so it is cancelled first.
+// alive behind a worker that is away, and would go on after the minutes were
+// given back, so it is terminated first, as the account purge stops it.
 describe('A clipping that never finished', { skip: !canLoadService }, () => {
   let ClippingService: any;
   before(async () => {
     ({ ClippingService } = await import('./clipping.service.ts'));
   });
 
-  const reap = async (hours: number, cancel: () => Promise<void>) => {
+  const reap = async (hours: number, success = true) => {
     const calls: string[] = [];
     const service = Object.create(ClippingService.prototype);
     service._temporalService = {
-      client: {
-        getRawClient: () => ({
-          workflow: {
-            getHandle: (workflowId: string) => {
-              calls.push(`cancel ${workflowId}`);
-              return { cancel };
-            },
-          },
-        }),
+      terminateWorkflow: async (workflowId: string, reason: string) => {
+        calls.push(`terminate ${workflowId} ${reason}`);
+        return { success, workflowId, reason };
       },
     };
     service._clippingRepository = {
@@ -207,27 +201,24 @@ describe('A clipping that never finished', { skip: !canLoadService }, () => {
     return calls;
   };
 
-  it('cancels its workflow, then closes and refunds it', async () => {
-    assert.deepEqual(await reap(15, async () => {}), [
-      'cancel clipping_c-1',
+  it('terminates its workflow, then closes and refunds it', async () => {
+    assert.deepEqual(await reap(15), [
+      'terminate clipping_c-1 The clipping never finished',
       'fail c-1 The clipping never finished true',
     ]);
   });
 
+  // terminateWorkflow answers success: false for a workflow that closed or
+  // is gone under retention; it never throws
   it('still closes it when the workflow is already gone', async () => {
-    const gone = async () => {
-      throw Object.assign(new Error('workflow not found'), {
-        name: 'WorkflowNotFoundError',
-      });
-    };
-    assert.deepEqual(await reap(15, gone), [
-      'cancel clipping_c-1',
+    assert.deepEqual(await reap(15, false), [
+      'terminate clipping_c-1 The clipping never finished',
       'fail c-1 The clipping never finished true',
     ]);
   });
 
   // A live clipping that uses up every timeout and retry runs about 13 hours
   it('leaves one alone that can still be running', async () => {
-    assert.deepEqual(await reap(13, async () => {}), []);
+    assert.deepEqual(await reap(13), []);
   });
 });

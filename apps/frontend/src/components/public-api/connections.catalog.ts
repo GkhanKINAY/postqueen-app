@@ -4423,7 +4423,7 @@ openclaw pairing approve discord <CODE>`,
               title: t('conn_api_step_auth', 'Authenticate'),
               detail: t(
                 'conn_api_step_auth_detail',
-                'Send your key in the Authorization header on every request. Do not prefix Bearer, that is for MCP, not this API.'
+                'Send your key in the Authorization header on every request, with or without a Bearer prefix.'
               ),
               code: `curl -H "Authorization: ${apiKey}" ${backendUrl}/public/v1/integrations`,
               codeLabel: 'terminal',

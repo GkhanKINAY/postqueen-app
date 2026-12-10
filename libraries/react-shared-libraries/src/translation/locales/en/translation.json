@@ -614,7 +614,7 @@
   "conn_api_intro": "REST at /public/v1. List channels, schedule and delete posts, upload media, generate video, read analytics. This is the widest surface. Image generation is MCP only. The header is your API key, with or without a Bearer prefix.",
   "conn_api_step_base": "Base URL",
   "conn_api_step_auth": "Authenticate",
-  "conn_api_step_auth_detail": "Send your key in the Authorization header on every request. Do not prefix Bearer, that is for MCP, not this API.",
+  "conn_api_step_auth_detail": "Send your key in the Authorization header on every request, with or without a Bearer prefix.",
   "conn_api_step_post": "Schedule a post",
   "conn_api_step_post_detail": "POST to /posts with the channels and the content.",
   "conn_cli_name": "Command line",
