@@ -479,11 +479,12 @@ If a channel fails while the posts are being saved, the other channels are still
               // A refusal is written for the user. Anything else is a
               // database or service error, whose message carries file paths,
               // code and queries: it went to Sentry above, the agent gets a
-              // sentence.
+              // sentence. No "try again": the answer goes on to say the post
+              // may exist in part, to be looked for before it is sent again.
               error:
                 err instanceof HttpException
                   ? err.message
-                  : 'PostQueen could not save this post. Try again later.',
+                  : 'PostQueen could not save this post.',
             });
           }
         }

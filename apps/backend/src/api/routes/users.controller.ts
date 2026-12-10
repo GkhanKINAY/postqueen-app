@@ -395,8 +395,9 @@ export class UsersController {
     // The session handed out below would be the impersonated account's.
     this.assertNotImpersonating(req);
     await this.assertAbuse('sign_out_all', user.email, ip);
-    const row = await this._userService.endSessions(user.id);
-    this.setAuthCookie(response, await this._authService.jwt(row));
+    await this._userService.endSessions(user.id);
+    // Signed after the write, so it is not refused like the ones before it
+    this.setAuthCookie(response, await this._authService.jwt(user));
     return { signedOut: true };
   }
 

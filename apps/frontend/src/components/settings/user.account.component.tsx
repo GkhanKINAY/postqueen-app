@@ -133,7 +133,8 @@ const useIdentities = () => {
 
 /**
  * Personal account: name, email, password, sign out of all devices,
- * connected accounts, timezone, delete. The timezone is `User.timezoneName` (IANA); empty is the browser's.
+ * connected accounts, timezone, delete. The timezone is
+ * `User.timezoneName` (IANA); empty is the browser's.
  */
 export const UserAccountComponent = () => {
   const t = useT();

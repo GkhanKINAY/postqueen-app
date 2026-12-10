@@ -624,8 +624,8 @@ export class UsersRepository {
   /**
    * "Sign out of all devices": what a password change does to sessions,
    * without the password. Every session signed before this second is
-   * refused from now on (see the auth middleware). The row as it is now,
-   * which the caller signs a new session for this browser from.
+   * refused from now on (see the auth middleware), and so is a password
+   * reset link sent before it (resetPassword), as after a password change.
    */
   endSessions(id: string) {
     return this._user.model.user.update({

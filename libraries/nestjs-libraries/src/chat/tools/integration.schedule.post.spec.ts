@@ -441,11 +441,11 @@ describe('MCP scheduling where one channel fails while saving', () => {
       output.failed.map((f: any) => [f.integration, f.error]),
       [
         ['int-2', 'This channel is not allowed here'],
-        ['int-3', 'PostQueen could not save this post. Try again later.'],
+        ['int-3', 'PostQueen could not save this post.'],
       ]
     );
     assert.match(output.errors, /^Shop \(2026-11-01T10:00:00\): This channel is not allowed here\. /);
-    assert.match(output.errors, /Founder \(2026-11-01T10:00:00\): PostQueen could not save this post\. Try again later\. /);
+    assert.match(output.errors, /Founder \(2026-11-01T10:00:00\): PostQueen could not save this post\. The other posts were created/);
     assert.match(output.errors, /may exist in part/);
     for (const text of [output.errors, JSON.stringify(output.failed)]) {
       assert.doesNotMatch(text, /prisma|\/app\/|main\.js|postgres/i);

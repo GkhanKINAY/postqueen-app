@@ -97,7 +97,9 @@ Use it with an id from postsListTool to show or check an existing post, or befor
           }
           return {
             error:
-              err instanceof HttpException ? err.message : 'Something went wrong',
+              err instanceof HttpException
+                ? err.message
+                : 'Failed to read the post',
           };
         }
       },

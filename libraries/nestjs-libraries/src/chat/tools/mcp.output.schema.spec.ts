@@ -329,7 +329,7 @@ describe(
         assert.deepEqual(output.created, []);
         assert.equal(
           output.errors,
-          'Channel int-1 (2026-12-11T10:00:00): PostQueen could not save this post. Try again later. A post that failed while it was being saved may exist in part: look for it with postsListTool before sending it again.',
+          'Channel int-1 (2026-12-11T10:00:00): PostQueen could not save this post. A post that failed while it was being saved may exist in part: look for it with postsListTool before sending it again.',
         );
         assert.doesNotMatch(output.errors, /Nothing was created/);
       });
