@@ -511,3 +511,91 @@ describe('Google Business post photo', () => {
     );
   });
 });
+
+// After a renewal the channel's location is looked up again, and "Location
+// not found" came both from a listing Google refused and from a location
+// that left the account. Google's answer is logged, never the token
+// (upstream f1d789285).
+describe('Google Business location check', () => {
+  const check = async (
+    t: any,
+    answers: { accounts: [number, object]; locations: [number, object] }
+  ) => {
+    const realFetch = globalThis.fetch;
+    t.after(() => {
+      globalThis.fetch = realFetch;
+    });
+    const logged = t.mock.method(console, 'error', () => undefined);
+    globalThis.fetch = (async (url: string) => {
+      const href = String(url);
+      const [status, body] = href.startsWith(
+        'https://mybusinessaccountmanagement.googleapis.com/v1/accounts'
+      )
+        ? answers.accounts
+        : href.includes('/v1/accounts/1/locations?')
+        ? answers.locations
+        : href.includes('/media?')
+        ? [200, { mediaItems: [] }]
+        : [200, { title: 'PostQueen Cafe' }];
+      return new Response(JSON.stringify(body), { status });
+    }) as typeof fetch;
+    const result = await new GmbProvider()
+      .reConnect('person-1', 'accounts/1/locations/2', 'secret-token')
+      .then(
+        (answer) => answer,
+        (e: Error) => e
+      );
+    const lines = logged.mock.calls.map((call: any) => call.arguments.join(' '));
+    for (const line of lines) {
+      assert.doesNotMatch(line, /secret-token/);
+    }
+    return { result, lines };
+  };
+  const refused = (code: number, status: string) => ({
+    error: { code, message: 'The caller does not have permission', status },
+  });
+
+  it("logs Google's answer to a refused locations listing, then the location it could not find", async (t) => {
+    const { result, lines } = await check(t, {
+      accounts: [200, { accounts: [{ name: 'accounts/1' }] }],
+      locations: [429, refused(429, 'RESOURCE_EXHAUSTED')],
+    });
+    assert.equal((result as Error).message, 'Location not found');
+    assert.deepEqual(lines, [
+      `Failed to fetch GMB locations for account accounts/1 (429): ${JSON.stringify(refused(429, 'RESOURCE_EXHAUSTED'))}`,
+      'GMB location accounts/1/locations/2 not found among 0 listed locations',
+    ]);
+  });
+
+  it("logs Google's answer to a refused accounts listing", async (t) => {
+    const { result, lines } = await check(t, {
+      accounts: [403, refused(403, 'PERMISSION_DENIED')],
+      locations: [200, {}],
+    });
+    assert.equal((result as Error).message, 'Location not found');
+    assert.deepEqual(lines, [
+      `Failed to fetch GMB accounts (403): ${JSON.stringify(refused(403, 'PERMISSION_DENIED'))}`,
+      'GMB location accounts/1/locations/2 not found among 0 listed locations',
+    ]);
+  });
+
+  it('logs only the count when the listings worked and the location left the account', async (t) => {
+    const { result, lines } = await check(t, {
+      accounts: [200, { accounts: [{ name: 'accounts/1' }] }],
+      locations: [200, { locations: [{ name: 'locations/9', title: 'Other' }] }],
+    });
+    assert.equal((result as Error).message, 'Location not found');
+    assert.deepEqual(lines, [
+      'GMB location accounts/1/locations/2 not found among 1 listed locations',
+    ]);
+  });
+
+  it('logs nothing when the location is still there', async (t) => {
+    const { result, lines } = await check(t, {
+      accounts: [200, { accounts: [{ name: 'accounts/1' }] }],
+      locations: [200, { locations: [{ name: 'locations/2', title: 'PostQueen Cafe' }] }],
+    });
+    assert.equal((result as any).id, 'accounts/1/locations/2');
+    assert.deepEqual(lines, []);
+  });
+});
