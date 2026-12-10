@@ -1,4 +1,4 @@
-import { forwardRef, Inject, Injectable } from '@nestjs/common';
+import { forwardRef, Inject, Injectable, Logger } from '@nestjs/common';
 import { Integration } from '@gitroom/nestjs-libraries/database/prisma/generated/client';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
@@ -263,18 +263,65 @@ export class RefreshIntegrationService {
     }
   }
 
+  // A connect or reconnect hands the channel fresh tokens, so the renewal
+  // that was running is ended and one starts from them.
   public async startRefreshWorkflow(orgId: string, id: string, integration: SocialProvider) {
     if (!integration.refreshCron) {
       return false;
     }
 
+    return this.startRenewal(orgId, id, 'TERMINATE_EXISTING');
+  }
+
+  // The renewal workflow a provider with refreshCron keeps for each channel
+  // can end while the channel still needs it: v1 returned after a renewal
+  // the platform did not answer, v2 after its grace, and a run can fail.
+  // Every six hours (refreshTokenSweepWorkflowV1) each live channel of such
+  // a provider gets refreshTokenWorkflowV2 under the same id, started only
+  // where none is running: a running v1 or v2 goes on as it is. A start that
+  // fails is logged and the others go on.
+  async resumeRefreshWorkflows() {
+    for (const identifier of this._integrationManager.getAllowedSocialsIntegrations()) {
+      if (!this._integrationManager.getSocialIntegration(identifier)?.refreshCron) {
+        continue;
+      }
+
+      const channels =
+        await this._integrationService.listRefreshWorkflowChannels(identifier);
+      let failed = 0;
+      for (const channel of channels) {
+        try {
+          await this.startRenewal(
+            channel.organizationId,
+            channel.id,
+            'USE_EXISTING'
+          );
+        } catch (err: any) {
+          failed++;
+          console.error(
+            `Could not start the token renewal of ${identifier} integration ${channel.id}`,
+            err?.message || String(err)
+          );
+        }
+      }
+      Logger.log(
+        `[refresh-sweep] provider=${identifier} channels=${channels.length} failed=${failed}`
+      );
+    }
+  }
+
+  private startRenewal(
+    orgId: string,
+    id: string,
+    workflowIdConflictPolicy: 'TERMINATE_EXISTING' | 'USE_EXISTING'
+  ) {
     return this._temporalService.client
       .getRawClient()
-      ?.workflow.start(`refreshTokenWorkflow`, {
+      ?.workflow.start(`refreshTokenWorkflowV2`, {
         workflowId: `refresh_${id}`,
-        args: [{integrationId: id, organizationId: orgId}],
+        args: [{ integrationId: id, organizationId: orgId }],
         taskQueue: 'main',
-        workflowIdConflictPolicy: 'TERMINATE_EXISTING',
+        workflowIdConflictPolicy,
       });
   }
 
