@@ -580,6 +580,34 @@ describe('The price the composer shows', { skip: !canLoadService }, () => {
     ]);
   });
 
+  // A network that strips links from its posts but not from its articles
+  // (X with STRIP_LINKS_FROM_X_POSTS): the prices shown are the post's own.
+  it('shows the prices of the post as it is charged, with its settings', async (t) => {
+    t.mock.method(billed, 'creditCost', (op: any) =>
+      op.type === 'publish'
+        ? op.index === 0 &&
+          op.settings?.post_type === 'article' &&
+          /https?:\/\//.test(op.message)
+          ? 500
+          : 40
+        : undefined
+    );
+    const article = channel('x-1', 'x', ['<p>Read https://example.com</p>']);
+    article.settings = { ...article.settings, post_type: 'article' } as any;
+    const tweet = channel('x-2', 'x', ['<p>Read https://example.com</p>']);
+    const quote = await service().quotePublishCredits('org-1', 'schedule', [
+      article,
+      tweet,
+    ]);
+    assert.deepEqual(
+      quote.channels.map((c: any) => [c.integration, c.credits, c.links, c.rates]),
+      [
+        ['x-1', 5, 1, { post: 0.4, link: 5 }],
+        ['x-2', 0.4, 0, { post: 0.4, link: 0.4 }],
+      ]
+    );
+  });
+
   it('is nothing with billing off', async () => {
     delete process.env.STRIPE_SECRET_KEY;
     assert.deepEqual(

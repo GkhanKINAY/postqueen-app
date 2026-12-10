@@ -67,6 +67,31 @@ export const unconfirmedPostError = (
   `Your ${what} was sent to ${network}, ${NOT_CONFIRMED}. Please check your ${account} account before posting again to avoid duplicates.`;
 
 /**
+ * A post the run stopped before sending it, because its channel needs
+ * reconnecting, is turned off or was never finished connecting, as the public
+ * API and the agent tools read it: a sentence naming the network and the
+ * channel. The stored reasons are fixed strings that post.activity and the
+ * workflows compare and the calendar translates (usePostErrorText), so they
+ * stay as they are everywhere else. Undefined for any other error.
+ */
+export const stoppedPostReason = (
+  error: any,
+  network: string,
+  channel: string
+): string | undefined => {
+  switch (postErrorText(error, '')) {
+    case 'Refresh channel needed':
+      return `We couldn't post to ${network} because your ${channel} channel needs to be reconnected.`;
+    case 'Channel disabled':
+      return `We couldn't post to ${network} because your ${channel} channel is disabled.`;
+    case 'Channel setup not finished':
+      return `We couldn't post to ${network} because connecting your ${channel} channel was never finished.`;
+    default:
+      return undefined;
+  }
+};
+
+/**
  * The sentence every refusal that may have gone out anyway carries: the
  * network failed on its side after taking the request, and PostQueen did not
  * send it again (the providers' mapped "may be live" refusals and

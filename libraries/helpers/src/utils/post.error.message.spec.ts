@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import {
   isUnconfirmedPostError,
   NOT_SENT_AGAIN,
+  stoppedPostReason,
   UNCONFIRMED_POST_ERRORS,
   unconfirmedPostError,
 } from './post.error.message.ts';
@@ -59,6 +60,40 @@ describe('isUnconfirmedPostError', () => {
       '{"message":"Could not confirm the post status"}',
     ]) {
       assert.equal(isUnconfirmedPostError(error), false, String(error));
+    }
+  });
+});
+
+// The run stops a post before sending it when its channel cannot publish.
+// The calendar translates the stored reason; the public API and the agent
+// tools read it as a sentence (upstream bfad81eb8).
+describe('stoppedPostReason', () => {
+  it('names the network and the channel of a stopped post', () => {
+    assert.equal(
+      stoppedPostReason('Refresh channel needed', 'Instagram', 'Bakery'),
+      "We couldn't post to Instagram because your Bakery channel needs to be reconnected."
+    );
+    assert.equal(
+      stoppedPostReason(' Channel disabled ', 'LinkedIn Page', 'Acme'),
+      "We couldn't post to LinkedIn Page because your Acme channel is disabled."
+    );
+    assert.equal(
+      stoppedPostReason('Channel setup not finished', 'Facebook Page', 'Studio'),
+      "We couldn't post to Facebook Page because connecting your Studio channel was never finished."
+    );
+  });
+
+  it('leaves every other error to the reader', () => {
+    for (const error of [
+      'Subscription required',
+      'Could not confirm the post status',
+      'The network refused the post.',
+      '{"message":"Refresh channel needed"}',
+      '',
+      null,
+      undefined,
+    ]) {
+      assert.equal(stoppedPostReason(error, 'X', 'Acme'), undefined, String(error));
     }
   });
 });

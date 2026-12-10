@@ -430,7 +430,7 @@ export interface SocialProvider
   // network has accepted it and is processing it, as the notice says.
   pendingBeforeCreate?: boolean;
   convertToJPEG?: boolean;
-  stripLinks?: () => boolean;
+  stripLinks?: (settings?: any) => boolean;
   /**
    * For a platform whose rules forbid the same text on more than one of its
    * accounts: the text a post carries there, from `message` as the publish

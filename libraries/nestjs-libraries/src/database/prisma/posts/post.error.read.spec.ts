@@ -2,6 +2,8 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import * as nodeModule from 'node:module';
 import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { before, describe, it } from 'node:test';
 
 // Loaded the way separate.posts.spec.ts loads it: tsconfig maps `file-type` to
@@ -83,6 +85,46 @@ describe('A failed post as the lists read it', { skip: !canLoadService }, () => 
       const found = await service([row('ERROR', stored)]).searchPosts('org', {});
       assert.equal(found.posts[0].error, unconfirmed);
     }
+  });
+
+  // The calendar translates the stored reason (usePostErrorText); the
+  // public API and the agent tools have no translation of their own.
+  it('reads a stopped post as a sentence for the public API and the agent tools', async () => {
+    const rows = [
+      row('ERROR', 'Refresh channel needed'),
+      row('ERROR', 'Channel disabled'),
+      row('ERROR', 'The network refused the post.'),
+      row('ERROR', 'Could not confirm the post status'),
+    ];
+    const posts = await service(rows).getPostsWithReasons('org', {});
+    assert.deepEqual(
+      posts.map((post: any) => post.error),
+      [
+        "We couldn't post to Instagram because your Bakery channel needs to be reconnected.",
+        "We couldn't post to Instagram because your Bakery channel is disabled.",
+        'The network refused the post.',
+        unconfirmed,
+      ]
+    );
+    // a post that is not failed carries no error, as in getPosts
+    const [queued] = await service([row('QUEUE', 'Refresh channel needed')]).getPostsWithReasons('org', {});
+    assert.equal(queued.error, null);
+    // the calendar keeps the stored reason
+    const [calendar] = await service([rows[0]]).getPosts('org', {});
+    assert.equal(calendar.error, 'Refresh channel needed');
+  });
+
+  it('is what GET /public/v1/posts and postsListTool list', () => {
+    const read = (rel: string) =>
+      readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
+    assert.match(
+      read('../../../../../../apps/backend/src/public-api/routes/v1/public.integrations.controller.ts'),
+      /const posts = await this\._postsService\.getPostsWithReasons\(org\.id, query\);/
+    );
+    assert.match(
+      read('../../../chat/tools/posts.list.tool.ts'),
+      /await this\._postsService\.getPostsWithReasons\(\s*organizationId,/
+    );
   });
 
   it('leaves every other error as it was stored', async () => {

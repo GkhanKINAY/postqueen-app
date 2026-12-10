@@ -1411,5 +1411,30 @@ describe(
       ]);
       assert.deepEqual([...repeated.keys()], ['founder', 'team']);
     });
+
+    // An X article's comments go out as tweets, so only the first part is
+    // compared with the post's settings.
+    it('compares the parts after the first as comments, whatever the post type', () => {
+      const seen: any[] = [];
+      const instance = service();
+      instance._integrationManager = {
+        getSocialIntegration: () => ({
+          ...forbids,
+          uniqueTextPerAccount: (message: string, settings: any) => {
+            seen.push(settings);
+            return message;
+          },
+        }),
+      };
+      instance.repeatedTextChannels([
+        {
+          id: 'brand',
+          identifier: 'x',
+          settings: { post_type: 'article' },
+          value: [{ content: 'Long read' }, { content: 'Reply' }],
+        },
+      ]);
+      assert.deepEqual(seen, [{ post_type: 'article' }, {}]);
+    });
   }
 );

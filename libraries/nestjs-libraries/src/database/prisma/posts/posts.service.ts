@@ -14,6 +14,7 @@ import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integ
 import {
   INTERNAL_FAILURE_RETRYING,
   isUnconfirmedPostError,
+  stoppedPostReason,
   UNCONFIRMED_POST_ERRORS,
   unconfirmedPostError,
 } from '@gitroom/helpers/utils/post.error.message';
@@ -785,6 +786,27 @@ export class PostsService {
     return (await this._postRepository.getPosts(orgId, query)).map((post) =>
       this.readablePostError(post)
     );
+  }
+
+  /**
+   * The posts as the public API and the agent tools list them: as getPosts,
+   * with a post stopped because its channel needs reconnecting, is turned off
+   * or was never finished read as a sentence (stoppedPostReason). The
+   * calendar reads getPosts and translates the stored reason itself.
+   */
+  async getPostsWithReasons(orgId: string, query: GetPostsDto) {
+    return (await this.getPosts(orgId, query)).map((post) => {
+      const reason = post.integration
+        ? stoppedPostReason(
+            post.error,
+            this._integrationManager.getSocialIntegrationName(
+              post.integration.providerIdentifier
+            ),
+            post.integration.name
+          )
+        : undefined;
+      return reason ? { ...post, error: reason } : post;
+    });
   }
 
   async getPostsMinified(orgId: string, query: GetPostsDto) {
@@ -1705,16 +1727,20 @@ export class PostsService {
         continue;
       }
       const settings = post.settings || {};
-      for (const part of post.value || []) {
+      for (const [index, part] of (post.value || []).entries()) {
+        // The settings say what kind of post the first part is (an article,
+        // say); the parts after it go out as comments, and are compared as
+        // they are published.
+        const partSettings = index === 0 ? settings : {};
         const text = provider
           .uniqueTextPerAccount(
             publishedText(
               provider.editor,
               part?.content || '',
               provider.mentionFormat,
-              !!provider.inlineImages?.(settings)
+              !!provider.inlineImages?.(partSettings)
             ),
-            settings
+            partSettings
           )
           .replace(/\s+/g, ' ')
           .trim();
@@ -2152,7 +2178,7 @@ export class PostsService {
       const provider = this._integrationManager.getSocialIntegration(
         (post.settings as any)?.__type
       );
-      const removeLinks = !!provider?.stripLinks?.();
+      const removeLinks = !!provider?.stripLinks?.(post.settings);
 
       // A settings-only update promises the content stays as it is.
       if (body.type !== 'update') {
@@ -2654,6 +2680,7 @@ export class PostsService {
         return {
           integration: post.integration.id,
           providerIdentifier,
+          settings,
           costs: goesOut ? costs : [],
           cost: goesOut ? costs.reduce((sum, cost) => sum + cost, 0) : 0,
           reserved: await this.reservedFor(orgId, rootId),
@@ -2699,18 +2726,20 @@ export class PostsService {
       channels: channels
         .filter((channel) => channel.cost)
         .map((channel) => {
+          // With the post's own settings, as it is charged: an X article
+          // keeps the links a tweet loses.
           const rates = {
             post: this.publishCost(
               creditPricing,
               channel.providerIdentifier!,
-              {},
+              channel.settings,
               '',
               0
             ),
             link: this.publishCost(
               creditPricing,
               channel.providerIdentifier!,
-              {},
+              channel.settings,
               'https://example.com',
               0
             ),

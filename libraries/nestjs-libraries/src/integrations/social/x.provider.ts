@@ -165,7 +165,6 @@ export class XProvider extends SocialAbstract implements SocialProvider {
   analyticsLookbackDays = 7;
   analyticsMaxPosts = X_ANALYTICS_MAX_POSTS;
   analyticsManualOnly = true;
-  stripLinks = () => !!process.env.STRIP_LINKS_FROM_X_POSTS;
 
   // X bills every call (see X_CREDIT_COSTS). A post is priced by the text
   // that reaches X, so a link this instance strips is not a link post, and
@@ -175,8 +174,13 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     switch (op.type) {
       case 'publish': {
         const article = op.index === 0 && op.settings?.post_type === 'article';
-        const text = article ? op.message : this.toTweetText(op.message);
-        return this.hasXLink(text) ? costs.postWithLink : costs.post;
+        // An article's pictures are uploads, not links in its text.
+        const text = article
+          ? op.message.replace(/<img\b[^<>]*>/gi, '')
+          : this.toTweetText(op.message);
+        return this.hasXLink(text, op.index === 0 ? op.settings : undefined)
+          ? costs.postWithLink
+          : costs.post;
       }
       case 'function':
         // Both read one user. The other methods the app calls cost nothing.
@@ -205,11 +209,12 @@ export class XProvider extends SocialAbstract implements SocialProvider {
   // https://docs.x.com/x-api/getting-started/pricing). X finds links the way
   // its own twitter-text does, a bare domain on any of its top-level domains
   // included, so that decides it rather than a list of our own. A link this
-  // instance strips never reaches X.
-  private hasXLink(text: string) {
+  // instance strips never reaches X; an article keeps its links.
+  private hasXLink(text: string, settings?: any) {
     return (
-      twitter.extractUrls(this.stripLinks() ? removeLinks(text) : text).length >
-      0
+      twitter.extractUrls(
+        this.stripLinks(settings) ? removeLinks(text) : text
+      ).length > 0
     );
   }
 
@@ -220,7 +225,7 @@ export class XProvider extends SocialAbstract implements SocialProvider {
   uniqueTextPerAccount(message: string, settings?: any) {
     const text =
       settings?.post_type === 'article' ? message : this.toTweetText(message);
-    return this.stripLinks() ? removeLinks(text) : text;
+    return this.stripLinks(settings) ? removeLinks(text) : text;
   }
 
   // PostQueen's own X API balance or monthly cap ran out: every X post fails
@@ -295,6 +300,15 @@ export class XProvider extends SocialAbstract implements SocialProvider {
   // Article bodies hold pictures, tweets only take attachments.
   inlineImages(settings?: any) {
     return settings?.post_type === 'article';
+  }
+
+  // Articles keep their links and the sources of their pictures, links are
+  // only stripped from tweets.
+  stripLinks(settings?: any) {
+    return (
+      !!process.env.STRIP_LINKS_FROM_X_POSTS &&
+      settings?.post_type !== 'article'
+    );
   }
 
   // With `editor = 'html'` the activity hands the provider HTML (needed for

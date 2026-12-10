@@ -1120,6 +1120,95 @@ Lessons:
   escaping (`c00481725`) was taken after that measurement; had Prisma escaped,
   it would have escaped twice.
 
+## December 2026 (second sync): what happened
+
+**Eight commits past the watermark (`2a4f078e5..820a02f08`, merges not
+counted), all of 2026-12-09: 6 taken or adapted, 1 already here, 1
+skipped.** The owner's word was "yeni güncellemeleri de al doğru şekilde":
+follow upstream, and keep the earlier owner decisions. Every commit was
+triaged against `origin/main` before anything was picked (the final review
+of 2026-12-10), then picked in date order on three branches. Each branch was
+reviewed, before it was opened, by an agent that did not write it. No
+workflow file and no activity parameter changed. One migration, additive:
+`20261210120000_user_send_info_emails`. The `-s ours` merge of `820a02f08`
+follows once the three PRs have merged.
+
+- #517, `e97d5c2e6` and `a3c2b83eb`:
+  - **Facebook labels video posts made with AI.** A labelled video returns
+    `pending` (`postType: 'video'`, `videoId`, `started`). `checkPostStatus`
+    polls the video's status inside the post workflow's pending checks, and
+    `finalizePost` reads the video's Page post (`post_id` on v27.0) and edits
+    it with `is_ai_generated`. That edit is the only place Facebook shows the
+    label on a video. Neither step publishes. A failed check is tried again,
+    and a processing error, a missing start time or 7 minutes without a
+    ready video complete the post unlabelled.
+  - The blocking `post()` of workflows before v1.0.7 returns such a video at
+    once, unlabelled, as it always did. Upstream waits there too, but a wait
+    after a long upload could outlast those workflows' 10-minute activity
+    timeout, and their retry would publish the video again.
+  - **Held: `is_ai_generated` on `photo_stories`.** Upstream sends it there
+    too; Meta documents it only on `video_stories`. A photo story goes out
+    unlabelled as before, and the composer offers the box on every post and
+    on stories with a video. Revisit when Meta documents the field, or after
+    a live test story.
+  - **Telegram's connect dialog adds the bot through Telegram's admin links**
+    (a QR code, "Open in Telegram", or the exact username with a warning).
+    The links hook runs before our early return for an install without
+    `TELEGRAM_BOT_NAME`. `GET /integrations/telegram/links` answers empty
+    without `TELEGRAM_TOKEN`, and an empty or failed answer keeps the earlier
+    step. Upstream's hex colours became tokens (`--telegram` is new), and the
+    ten keys are in all 16 locales.
+- #518, `67527094c`: **channel status emails can be turned off**
+  (`User.sendInfoEmails`, on by default).
+  - Upstream's switch covers every `info` email. Ours covers only the
+    channel status emails: the reconnect, turned-off and setup-unfinished
+    notices and the alert when a channel loses access. They carry a
+    `channel` footer, and `sendEmailsToOrg` reads the switch only for that
+    footer. Trial, dispute, founding-plan and plan-change notices always go.
+  - The post workflow's channel notices used to wait for the hourly digest,
+    whose workflow (`digestEmailWorkflowV3`) cannot change and sends every
+    `info` item to everyone. They are now emailed at once, after the
+    once-per-channel-per-24h check, and stay out of the digest.
+  - The cost is one email per broken channel per day instead of one hourly
+    summary. A new digest workflow that reads the switch would bring the
+    summary back.
+  - Two runs that reach one channel's notice at the same moment would both
+    pass the 24-hour check. The first to hold
+    `channel-notice:<org>:<channel>:<notice>` in Redis (two minutes, `SET
+    NX`) sends it; a Redis that does not answer holds nothing back.
+  - A notice whose post could not be read, and notices from workflows
+    before v1.0.12, still go through the digest.
+- #519, `bfad81eb8`, `cc0fa12b1` and `b84d72c3a`:
+  - **A post stopped for its channel reads as a sentence on the public API
+    and MCP** ("We couldn't post to Instagram because your Bakery channel
+    needs to be reconnected."). Upstream builds it in the repository's
+    `curatedError`, which this fork does not have. Here it is
+    `PostsService.getPostsWithReasons`, read by `GET /public/v1/posts` and
+    `postsListTool` only, because the calendar keys on the stored strings
+    and translates them. "Channel setup not finished" gets a sentence too.
+  - **X articles keep their links and inline pictures** under
+    `STRIP_LINKS_FROM_X_POSTS`. Our `hasXLink` and `uniqueTextPerAccount`
+    read the post's settings too, so an article is priced and compared with
+    its links.
+  - **One URL pattern for short links, X link stripping and bold text.** A
+    bold or underlined link stays clickable, a one-letter bold works, and
+    non-Latin links are shortened percent-encoded. Upstream's
+    `convertToAscii` split the text with one pattern for anchors, mentions,
+    tags and links. That pattern took 7.8 s on 90 KB of unclosed "<a", so
+    ours walks the text tag by tag. `strip.links.spec.ts` holds the pattern
+    to well under a second on 19 hostile inputs and `convertToAscii` on 6.
+
+Lessons:
+
+- **Fuzz the pattern a pick introduces, and the code around it.** The URL
+  pattern passed every hostile input it was written against; the split
+  built on it in another file did not.
+- **An option the workflow cannot honour moves to the activity.** The digest
+  workflow sends every `info` item to everyone. So the only way to honour a
+  per-person switch without a new workflow version was to keep those items
+  out of it and send them at once, with the throttle the activity already
+  had.
+
 ## Ours after the December sync (#466 to #486)
 
 Twenty-one PRs of our own merged on 2026-12-08 and 2026-12-09, after the
@@ -1783,14 +1872,15 @@ activity parameter changed.
 
 ## Where the sync currently stands
 
-Watermark: `2a4f078e5` (upstream head 2026-12-08, merged with `-s ours` in #457).
+Watermark: `820a02f08` (upstream head 2026-12-09, the end of the second
+December sync, merged with `-s ours` in the PR that follows #519).
 
-The December range ends at `74534b681` (2026-12-08), and the two upstream
-commits after it are taken in a follow-up (see December), so the watermark is
-a later upstream head. Everything upstream had written by that commit is
-either in this tree or listed below with a reason, and `main` has that commit
-as an ancestor through a `-s ours` merge (see "Next time"). The previous
-watermarks were `44df988cb` (2026-11-24, #432), `a5affe62c` (2026-10-24),
+Everything upstream had written by that commit is either in this tree or
+listed below with a reason, and `main` has that commit as an ancestor through
+a `-s ours` merge (see "Next time"). The previous watermarks were `2a4f078e5`
+(2026-12-08, #457; that range ended at `74534b681`, and the two upstream
+commits after it were taken in a follow-up, see December), `44df988cb`
+(2026-11-24, #432), `a5affe62c` (2026-10-24),
 `91c91f633` (2026-10-09), `374fb202` (2026-09-25),
 `60431b08` (the same day, before
 three late commits), `5ff9e0b2` (2026-09-22, the first one merged that way),
@@ -1869,6 +1959,7 @@ Skipped, deliberately:
 | `d23311257` | Hides the Agents / Dev tab from the User role. Here API Keys and Developers show to every role on purpose: members see the key masked, and Developers does not call the admin endpoint |
 | `c94eee8c5` | Moves image generation from `chatgpt-image-latest` to `gpt-image-2.6-sunburst`. This fork left `chatgpt-image-latest` in October for `gpt-image-2.5-flare`, which still works and is the model credit prices are set for |
 | `74534b681` | Logs the text of every Telegram `/connect` message a poll did not match. Here that text can be another workspace's pending connect word, which must stay out of logs; connecting Telegram is also deferred here |
+| `de3ad6034` (December, second) | Hides channels that need reconnecting from the composer's channel picker. Owner decision (2026-12-09, answer 25): they stay listed and selectable, with a red badge and a card that sends the person to reconnect on the Channels page |
 
 Already here, or empty once picked (second sync):
 
@@ -1887,6 +1978,7 @@ Already here, or empty once picked (second sync):
 | `a15f6ea30` (October, second) | #366 already checks TikTok Business photo sizes, stricter |
 | `b757cdf00` | #382 `vkCall` already checks both upload responses |
 | `2775f59ae` | `b9deca85c` moved the mention dropdown to theme tokens |
+| `d95880c8f` (December, second) | `refreshNeeded` is already declared on the composer's `Integrations` type (`calendar.context.tsx`), for the reconnect badge |
 | `a36eada0a` | The cancel dialog already says "Keep my plan" |
 | `b64b2c004` | #367 already dropped `total_video_impressions` |
 | `ea9c82016` | #269 already self-hosts the fonts |
@@ -1937,6 +2029,13 @@ strings of `337cff8b2`; the onboarding modal and launches menu hunks of
 `fe82ea298`; and, of `bc0bd2df2`, the removal of `@tailwindcss/postcss` (the
 frontend's PostCSS config uses it), of the `fast-xml-parser` override and of
 `@typescript-eslint/parser`.
+
+In the second December sync, the same: the `photo_stories` half of
+`e97d5c2e6` (held above); the LinkedIn half of `b84d72c3a`, comments and
+the Page auto-plug comment sent as plain text, which our
+`linkedinCommentMessage` already did; and the Instagram 190/460 wording of
+`bfad81eb8`, because ours already names the password change or security
+check and asks for a reconnect.
 
 In December: Reddit's parts of `a82b172da` and its `analyticsDays()`; of `7c96f7813`,
 `GET /analytics/:integration/posts`, `getChannelPostsAnalytics` and the UI

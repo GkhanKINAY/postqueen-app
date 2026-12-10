@@ -51,6 +51,58 @@ describe('convertTextToShortLinks', () => {
   });
 });
 
+// Upstream cc0fa12b1 and b84d72c3a.
+describe('which links are shortened', () => {
+  afterEach(() => {
+    ShortLinkService.provider = original;
+  });
+
+  it('leaves the pictures of an HTML body alone', async () => {
+    const asked: string[] = [];
+    useProvider(async (link) => {
+      asked.push(link);
+      return 'https://sho.rt/abc';
+    });
+    const body =
+      '<p>Read https://site.test/page</p><img src="https://cdn.test/pic.png">';
+    assert.deepEqual(await service.convertTextToShortLinks('org', [body]), [
+      '<p>Read https://sho.rt/abc</p><img src="https://cdn.test/pic.png">',
+    ]);
+    assert.deepEqual(asked, ['https://site.test/page']);
+    assert.equal(
+      service.askShortLinkedin(['<img src="https://cdn.test/pic.png">']),
+      false
+    );
+  });
+
+  it('reads the picture sources of hostile text quickly', async () => {
+    useProvider(async () => 'https://sho.rt/abc');
+    const text = 'https://site.test/a ' + '<img '.repeat(20000);
+    const started = performance.now();
+    service.askShortLinkedin([text]);
+    await service.convertTextToShortLinks('org', [text]);
+    const took = performance.now() - started;
+    assert.ok(took < 1500, `took ${Math.round(took)} ms`);
+  });
+
+  it('sends a link with non-Latin letters percent-encoded, and stops at the sentence', async () => {
+    const asked: string[] = [];
+    useProvider(async (link) => {
+      asked.push(link);
+      return 'https://sho.rt/abc';
+    });
+    assert.deepEqual(
+      await service.convertTextToShortLinks('org', [
+        'See https://he.wikipedia.org/wiki/שלום. Thanks',
+      ]),
+      ['See https://sho.rt/abc. Thanks']
+    );
+    assert.deepEqual(asked, [
+      `https://he.wikipedia.org/wiki/${encodeURIComponent('שלום')}`,
+    ]);
+  });
+});
+
 describe('Kutt clicks', () => {
   const realFetch = globalThis.fetch;
   afterEach(() => {
