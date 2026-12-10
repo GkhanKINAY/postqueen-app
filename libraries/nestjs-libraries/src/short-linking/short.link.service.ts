@@ -30,10 +30,11 @@ const getProvider = (): ShortLinking => {
 };
 
 // the pictures inside an HTML post body have to stay on the media library, a
-// short link instead of their source breaks them
+// short link instead of their source breaks them. [^<>] keeps it linear: with
+// [^>] every unclosed "<img" scanned the rest of the text (seconds on 100 KB).
 const imageSources = (text: string) =>
   new Set(
-    [...text.matchAll(/<img\b[^>]*\ssrc="([^"]*)"/gi)].map((match) => match[1])
+    [...text.matchAll(/<img\b[^<>]*\ssrc="([^"]*)"/gi)].map((match) => match[1])
   );
 
 // a link with non-Latin letters (he.wikipedia.org/wiki/שלום) goes to the

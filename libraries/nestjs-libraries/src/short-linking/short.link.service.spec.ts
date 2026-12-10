@@ -75,6 +75,16 @@ describe('which links are shortened', () => {
     );
   });
 
+  it('reads the picture sources of hostile text quickly', async () => {
+    useProvider(async () => 'https://sho.rt/abc');
+    const text = 'https://site.test/a ' + '<img '.repeat(20000);
+    const started = performance.now();
+    service.askShortLinkedin([text]);
+    await service.convertTextToShortLinks('org', [text]);
+    const took = performance.now() - started;
+    assert.ok(took < 1500, `took ${Math.round(took)} ms`);
+  });
+
   it('sends a link with non-Latin letters percent-encoded, and stops at the sentence', async () => {
     const asked: string[] = [];
     useProvider(async (link) => {

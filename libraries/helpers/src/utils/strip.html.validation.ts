@@ -615,6 +615,9 @@ export const dropEmptyFollowUps = <
 // underlined link would stop being a link (𝗵𝘁𝘁𝗽𝘀://... is just text). Walked
 // tag by tag rather than with one pattern for all four, which scanned the rest
 // of the text for "</a>" from every unclosed "<a" (seconds on 90 KB).
+// Built once: split ignores lastIndex, so a shared pattern is safe.
+const urlSplit = new RegExp(`(${urlRegex().source})`, 'giu');
+const closingTag = { a: /^<\/a\s*>$/i, span: /^<\/span\s*>$/i };
 const convertText = (text: string, map: Record<string, string>) => {
   let inside: 'a' | 'span' | null = null;
   return text
@@ -622,7 +625,7 @@ const convertText = (text: string, map: Record<string, string>) => {
     .map((part, index) => {
       if (index % 2) {
         if (inside) {
-          if (new RegExp(`^<\\/${inside}\\s*>$`, 'i').test(part)) {
+          if (closingTag[inside].test(part)) {
             inside = null;
           }
         } else if (/^<a\b/i.test(part)) {
@@ -636,7 +639,7 @@ const convertText = (text: string, map: Record<string, string>) => {
         return part;
       }
       return part
-        .split(new RegExp(`(${urlRegex().source})`, 'giu'))
+        .split(urlSplit)
         .map((piece, i) =>
           i % 2
             ? piece

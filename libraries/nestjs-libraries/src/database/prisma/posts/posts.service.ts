@@ -1727,16 +1727,20 @@ export class PostsService {
         continue;
       }
       const settings = post.settings || {};
-      for (const part of post.value || []) {
+      for (const [index, part] of (post.value || []).entries()) {
+        // The settings say what kind of post the first part is (an article,
+        // say); the parts after it go out as comments, and are compared as
+        // they are published.
+        const partSettings = index === 0 ? settings : {};
         const text = provider
           .uniqueTextPerAccount(
             publishedText(
               provider.editor,
               part?.content || '',
               provider.mentionFormat,
-              !!provider.inlineImages?.(settings)
+              !!provider.inlineImages?.(partSettings)
             ),
-            settings
+            partSettings
           )
           .replace(/\s+/g, ' ')
           .trim();

@@ -79,6 +79,8 @@ describe('the link pattern on hostile text', () => {
     letters: 'https://a.co/' + 'éa('.repeat(20000),
     urlsNoSpace: 'https://a.co/x,'.repeat(10000),
     html: '<p>see https://a.co/x_(y)&amp;z=1, and b.io/c.</p>'.repeat(3000),
+    // the cleanup of an anchor a removed link left empty
+    unclosedAnchors: 'https://a.co ' + '<a '.repeat(30000),
   };
   const timed = (run: () => unknown) => {
     const started = performance.now();

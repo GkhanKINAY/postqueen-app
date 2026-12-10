@@ -49,7 +49,8 @@ export function stripLinks(text?: string | null): string {
     // the punctuation right after a link goes with it ("Visit ." otherwise)
     .replace(new RegExp(`(?:${urlRegex().source})[.,!?;:]*`, 'gmiu'), '')
     // collapse the whitespace / empty anchor leftovers the removed link left behind
-    .replace(/<a\b[^>]*>\s*<\/a>/gi, '')
+    // [^<>]: from an unclosed "<a", [^>] scanned the rest of the text
+    .replace(/<a\b[^<>]*>\s*<\/a>/gi, '')
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/ +\n/g, '\n')
     .trim();
