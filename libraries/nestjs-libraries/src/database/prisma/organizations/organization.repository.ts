@@ -45,7 +45,12 @@ export class OrganizationRepository {
     });
   }
 
-  createMaxUser(id: string, name: string, saasName: string, email: string) {
+  async createMaxUser(
+    id: string,
+    name: string,
+    saasName: string,
+    email: string
+  ) {
     return this._organization.model.organization.create({
       select: {
         id: true,
@@ -75,7 +80,7 @@ export class OrganizationRepository {
                   : `${saasName}+` + makeId(10) + '@no-reply.invalid',
                 name: name ? `${name}###${id}` : `Unnamed User###${id}`,
                 providerName: 'LOCAL',
-                password: AuthService.hashPassword(makeId(500)),
+                password: await AuthService.hashPasswordAsync(makeId(500)),
                 timezone: 0,
               },
             },
@@ -575,7 +580,7 @@ export class OrganizationRepository {
                 activated: body.provider !== 'LOCAL' || !mustActivate,
                 email: body.email,
                 password: body.password
-                  ? AuthService.hashPassword(body.password)
+                  ? await AuthService.hashPasswordAsync(body.password)
                   : '',
                 providerName: body.provider,
                 providerId: body.providerId || '',

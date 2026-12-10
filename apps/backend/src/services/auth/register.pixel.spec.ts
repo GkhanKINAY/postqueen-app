@@ -287,7 +287,7 @@ const makeSignUps = (existing = false) => {
         id: 'otp-1',
         attempts: 0,
         expiresAt: new Date(Date.now() + 60_000),
-        codeHash: AuthChecker.hashPassword('123456'),
+        codeHash: await AuthChecker.hashPasswordAsync('123456'),
       }),
       consume: async () => undefined,
     },

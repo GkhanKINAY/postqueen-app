@@ -49,6 +49,33 @@ const nextConfig = {
           },
         ],
       },
+      // Another site we link to is told our origin, never the path or the
+      // query of the page the link was on (a ?loggedAuth= token, an invite).
+      // Not no-referrer: a POST from the app must still carry its Origin,
+      // which the backend checks on every change made with the session
+      // cookie, and no-referrer sends `Origin: null`.
+      {
+        source: '/:path*',
+        headers: [
+          {
+            key: 'Referrer-Policy',
+            value: 'strict-origin-when-cross-origin',
+          },
+        ],
+      },
+      // Browser features the app never asks for, off for it and for anything
+      // it embeds. Payment, autoplay and fullscreen stay as they are: Stripe
+      // and the onboarding video use them.
+      {
+        source: '/:path*',
+        headers: [
+          {
+            key: 'Permissions-Policy',
+            value:
+              'camera=(), microphone=(), geolocation=(), display-capture=(), usb=(), serial=(), hid=(), midi=(), accelerometer=(), gyroscope=(), magnetometer=(), browsing-topics=()',
+          },
+        ],
+      },
     ];
   },
   reactStrictMode: false,

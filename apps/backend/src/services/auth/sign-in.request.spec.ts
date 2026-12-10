@@ -339,3 +339,78 @@ describe('the sign-up body', () => {
     }
   });
 });
+
+describe('the routes that check a link or a provider code are capped per client address', () => {
+  // The real routes behind their guards, the services faked: the status and
+  // the limit header of each of `times` requests
+  const send = async (path: string, times: number) => {
+    const { Module } = await import('@nestjs/common');
+    const { NestFactory } = await import('@nestjs/core');
+    const { ThrottlerModule } = await import('@nestjs/throttler');
+    const { MemoryThrottlerStorage } = await import(
+      '@gitroom/nestjs-libraries/throttler/throttler.storage'
+    );
+
+    @Module({
+      imports: [
+        ThrottlerModule.forRoot({
+          throttlers: [{ ttl: 3600000, limit: 1000 }],
+          storage: new MemoryThrottlerStorage(),
+        }),
+      ],
+      controllers: [AuthController],
+    })
+    class CappedModule {}
+
+    const app = await NestFactory.create(CappedModule, { logger: false });
+    // tsx emits no constructor metadata for Nest to inject by, so the
+    // services are handed to the controller instance
+    Object.assign(app.get(AuthController), {
+      _authService: {
+        getOrgFromCookie: () => false,
+        forgotReturn: async () => false,
+        activate: async () => false,
+        checkExists: async () => ({ token: 'link-token' }),
+      },
+      _trackService: { isEnabled: () => false },
+    });
+    try {
+      await app.listen(0, '127.0.0.1');
+      const url = `${await app.getUrl()}${path}`;
+      const answers = new Map<string, number>();
+      for (let i = 0; i < times; i++) {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: 'c', token: 't', password: 'p' }),
+        });
+        const answer = `${res.status} ${res.headers.get('x-ratelimit-limit')}`;
+        answers.set(answer, (answers.get(answer) || 0) + 1);
+      }
+      return Object.fromEntries(answers);
+    } finally {
+      await app.close();
+    }
+  };
+
+  it('/auth/forgot-return takes 30 an hour', async () => {
+    assert.deepEqual(await send('/auth/forgot-return', 31), {
+      '201 30': 30,
+      '429 null': 1,
+    });
+  });
+
+  it('/auth/activate takes 30 an hour', async () => {
+    assert.deepEqual(await send('/auth/activate', 31), {
+      '200 30': 30,
+      '429 null': 1,
+    });
+  });
+
+  it('/auth/oauth/:provider/exists takes 120 an hour', async () => {
+    assert.deepEqual(await send('/auth/oauth/GITHUB/exists', 121), {
+      '201 120': 120,
+      '429 null': 1,
+    });
+  });
+});

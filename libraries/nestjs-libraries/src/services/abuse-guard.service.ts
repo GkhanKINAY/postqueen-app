@@ -29,7 +29,15 @@ export interface GuardDecision {
 interface ActionLimit {
   email: number;
   ip: number;
+  /**
+   * A day's allowance for one address from one sender. Keyed by both, so
+   * nobody else's requests can use up the allowance of the person whose
+   * address it is.
+   */
+  emailIpDaily?: number;
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 // https://developers.cloudflare.com/turnstile/get-started/server-side-validation/
 const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
@@ -98,6 +106,9 @@ export class AbuseGuardService {
       otp_verify: {
         email: int('GUARD_OTP_VERIFY_EMAIL', 10),
         ip: int('GUARD_OTP_VERIFY_IP', 60),
+        // The 15-minute limits start afresh all day long; this caps what one
+        // sender gets at one address over the day.
+        emailIpDaily: int('GUARD_OTP_VERIFY_EMAIL_IP_DAILY', 20),
       },
       // Deliberately loose: these guard against credential stuffing and mail
       // bombing, not against a person mistyping their password. A shared office
@@ -161,15 +172,16 @@ export class AbuseGuardService {
 
   /**
    * Record a hit and report whether it is still within `limit` over the
-   * trailing window. Over-limit hits are still recorded, so a flood keeps its
-   * own window saturated instead of recovering a slot on every call.
+   * trailing window (GUARD_WINDOW_MS unless given). Over-limit hits are still
+   * recorded, so a flood keeps its own window saturated instead of recovering
+   * a slot on every call.
    */
   private async hitAndCheck(
     key: string,
     limit: number,
-    now: number
+    now: number,
+    windowMs = this.windowMs
   ): Promise<boolean> {
-    const windowMs = this.windowMs;
     const cutoff = now - windowMs;
 
     if (!this._useRedis) {
@@ -291,6 +303,24 @@ export class AbuseGuardService {
 
       if (!valid) {
         return { allow: false, reason: 'captcha_failed' };
+      }
+    }
+
+    // Before the address's own count, so a sender past its day stops filling
+    // that count: its further requests cannot keep the person whose address
+    // it is waiting beyond the window.
+    const daily = limit?.emailIpDaily ?? 0;
+    if (daily > 0 && input.email && input.ip) {
+      const key = `${
+        input.action
+      }:email-ip:${input.email.toLowerCase()}:${input.ip}`;
+      if (!(await this.hitAndCheck(key, daily, now, DAY_MS))) {
+        this._logger.warn(
+          `Rate limited ${input.action} for the day by email ${this.digest(
+            input.email
+          )} from ip ${input.ip}`
+        );
+        return { allow: false, reason: 'rate_limited' };
       }
     }
 

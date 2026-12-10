@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { AbuseGuardService } from './abuse-guard.service.ts';
@@ -154,6 +154,70 @@ describe('checking a code', () => {
       reason: 'rate_limited',
     });
     assert.equal(verifies.length, 0);
+  });
+
+  describe('over a day', () => {
+    const MINUTE = 60 * 1000;
+    beforeEach(() =>
+      mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-10T08:00:00Z') })
+    );
+    afterEach(() => mock.timers.reset());
+
+    const verify = (guard: AbuseGuardService, ip: string) =>
+      guard.challenge({ action: 'otp_verify', ip, email: 'Person@Example.com' });
+    const allowed = async (guard: AbuseGuardService, ip: string, times: number) => {
+      let count = 0;
+      for (let i = 0; i < times; i++) {
+        if ((await verify(guard, ip)).allow) {
+          count++;
+        }
+      }
+      return count;
+    };
+
+    it('counts one sender at one address over a day, past the window', async () => {
+      const guard = new AbuseGuardService();
+      assert.equal(await allowed(guard, '198.51.100.1', 15), 10);
+      mock.timers.tick(16 * MINUTE);
+      assert.equal(await allowed(guard, '198.51.100.1', 15), 5);
+      mock.timers.tick(16 * MINUTE);
+      // The window is clear, the day is not.
+      assert.equal(await allowed(guard, '198.51.100.1', 5), 0);
+
+      // A day after the first guesses, the sender has its day again.
+      mock.timers.tick(24 * 60 * MINUTE);
+      assert.equal(await allowed(guard, '198.51.100.1', 1), 1);
+    });
+
+    it('keeps the person whose address it is waiting no longer than the window', async () => {
+      const guard = new AbuseGuardService();
+      await allowed(guard, '198.51.100.1', 20);
+      // The address is full for this window, from anyone.
+      assert.deepEqual(await verify(guard, '203.0.113.7'), {
+        allow: false,
+        reason: 'rate_limited',
+      });
+
+      // The sender keeps going past its day, and that no longer counts
+      // against the address.
+      mock.timers.tick(10 * MINUTE);
+      await allowed(guard, '198.51.100.1', 50);
+      mock.timers.tick(6 * MINUTE);
+      assert.deepEqual(await verify(guard, '203.0.113.7'), { allow: true });
+    });
+
+    it('can be switched off', async () => {
+      process.env.GUARD_OTP_VERIFY_EMAIL_IP_DAILY = '0';
+      try {
+        const guard = new AbuseGuardService();
+        for (let window = 0; window < 3; window++) {
+          assert.equal(await allowed(guard, '198.51.100.1', 10), 10);
+          mock.timers.tick(16 * MINUTE);
+        }
+      } finally {
+        delete process.env.GUARD_OTP_VERIFY_EMAIL_IP_DAILY;
+      }
+    });
   });
 });
 

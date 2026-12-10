@@ -239,6 +239,9 @@ export class AuthController {
     }
   }
 
+  // Unauthenticated, and each request checks a reset link: capped per client
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 30, ttl: 3600000 } })
   @Post('/forgot-return')
   async forgotReturn(@Body() body: ForgotReturnPasswordDto) {
     const reset = await this._authService.forgotReturn(body);
@@ -286,6 +289,10 @@ export class AuthController {
     return this._authService.oauthLink(provider, { ...query, state });
   }
 
+  // Unauthenticated, and each request checks an activation link: capped per
+  // client
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 30, ttl: 3600000 } })
   @Post('/activate')
   async activate(
     @Req() req: Request,
@@ -400,6 +407,11 @@ export class AuthController {
     );
   }
 
+  // Unauthenticated, and each request asks the provider to exchange a code.
+  // Every sign-in with a provider comes here once, so the cap leaves room for
+  // an office behind one address.
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 120, ttl: 3600000 } })
   @Post('/oauth/:provider/exists')
   async oauthExists(
     @Req() req: Request,

@@ -1,5 +1,5 @@
 import { sign, verify, SignOptions } from 'jsonwebtoken';
-import { hashSync, compareSync } from 'bcrypt';
+import { hash as bcryptHash, compare as bcryptCompare } from 'bcrypt';
 import crypto from 'crypto';
 // @ts-ignore
 import EVP_BytesToKey from 'evp_bytestokey';
@@ -149,11 +149,19 @@ export class AuthService {
     );
   }
 
-  static hashPassword(password: string) {
-    return hashSync(password, 10);
+  /**
+   * bcrypt on libuv's thread pool. The Sync versions these replace held the
+   * event loop for the whole round, tens of milliseconds, on every sign-in,
+   * sign-up, code check and password change, and every other request on the
+   * process waited. Named
+   * apart from them so a call written for the old ones (an upstream merge)
+   * fails to compile, rather than testing a Promise, which is always true.
+   */
+  static hashPasswordAsync(password: string): Promise<string> {
+    return bcryptHash(password, 10);
   }
-  static comparePassword(password: string, hash: string) {
-    return compareSync(password, hash);
+  static comparePasswordAsync(password: string, hashed: string): Promise<boolean> {
+    return bcryptCompare(password, hashed);
   }
   static signJWT(value: object, options?: SignOptions) {
     return sign(value, process.env.JWT_SECRET!, options);

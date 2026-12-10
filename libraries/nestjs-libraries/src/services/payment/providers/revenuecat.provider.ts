@@ -11,6 +11,7 @@ import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/o
 import { pricing } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 
 import { REVENUECAT_PROVIDER } from '@gitroom/nestjs-libraries/services/payment/payment.providers';
+import { AuthService } from '@gitroom/helpers/auth/auth.service';
 
 interface RevenueCatSubscription {
   expires_date: string | null;
@@ -44,7 +45,12 @@ export class RevenueCatProvider extends PaymentProviderAbstract {
     headers: Record<string, string | string[] | undefined>
   ) {
     const secret = process.env.REVENUECAT_WEBHOOK_SECRET;
-    if (!secret || headers.authorization !== secret) {
+    const authorization = headers.authorization;
+    if (
+      !secret ||
+      typeof authorization !== 'string' ||
+      !AuthService.safeEqual(authorization, secret)
+    ) {
       throw new HttpException('Invalid webhook authorization', 401);
     }
 

@@ -23,6 +23,9 @@ const saved = Object.fromEntries(
 
 let AuthService: any;
 let AuthChecker: any;
+// bcrypt hashes of the fixtures below, made once
+let someoneElsesHash: string;
+let codeHash: string;
 let UsersService: any;
 let UsersRepository: any;
 let ioRedis: any;
@@ -35,6 +38,8 @@ before(async () => {
   ({ AuthService: AuthChecker } = await import(
     '@gitroom/helpers/auth/auth.service'
   ));
+  someoneElsesHash = await AuthChecker.hashPasswordAsync(SOMEONE_ELSES_PASSWORD);
+  codeHash = await AuthChecker.hashPasswordAsync('123456');
   ({ UsersService } = await import(
     '@gitroom/nestjs-libraries/database/prisma/users/users.service'
   ));
@@ -255,7 +260,9 @@ const makeWorld = (seed: { users: Row[]; identities?: Row[] }) => {
         id: `user-${users.length + 1}`,
         email: body.email,
         providerName: body.provider,
-        password: body.password ? AuthChecker.hashPassword(body.password) : '',
+        password: body.password
+          ? await AuthChecker.hashPasswordAsync(body.password)
+          : '',
         providerId: body.providerId || '',
         appleProviderId: null,
         activated: true,
@@ -300,7 +307,7 @@ const makeWorld = (seed: { users: Row[]; identities?: Row[] }) => {
         id: 'otp-1',
         attempts: 0,
         expiresAt: new Date(Date.now() + 60_000),
-        codeHash: AuthChecker.hashPassword('123456'),
+        codeHash,
       }),
       consume: async () => undefined,
       incrementAttempts: async () => undefined,
@@ -352,7 +359,7 @@ const someoneElsesAccount = (extra: Row = {}) => ({
       id: 'user-1',
       email: OWNER,
       providerName: 'LOCAL',
-      password: AuthChecker.hashPassword(SOMEONE_ELSES_PASSWORD),
+      password: someoneElsesHash,
       providerId: 'google-someone-else',
       ...extra,
     },
