@@ -174,7 +174,10 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     switch (op.type) {
       case 'publish': {
         const article = op.index === 0 && op.settings?.post_type === 'article';
-        const text = article ? op.message : this.toTweetText(op.message);
+        // An article's pictures are uploads, not links in its text.
+        const text = article
+          ? op.message.replace(/<img\b[^<>]*>/gi, '')
+          : this.toTweetText(op.message);
         return this.hasXLink(text, op.index === 0 ? op.settings : undefined)
           ? costs.postWithLink
           : costs.post;

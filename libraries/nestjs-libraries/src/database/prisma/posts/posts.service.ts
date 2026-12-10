@@ -2680,6 +2680,7 @@ export class PostsService {
         return {
           integration: post.integration.id,
           providerIdentifier,
+          settings,
           costs: goesOut ? costs : [],
           cost: goesOut ? costs.reduce((sum, cost) => sum + cost, 0) : 0,
           reserved: await this.reservedFor(orgId, rootId),
@@ -2725,18 +2726,20 @@ export class PostsService {
       channels: channels
         .filter((channel) => channel.cost)
         .map((channel) => {
+          // With the post's own settings, as it is charged: an X article
+          // keeps the links a tweet loses.
           const rates = {
             post: this.publishCost(
               creditPricing,
               channel.providerIdentifier!,
-              {},
+              channel.settings,
               '',
               0
             ),
             link: this.publishCost(
               creditPricing,
               channel.providerIdentifier!,
-              {},
+              channel.settings,
               'https://example.com',
               0
             ),

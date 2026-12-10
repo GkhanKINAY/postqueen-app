@@ -686,6 +686,19 @@ describe('X articles keep their links', () => {
       );
     assert.equal(publish(article), 500);
     assert.equal(publish(post), 40);
+    // an article's pictures are uploads, not links
+    assert.equal(
+      provider.creditCost(
+        {
+          type: 'publish',
+          message: '<p>Plain</p><img src="https://cdn.example.com/a.png">',
+          settings: article,
+          index: 0,
+        },
+        'legacy'
+      ),
+      40
+    );
     assert.equal(
       provider.uniqueTextPerAccount('<p>See https://example.com/page</p>', article),
       '<p>See https://example.com/page</p>'

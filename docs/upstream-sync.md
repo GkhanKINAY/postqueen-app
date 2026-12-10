@@ -1172,7 +1172,12 @@ follows once the three PRs have merged.
   - The cost is one email per broken channel per day instead of one hourly
     summary. A new digest workflow that reads the switch would bring the
     summary back.
-  - Notices from workflows before v1.0.12 still go through the digest.
+  - Two runs that reach one channel's notice at the same moment would both
+    pass the 24-hour check. The first to hold
+    `channel-notice:<org>:<channel>:<notice>` in Redis (two minutes, `SET
+    NX`) sends it; a Redis that does not answer holds nothing back.
+  - A notice whose post could not be read, and notices from workflows
+    before v1.0.12, still go through the digest.
 - #519, `bfad81eb8`, `cc0fa12b1` and `b84d72c3a`:
   - **A post stopped for its channel reads as a sentence on the public API
     and MCP** ("We couldn't post to Instagram because your Bakery channel
@@ -1191,7 +1196,7 @@ follows once the three PRs have merged.
     `convertToAscii` split the text with one pattern for anchors, mentions,
     tags and links. That pattern took 7.8 s on 90 KB of unclosed "<a", so
     ours walks the text tag by tag. `strip.links.spec.ts` holds the pattern
-    to well under a second on 18 hostile inputs and `convertToAscii` on 6.
+    to well under a second on 19 hostile inputs and `convertToAscii` on 6.
 
 Lessons:
 
