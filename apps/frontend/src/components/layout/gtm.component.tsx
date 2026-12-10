@@ -53,9 +53,13 @@ export const sha256Hex = async (value: string) => {
 // payment returns to the app, so the Google conversion carries its value: the
 // gross price (prices include VAT), in USD as on the plans. Session storage,
 // so it is gone with the tab; the id is the conversion's reference for a
-// credits pack.
+// credits pack. Only while Google's tag runs on the page (it loads with the
+// visitor's consent), as nothing else reads it.
 const CHECKOUT_VALUE_KEY = 'pq-checkout-value';
 export const rememberCheckoutValue = (value: number) => {
+  if (!window.gtag) {
+    return;
+  }
   try {
     sessionStorage.setItem(
       CHECKOUT_VALUE_KEY,
