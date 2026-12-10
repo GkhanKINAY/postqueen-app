@@ -1872,14 +1872,15 @@ activity parameter changed.
 
 ## Where the sync currently stands
 
-Watermark: `2a4f078e5` (upstream head 2026-12-08, merged with `-s ours` in #457).
+Watermark: `820a02f08` (upstream head 2026-12-09, the end of the second
+December sync, merged with `-s ours` in the PR that follows #519).
 
-The December range ends at `74534b681` (2026-12-08), and the two upstream
-commits after it are taken in a follow-up (see December), so the watermark is
-a later upstream head. Everything upstream had written by that commit is
-either in this tree or listed below with a reason, and `main` has that commit
-as an ancestor through a `-s ours` merge (see "Next time"). The previous
-watermarks were `44df988cb` (2026-11-24, #432), `a5affe62c` (2026-10-24),
+Everything upstream had written by that commit is either in this tree or
+listed below with a reason, and `main` has that commit as an ancestor through
+a `-s ours` merge (see "Next time"). The previous watermarks were `2a4f078e5`
+(2026-12-08, #457; that range ended at `74534b681`, and the two upstream
+commits after it were taken in a follow-up, see December), `44df988cb`
+(2026-11-24, #432), `a5affe62c` (2026-10-24),
 `91c91f633` (2026-10-09), `374fb202` (2026-09-25),
 `60431b08` (the same day, before
 three late commits), `5ff9e0b2` (2026-09-22, the first one merged that way),
