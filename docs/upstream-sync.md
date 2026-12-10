@@ -1213,10 +1213,10 @@ Lessons:
 
 **Three commits past the watermark (`820a02f08..630f52f10`, merges not
 counted), all of 2026-12-10, all taken: the two logging commits, one line
-narrowed, and one Instagram fix adapted down to the one part this tree did
-not have.** One PR, #529, in date order. No workflow file, no activity
-parameter and no migration. The `-s ours` merge of `630f52f10` follows in
-its own PR.
+narrowed, and one Instagram fix adapted to the part this tree did not
+have, with the rest of its class closed.** One PR, #529, in date order. No
+workflow file, no activity parameter and no migration. The `-s ours` merge
+of `630f52f10` is #530.
 
 - `388ba9031`: **a refused connect or reconnect is logged.** The connect
   route logs an expired or used link with its workspace, a rejection from
@@ -1244,11 +1244,25 @@ its own PR.
   - What this tree lacked: that `retry` also applied to `media_publish`, so
     `fetch` sent the same container up to three more times before our read
     ever ran, and a container Instagram had published could go out twice.
-    2207032 is now a bad body on `media_publish`, as 2207001 and 2207082
-    are, and `retry` everywhere else. It is not one of the passing errors
-    that are published once more: a published container is reported, and
-    anything else fails with "Failed to create media, please try again", as
-    upstream does.
+    2207032 is now a bad body on `media_publish`, and `retry` everywhere
+    else. It is not one of the passing errors that are published once more:
+    a published container is reported, and anything else fails with "Failed
+    to create media, please try again", as upstream does.
+  - The rest of that class, closed in the same PR: 2207003, 2207052 and
+    2207008 were `retry` on every call too, `media_publish` included. Rather
+    than one more per-code ternary each, `handleErrors` now has one rule: on
+    `media_publish`, any mapped `retry` comes back as a bad body with the
+    same text, so `igMediaPublish` reads the container: published is
+    reported, and an unpublished one fails, except after a passing error
+    (2207001, 2207082, code 1), which is published once more after a pause,
+    as since #514. The mappings
+    themselves live in `instagramError`, and the ternaries of 2207001,
+    2207082, 2207032 and the unknown error's `media_publish` branch folded
+    into the rule with the same answers. The one exception is 2207027, read
+    from Graph's `error_subcode`: not finished, so that container cannot
+    have been published, and `media_publish` is still sent again. Creating
+    a container and a container's status text get exactly the answers they
+    had.
 - `f1d789285`: **Google Business logs why a location check failed.**
   Taken as it is, with one code comment added: the status and body of a refused accounts or locations
   listing, and the location id with the number of listed locations when it
@@ -1257,17 +1271,14 @@ its own PR.
 
 Lessons:
 
-- **A mapped `retry` is read on every call that can get the code.** Our
+- **A rule about a call belongs to the call, not to each code.** Our
   2207032 mapping was right for creating a container and wrong for
-  publishing one, and the media_publish rule from #514 was written per code,
-  so this one was missed. Upstream's own comment ("not a 'retry' in
-  handleErrors: that would also resend media_publish") is what showed it.
-- **Left open: 2207008** ("media builder expired") is still `retry` on
-  every call, `media_publish` included, so if Instagram sends it there the
-  same resend can happen. Upstream maps it to a bad body everywhere. It is
-  not part of these commits; the fix (a bad body on `media_publish`, and
-  perhaps one more publish while the container is still unpublished, as
-  for 2207001) wants its own spec and PR.
+  publishing one, and the media_publish rule from #514 was written code by
+  code, so 2207032, 2207003, 2207052 and 2207008 were missed. Upstream's own
+  comment ("not a 'retry' in handleErrors: that would also resend
+  media_publish") is what showed it. The rule now sits in `handleErrors`
+  itself, so a code mapped to `retry` later is covered without anyone
+  remembering `media_publish`.
 
 ## Ours after the December sync (#466 to #486)
 
@@ -1933,7 +1944,7 @@ activity parameter changed.
 ## Where the sync currently stands
 
 Watermark: `630f52f10` (upstream head 2026-12-10, the end of the third
-December sync, merged with `-s ours` in the PR that follows #529).
+December sync, merged with `-s ours` in #530).
 
 Everything upstream had written by that commit is either in this tree or
 listed below with a reason, and `main` has that commit as an ancestor through

@@ -1084,6 +1084,70 @@ describe('Instagram media_publish refused with a passing server error', () => {
     assert.deepEqual(reads, ['FINISHED']);
   });
 
+  // The other codes that create a container again (2207003, 2207052,
+  // 2207008) get the same read on media_publish, and are never published
+  // once more
+  for (const subcode of [2207003, 2207052, 2207008]) {
+    it(`${subcode}: reports a container published after the refusal, sending it once only`, async (t) => {
+      const { result, publishes, reads } = await publish(t, ['PUBLISHED'], [[400, refusal(subcode)]]);
+      assert.deepEqual(result, {
+        status: 'completed',
+        postId: 'media-live',
+        releaseURL: 'https://www.instagram.com/p/live/',
+      });
+      assert.equal(publishes.length, 1);
+      assert.deepEqual(reads, ['PUBLISHED']);
+    });
+
+    it(`${subcode}: fails with its own text when the container is unpublished, sending it once only`, async (t) => {
+      const { result, publishes, reads } = await publish(t, ['FINISHED'], [[400, refusal(subcode)]]);
+      assert.ok(result instanceof BadBody);
+      assert.equal(
+        (result as BadBody).message,
+        new InstagramProvider().handleErrors(JSON.stringify(refusal(subcode)), 400)!.value
+      );
+      assert.equal(publishes.length, 1);
+      assert.deepEqual(reads, ['FINISHED']);
+    });
+  }
+
+  // Not finished yet: that container cannot have been published, so
+  // media_publish is sent again after the wait, without reading it first
+  it('2207027: sends media_publish again after the wait', async (t) => {
+    const notFinished = {
+      error: { message: 'Media ID is not available', code: 9007, type: 'OAuthException', error_subcode: 2207027 },
+    };
+    const { result, publishes, reads, waits } = await publish(
+      t,
+      ['FINISHED'],
+      [[400, notFinished], [200, { id: 'media-2' }]]
+    );
+    assert.deepEqual(result, {
+      status: 'completed',
+      postId: 'media-2',
+      releaseURL: 'https://www.instagram.com/p/live/',
+    });
+    assert.equal(publishes.length, 2);
+    assert.deepEqual(reads, []);
+    assert.ok(waits.includes(5000));
+  });
+
+  // Still not finished after fetch's resends: the container is read once and
+  // the post fails, with nothing published again
+  it('2207027: fails once the resends run out, publishing nothing more', async (t) => {
+    const notFinished = {
+      error: { message: 'Media ID is not available', code: 9007, type: 'OAuthException', error_subcode: 2207027 },
+    };
+    const { result, publishes, reads } = await publish(t, ['FINISHED'], [[400, notFinished]]);
+    assert.ok(result instanceof BadBody);
+    assert.equal(
+      (result as BadBody).message,
+      'Instagram is still processing the media. Please try again in a minute.'
+    );
+    assert.equal(publishes.length, 4);
+    assert.deepEqual(reads, ['FINISHED']);
+  });
+
   it('reports a story published after a 2207032 refusal with the profile link', async (t) => {
     const { result, publishes } = await publish(
       t,

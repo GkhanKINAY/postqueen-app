@@ -53,6 +53,9 @@ const INSTAGRAM_PUBLISHES = /\/media_publish\?/;
 // more (igMediaPublish). Text elsewhere in the answer never counts.
 const INSTAGRAM_PUBLISH_PASSING =
   /"error_subcode":\s*(2207001|2207082)\b|"code":\s*1\s*[,}]/;
+// Not finished yet (2207027), read from Graph's own field: that container
+// cannot have been published, so media_publish is sent again.
+const INSTAGRAM_NOT_FINISHED = /"error_subcode":\s*2207027\b/;
 
 // A story refuses the post metrics as a whole ("does not support the saved,
 // likes, comments metric for this media product type") and has a set of its own.
@@ -352,6 +355,15 @@ export class InstagramProvider
     };
   }
 
+  // media_publish makes the post live, so no answer to it is ever 'retry':
+  // fetch would send the same container again, and Instagram has published
+  // a container it answered with an error (2207051). Whatever code maps to
+  // 'retry', the refusal keeps its text and becomes a bad body, and
+  // igMediaPublish reads the container instead: published is reported, and only a passing error
+  // (INSTAGRAM_PUBLISH_PASSING) on a container still unpublished is
+  // published once more. 2207027, not finished yet, is still sent again:
+  // that container cannot have been published. Creating a container and a
+  // container's status text keep the answer as it is.
   public override handleErrors(
     body: string,
     status: number,
@@ -362,15 +374,31 @@ export class InstagramProvider
         value: string;
       }
     | undefined {
+    const answer = this.instagramError(body, request);
+    if (
+      answer?.type === 'retry' &&
+      request?.method === 'POST' &&
+      INSTAGRAM_PUBLISHES.test(request.url) &&
+      !INSTAGRAM_NOT_FINISHED.test(body)
+    ) {
+      return { type: 'bad-body' as const, value: answer.value };
+    }
+    return answer;
+  }
+
+  private instagramError(
+    body: string,
+    request?: FailedRequest
+  ):
+    | {
+        type: 'refresh-token' | 'bad-body' | 'retry' | 'disconnect';
+        value: string;
+      }
+    | undefined {
     // Subcodes arrive in the JSON body ("error_subcode":2207001) and in a
     // failed container's status text ("error code 2207001"), so they are
-    // matched as whole numbers, never inside a longer id.
-    // media_publish makes the post live, so a server error there is never
-    // 'retry': fetch would send the same container again, and Instagram has
-    // published a container it answered with an error (2207051).
-    // igMediaPublish reads the container instead, and publishes once more
-    // only when it still says unpublished. (2207027, not finished yet, is
-    // still sent again: that container cannot have been published.)
+    // matched as whole numbers, never inside a longer id. `publishing` only
+    // picks a wording here; handleErrors keeps media_publish from 'retry'.
     const publishing =
       request?.method === 'POST' && INSTAGRAM_PUBLISHES.test(request.url);
     if (/\b2207081\b/.test(body)) {
@@ -444,8 +472,8 @@ export class InstagramProvider
 
     // Media download/upload errors. Meta documents 2207003, 2207032 and
     // 2207008 as temporary ("try again"). A container that failed to be
-    // created is nothing, so that request is sent again (2207032 on
-    // media_publish is not, below).
+    // created is nothing, so that request is sent again; on media_publish
+    // handleErrors makes them a bad body.
     if (/\b2207003\b/.test(body)) {
       return {
         type: 'retry' as const,
@@ -461,12 +489,10 @@ export class InstagramProvider
     }
 
     // Instagram answers media_publish with it too ("please try to re-create
-    // media"). There a resend could publish the container twice, so
-    // igMediaPublish reads the container instead: published is reported,
-    // anything else fails. Creating a container is still sent again.
+    // media"), where handleErrors makes it a bad body.
     if (/\b2207032\b/.test(body)) {
       return {
-        type: publishing ? ('bad-body' as const) : ('retry' as const),
+        type: 'retry' as const,
         value: 'Failed to create media, please try again',
       };
     }
@@ -665,7 +691,7 @@ export class InstagramProvider
 
     if (/\b2207001\b/.test(body)) {
       return {
-        type: publishing ? ('bad-body' as const) : ('retry' as const),
+        type: 'retry' as const,
         value:
           'Instagram had a temporary server problem. Please try again in a few minutes.',
       };
@@ -681,7 +707,7 @@ export class InstagramProvider
 
     if (/\b2207082\b/.test(body)) {
       return {
-        type: publishing ? ('bad-body' as const) : ('retry' as const),
+        type: 'retry' as const,
         value:
           'Instagram could not process this video. If you attached audio to a video that has no sound track, set the original video volume to 0 and try again',
       };
@@ -761,13 +787,8 @@ export class InstagramProvider
     // keeps its own answer.
     if (body.indexOf('An unknown error occurred') > -1) {
       // A comment, a reply or a private message may have gone out before the
-      // error, so it is not sent again; elsewhere it is asked again.
-      if (publishing) {
-        return {
-          type: 'bad-body' as const,
-          value: 'An unknown error occurred, please try again later',
-        };
-      }
+      // error, so it is not sent again; elsewhere it is asked again (not on
+      // media_publish, see handleErrors).
       if (request?.method === 'POST' && INSTAGRAM_SENDS.test(request.url)) {
         return {
           type: 'bad-body' as const,
