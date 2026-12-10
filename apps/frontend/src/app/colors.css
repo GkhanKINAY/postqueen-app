@@ -190,6 +190,9 @@
     --youtubeButton: #f1f1f1;
     --youtubeAction: #272727;
     --youtubeSvgBorder: #a0a0a0;
+    /* Telegram's own blue, behind the white Telegram mark on the connect
+       dialog's buttons. The same in both themes. */
+    --telegram: #2ea6dd;
     /* Not in the handoff — two gaps the design leaves that we have to fill.
 
        The checkout's "subscription ended" notice paints an orange box and then
@@ -347,6 +350,7 @@
     --youtubeButton: #000000;
     --youtubeAction: #f1f1f1;
     --youtubeSvgBorder: #1a1a1a;
+    --telegram: #2ea6dd;
     /* Ours, as above. The amber reads darker here so it stays legible on the
        light surface it sits on. */
     --amber: #b45309;

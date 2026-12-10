@@ -2765,6 +2765,16 @@ team_members
 team_members_will_be_disabled
 team_removed_admin_rotate_key
 teams
+telegram_bot_added
+telegram_channel_tab
+telegram_group_tab
+telegram_open_in_telegram
+telegram_option_link
+telegram_option_qr
+telegram_option_search_channel
+telegram_option_search_group
+telegram_search_risk
+telegram_still_waiting
 telegram_unavailable
 terms
 terms_of_service

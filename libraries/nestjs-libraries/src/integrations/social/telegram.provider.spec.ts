@@ -239,12 +239,15 @@ describe('Telegram refusals', () => {
 
 // The whole provider, run from its source like the helpers above, with
 // Redis and the Bot API replaced: what connecting reads and writes.
-const connectingProvider = (updates: any[]) => {
+const connectingProvider = (
+  updates: any[],
+  env: Record<string, string> = {}
+) => {
   const redis = new Map<string, string>();
   const chatsRead: string[] = [];
   const bot = {
     getUpdates: async () => updates,
-    getMe: async () => ({ id: 1 }),
+    getMe: async () => ({ id: 1, username: 'PostQueenBot' }),
     getChatMember: async () => ({ status: 'member' }),
     sendMessage: async () => ({ message_id: 9 }),
     deleteMessage: async () => true,
@@ -267,6 +270,7 @@ const connectingProvider = (updates: any[]) => {
       return bot;
     },
     striptags,
+    qrcode: { toDataURL: async (text: string) => `qr:${text}` },
     '@gitroom/nestjs-libraries/redis/redis.service': {
       ioRedis: {
         get: async (key: string) => redis.get(key) ?? null,
@@ -290,7 +294,7 @@ const connectingProvider = (updates: any[]) => {
     {
       module,
       exports: module.exports,
-      process: { env: {} },
+      process: { env },
       setTimeout: () => undefined,
       console: { log: () => undefined },
       require: (name: string) => {
@@ -303,6 +307,29 @@ const connectingProvider = (updates: any[]) => {
   );
   return { telegram: new module.exports.TelegramProvider(), redis, chatsRead };
 };
+
+// The connect dialog's admin links, built from the bot's own username. The
+// provider runs in its own context, so its answer is compared as JSON.
+const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
+
+describe('Telegram connect links', () => {
+  it('answers empty without a bot token, so the dialog keeps its earlier steps', async () => {
+    const { telegram } = connectingProvider([]);
+    assert.deepEqual(plain(await telegram.getBotLinks()), {});
+  });
+
+  it('adds the bot as an admin of a channel that posts and deletes, or of a group', async () => {
+    const { telegram } = connectingProvider([], { TELEGRAM_TOKEN: 'token' });
+    const channel =
+      'https://t.me/PostQueenBot?startchannel&admin=post_messages+delete_messages';
+    const group = 'https://t.me/PostQueenBot?startgroup&admin=delete_messages';
+    assert.deepEqual(plain(await telegram.getBotLinks()), {
+      username: 'PostQueenBot',
+      channel: { url: channel, qrCode: `qr:${channel}` },
+      group: { url: group, qrCode: `qr:${group}` },
+    });
+  });
+});
 
 // What the connect screen does: start a login, post `/connect <word>` in a
 // chat, poll until the chat is found, then send its id back with the state.
