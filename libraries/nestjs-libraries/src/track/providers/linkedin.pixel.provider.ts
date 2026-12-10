@@ -4,6 +4,7 @@ import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import { trackCookieOptions } from '@gitroom/nestjs-libraries/track/track.cookies';
 import {
   PixelEvent,
+  PixelOutcome,
   PixelProvider,
   PixelProviderAbstract,
 } from '@gitroom/nestjs-libraries/track/pixel.provider.interface';
@@ -47,19 +48,22 @@ export class LinkedInPixelProvider extends PixelProviderAbstract {
     return { li_fat_id: liFatId || currentLiFatId };
   }
 
-  async track(event: PixelEvent) {
+  async track(event: PixelEvent): Promise<PixelOutcome> {
     const conversionId = LinkedInPixelProvider.conversionId(event.event);
     if (!conversionId) {
-      return;
+      return 'skipped';
     }
 
     try {
       const liFatId = event.identifiers?.li_fat_id;
       const user = event.user;
       const email = user?.email?.includes('@') ? user.email : '';
-      // LinkedIn matches a conversion by the ad click or the email
-      if (!liFatId && !email) {
-        return;
+      const ip = this.ipv4(event.ip || user?.ip);
+      const { firstName, lastName, company, country } = event.customer || {};
+      // LinkedIn matches a conversion by the email, the ad click or the IPv4
+      // address
+      if (!liFatId && !email && !ip) {
+        return 'skipped';
       }
 
       const response = await fetch(
@@ -75,10 +79,9 @@ export class LinkedInPixelProvider extends PixelProviderAbstract {
           },
           body: JSON.stringify({
             conversion: `urn:lla:llaPartnerConversion:${conversionId}`,
-            conversionHappenedAt: Date.now(),
-            // LinkedIn keeps one of two copies by the event id only, the
-            // app's event id is the visitor id (the same for all their
-            // events), so the type is added to it, like the browser does
+            conversionHappenedAt: this.eventTime(event) * 1000,
+            // LinkedIn keeps one of two copies by the event id only, so the
+            // type is added to it, like the browser does
             eventId: `${event.eventId || user?.id}-${TrackEnum[event.event]}`,
             user: {
               userIds: [
@@ -93,7 +96,24 @@ export class LinkedInPixelProvider extends PixelProviderAbstract {
                       },
                     ]
                   : []),
+                // sent in plain text: LinkedIn hashes it with its own salt
+                ...(ip ? [{ idType: 'PLAINTEXT_IP_ADDRESS', idValue: ip }] : []),
               ],
+              // LinkedIn takes the rest of the person only with both names
+              ...(firstName?.trim() && lastName?.trim()
+                ? {
+                    userInfo: {
+                      firstName: firstName.trim(),
+                      lastName: lastName.trim(),
+                      ...(company?.trim()
+                        ? { companyName: company.trim() }
+                        : {}),
+                      ...(/^[A-Za-z]{2}$/.test(country || '')
+                        ? { countryCode: country!.toUpperCase() }
+                        : {}),
+                    },
+                  }
+                : {}),
             },
             ...(Number(event.value) > 0
               ? {
@@ -120,16 +140,18 @@ export class LinkedInPixelProvider extends PixelProviderAbstract {
             serviceErrorCode: answer?.serviceErrorCode,
           })}`
         );
-        return;
+        return this.outcomeOf(response.status);
       }
 
       await response.body?.cancel();
+      return 'sent';
     } catch (err: any) {
       Logger.warn(
         `[pixel] could not send ${TrackEnum[event.event]} to LinkedIn: ${String(
           err?.name || err
         )}`
       );
+      return 'unavailable';
     }
   }
 

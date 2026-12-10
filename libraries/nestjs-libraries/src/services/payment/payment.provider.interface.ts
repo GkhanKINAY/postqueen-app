@@ -6,6 +6,15 @@ import type { SubscriptionRepository } from '@gitroom/nestjs-libraries/database/
 
 export type PaymentPlatform = 'web' | 'mobile';
 
+// The request a checkout is made from, for the ads pixel events the webhooks
+// send: the buyer's answer on ads measurement (adsConsent), and the address
+// and browser, which go on what it sells only with a yes
+export interface CheckoutClient {
+  adsConsent?: '1' | '0';
+  ip?: string;
+  userAgent?: string;
+}
+
 // One row of the billing history, in a provider neutral shape
 export interface PaymentInvoice {
   id: string;
@@ -69,7 +78,8 @@ export abstract class PaymentProviderAbstract {
     organizationId: string,
     userId: string,
     body: BillingSubscribeDto,
-    allowTrial: boolean
+    allowTrial: boolean,
+    client?: CheckoutClient
   ): Promise<any> {
     return this.notSupported();
   }
@@ -80,7 +90,8 @@ export abstract class PaymentProviderAbstract {
     organizationId: string,
     userId: string,
     body: BillingSubscribeDto,
-    allowTrial: boolean
+    allowTrial: boolean,
+    client?: CheckoutClient
   ): Promise<any> {
     return this.notSupported();
   }

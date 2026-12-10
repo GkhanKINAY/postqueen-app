@@ -325,7 +325,11 @@ describe('the checkout of an email sign-up', () => {
   // browser than its visit: the visit the sign-up form sent fills what this
   // one does not (UsersService.withSignupAttribution, specced in
   // email.activation.spec.ts).
-  const checkout = async (route: 'embedded' | 'subscribe') => {
+  const checkout = async (
+    route: 'embedded' | 'subscribe',
+    cookies: Record<string, string> = {},
+    answer: Record<string, string> = {}
+  ) => {
     const handed: unknown[][] = [];
     const filled: unknown[][] = [];
     const controller = new BillingController(
@@ -350,12 +354,14 @@ describe('the checkout of an email sign-up', () => {
       {},
       {}
     );
-    const body = { billing: 'PRO', period: 'MONTHLY' };
+    const body = { billing: 'PRO', period: 'MONTHLY', ...answer };
     await controller[route](
       { id: 'org-1', allowTrial: true },
       { id: 'user-1', email: 'member@example.com' },
       body,
-      { cookies: { track: 'visitor-1' } }
+      { cookies: { track: 'visitor-1', ...cookies } },
+      '203.0.113.7',
+      'Mozilla/5.0'
     );
     return { handed, filled, body };
   };
@@ -371,8 +377,67 @@ describe('the checkout of an email sign-up', () => {
           'user-1',
           { billing: 'PRO', period: 'MONTHLY', utm: 'kept-at-sign-up' },
           true,
+          // the request's answer on ads measurement (none: no), address and
+          // browser, for the ads pixel events
+          { adsConsent: '0', ip: '203.0.113.7', userAgent: 'Mozilla/5.0' },
         ],
       ]);
     });
+
+    it(`hands /billing/${route} the yes of the body or the cookies`, async () => {
+      for (const [cookies, answer, expected] of [
+        [{ pq_ads_consent: '1' }, {}, '1'],
+        [{ pq_consent: 'v=4&marketing=1&analytics=0' }, {}, '1'],
+        [{ pq_consent: 'v=3&marketing=1&analytics=0' }, {}, '0'],
+        [{}, { ads_consent: '1' }, '1'],
+        [{ pq_ads_consent: '1' }, { ads_consent: '0' }, '0'],
+      ] as const) {
+        const { handed } = await checkout(route, { ...cookies }, { ...answer });
+        assert.equal((handed[0][5] as any).adsConsent, expected);
+      }
+    });
   }
+
+  it('names the buyer of a credits pack, with the ids the sign-up kept', async () => {
+    const handed: unknown[][] = [];
+    const controller = new BillingController(
+      {
+        getSubscriptionByOrganizationId: async () => ({ id: 'sub-row' }),
+      },
+      {},
+      {
+        withSignupAttribution: async (_userId: string, body: object) => ({
+          ...body,
+          fbp: 'fb.1.2.kept',
+        }),
+      },
+      {},
+      {},
+      {
+        createCreditPackCheckout: async (...args: unknown[]) => {
+          handed.push(args);
+          return { url: 'https://checkout.stripe.test/p' };
+        },
+      },
+      {}
+    );
+    const org = { id: 'org-1' };
+    await controller.creditsCheckout(
+      org,
+      { id: 'user-1', email: 'member@example.com' },
+      { pack: 'credits_500', fbc: 'fb.1.1.here' },
+      { cookies: { pq_ads_consent: '1' } },
+      '203.0.113.7',
+      'Mozilla/5.0'
+    );
+    assert.deepEqual(handed, [
+      [
+        org,
+        'credits_500',
+        'user-1',
+        { pack: 'credits_500', fbc: 'fb.1.1.here', fbp: 'fb.1.2.kept' },
+        { adsConsent: '1', ip: '203.0.113.7', userAgent: 'Mozilla/5.0' },
+      ],
+    ]);
+  });
 });

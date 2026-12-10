@@ -87,11 +87,6 @@ export const shouldBlockLocalRegister = (anyProvider: unknown) => !!anyProvider;
 export const shouldCompleteOauthWithoutOrgForm = (provider: string) =>
   provider === 'GOOGLE' || provider === 'APPLE';
 
-export const oauthWorkspaceName = (email: string) => {
-  const prefix = email.split('@')[0] || '';
-  return prefix.length >= 3 ? prefix.slice(0, 64) : 'Workspace';
-};
-
 export async function linkLocalGoogleAccount<T extends LinkableUser>(
   local: T,
   googleId: string,

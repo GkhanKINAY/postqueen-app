@@ -264,6 +264,7 @@ const makeAuth = (canSend = true) => {
     {},
     {},
     { challenge: async () => ({ allow: true }) },
+    { track: async () => undefined },
   );
   return { service, usersService, sent, rows, proven };
 };
@@ -362,10 +363,75 @@ describe('the visit a sign-up came from', () => {
     assert.equal(filled.utm_campaign, 'december');
   });
 
-  it('is not kept where the sign-up goes straight in', async () => {
+  it('is kept where the sign-up goes straight in too: the checkout may be on another device', async () => {
     const { service } = makeAuth(false);
     await signUp(service, visit);
+    assert.deepEqual(JSON.parse(redis.get('signupAttribution:user-new')!), visit);
+  });
+
+  it('keeps nothing when the sign-up knew nothing of its visit', async () => {
+    const { service } = makeAuth(false);
+    await signUp(service);
     assert.equal(redis.size, 0);
+  });
+
+  it("keeps the form's ad ids only with the visitor's yes to ads measurement", async () => {
+    const { service } = makeAuth(true);
+    // no yes: the routes do not read the visitor, so there is no `pixel`
+    await signUp(service, {
+      ...visit,
+      fbc: 'fb.1.1.from-form',
+      fbp: 'fb.1.2.from-form',
+      twclid: 'tw1',
+      li_fat_id: 'li1',
+      ttclid: 'ttc1',
+      ttp: 'ttp1',
+      gclid: 'g1',
+      wbraid: 'w1',
+      gbraid: 'gb1',
+    });
+    // the visit's attribution as before, none of the ad ids
+    assert.deepEqual(JSON.parse(redis.get('signupAttribution:user-new')!), visit);
+  });
+
+  it('takes the ad ids the server read, under what the form sent', async () => {
+    const { service, usersService } = makeAuth(true);
+    await service.routeAuth(
+      'LOCAL',
+      Object.assign(new CreateOrgUserDto(), {
+        email: 'new.person@example.com',
+        password: 'correct horse battery',
+        provider: 'LOCAL',
+        company: 'Acme',
+        // an answer on ads measurement is each browser's own, never kept
+        attribution: { utm: 'newsletter', fbc: 'fb.1.1.from-form', ads_consent: '1' },
+      }),
+      '203.0.113.7',
+      'spec',
+      undefined,
+      {
+        uniqueId: 'visitor1',
+        eventId: 'visitor1-ev',
+        // a cookie no DTO capped: longer than a Stripe metadata value
+        identifiers: {
+          fbc: 'fb.1.2.from-cookie',
+          fbp: 'fb.1.3.browser',
+          ttclid: '',
+          twclid: 't'.repeat(501),
+        },
+      },
+    );
+    assert.deepEqual(JSON.parse(redis.get('signupAttribution:user-new')!), {
+      utm: 'newsletter',
+      fbc: 'fb.1.1.from-form',
+      fbp: 'fb.1.3.browser',
+    });
+    // and they fill a checkout in a browser that has none of them
+    const filled = await usersService.withSignupAttribution('user-new', {
+      billing: 'PRO',
+    });
+    assert.equal(filled.fbp, 'fb.1.3.browser');
+    assert.equal('ads_consent' in filled, false);
   });
 
   it('reaches the activation, for the sign-up goal, when that browser has none', async () => {
