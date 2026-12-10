@@ -217,6 +217,8 @@ export class AuthService {
     }
 
     await this._otpService.consume(record.id);
+    // The guard's daily count is of wrong codes, not of sign-ins.
+    await this._abuseGuardService.succeeded({ action: 'otp_verify', ip, email });
 
     const local = await this._userService.getUserByEmail(email);
     let user: User | null = existingAccountForEmail(

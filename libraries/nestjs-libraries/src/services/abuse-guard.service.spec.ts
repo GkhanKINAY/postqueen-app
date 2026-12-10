@@ -158,9 +158,8 @@ describe('checking a code', () => {
 
   describe('over a day', () => {
     const MINUTE = 60 * 1000;
-    beforeEach(() =>
-      mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-10T08:00:00Z') })
-    );
+    const START = new Date('2026-12-10T08:00:00Z').getTime();
+    beforeEach(() => mock.timers.enable({ apis: ['Date'], now: START }));
     afterEach(() => mock.timers.reset());
 
     const verify = (guard: AbuseGuardService, ip: string) =>
@@ -184,9 +183,39 @@ describe('checking a code', () => {
       // The window is clear, the day is not.
       assert.equal(await allowed(guard, '198.51.100.1', 5), 0);
 
-      // A day after the first guesses, the sender has its day again.
-      mock.timers.tick(24 * 60 * MINUTE);
-      assert.equal(await allowed(guard, '198.51.100.1', 1), 1);
+      // A day after the first guesses those are forgotten, and the refused
+      // ones were never kept: room for the 15 first ones again.
+      mock.timers.setTime(START + 24 * 60 * MINUTE + MINUTE);
+      assert.equal(await allowed(guard, '198.51.100.1', 15), 10);
+    });
+
+    it('does not stretch a day by refused tries', async () => {
+      const guard = new AbuseGuardService();
+      assert.equal(await allowed(guard, '198.51.100.1', 10), 10);
+      mock.timers.tick(16 * MINUTE);
+      assert.equal(await allowed(guard, '198.51.100.1', 10), 10);
+      // Past its day, the sender keeps going for hours.
+      for (let hour = 0; hour < 20; hour++) {
+        mock.timers.tick(60 * MINUTE);
+        assert.equal(await allowed(guard, '198.51.100.1', 5), 0);
+      }
+      // A day after its first ten, those ten are forgotten.
+      mock.timers.setTime(START + 24 * 60 * MINUTE + MINUTE);
+      assert.equal(await allowed(guard, '198.51.100.1', 10), 10);
+    });
+
+    it('counts wrong codes: a right one starts the day again', async () => {
+      const guard = new AbuseGuardService();
+      assert.equal(await allowed(guard, '198.51.100.1', 10), 10);
+      mock.timers.tick(16 * MINUTE);
+      assert.equal(await allowed(guard, '198.51.100.1', 9), 9);
+      await guard.succeeded({
+        action: 'otp_verify',
+        ip: '198.51.100.1',
+        email: 'person@example.com',
+      });
+      mock.timers.tick(16 * MINUTE);
+      assert.equal(await allowed(guard, '198.51.100.1', 10), 10);
     });
 
     it('keeps the person whose address it is waiting no longer than the window', async () => {

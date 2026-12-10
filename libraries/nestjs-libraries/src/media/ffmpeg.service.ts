@@ -572,11 +572,12 @@ export class FfmpegService {
   }
 
   /**
-   * An input option, so it goes before each `-i`: the input is read from a
-   * local file and nothing else. Every input here is a file this app wrote
-   * (a spooled upload, a download, a generated slide), but what is in it
-   * came from someone else, and a playlist or a reference inside it would
-   * otherwise make ffmpeg open whatever address it names.
+   * An input option, so it goes before each `-i`: what an input may open is
+   * the file protocol and nothing else. Every input here is a local file
+   * this app wrote, but what is in it came from someone else. ffmpeg's own
+   * default for a local file already refuses network protocols (it allows
+   * file, crypto and data); this narrows it to file and says so here rather
+   * than leaving it to the build.
    */
   private localOnly() {
     return ['-protocol_whitelist', 'file'];

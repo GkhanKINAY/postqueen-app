@@ -153,9 +153,9 @@ export class AuthService {
    * bcrypt on libuv's thread pool. The Sync versions these replace held the
    * event loop for the whole round, tens of milliseconds, on every sign-in,
    * sign-up, code check and password change, and every other request on the
-   * process waited. Named
-   * apart from them so a call written for the old ones (an upstream merge)
-   * fails to compile, rather than testing a Promise, which is always true.
+   * process waited. Named apart from them so a call written for the old ones
+   * (an upstream merge) fails to compile, rather than testing a Promise,
+   * which is always true.
    */
   static hashPasswordAsync(password: string): Promise<string> {
     return bcryptHash(password, 10);

@@ -291,7 +291,10 @@ const makeSignUps = (existing = false) => {
       }),
       consume: async () => undefined,
     },
-    { challenge: async () => ({ allow: true }) },
+    {
+      challenge: async () => ({ allow: true }),
+      succeeded: async () => undefined,
+    },
     {
       // the routes read the visitor only while a platform is on
       isEnabled: () => true,

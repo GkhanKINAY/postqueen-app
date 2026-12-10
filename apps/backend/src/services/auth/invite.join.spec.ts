@@ -159,7 +159,10 @@ const makeAuthService = (join: Join, joins: unknown[][]) => {
     },
     providers,
     otp,
-    { challenge: async () => ({ allow: true }) },
+    {
+      challenge: async () => ({ allow: true }),
+      succeeded: async () => undefined,
+    },
   );
 };
 

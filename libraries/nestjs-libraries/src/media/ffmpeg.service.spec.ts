@@ -175,7 +175,7 @@ describe('ffmpeg service', () => {
   });
 
   it(
-    'remuxes, transcodes and cuts a poster from a local file, and opens nothing a file names',
+    'remuxes, transcodes and cuts a poster from a local file, and lets an input open files only',
     { skip: !ffmpegInstalled() },
     async () => {
       const service = new FfmpegService();
@@ -214,7 +214,8 @@ describe('ffmpeg service', () => {
         await service.poster(transcoded, posterPath, 0.5);
         assert.equal((await service.probe(posterPath)).width, 640);
 
-        // A playlist that names a segment at an address
+        // A playlist that names a segment at an address: refused, and by
+        // our list (file), not only by ffmpeg's default (file,crypto,data)
         const playlist = join(dir, 'source.m3u8');
         const { port } = server.address() as AddressInfo;
         writeFileSync(

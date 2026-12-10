@@ -51,8 +51,12 @@ describe('referrer and browser features', () => {
     const features = Object.fromEntries(
       policy.split(',').map((entry: string) => entry.trim().split('=')),
     );
-    for (const feature of ['camera', 'microphone', 'geolocation', 'display-capture']) {
+    for (const feature of ['microphone', 'geolocation', 'display-capture', 'usb']) {
       assert.equal(features[feature], '()', feature);
+    }
+    // Wallet sign-in: Keystone scans a QR code, Ledger talks WebHID
+    for (const feature of ['camera', 'hid']) {
+      assert.equal(features[feature], '(self)', feature);
     }
     // Stripe's wallets, and the onboarding video in its frame
     for (const feature of ['payment', 'autoplay', 'fullscreen', 'encrypted-media', 'picture-in-picture']) {

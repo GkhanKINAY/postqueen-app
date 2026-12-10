@@ -64,15 +64,17 @@ const nextConfig = {
         ],
       },
       // Browser features the app never asks for, off for it and for anything
-      // it embeds. Payment, autoplay and fullscreen stay as they are: Stripe
-      // and the onboarding video use them.
+      // it embeds. The camera and WebHID are kept for the app's own pages:
+      // wallet sign-in (WALLET_LOGIN) offers Keystone, which scans a QR code,
+      // and Ledger, which talks WebHID. Payment, autoplay and fullscreen stay
+      // as they are: Stripe and the onboarding video use them.
       {
         source: '/:path*',
         headers: [
           {
             key: 'Permissions-Policy',
             value:
-              'camera=(), microphone=(), geolocation=(), display-capture=(), usb=(), serial=(), hid=(), midi=(), accelerometer=(), gyroscope=(), magnetometer=(), browsing-topics=()',
+              'camera=(self), microphone=(), geolocation=(), display-capture=(), usb=(), serial=(), hid=(self), midi=(), accelerometer=(), gyroscope=(), magnetometer=(), browsing-topics=()',
           },
         ],
       },

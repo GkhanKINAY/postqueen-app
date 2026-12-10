@@ -84,10 +84,8 @@ export function isBlockedIPv6(ip: string): boolean {
   }
   // 2002::/16 — 6to4: the IPv4 address sits in the next 32 bits
   if (g[0] === 0x2002) return isBlockedIPv4(embeddedIPv4(g[1], g[2]));
-  // 2001::/32 — Teredo tunnels to an obfuscated IPv4 address
-  if (g[0] === 0x2001 && g[1] === 0) return true;
-  // 2001::/23 — the rest of the IETF protocol assignments (benchmarking,
-  // ORCHID and the like)
+  // 2001::/23 — IETF protocol assignments: Teredo (2001::/32), which tunnels
+  // to an obfuscated IPv4 address, benchmarking, ORCHID and the like
   if (g[0] === 0x2001 && g[1] < 0x200) return true;
 
   return (
