@@ -3161,7 +3161,9 @@ export class StripeService extends PaymentProviderAbstract {
           service: SUBSCRIPTION_SERVICE_TAG,
           userId,
           uniqueId,
-          ud,
+          // the visitor id of the ads pixels (the `track` cookie), as the
+          // address and browser are
+          ...(measured && ud ? { ud } : {}),
           // Lets the webhook find the organization even when the customer is
           // not the one it holds (see adoptSubscriptionCustomer).
           organizationId,
@@ -3255,7 +3257,9 @@ export class StripeService extends PaymentProviderAbstract {
           service: SUBSCRIPTION_SERVICE_TAG,
           userId,
           uniqueId,
-          ud,
+          // the visitor id of the ads pixels (the `track` cookie), as the
+          // address and browser are
+          ...(measured && ud ? { ud } : {}),
           // Lets the webhook find the organization even when the customer is
           // not the one it holds (see adoptSubscriptionCustomer).
           organizationId,

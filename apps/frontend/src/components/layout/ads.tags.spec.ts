@@ -230,31 +230,57 @@ describe("the app's copy of the decision (pq_ads_consent)", () => {
     assert.equal(requests.length, 1);
   });
 
-  it('tells the server again on the next page when it could not be told', async () => {
+  it('tells the server again on the next page when it could not be told, keeping the no', async () => {
     answer(0);
-    for (const failure of [
+    const failures = [
       async () => new Response('', { status: 429 }),
       async () => {
         throw new TypeError('Failed to fetch');
       },
-    ]) {
+    ];
+    for (const failure of failures) {
       g.fetch = async (url: string, options: any) => {
         requests.push({ url, options });
         return failure();
       };
       const page = await mount(React.createElement(ads.AdsConsentSaver));
       await page.unmount();
-      // never back to a yes: the server reads the no from pq_consent
-      assert.equal(cookie('pq_ads_consent'), undefined);
+      // the no stays, so no request can read an older yes instead
+      assert.equal(cookie('pq_ads_consent'), '0');
     }
     g.fetch = async (url: string, options: any) => {
       requests.push({ url, options });
       return new Response('{}', { status: 200 });
     };
-    const page = await mount(React.createElement(ads.AdsConsentSaver));
-    await page.unmount();
-    assert.equal(cookie('pq_ads_consent'), '0');
+    const told = await mount(React.createElement(ads.AdsConsentSaver));
+    await told.unmount();
     assert.equal(requests.length, 3);
+    // told: the next pages ask nothing
+    const after = await mount(React.createElement(ads.AdsConsentSaver));
+    await after.unmount();
+    assert.equal(requests.length, 3);
+    assert.ok(
+      requests.every(
+        ({ options }) => JSON.parse(options.body).ads_consent === '0',
+      ),
+    );
+  });
+
+  it('writes nothing and asks nothing where no ads tag is set up', async () => {
+    const noTags = vars({
+      facebookPixel: '',
+      tiktokPixel: '',
+      googleAdsId: '',
+    });
+    for (const marketing of [0, 1] as const) {
+      answer(marketing);
+      const page = await mount(React.createElement(ads.AdsConsentSaver), {
+        variables: noTags,
+      });
+      await page.unmount();
+      assert.equal(cookie('pq_ads_consent'), undefined);
+    }
+    assert.deepEqual(requests, []);
   });
 });
 

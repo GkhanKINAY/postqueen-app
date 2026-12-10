@@ -18,6 +18,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import DeleteAccountComponent from '@gitroom/frontend/components/settings/delete-account.component';
 import { Skeleton } from '@gitroom/react/ui/skeleton';
 import { isLinkOauthState } from '@gitroom/frontend/components/auth/google-login-return';
+import { adsConsentValue } from '@gitroom/frontend/components/layout/ads.consent';
 import { modalFieldClass } from '@gitroom/frontend/components/layout/new-modal';
 import clsx from 'clsx';
 
@@ -206,7 +207,9 @@ export const UserAccountComponent = () => {
     (async () => {
       const res = await fetch(`/auth/oauth/${provider}/exists`, {
         method: 'POST',
-        body: JSON.stringify({ code, state }),
+        // the answer on ads measurement, as every route that reads it is
+        // told, so a stale cookie cannot stand in for it
+        body: JSON.stringify({ code, state, ads_consent: adsConsentValue() }),
       });
       if (res.ok) {
         toaster.show(

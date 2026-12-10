@@ -304,4 +304,13 @@ describe('a sign-up whose page is left at once', () => {
     );
     assert.match(otp, /if \(res\.status === 200\) \{\s*rememberSignupEvent\(/);
   });
+
+  it('linking a Google or GitHub account in Settings says the answer too', () => {
+    // the same route as the sign-in, which reads the visitor with a yes
+    const account = read('../settings/user.account.component.tsx');
+    assert.match(
+      account,
+      /fetch\(`\/auth\/oauth\/\$\{provider\}\/exists`[\s\S]*?JSON\.stringify\(\{ code, state, ads_consent: adsConsentValue\(\) \}\)/,
+    );
+  });
 });

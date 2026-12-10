@@ -2912,6 +2912,8 @@ describe('a plan change', () => {
       .metadata;
     assert.equal(yes.ads_consent, '1');
     assert.equal(yes.client_ip, '203.0.113.7');
+    // the visitor id of the ads pixels (the `track` cookie)
+    assert.equal(yes.ud, 'unique');
     // cut to a Stripe metadata value
     assert.equal(yes.client_ua, 'U'.repeat(500));
     for (const [key, value] of Object.entries({
@@ -2935,6 +2937,7 @@ describe('a plan change', () => {
     ).subscription_data.metadata;
     assert.equal(no.ads_consent, '0');
     for (const key of [
+      'ud',
       'client_ip',
       'client_ua',
       'fbc',
@@ -3009,7 +3012,7 @@ describe('a plan change', () => {
       // for the day a platform is configured: a trial that becomes a paid
       // plan after that still sends its Subscribe
       assert.equal(metadata.ads_consent, '1', name);
-      for (const key of ['client_ip', 'client_ua', ...adKeys]) {
+      for (const key of ['ud', 'client_ip', 'client_ua', ...adKeys]) {
         assert.equal(key in metadata, false, `${name} ${key}`);
       }
       assert.equal(metadata.utm, 'newsletter', name);
