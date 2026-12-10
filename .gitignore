@@ -89,6 +89,7 @@ apps/frontend/public/g.js
 apps/frontend/public/f.js
 apps/frontend/public/x.js
 apps/frontend/public/l.js
+apps/frontend/public/t.js
 
 # Local media spool (STORAGE_PROVIDER=local). Never commit uploads.
 uploads/**

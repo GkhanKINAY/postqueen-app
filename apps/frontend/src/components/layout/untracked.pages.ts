@@ -1,7 +1,7 @@
 import { usePathname, useSearchParams } from 'next/navigation';
 
 // Pages whose address carries a secret. No ads tag (Meta, X, LinkedIn,
-// Google Tag Manager) and no DataFast loads on them, so the address never
+// TikTok, Google Tag Manager) and no DataFast loads on them, so the address never
 // reaches a third party: a tag reads the page's address, and LinkedIn's and
 // DataFast's send it with every page view. A tag left out here loads on the
 // next ordinary page the visitor opens. These pages are reached from an

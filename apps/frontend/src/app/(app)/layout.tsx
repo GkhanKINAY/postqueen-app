@@ -15,6 +15,8 @@ import { DubAnalytics } from '@gitroom/frontend/components/layout/dubAnalytics';
 import { FacebookComponent } from '@gitroom/frontend/components/layout/facebook.component';
 import { XPixelComponent } from '@gitroom/frontend/components/layout/x.pixel.component';
 import { LinkedInPixelComponent } from '@gitroom/frontend/components/layout/linkedin.pixel.component';
+import { TikTokPixelComponent } from '@gitroom/frontend/components/layout/tiktok.pixel.component';
+import { AdsConsentSaver } from '@gitroom/frontend/components/layout/ads.consent';
 import { GoogleTagManagerComponent } from '@gitroom/frontend/components/layout/gtm.component';
 import { DataFastComponent } from '@gitroom/frontend/components/layout/datafast.component';
 import { cookies } from 'next/headers';
@@ -174,6 +176,12 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           linkedinPixelEvents={
             process.env.NEXT_PUBLIC_LINKEDIN_PIXEL_EVENTS || ''
           }
+          // The server's Events API reads the same pixel as TIKTOK_PIXEL_ID
+          tiktokPixel={
+            process.env.NEXT_PUBLIC_TIKTOK_PIXEL ||
+            process.env.TIKTOK_PIXEL_ID ||
+            ''
+          }
           telegramBotName={process.env.TELEGRAM_BOT_NAME!}
           neynarClientId={process.env.NEYNAR_CLIENT_ID!}
           appleClientId={process.env.APPLE_CLIENT_ID!}
@@ -185,6 +193,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           extensionStoreUrl={process.env.EXTENSION_STORE_URL || ''}
           googleAdsId={process.env.NEXT_PUBLIC_GTM_ID}
           googleAdsTrialTracking={process.env.NEXT_PUBLIC_TRACKING_TRIAL}
+          googleAdsSubscribeTracking={process.env.NEXT_PUBLIC_TRACKING_SUBSCRIBE}
+          googleAdsPurchaseTracking={process.env.NEXT_PUBLIC_TRACKING_PURCHASE}
           dataFastWebsiteId={process.env.DATAFAST_WEBSITE_ID || ''}
           language={language}
         >
@@ -194,8 +204,10 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             <FacebookComponent />
             <XPixelComponent />
             <LinkedInPixelComponent />
+            <TikTokPixelComponent />
             <GoogleTagManagerComponent gtmId={process.env.NEXT_PUBLIC_GTM_ID} />
             <DataFastComponent />
+            <AdsConsentSaver />
             <LayoutContext>
               <UtmSaver />
               {children}

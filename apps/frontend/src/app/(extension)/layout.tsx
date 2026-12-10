@@ -97,6 +97,12 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           linkedinPixelEvents={
             process.env.NEXT_PUBLIC_LINKEDIN_PIXEL_EVENTS || ''
           }
+          // The server's Events API reads the same pixel as TIKTOK_PIXEL_ID
+          tiktokPixel={
+            process.env.NEXT_PUBLIC_TIKTOK_PIXEL ||
+            process.env.TIKTOK_PIXEL_ID ||
+            ''
+          }
           telegramBotName={process.env.TELEGRAM_BOT_NAME!}
           neynarClientId={process.env.NEYNAR_CLIENT_ID!}
           appleClientId={process.env.APPLE_CLIENT_ID!}

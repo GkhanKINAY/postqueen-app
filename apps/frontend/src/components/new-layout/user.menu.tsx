@@ -22,6 +22,7 @@ import {
   useCreditsBalance,
 } from '@gitroom/frontend/components/billing/use.credits.balance';
 import { CreditsIcon } from '@gitroom/frontend/components/billing/credits.amount';
+import { useConsentTags } from '@gitroom/frontend/components/layout/ads.consent';
 
 /** First initial for the avatar fallback, from name or email. */
 function initialOf(user: { name?: string; email?: string } | undefined) {
@@ -67,7 +68,8 @@ export const UserMenu = () => {
   const user = useUser();
   const router = useRouter();
   const fetch = useFetch();
-  const { isSecured, affiliateUrl, billingEnabled } = useVariables();
+  const { isSecured, affiliateUrl, billingEnabled, legalUrl } = useVariables();
+  const consentTags = useConsentTags();
   const { mode, setMode } = useThemeMode();
   const { secondMenu } = useMenuItem();
   const filter = useMenuFilter();
@@ -128,6 +130,11 @@ export const UserMenu = () => {
     !!affiliateUrl &&
     !!billingEnabled &&
     ['ADMIN', 'SUPERADMIN', 'USER'].includes(user?.role!);
+  // The app follows the cookie choice made on the marketing site and never
+  // asks again, so changing it happens there. Only where this deployment
+  // publishes its policies and runs a tag that follows the choice.
+  const showCookieSettings =
+    !!legalUrl && (consentTags.ads || consentTags.analytics);
 
   const avatar = (size: string, text: string) => (
     <span
@@ -271,6 +278,34 @@ export const UserMenu = () => {
             />
           </svg>
           {t('affiliate', 'Affiliate')}
+        </a>
+      )}
+
+      {showCookieSettings && (
+        <a
+          role="menuitem"
+          href={`${legalUrl}/cookie-policy#cookie-settings`}
+          target="_blank"
+          rel="noreferrer"
+          onClick={() => setOpen(false)}
+          className={clsx(item, 'text-pqText')}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="shrink-0">
+            <path
+              d="M21 12.5A9 9 0 1 1 11.5 3a3 3 0 0 0 3.5 3.5 3 3 0 0 0 3.5 3.5 3 3 0 0 0 2.5 2.5Z"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M8.5 11.5h.01M12 16h.01M15.5 14h.01M9 15.5h.01"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+            />
+          </svg>
+          {t('cookie_settings', 'Cookie settings')}
         </a>
       )}
 

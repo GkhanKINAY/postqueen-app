@@ -17,9 +17,13 @@ import { LoadingComponent } from '@gitroom/frontend/components/layout/loading';
 import clsx from 'clsx';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import {
+  readClickIdsFromUrl,
+  rememberSignupEvent,
+  useAdIds,
   usePixelEvent,
   usePixelsEnabled,
 } from '@gitroom/react/helpers/use.track';
+import { adsConsentValue } from '@gitroom/frontend/components/layout/ads.consent';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import dynamic from 'next/dynamic';
 import { WalletUiProvider } from '@gitroom/frontend/components/auth/providers/placeholder/wallet.ui.provider';
@@ -61,6 +65,9 @@ export function Register() {
         body: JSON.stringify({
           code,
           state,
+          // A new account opens here: its sign-up goes to the ads platforms
+          // only with the visitor's yes
+          ads_consent: adsConsentValue(),
         }),
       },
     );
@@ -76,6 +83,8 @@ export function Register() {
       return;
     }
     const body = await res.json();
+    // A new account: the page is left at once, its pixels fire on the next
+    rememberSignupEvent(body.track);
     if (body.linked) {
       router.replace('/settings?tab=account');
       return;
@@ -119,6 +128,7 @@ export function RegisterAfter({
   const pixelsEnabled = usePixelsEnabled();
   const dub = useDubClickId();
   const pixelEvent = usePixelEvent();
+  const adIds = useAdIds();
   const isAfterProvider = useMemo(() => {
     return !!token && !!provider;
   }, [token, provider]);
@@ -159,6 +169,10 @@ export function RegisterAfter({
         // this page its cookie did not exist yet when the form mounted.
         datafast_visitor_id: getCookie('datafast_visitor_id'),
         ...(pixelsEnabled ? { trackSignup: true } : {}),
+        // The answer on ads measurement, and an ad click in this page's
+        // address, for the sign-up's server event
+        ads_consent: adsConsentValue(),
+        ...readClickIdsFromUrl(),
         // The visit this sign-up came from, as the checkout sends it. The
         // server keeps it while the activation link is opened, which may be
         // in another browser that has none of it.
@@ -173,6 +187,9 @@ export function RegisterAfter({
                 datafast_session_id: getCookie('datafast_session_id'),
               }
             : {}),
+          // The ads ids, kept with the visit for a checkout in another
+          // browser
+          ...adIds(),
         },
       }),
     })
@@ -180,11 +197,16 @@ export function RegisterAfter({
         setLoading(false);
         if (response.status === 200) {
           // the server sent the sign-up to the ads platforms, the browser
-          // pixels get the same event id
+          // pixels get the same event id: here when the activation step
+          // follows on this page, else on the page the sign-up opens
           if (pixelsEnabled) {
             const { track } = await response.json().catch(() => ({}));
-            if (track) {
-              pixelEvent(TrackEnum.CompleteRegistration, undefined, track);
+            if (response.headers.get('activate') !== 'true') {
+              rememberSignupEvent(track);
+            } else if (track) {
+              pixelEvent(TrackEnum.CompleteRegistration, undefined, track, {
+                email: data.email,
+              });
             }
           }
           // Only the activation branch navigates from here. The other one

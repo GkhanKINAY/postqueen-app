@@ -32,7 +32,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import { readAttribution } from '@gitroom/helpers/utils/utm.saver';
-import { useTrack } from '@gitroom/react/helpers/use.track';
+import { useAdIds, useTrack } from '@gitroom/react/helpers/use.track';
+import { adsConsentValue } from '@gitroom/frontend/components/layout/ads.consent';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
@@ -57,9 +58,7 @@ import {
   PurchaseTerms,
 } from '@gitroom/frontend/components/billing/credits.packs';
 import { BillingFeatures } from '@gitroom/frontend/components/billing/first.billing.component';
-import { useXClickId } from '@gitroom/frontend/components/layout/x.pixel.component';
-import { useLinkedInClickId } from '@gitroom/frontend/components/layout/linkedin.pixel.component';
-import useCookie from 'react-use-cookie';
+import { rememberCheckoutValue } from '@gitroom/frontend/components/layout/gtm.component';
 import { useRenewal } from '@gitroom/frontend/components/billing/use.renewal';
 
 type SubscriptionWithPlatform = Subscription & {
@@ -587,10 +586,7 @@ export const MainBillingComponent: FC<{
   const toast = useToaster();
   const user = useUser();
   const dub = useDubClickId();
-  const [fbc] = useCookie('_fbc', '');
-  const [fbp] = useCookie('_fbp', '');
-  const twclid = useXClickId();
-  const li_fat_id = useLinkedInClickId();
+  const adIds = useAdIds();
   const modal = useModals();
   const track = useTrack();
   const t = useT();
@@ -1070,10 +1066,8 @@ export const MainBillingComponent: FC<{
             ...readAttribution(),
             billing,
             ...(dub ? { dub } : {}),
-            ...(fbc ? { fbc } : {}),
-            ...(fbp ? { fbp } : {}),
-            ...(twclid ? { twclid } : {}),
-            ...(li_fat_id ? { li_fat_id } : {}),
+            ...adIds(),
+            ads_consent: adsConsentValue(),
           }),
         });
 
@@ -1124,11 +1118,14 @@ export const MainBillingComponent: FC<{
           return;
         }
         if (url) {
+          const value =
+            pricing[billing][
+              monthlyOrYearly === 'on' ? 'year_price' : 'month_price'
+            ];
+          // for the Google Ads conversion when the payment returns
+          rememberCheckoutValue(value);
           await track(TrackEnum.InitiateCheckout, {
-            value:
-              pricing[billing][
-                monthlyOrYearly === 'on' ? 'year_price' : 'month_price'
-              ],
+            value,
             currency: 'USD',
           });
           window.location.href = url;
@@ -1191,6 +1188,7 @@ export const MainBillingComponent: FC<{
       toast,
       t,
       dub,
+      adIds,
       track,
       showConfirmedPlan,
     ]

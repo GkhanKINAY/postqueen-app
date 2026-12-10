@@ -116,6 +116,7 @@ interface VariableContextInterface {
   xPixelEvents: string;
   linkedinPixel: string;
   linkedinPixelEvents: string;
+  tiktokPixel: string;
   telegramBotName: string;
   neynarClientId: string;
   appleClientId: string;
@@ -128,6 +129,9 @@ interface VariableContextInterface {
   extensionId: string;
   googleAdsId?: string;
   googleAdsTrialTracking?: string;
+  // Google Ads conversion labels of a plan paid at once and of a credits pack
+  googleAdsSubscribeTracking?: string;
+  googleAdsPurchaseTracking?: string;
   // DATAFAST_WEBSITE_ID, empty when DataFast is not configured
   dataFastWebsiteId?: string;
 }
@@ -154,6 +158,8 @@ const VariableContext = createContext({
   oauthLogoUrl: '',
   googleAdsId: '',
   googleAdsTrialTracking: '',
+  googleAdsSubscribeTracking: '',
+  googleAdsPurchaseTracking: '',
   dataFastWebsiteId: '',
   oauthDisplayName: '',
   mcpUrl: '',
@@ -178,6 +184,7 @@ const VariableContext = createContext({
   xPixelEvents: '',
   linkedinPixel: '',
   linkedinPixelEvents: '',
+  tiktokPixel: '',
   neynarClientId: '',
   appleClientId: '',
   disableImageCompression: false,

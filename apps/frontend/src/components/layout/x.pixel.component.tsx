@@ -6,6 +6,7 @@ import { getCookie, setCookie } from 'react-use-cookie';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import { useTrackingAllowed } from '@gitroom/frontend/components/layout/untracked.pages';
+import { useAdsConsent } from '@gitroom/frontend/components/layout/ads.consent';
 
 // X's script installs itself on window; nothing in the app declares it.
 declare global {
@@ -15,7 +16,7 @@ declare global {
 }
 
 // The X pixel keeps the ad click in the _twclid cookie as JSON ({"twclid": ...})
-const readXClickId = () => {
+export const readXClickId = () => {
   try {
     const twclid = JSON.parse(getCookie('_twclid', '{}'))?.twclid;
     return typeof twclid === 'string' ? twclid : undefined;
@@ -75,18 +76,22 @@ const saveXClickIdFromUrl = (frontEndUrl: string) => {
 // they are read from uwt.js and only work with the string 'false' and the
 // pixel id. The page's address goes with what it sends, as in Postiz (owner,
 // 2026-12-09): it does not load at all on a page whose address carries a
-// secret (untracked.pages.ts).
+// secret (untracked.pages.ts), nor without the visitor's consent
+// (ads.consent.ts). X has no switch to stop a pixel that already runs: after
+// a refusal on the site the app sends it no more events.
 export const XPixelComponent = () => {
   const { xPixel, frontEndUrl } = useVariables();
   const trackingAllowed = useTrackingAllowed();
+  const consent = useAdsConsent();
+  const allowed = !!xPixel && trackingAllowed && !!consent?.marketing;
 
   useEffect(() => {
-    if (xPixel && trackingAllowed) {
+    if (allowed) {
       saveXClickIdFromUrl(frontEndUrl);
     }
-  }, [xPixel, frontEndUrl, trackingAllowed]);
+  }, [allowed, frontEndUrl]);
 
-  if (!xPixel || !trackingAllowed) {
+  if (!allowed) {
     return null;
   }
 
@@ -110,6 +115,9 @@ twq('config',${pixel});
 // Fires the conversion on the X pixel with the id the server event got, so X
 // keeps one of the two. NEXT_PUBLIC_X_PIXEL_EVENTS maps the events to the ids
 // X Events Manager gave them ("CompleteRegistration:o8z2x,Purchase:o8z31").
+// The person's email goes with it as email_address, which X's pixel hashes
+// (SHA-256) before sending ("Conversion tracking for websites", User
+// Parameters, business.x.com, read 2026-12-10).
 export const useXPixelEvent = () => {
   const { xPixel, xPixelEvents } = useVariables();
 
@@ -117,7 +125,8 @@ export const useXPixelEvent = () => {
     (
       track: TrackEnum,
       additional: Record<string, any> | undefined,
-      conversionId: string
+      conversionId: string,
+      user?: { email?: string | null }
     ) => {
       if (!xPixel || !window.twq) {
         return;
@@ -134,8 +143,10 @@ export const useXPixelEvent = () => {
           return;
         }
 
+        const email = (user?.email || '').trim().toLowerCase();
         window.twq('event', `tw-${xPixel}-${eventId}`, {
           ...(additional || {}),
+          ...(email.includes('@') ? { email_address: email } : {}),
           conversion_id: conversionId,
         });
       } catch (err) {
@@ -146,6 +157,8 @@ export const useXPixelEvent = () => {
   );
 };
 
+// Postiz's checkouts read the click with this; ours read every ads id at
+// once (useAdIds, use.track.tsx). Kept as Postiz has it, for upstream syncs.
 export const useXClickId = () => {
   const { xPixel } = useVariables();
   if (!xPixel) return undefined;

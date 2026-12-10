@@ -329,6 +329,7 @@ checksums:
     plugs: b6416e680fe2d0fdaef55f476440f081
     billing: b01dbdd049ebbd4a349fa64d6ce65a3b
     affiliate: 16a96fe2b1c7d1f6c08898162d3350b8
+    cookie_settings: 9b896587f9107a543812275c3f6de12c
     monday: b4b1c8396e445e8b7956c747da2cf601
     tuesday: 5667db9a55f400c374b8a39724e85a97
     wednesday: 61f1e0b70e7ce89cd5e0c067aa78f4ff
