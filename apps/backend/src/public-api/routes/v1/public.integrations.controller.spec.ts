@@ -462,10 +462,11 @@ describe('GET /public/v1/integrations', { skip: !canLoad }, () => {
   });
 });
 
-// It answered the bare row, so an mp4 whose conversion failed read as
-// failed here and as ready to an agent (mediaStatusTool), though it posts
+// It answered the bare row, so an mp4 whose conversion failed read only as
+// failed here and as ready to an agent (mediaStatusTool), though it posts.
+// `status` stays what it was: n8n flows and callers' scripts branch on it.
 describe('GET /public/v1/media/:id/status', { skip: !canLoad }, () => {
-  it('gives the readiness MCP gives, on top of the row as it was', async () => {
+  it('keeps the row as it was, and adds the readiness MCP gives', async () => {
     const { MediaService } = await import(
       `${libraries}database/prisma/media/media.service.ts`
     );
@@ -495,13 +496,15 @@ describe('GET /public/v1/media/:id/status', { skip: !canLoad }, () => {
       {}
     );
 
-    const status = await controller.mediaStatus({ id: 'org-1' }, 'media-1');
-
-    assert.deepEqual(
-      { ...status, warning: undefined },
-      { ...row, status: 'ready', warning: undefined }
+    const { ready, warning, ...rest } = await controller.mediaStatus(
+      { id: 'org-1' },
+      'media-1'
     );
-    assert.match(status.warning, /original file was kept/);
+
+    assert.deepEqual(rest, row);
+    assert.equal(rest.status, 'failed');
+    assert.equal(ready, true);
+    assert.match(warning, /original file was kept/);
   });
 });
 

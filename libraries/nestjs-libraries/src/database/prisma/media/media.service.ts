@@ -539,15 +539,21 @@ export class MediaService {
   }
 
   /**
-   * What the public API answers: the row as it always was, with the status
-   * MCP callers see over it. An mp4 whose conversion failed is ready there
-   * too, with the warning, instead of failed, since it posts; that is the
-   * one value that changes. No field is removed or renamed (n8n and the SDK
-   * read them), `processingError` included.
+   * What the public API answers: the row exactly as it always was (n8n flows,
+   * the SDK and callers' scripts branch on `status`), with what MCP callers
+   * are told added beside it. `ready` says whether the file can go on a post
+   * now: an mp4 whose conversion failed keeps `status: "failed"` but is
+   * ready, with the warning, since the original is kept and published.
    */
   async getPublicMediaStatus(org: string, id: string) {
     const media = await this.getMediaStatus(org, id);
-    return { ...media, ...this.toUploadStatus(media) };
+    const upload = this.toUploadStatus(media);
+    return {
+      ...media,
+      ready: upload.status === 'ready',
+      ...('warning' in upload ? { warning: upload.warning } : {}),
+      ...('error' in upload ? { error: upload.error } : {}),
+    };
   }
 
   /**

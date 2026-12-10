@@ -71,8 +71,9 @@ describe('What MCP callers see of an upload', { skip: !canLoadService }, () => {
   });
 });
 
-// GET /public/v1/media/:id/status: the row as it always was (n8n and the SDK
-// read it), with the status MCP callers see over it
+// GET /public/v1/media/:id/status: the row exactly as it always was (n8n,
+// the SDK and callers' scripts branch on `status`), with what MCP callers are
+// told added beside it
 describe('What the public API says of an upload', { skip: !canLoadService }, () => {
   const publicStatus = async (media: Record<string, unknown>) => {
     const instance = Object.create(Object.getPrototypeOf(service));
@@ -89,28 +90,31 @@ describe('What the public API says of an upload', { skip: !canLoadService }, () 
     alt: null,
   });
 
-  it('calls a failed mp4 ready with the warning, and keeps every field it had', async () => {
+  it('keeps a failed mp4 failed, and adds that it is ready, with the warning', async () => {
     const media = full('a.mp4', 'failed', 'ffmpeg exited');
-    const status = await publicStatus(media);
-    assert.equal(status.status, 'ready');
-    assert.match(status.warning, /original file was kept/);
-    assert.equal(status.processingError, 'ffmpeg exited');
-    for (const key of Object.keys(media).filter((key) => key !== 'status')) {
-      assert.deepEqual(status[key], (media as any)[key], key);
-    }
+    const { ready, warning, ...rest } = await publicStatus(media);
+    assert.deepEqual(rest, media);
+    assert.equal(ready, true);
+    assert.match(warning, /original file was kept/);
   });
 
-  it('keeps a failed .mov failed, with the reason as error too', async () => {
-    const status = await publicStatus(full('a.mov', 'failed', 'ffmpeg exited'));
-    assert.equal(status.status, 'failed');
-    assert.equal(status.error, 'ffmpeg exited');
-    assert.equal(status.processingError, 'ffmpeg exited');
+  it('keeps a failed .mov failed, not ready, with the reason as error too', async () => {
+    const media = full('a.mov', 'failed', 'ffmpeg exited');
+    const { ready, error, ...rest } = await publicStatus(media);
+    assert.deepEqual(rest, media);
+    assert.equal(ready, false);
+    assert.equal(error, 'ffmpeg exited');
   });
 
-  it('changes nothing for a file that is processing or ready', async () => {
-    for (const media of [full('a.mp4', 'processing'), full('a.png', 'ready')]) {
-      assert.deepEqual(await publicStatus(media), media);
-    }
+  it('only adds ready to a file that is processing or ready', async () => {
+    assert.deepEqual(await publicStatus(full('a.mp4', 'processing')), {
+      ...full('a.mp4', 'processing'),
+      ready: false,
+    });
+    assert.deepEqual(await publicStatus(full('a.png', 'ready')), {
+      ...full('a.png', 'ready'),
+      ready: true,
+    });
   });
 
   it('answers 404 for media of another workspace, as before', async () => {

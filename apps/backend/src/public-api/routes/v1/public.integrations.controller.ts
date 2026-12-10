@@ -140,8 +140,8 @@ export class PublicIntegrationsController {
   }
 
   // A video answers the two upload routes with `status: "processing"`; it is
-  // ready to put on a post once this says so (a few seconds to a few minutes),
-  // as mediaStatusTool says it to an agent.
+  // ready to put on a post once this says so (a few seconds to a few minutes).
+  // `ready` says it as mediaStatusTool says it to an agent.
   @Get('/media/:id/status')
   async mediaStatus(
     @GetOrgFromRequest() org: Organization,
