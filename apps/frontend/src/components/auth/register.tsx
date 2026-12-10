@@ -17,6 +17,8 @@ import { LoadingComponent } from '@gitroom/frontend/components/layout/loading';
 import clsx from 'clsx';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import {
+  readClickIdsFromUrl,
+  useAdIds,
   usePixelEvent,
   usePixelsEnabled,
 } from '@gitroom/react/helpers/use.track';
@@ -119,6 +121,7 @@ export function RegisterAfter({
   const pixelsEnabled = usePixelsEnabled();
   const dub = useDubClickId();
   const pixelEvent = usePixelEvent();
+  const adIds = useAdIds();
   const isAfterProvider = useMemo(() => {
     return !!token && !!provider;
   }, [token, provider]);
@@ -159,6 +162,8 @@ export function RegisterAfter({
         // this page its cookie did not exist yet when the form mounted.
         datafast_visitor_id: getCookie('datafast_visitor_id'),
         ...(pixelsEnabled ? { trackSignup: true } : {}),
+        // An ad click in this page's address, for the sign-up's server event
+        ...readClickIdsFromUrl(),
         // The visit this sign-up came from, as the checkout sends it. The
         // server keeps it while the activation link is opened, which may be
         // in another browser that has none of it.
@@ -173,6 +178,9 @@ export function RegisterAfter({
                 datafast_session_id: getCookie('datafast_session_id'),
               }
             : {}),
+          // The ads ids and the answer on ads measurement, kept with the
+          // visit for the sign-up's event and a checkout in another browser
+          ...adIds(),
         },
       }),
     })
@@ -184,7 +192,9 @@ export function RegisterAfter({
           if (pixelsEnabled) {
             const { track } = await response.json().catch(() => ({}));
             if (track) {
-              pixelEvent(TrackEnum.CompleteRegistration, undefined, track);
+              pixelEvent(TrackEnum.CompleteRegistration, undefined, track, {
+                email: data.email,
+              });
             }
           }
           // Only the activation branch navigates from here. The other one

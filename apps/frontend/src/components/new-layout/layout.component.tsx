@@ -42,6 +42,8 @@ import { PreConditionComponent } from '@gitroom/frontend/components/layout/pre-c
 import { FirstBillingComponent } from '@gitroom/frontend/components/billing/first.billing.component';
 import { BillingAdminRequiredComponent } from '@gitroom/frontend/components/billing/billing.admin.required.component';
 import { TrialTracker } from '@gitroom/frontend/components/layout/gtm.component';
+import { FacebookUserData } from '@gitroom/frontend/components/layout/facebook.component';
+import { TikTokUserData } from '@gitroom/frontend/components/layout/tiktok.pixel.component';
 import { BrandMark } from '@gitroom/frontend/components/ui/logo.component';
 import { setSentryUser } from '@gitroom/react/sentry/initialize.sentry.client';
 import { applyUserTimezone } from '@gitroom/frontend/components/layout/set.timezone';
@@ -390,6 +392,8 @@ const LayoutBody = ({
       <NetworkErrorBridge />
       <NotificationsLiveBridge />
       <TrialTracker />
+      <FacebookUserData />
+      <TikTokUserData />
       <CheckPayment
         // Only an admin can start a checkout, and /billing/check answers
         // admins only: a member who opens such a link is not asked to wait.

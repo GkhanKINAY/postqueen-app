@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// The ads pixels are served from our own domain (/f.js, /x.js, /l.js),
+// The ads pixels are served from our own domain (/f.js, /x.js, /l.js, /t.js),
 // adblockers block the platforms' CDNs. Downloaded like g.js, on install (for
 // dev) and before each build, so they stay on the platform's latest version.
 // A pixel is only downloaded when its id is set where this runs: with no id
@@ -32,6 +32,18 @@ const pixels = [
     file: 'l.js',
     marker: 'lintrk',
   },
+  {
+    name: 'tiktok',
+    env: 'NEXT_PUBLIC_TIKTOK_PIXEL',
+    // TikTok's loader is the pixel's own: its base code asks for it with the
+    // pixel id (Pixel > Install Pixel using code)
+    url: (id) =>
+      `https://analytics.tiktok.com/i18n/pixel/events.js?sdkid=${encodeURIComponent(
+        id
+      )}&lib=ttq`,
+    file: 't.js',
+    marker: 'ttq',
+  },
 ];
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -56,11 +68,12 @@ if (pixels.some((p) => !process.env[p.env]) && existsSync(envPath)) {
   }
 }
 
-for (const { name, env, url, file, marker } of pixels) {
+for (const { name, env, url: source, file, marker } of pixels) {
   if (!process.env[env]) {
     console.log(`[fetch-pixels] ${env} not set, skipping ${name}`);
     continue;
   }
+  const url = typeof source === 'function' ? source(process.env[env]) : source;
 
   const outPath = resolve(__dirname, '..', 'public', file);
   try {

@@ -25,6 +25,8 @@ import {
   CreditsAmount,
   CreditsIcon,
 } from '@gitroom/frontend/components/billing/credits.amount';
+import { useAdIds } from '@gitroom/react/helpers/use.track';
+import { rememberCheckoutValue } from '@gitroom/frontend/components/layout/gtm.component';
 
 /**
  * The terms a plan or a credits pack is bought on, next to every way of
@@ -106,6 +108,7 @@ export const CreditsPacksCard: FC<{ tier?: string; period?: string }> = ({
   const queryParams = useSearchParams();
   const { data, isLoading, mutate } = useCreditsBalance();
   const [buying, setBuying] = useState<CreditPackId | null>(null);
+  const adIds = useAdIds();
 
   // Back from Stripe. The credits come with the webhook, which can land a
   // moment after this page does, so the balance is read again shortly after.
@@ -144,12 +147,18 @@ export const CreditsPacksCard: FC<{ tier?: string; period?: string }> = ({
     (pack: CreditPackId) => async () => {
       setBuying(pack);
       try {
+        // The ads ids and the answer on ads measurement, kept with the
+        // payment for the purchase's server event
         const response = await fetch('/billing/credits/checkout', {
           method: 'POST',
-          body: JSON.stringify({ pack }),
+          body: JSON.stringify({ pack, ...adIds() }),
         });
         const body = await response.json().catch(() => ({}) as any);
         if (response.ok && body?.url) {
+          // for the Google Ads conversion when the payment returns
+          rememberCheckoutValue(
+            CREDIT_PACKS.find((p) => p.id === pack)?.price || 0
+          );
           window.location.href = body.url;
           return;
         }
@@ -176,7 +185,7 @@ export const CreditsPacksCard: FC<{ tier?: string; period?: string }> = ({
         );
       }
     },
-    [fetch, toast, t],
+    [fetch, toast, t, adIds],
   );
 
   // Billing off never reaches this page (BillingComponent says so instead),

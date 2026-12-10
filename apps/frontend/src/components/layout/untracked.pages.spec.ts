@@ -104,18 +104,28 @@ describe('pages whose address carries a secret', () => {
   });
 });
 
+// ...and for the visitor's consent (ads.consent.ts): the ads tags for
+// marketing, DataFast for analytics
 describe('every ads tag and DataFast asks first', () => {
   for (const file of [
     './facebook.component.tsx',
     './x.pixel.component.tsx',
     './linkedin.pixel.component.tsx',
+    './tiktok.pixel.component.tsx',
     './gtm.component.tsx',
     './datafast.component.tsx',
   ]) {
     it(file, () => {
       const code = source(file);
+      const consent = file.includes('datafast') ? 'analytics' : 'marketing';
       assert.match(code, /const trackingAllowed = useTrackingAllowed\(\);/);
-      assert.match(code, /if \(![a-zA-Z]+ \|\| !trackingAllowed\) \{\s*return null;/);
+      assert.match(code, /const consent = useAdsConsent\(\);/);
+      assert.match(
+        code,
+        new RegExp(
+          `(const allowed =\\s*!![a-zA-Z]+ && trackingAllowed && !!consent\\?\\.${consent};[\\s\\S]*?if \\(!allowed\\) \\{|if \\(![a-zA-Z]+ \\|\\| !trackingAllowed \\|\\| !consent\\?\\.${consent}\\) \\{)\\s*return null;`
+        )
+      );
     });
   }
 
@@ -143,15 +153,21 @@ describe('every ads tag and DataFast asks first', () => {
   });
 
   // The address goes to X as in Postiz (owner, 2026-12-09); a page whose
-  // address carries a secret never loads the pixel (the tests above).
-  it('configures X as Postiz does, and keeps Meta automatic events off', () => {
+  // address carries a secret never loads the pixel (the tests above). Meta's
+  // automatic events are on again, as in Postiz, with a PageView after init.
+  it('configures X and Meta as Postiz does', () => {
     const x = source('./x.pixel.component.tsx');
     assert.match(x, /twq\('config',\$\{pixel\}\);/);
     assert.doesNotMatch(x, /hide_page_location/);
-    assert.match(x, /if \(!xPixel \|\| !trackingAllowed\) \{/);
     assert.match(
-      source('./facebook.component.tsx'),
-      /fbq\('set', 'autoConfig', false, '\$\{facebookPixel\}'\);\nfbq\('init'/
+      x,
+      /const allowed = !!xPixel && trackingAllowed && !!consent\?\.marketing;[\s\S]*?if \(!allowed\) \{/
+    );
+    const meta = source('./facebook.component.tsx');
+    assert.doesNotMatch(meta, /autoConfig', false/);
+    assert.match(
+      meta,
+      /fbq\('init', '\$\{facebookPixel\}'\);\nfbq\('track', 'PageView'\);/
     );
   });
 });

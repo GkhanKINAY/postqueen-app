@@ -6,6 +6,7 @@ import { getCookie, setCookie } from 'react-use-cookie';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import { useTrackingAllowed } from '@gitroom/frontend/components/layout/untracked.pages';
+import { useAdsConsent } from '@gitroom/frontend/components/layout/ads.consent';
 
 // LinkedIn's script installs itself on window; nothing in the app declares it.
 declare global {
@@ -15,7 +16,7 @@ declare global {
 }
 
 // The LinkedIn Insight Tag keeps the ad click in the li_fat_id cookie
-const readLinkedInClickId = () => {
+export const readLinkedInClickId = () => {
   try {
     const liFatId = getCookie('li_fat_id', '');
     return liFatId || undefined;
@@ -68,18 +69,22 @@ const saveLinkedInClickIdFromUrl = (frontEndUrl: string) => {
 // Unlike X's, LinkedIn's script has no switches for its automatic features:
 // it reports the page views, with the page's address, and the text and link
 // of the clicked elements. So it does not load at all on a page whose
-// address carries a secret (untracked.pages.ts).
+// address carries a secret (untracked.pages.ts), nor without the visitor's
+// consent (ads.consent.ts). LinkedIn has no switch to stop a tag that already
+// runs: after a refusal on the site the app sends it no more events.
 export const LinkedInPixelComponent = () => {
   const { linkedinPixel, frontEndUrl } = useVariables();
   const trackingAllowed = useTrackingAllowed();
+  const consent = useAdsConsent();
+  const allowed = !!linkedinPixel && trackingAllowed && !!consent?.marketing;
 
   useEffect(() => {
-    if (linkedinPixel && trackingAllowed) {
+    if (allowed) {
       saveLinkedInClickIdFromUrl(frontEndUrl);
     }
-  }, [linkedinPixel, frontEndUrl, trackingAllowed]);
+  }, [allowed, frontEndUrl]);
 
-  if (!linkedinPixel || !trackingAllowed) {
+  if (!allowed) {
     return null;
   }
 
