@@ -49,9 +49,11 @@ const billed = {
 };
 
 // The ledger, faked by what the service asks of it: open reservations by
-// key, what was ever reserved, and a balance.
+// key, what was ever reserved, and a balance. `owed` are the reservations a
+// save made past zero that no credits have paid for yet.
 let open: Map<string, number>;
 let ever: Set<string>;
+let owed: Set<string>;
 let settled: string[];
 let balance: number;
 let creditPricing: 'legacy' | 'v2';
@@ -77,6 +79,9 @@ const credits = {
     if (!spend.allowOverdraft && spend.amount - held > balance) {
       throw insufficientCredits(spend.amount, balance + held);
     }
+    if (spend.amount - held > Math.max(balance, 0)) {
+      owed.add(spend.key);
+    }
     balance += held - spend.amount;
     open.set(spend.key, spend.amount);
     ever.add(spend.key);
@@ -97,10 +102,22 @@ const credits = {
     }
     balance += open.get(key)!;
     open.delete(key);
+    owed.delete(key);
     return true;
   },
   async release(_org: string, key: string) {
     return credits.refund(_org, key);
+  },
+  async honour(_org: string, key: string) {
+    if (!open.has(key)) {
+      return false;
+    }
+    if (owed.has(key)) {
+      const required = open.get(key)!;
+      await credits.release(_org, key);
+      throw insufficientCredits(required, balance);
+    }
+    return true;
   },
   async settle(_org: string, key: string, suffix: string) {
     if (!open.has(key)) {
@@ -207,6 +224,7 @@ beforeEach(() => {
   process.env.STRIPE_SECRET_KEY = 'spec';
   open = new Map();
   ever = new Set();
+  owed = new Set();
   settled = [];
   creditPricing = 'legacy';
   posts = new Map();
@@ -442,6 +460,26 @@ describe(
         service().payForPublish('x', trimmed('p3')),
         (err) => err instanceof HttpException && err.getStatus() === 402
       );
+    });
+
+    it('refuses the save a double click reserved past zero, and hands its reservation back', async () => {
+      thread('p1', [], { createdAt: new Date('2026-10-01T00:00:00Z') });
+      thread('p2', [], { createdAt: new Date('2026-10-01T00:00:00Z') });
+      balance = 40;
+      // both saves pass their check before either reserves
+      await service().assertSavedPublishCredits('org-1', 'p1');
+      await service().assertSavedPublishCredits('org-1', 'p2');
+      await service().syncPublishReservation('org-1', 'p1');
+      await service().syncPublishReservation('org-1', 'p2');
+      assert.equal(balance, -40);
+
+      await service().payForPublish('x', trimmed('p1'));
+      await assert.rejects(
+        service().payForPublish('x', trimmed('p2')),
+        (err) => err instanceof HttpException && err.getStatus() === 402
+      );
+      assert.deepEqual([...open.keys()], ['publish:p1:p1']);
+      assert.equal(balance, 0);
     });
 
     it('asks nothing of a network that does not bill per post', async () => {

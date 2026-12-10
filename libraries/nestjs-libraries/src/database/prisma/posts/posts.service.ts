@@ -2776,9 +2776,10 @@ export class PostsService {
    *
    * After a save, `allowOverdraft`: the check that may refuse ran before the
    * post was saved, so what was saved is reserved even if another spend got
-   * in between. A repeating post reserving its next run is refused instead,
-   * item by item, and a run with nothing reserved is charged when it
-   * publishes.
+   * in between. What that leaves owed is not published on: `payForPublish`
+   * uses a reservation only once it is paid for. A repeating post reserving
+   * its next run is refused instead, item by item, and a run with nothing
+   * reserved is charged when it publishes.
    */
   async syncPublishReservation(
     orgId: string,
@@ -2859,10 +2860,13 @@ export class PostsService {
 
   /**
    * Pays for one item of a thread as it publishes, from the reservation made
-   * when it was scheduled. One whose reservation is gone (a repeat that
-   * could not reserve its next run, a save whose reservation failed) is
-   * charged now, and refused with a 402 when the balance cannot pay. An
-   * item scheduled before posts cost credits goes out free.
+   * when it was scheduled, once that is paid for: one a save left owed (it
+   * reserved after another spend took the credits its check saw) is handed
+   * back and refused with a 402 unless credits have paid it since. One whose
+   * reservation is gone (a repeat that could not reserve its next run, a
+   * save whose reservation failed) is charged now, and refused with a 402
+   * when the balance cannot pay. An item scheduled before posts cost credits
+   * goes out free.
    */
   async payForPublish(providerIdentifier: string, item: Pick<Post, 'id'>) {
     if (!isBillingEnabled() || !this.billsPerPost(providerIdentifier)) {
@@ -2878,11 +2882,7 @@ export class PostsService {
     }
 
     const key = this.publishKey(root.id, part.id);
-    const open = await this._creditsService.reservations(
-      part.organizationId,
-      this.publishKey(root.id)
-    );
-    if (open.some((reservation) => reservation.idempotencyKey === key)) {
+    if (await this._creditsService.honour(part.organizationId, key)) {
       return;
     }
     if (

@@ -212,6 +212,7 @@ describe('Billing off', () => {
       await service().withCredits('org-1', spend, async () => 'free'),
       'free'
     );
+    assert.equal(await service().honour('org-1', 'publish:p1:p1'), false);
     assert.deepEqual(calls, []);
   });
 
@@ -323,14 +324,14 @@ describe('Ledger', () => {
       repository,
       /pg_advisory_xact_lock\(hashtext\(\$\{`credits:\$\{organizationId\}`\}\)\)/
     );
-    // spend, refund, release, reserve, settle, grant, revokeGrants and
-    // revokeByPaymentRef each take it first thing in their transaction, and
-    // nothing else opens one
+    // spend, refund, release, reserve, honour, settle, grant, revokeGrants
+    // and revokeByPaymentRef each take it first thing in their transaction,
+    // and nothing else opens one
     assert.equal(
       (repository.match(/\$transaction\(async \(tx\) => \{\n\s+await this\.lock\(tx, organizationId\);/g) || []).length,
-      8
+      9
     );
-    assert.equal((repository.match(/\$transaction\(/g) || []).length, 8);
+    assert.equal((repository.match(/\$transaction\(/g) || []).length, 9);
   });
 
   it('refuses amounts that are not positive whole hundredths', () => {
