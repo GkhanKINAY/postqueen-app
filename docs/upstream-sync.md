@@ -1214,7 +1214,7 @@ Lessons:
 **Three commits past the watermark (`820a02f08..630f52f10`, merges not
 counted), all of 2026-12-10, all taken: the two logging commits, one line
 narrowed, and one Instagram fix adapted down to the one part this tree did
-not have.** One PR, #NNN, in date order. No workflow file, no activity
+not have.** One PR, #529, in date order. No workflow file, no activity
 parameter and no migration. The `-s ours` merge of `630f52f10` follows in
 its own PR.
 
@@ -1933,7 +1933,7 @@ activity parameter changed.
 ## Where the sync currently stands
 
 Watermark: `630f52f10` (upstream head 2026-12-10, the end of the third
-December sync, merged with `-s ours` in the PR that follows #NNN).
+December sync, merged with `-s ours` in the PR that follows #529).
 
 Everything upstream had written by that commit is either in this tree or
 listed below with a reason, and `main` has that commit as an ancestor through
