@@ -648,6 +648,55 @@ describe('X prices a link the way X finds one', () => {
   });
 });
 
+// STRIP_LINKS_FROM_X_POSTS strips tweets only: an article keeps its links
+// and its pictures (upstream cc0fa12b1), so it is priced and compared with
+// them.
+describe('X articles keep their links', () => {
+  const withStripping = (t: TestContext) => {
+    const before = process.env.STRIP_LINKS_FROM_X_POSTS;
+    process.env.STRIP_LINKS_FROM_X_POSTS = 'true';
+    t.after(() => {
+      if (before === undefined) {
+        delete process.env.STRIP_LINKS_FROM_X_POSTS;
+      } else {
+        process.env.STRIP_LINKS_FROM_X_POSTS = before;
+      }
+    });
+  };
+  const article = { post_type: 'article' };
+
+  it('strips links from tweets, threads and plugs, never from an article', (t) => {
+    withStripping(t);
+    assert.equal(provider.stripLinks(), true);
+    assert.equal(provider.stripLinks(post), true);
+    assert.equal(provider.stripLinks(article), false);
+  });
+
+  it('prices and compares an article with its links', (t) => {
+    withStripping(t);
+    const publish = (settings: any) =>
+      provider.creditCost(
+        {
+          type: 'publish',
+          message: '<p>See https://example.com/page</p>',
+          settings,
+          index: 0,
+        },
+        'legacy'
+      );
+    assert.equal(publish(article), 500);
+    assert.equal(publish(post), 40);
+    assert.equal(
+      provider.uniqueTextPerAccount('<p>See https://example.com/page</p>', article),
+      '<p>See https://example.com/page</p>'
+    );
+    assert.equal(
+      provider.uniqueTextPerAccount('<p>See https://example.com/page</p>', post),
+      'See'
+    );
+  });
+});
+
 describe('X refuses the same text on two accounts', () => {
   it('compares a post by the text it carries on X', () => {
     assert.equal(
