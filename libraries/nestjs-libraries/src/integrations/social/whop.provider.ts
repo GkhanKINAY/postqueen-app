@@ -91,8 +91,9 @@ export class WhopProvider extends SocialAbstract implements SocialProvider {
   }
 
   async refreshToken(refreshToken: string): Promise<AuthTokenDetails> {
-    const response = await (
-      await fetch('https://api.whop.com/oauth/token', {
+    const response = await this.renewalAnswer(
+      'https://api.whop.com/oauth/token',
+      {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -100,14 +101,17 @@ export class WhopProvider extends SocialAbstract implements SocialProvider {
           refresh_token: refreshToken,
           client_id: process.env.WHOP_CLIENT_ID,
         }),
-      })
-    ).json();
+      }
+    );
 
-    const userInfo = await (
-      await fetch('https://api.whop.com/oauth/userinfo', {
-        headers: { Authorization: `Bearer ${response.access_token}` },
-      })
-    ).json();
+    const userInfo =
+      (await this.readAfterRenewal(async () =>
+        (
+          await fetch('https://api.whop.com/oauth/userinfo', {
+            headers: { Authorization: `Bearer ${response.access_token}` },
+          })
+        ).json()
+      )) || {};
 
     return {
       id: userInfo.sub,

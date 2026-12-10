@@ -239,8 +239,8 @@ export class PinterestProvider
     // (refresh_token_expires_in) is not stored: the channel row has a column
     // for the access token's expiry only, and a refresh that fails asks for a
     // reconnect either way.
-    const { access_token, expires_in, refresh_token } = await (
-      await fetch(this.apiUrl('/oauth/token'), {
+    const { access_token, expires_in, refresh_token } =
+      await this.renewalAnswer(this.apiUrl('/oauth/token'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -254,17 +254,23 @@ export class PinterestProvider
           scope: this.scopes.join(','),
           redirect_uri: `${process.env.FRONTEND_URL}/integrations/social/pinterest`,
         }),
-      })
-    ).json();
+      });
 
-    const { id, profile_image, username } = await (
-      await fetch(this.apiUrl('/user_account'), {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${access_token}`,
-        },
-      })
-    ).json();
+    const {
+      id = '',
+      profile_image,
+      username = '',
+    } =
+      (await this.readAfterRenewal(async () =>
+        (
+          await fetch(this.apiUrl('/user_account'), {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${access_token}`,
+            },
+          })
+        ).json()
+      )) || {};
 
     return {
       id: id,

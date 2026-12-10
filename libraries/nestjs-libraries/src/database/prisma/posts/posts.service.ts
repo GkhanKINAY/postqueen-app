@@ -281,7 +281,13 @@ export class PostsService {
       );
     } catch (e) {
       console.log(e);
-      if (e instanceof RefreshToken) {
+      // Once, and not for a provider with nothing to renew with: as in
+      // checkPostAnalytics, a refused read never flags its channel.
+      if (
+        e instanceof RefreshToken &&
+        !forceRefresh &&
+        !integrationProvider.cannotRefreshToken
+      ) {
         return this.getMissingContent(orgId, postId, true);
       }
     }
@@ -458,7 +464,13 @@ export class PostsService {
       return { releaseURL, pending, unavailable };
     } catch (e) {
       console.log(e);
-      if (e instanceof RefreshToken && !forceRefresh) {
+      // As in checkPostAnalytics: no refresh for a provider with nothing to
+      // renew with, which the reconnect hint below answers instead
+      if (
+        e instanceof RefreshToken &&
+        !forceRefresh &&
+        !integrationProvider.cannotRefreshToken
+      ) {
         return this.getReleaseURL(orgId, postId, true);
       }
       // a token still refused after a refresh, or a channel the platform
@@ -584,8 +596,15 @@ export class PostsService {
       return loadAnalytics;
     } catch (e) {
       // Retry once with a refreshed token: a token the platform still rejects
-      // after a refresh used to recurse here until the stack ran out
-      if (e instanceof RefreshToken && !forceRefresh) {
+      // after a refresh used to recurse here until the stack ran out. Not for
+      // a provider with nothing to renew with (cannotRefreshToken): its
+      // refresh could only flag the channel and email a reconnect request,
+      // and one refused read says nothing about publishing.
+      if (
+        e instanceof RefreshToken &&
+        !forceRefresh &&
+        !integrationProvider.cannotRefreshToken
+      ) {
         return this.checkPostAnalytics(orgId, postId, date, true);
       }
       console.log(e);

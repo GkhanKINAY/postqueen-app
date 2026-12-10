@@ -19,10 +19,13 @@ export class AnalyticsSummaryTool implements AgentToolInterface {
       mcp: {
         annotations: {
           title: 'Analytics Summary',
-          readOnlyHint: true,
+          // Stored numbers older than the sync window start a sync that reads
+          // the networks and can renew a channel's token, but it changes no
+          // user data
+          readOnlyHint: false,
           destructiveHint: false,
           idempotentHint: true,
-          openWorldHint: false,
+          openWorldHint: true,
         },
       },
       description: `

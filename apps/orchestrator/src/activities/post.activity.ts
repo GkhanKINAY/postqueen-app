@@ -1474,9 +1474,13 @@ export class PostActivity {
             // says what happened and what to do, and is classed like the
             // reconnect-your-channel notice rather than a publish failure.
             `Your post to ${channel} was not published because your subscription is no longer active. Renew it from Billing, then reschedule the post from your calendar.`
-          : `We couldn't publish your post to ${channel}${
+          : // Most reasons end their own sentence; one that does not gets
+            // the full stop, so the line never reads "..".
+            `We couldn't publish your post to ${channel}${
               reason ? `: ${reason}` : ''
-            }. Open the post on your calendar to see the details.`,
+            }${
+              /[.!?]$/.test(reason || '') ? '' : '.'
+            } Open the post on your calendar to see the details.`,
         true,
         true,
         lapsed ? 'info' : 'fail',

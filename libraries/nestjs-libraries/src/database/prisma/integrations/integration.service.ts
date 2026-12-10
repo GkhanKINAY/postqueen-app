@@ -32,6 +32,7 @@ import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import {
   Disconnect,
   NotEnoughScopes,
+  platformMessage,
   RefreshToken,
   RefreshUnavailable,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
@@ -1423,6 +1424,27 @@ export class IntegrationService implements OnModuleInit {
         `[integrations] refresh failed for ${integration.providerIdentifier} ${integration.id}: ${err.trim()}`
       );
     }
+    await this.alertChannelWaits(integration, reason || err);
+  }
+
+  // Every caller above has just flagged the channel or put it between steps
+  // (the compare-and-set refreshNeeded and setBetweenRefreshSteps), so the
+  // alerts channel hears of each change once, as the person does: the
+  // network, the channel id and why, cleaned as a platform's reason is (no
+  // query string, nothing token-shaped). Never an account name or a post.
+  // Off without SLACK_ALERT_WEBHOOK_URL, and never fails what flagged it.
+  private async alertChannelWaits(integration: Integration, why = '') {
+    const providerName = this._integrationManager.getSocialIntegrationName(
+      integration.providerIdentifier
+    );
+    const cause =
+      platformMessage({ message: why }) ||
+      'The network did not renew its sign-in.';
+    await this._opsAlertService
+      .alert(
+        `${providerName} channel ${integration.id} now waits for a reconnect. ${cause}`
+      )
+      .catch(() => false);
   }
 
   async refreshNeeded(org: string, id: string) {
@@ -2485,7 +2507,12 @@ export class IntegrationService implements OnModuleInit {
         return analytics;
       } catch (e) {
         if (e instanceof RefreshToken) {
-          if (forceRefresh) {
+          // A provider with nothing to renew with is not refreshed after a
+          // refused read: its refresh could only flag the channel and email
+          // a reconnect request, and a read refused for a missing insights
+          // permission says nothing about publishing. The pane still says
+          // the read needs a reconnect.
+          if (forceRefresh || integrationProvider.cannotRefreshToken) {
             throw new HttpException(
               'This channel needs to be refreshed',
               HttpStatus.BAD_REQUEST

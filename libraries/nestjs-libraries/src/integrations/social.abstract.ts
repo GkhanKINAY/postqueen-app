@@ -472,6 +472,9 @@ export function retryWait(
   return Math.min(Math.max(at - now, 0), RETRY_WAIT_MAX_MS);
 }
 
+// How long a token renewal (renewalAnswer) waits for its answer, as X's does.
+const RENEWAL_TIMEOUT_MS = 30_000;
+
 // Methods that create nothing when sent twice (RFC 9110 9.2.2 lists PUT and
 // DELETE as idempotent too, but the platforms' PUTs here include publish
 // calls, so only reads count).
@@ -1131,6 +1134,72 @@ export abstract class SocialAbstract {
       platformMessage(body) ||
       (mayBeLive ? SERVER_ERROR_MAY_BE_LIVE : statusMessage(status))
     );
+  }
+
+  /**
+   * A provider's token renewal, sent and read, for its refreshToken. One the
+   * network did not answer this time throws RefreshUnavailable: no answer at
+   * all, a rate limit (429), a server error (5xx), or an answer that is not
+   * JSON (a gateway's error page). Nothing in those says the token is gone,
+   * so the channel is not flagged for a reconnect and the next attempt
+   * renews, as X's renewal does. Any other answer, a refusal included, is
+   * returned for the provider to read as before.
+   */
+  protected async renewalAnswer(
+    url: string,
+    init: RequestInit = {}
+  ): Promise<any> {
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        ...init,
+        signal: init.signal ?? AbortSignal.timeout(RENEWAL_TIMEOUT_MS),
+      });
+    } catch (err) {
+      throw new RefreshUnavailable(
+        `${this.identifier} did not answer the token renewal: ${
+          (err as Error)?.message || String(err)
+        }`
+      );
+    }
+
+    const text = await response.text().catch(() => '');
+    if (response.status === 429 || response.status >= 500) {
+      throw new RefreshUnavailable(
+        `${this.identifier} could not renew the token just now: ${response.status}`
+      );
+    }
+
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new RefreshUnavailable(
+        `${this.identifier} answered the token renewal with something that is not JSON: ${response.status}`
+      );
+    }
+  }
+
+  /**
+   * A read a provider's refreshToken makes with the token it has just been
+   * given, for the account's name or picture. Nothing needs its answer: the
+   * callers store only the tokens and their expiry, and the channel keeps
+   * its name and picture. So a read that fails gives undefined: failing the
+   * renewal over it would throw the new tokens away (a refresh token that
+   * rotates is spent by then) and flag a channel that works.
+   */
+  protected async readAfterRenewal<T>(
+    read: () => Promise<T>
+  ): Promise<T | undefined> {
+    try {
+      return await read();
+    } catch (err) {
+      console.warn(
+        `${this.identifier} renewed the token, but the read after it failed: ${
+          (err as Error)?.message || String(err)
+        }`
+      );
+      return undefined;
+    }
   }
 
   @DashboardFunction()

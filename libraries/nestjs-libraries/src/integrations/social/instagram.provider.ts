@@ -20,6 +20,7 @@ import {
   Disconnect,
   FailedRequest,
   RefreshToken,
+  RETRY_WAIT_DEFAULT_MS,
   SocialAbstract,
   stripQuery,
   ValidityMedia,
@@ -358,6 +359,12 @@ export class InstagramProvider
     // Subcodes arrive in the JSON body ("error_subcode":2207001) and in a
     // failed container's status text ("error code 2207001"), so they are
     // matched as whole numbers, never inside a longer id.
+    // media_publish makes the post live, so an answer is never 'retry' there:
+    // fetch would send the same container again, and Instagram has published
+    // a container it answered with an error (2207051). igMediaPublish reads
+    // the container instead, and publishes once more only when it is safe.
+    const publishing =
+      request?.method === 'POST' && INSTAGRAM_PUBLISHES.test(request.url);
     if (/\b2207081\b/.test(body)) {
       return {
         type: 'bad-body' as const,
@@ -463,12 +470,13 @@ export class InstagramProvider
     }
 
     // Instagram failed to fetch the file from our storage. That is usually a
-    // passing problem on one side or the other, so the request is sent again.
+    // passing problem on one side or the other, so the request is sent again,
+    // and the line shown once it keeps failing does not blame the file.
     if (/\b2207052\b/.test(body)) {
       return {
         type: 'retry' as const,
         value:
-          'Instagram could not download the media file. Please try again. If it keeps failing, upload the file again.',
+          'Instagram could not fetch the media file from PostQueen. Please try again in a few minutes.',
       };
     }
 
@@ -493,10 +501,15 @@ export class InstagramProvider
       };
     }
 
+    // Meta's "media not found": on media_publish it is the container
+    // Instagram made itself, otherwise the file it was asked to fetch. Neither
+    // says the person's file is wrong, and a new attempt makes a new container.
     if (/\b2207006\b/.test(body)) {
       return {
         type: 'bad-body' as const,
-        value: 'Media not found, please upload again',
+        value: publishing
+          ? 'Instagram could not find the media it had prepared for this post, so it was not published. Please try again.'
+          : 'Instagram could not fetch the media file from PostQueen. Please try again.',
       };
     }
 
@@ -639,7 +652,7 @@ export class InstagramProvider
 
     if (/\b2207001\b/.test(body)) {
       return {
-        type: 'retry' as const,
+        type: publishing ? ('bad-body' as const) : ('retry' as const),
         value:
           'Instagram had a temporary server problem. Please try again in a few minutes.',
       };
@@ -655,7 +668,7 @@ export class InstagramProvider
 
     if (/\b2207082\b/.test(body)) {
       return {
-        type: 'retry' as const,
+        type: publishing ? ('bad-body' as const) : ('retry' as const),
         value:
           'Instagram could not process this video. If you attached audio to a video that has no sound track, set the original video volume to 0 and try again',
       };
@@ -667,7 +680,7 @@ export class InstagramProvider
     // (igMediaPublish asks the Page whether it still has the account). In a
     // container's status it is a processing failure that names no cause.
     if (/\b2207085\b/.test(body)) {
-      if (request?.method === 'POST' && INSTAGRAM_PUBLISHES.test(request.url)) {
+      if (publishing) {
         return {
           type: 'bad-body' as const,
           value:
@@ -1085,49 +1098,68 @@ export class InstagramProvider
     return status_code;
   }
 
-  // After a rejected media_publish: the id of the media Instagram created from
-  // the container if it reports it as published, '' if it did not publish.
-  private async igPublishedMediaId(
+  // After a refused media_publish: the container's status, which says
+  // whether Instagram published it all the same, or '' when it cannot be
+  // read (a failed container's ERROR included).
+  private async igStatusAfterRefusal(
     containerId: string,
-    igId: string,
     token: string,
     type: string
   ): Promise<string> {
     try {
-      const status = await this.igContainerStatus(containerId, token, type);
-      const { data } =
-        status === 'PUBLISHED'
-          ? await this.pageTokenRead(
-              token,
-              (accessToken) =>
-                `https://${type}/${META_GRAPH_API_VERSION}/${igId}/media?fields=id&limit=1&access_token=${accessToken}`
-            )
-          : { data: [] };
-      const mediaId = data?.[0]?.id || '';
-      console.log(
-        `Instagram blocked media_publish for container ${containerId}: status ${status}, media ${mediaId || 'none'}`
-      );
-      return mediaId;
+      return await this.igContainerStatus(containerId, token, type);
     } catch (e) {
       console.error(
-        `Instagram blocked media_publish for container ${containerId}: status probe failed`,
+        `Instagram refused media_publish for container ${containerId}: status probe failed`,
         e instanceof Error ? e.message : String(e)
       );
       return '';
     }
   }
 
-  // Publishes a container Instagram has finished. A 2207085 refusal here
-  // comes after Instagram took the media, and has been seen on reels of
-  // accounts whose Facebook Page had lost its link to them. So on the
-  // Facebook-login tile the Page is asked, and when the link is gone the
-  // refusal says so, worded as the (#10) answer in handleErrors is. Either
-  // answer stays a bad body: nothing is published again.
+  // The newest media on the account's feed, for a container Instagram
+  // published although it refused media_publish, or '' when it cannot be
+  // read. The feed does not list stories: its newest item would be another
+  // post, so a story is never looked up here.
+  private async igNewestFeedMediaId(
+    igId: string,
+    token: string,
+    type: string
+  ): Promise<string> {
+    try {
+      const { data } = await this.pageTokenRead(
+        token,
+        (accessToken) =>
+          `https://${type}/${META_GRAPH_API_VERSION}/${igId}/media?fields=id&limit=1&access_token=${accessToken}`
+      );
+      return data?.[0]?.id || '';
+    } catch {
+      return '';
+    }
+  }
+
+  // Publishes a container Instagram has finished, and answers the id of the
+  // media it made: '' when Instagram published it without saying which
+  // (the caller links to the profile then, as checkPostStatus does).
+  // A refusal is not the last word: Instagram has published a container it
+  // answered with an error (2207051), so the container is read before the
+  // post fails. PUBLISHED: the post is live and is reported, its id looked
+  // up in the account's feed for a feed post (`feedPost`). Still FINISHED
+  // after a passing server error (2207001, 2207082), read again after a
+  // pause: nothing went out, so it is published once more, never twice.
+  // Anything else fails with the refusal.
+  // A 2207085 refusal comes after Instagram took the media, and has been
+  // seen on reels of accounts whose Facebook Page had lost its link to them.
+  // So on the Facebook-login tile the Page is asked, and when the link is
+  // gone the refusal says so, worded as the (#10) answer in handleErrors is.
+  // Either answer stays a bad body: nothing is published again.
   private async igMediaPublish(
     creationId: string,
     igId: string,
     token: string,
-    type: string
+    type: string,
+    feedPost: boolean,
+    retried = false
   ): Promise<string> {
     const [accessToken] = token.split('___');
     try {
@@ -1141,12 +1173,48 @@ export class InstagramProvider
       ).json();
       return id;
     } catch (err) {
+      if (!(err instanceof BadBody)) {
+        throw err;
+      }
       const json = String((err as any)?.details?.[0]?.json ?? '');
+
+      let status = await this.igStatusAfterRefusal(creationId, token, type);
       if (
-        type !== 'graph.facebook.com' ||
-        !(err instanceof BadBody) ||
-        !/\b2207085\b/.test(json)
+        status === 'FINISHED' &&
+        !retried &&
+        /\b(2207001|2207082)\b/.test(json)
       ) {
+        // A publish still on its way shows by then
+        await timer(RETRY_WAIT_DEFAULT_MS);
+        status = await this.igStatusAfterRefusal(creationId, token, type);
+        if (status === 'FINISHED') {
+          console.log(
+            `Instagram refused media_publish for container ${creationId}, still unpublished: publishing it once more`
+          );
+          return this.igMediaPublish(
+            creationId,
+            igId,
+            token,
+            type,
+            feedPost,
+            true
+          );
+        }
+      }
+
+      if (status === 'PUBLISHED') {
+        const mediaId = feedPost
+          ? await this.igNewestFeedMediaId(igId, token, type)
+          : '';
+        console.log(
+          `Instagram refused media_publish for container ${creationId} and published it: media ${
+            mediaId || 'unknown'
+          }`
+        );
+        return mediaId;
+      }
+
+      if (type !== 'graph.facebook.com' || !/\b2207085\b/.test(json)) {
         throw err;
       }
 
@@ -1461,12 +1529,15 @@ export class InstagramProvider
           continue;
         }
 
-        lastMediaId = await this.igMediaPublish(
-          mediaCreationId,
-          igId,
-          token,
-          pendingData.type
-        );
+        // '' for a story Instagram published without naming it
+        lastMediaId =
+          (await this.igMediaPublish(
+            mediaCreationId,
+            igId,
+            token,
+            pendingData.type,
+            false
+          )) || lastMediaId;
       }
 
       return {
@@ -1519,50 +1590,30 @@ export class InstagramProvider
         ? pendingData.carouselId
         : pendingData.containers[0];
 
-    let mediaId: string;
-    try {
-      mediaId = await this.igMediaPublish(
-        creationId!,
-        igId,
-        token,
-        pendingData.type
-      );
-    } catch (err) {
-      // Instagram sometimes answers media_publish with 2207051 ("action is
-      // blocked") and still publishes the container: ask Instagram before
-      // failing a post that may already be live. The answer is read from the
-      // account's feed, which does not list stories, so a story (or a single
-      // post from before `story` was recorded) fails as before.
-      const feedPost =
-        pendingData.postType === 'carousel' || pendingData.story === false;
-      if (
-        !feedPost ||
-        !(err instanceof BadBody) ||
-        !err.message.includes('blocked')
-      ) {
-        throw err;
-      }
+    // The account's feed names a media Instagram published without saying
+    // so; it does not list stories, nor a single post from before `story`
+    // was recorded, which may be one.
+    const mediaId = await this.igMediaPublish(
+      creationId!,
+      igId,
+      token,
+      pendingData.type,
+      pendingData.postType === 'carousel' || pendingData.story === false
+    );
 
-      mediaId = await this.igPublishedMediaId(
-        creationId!,
-        igId,
-        token,
-        pendingData.type
-      );
-      if (!mediaId) {
-        throw err;
-      }
-    }
-
+    // Published without a media id: the container stands in for it and the
+    // profile for its link, as checkPostStatus reports a published container
     return {
       status: 'completed',
-      postId: mediaId,
-      releaseURL: await this.igPermalink(
-        mediaId,
-        token,
-        pendingData.type,
-        integration
-      ),
+      postId: mediaId || creationId!,
+      releaseURL: mediaId
+        ? await this.igPermalink(
+            mediaId,
+            token,
+            pendingData.type,
+            integration
+          )
+        : `https://www.instagram.com/${integration.profile}`,
     };
   }
 

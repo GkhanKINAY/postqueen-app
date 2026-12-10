@@ -48,32 +48,45 @@ export class TwitchProvider extends SocialAbstract implements SocialProvider {
   }
 
   async refreshToken(refreshToken: string): Promise<AuthTokenDetails> {
-    const response = await this.fetch('https://id.twitch.tv/oauth2/token', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: new URLSearchParams({
-        grant_type: 'refresh_token',
-        client_id: process.env.TWITCH_CLIENT_ID!,
-        client_secret: process.env.TWITCH_CLIENT_SECRET!,
-        refresh_token: refreshToken,
-      }),
-    });
+    const { access_token, refresh_token, expires_in, ...answer } =
+      await this.renewalAnswer('https://id.twitch.tv/oauth2/token', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          client_id: process.env.TWITCH_CLIENT_ID!,
+          client_secret: process.env.TWITCH_CLIENT_SECRET!,
+          refresh_token: refreshToken,
+        }),
+      });
 
-    const { access_token, refresh_token, expires_in } = await response.json();
+    // A refusal names itself in error and message
+    // (https://dev.twitch.tv/docs/authentication/refresh-tokens/).
+    if (!access_token) {
+      throw new BadBody(
+        this.identifier,
+        JSON.stringify(answer),
+        Buffer.from('{}'),
+        [answer.error, answer.message].filter(Boolean).join(': ') ||
+          'Could not refresh the Twitch access token'
+      );
+    }
 
     // Get user info
-    const userInfo = await this.getUserInfo(access_token);
+    const userInfo = await this.readAfterRenewal(() =>
+      this.getUserInfo(access_token)
+    );
 
     return {
       refreshToken: refresh_token,
       expiresIn: expires_in,
       accessToken: access_token,
-      id: userInfo.id,
-      name: userInfo.name,
-      picture: userInfo.picture || '',
-      username: userInfo.username,
+      id: userInfo?.id || '',
+      name: userInfo?.name || '',
+      picture: userInfo?.picture || '',
+      username: userInfo?.username || '',
     };
   }
 

@@ -649,9 +649,13 @@ describe('InstagramDto collaborators', () => {
 // publishes the container all the same.
 describe('Instagram media_publish refused as blocked', () => {
   let feedReads: number;
-  const publish = async (containerStatus: string, pending: any) => {
+  // `containerStatus` is what the container says, read by read when a list
+  // (the last one stays)
+  const publish = async (containerStatus: string | string[], pending: any) => {
     const provider = new InstagramProvider();
     feedReads = 0;
+    const statuses = [containerStatus].flat();
+    let statusReads = 0;
     (provider as any).fetch = async (url: string) => {
       if (url.includes('/media_publish')) {
         // What fetch throws for Instagram's answer, through the real mapping,
@@ -665,7 +669,7 @@ describe('Instagram media_publish refused as blocked', () => {
         feedReads++;
       }
       const body = url.includes('fields=status_code')
-        ? { status_code: containerStatus }
+        ? { status_code: statuses[Math.min(statusReads++, statuses.length - 1)] }
         : url.includes('/media?fields=id')
           ? { data: [{ id: 'media-1' }] }
           : { permalink: 'https://www.instagram.com/p/abc/' };
@@ -696,16 +700,35 @@ describe('Instagram media_publish refused as blocked', () => {
   });
 
   // The feed does not list stories: its newest item would be another post.
-  it('does not look in the feed for a story, or a post with no story flag', async () => {
+  // The container says it is live, so the post is reported with the
+  // profile's link, as checkPostStatus reports a published container.
+  it('does not look in the feed for a story, or a post with no story flag, and still reports it', async () => {
     for (const pending of [
       { postType: 'single', story: true },
       { postType: 'single' },
     ]) {
-      await assert.rejects(publish('PUBLISHED', pending), {
-        message: 'Instagram blocked your request',
+      assert.deepEqual(await publish('PUBLISHED', pending), {
+        status: 'completed',
+        postId: 'container-1',
+        releaseURL: 'https://www.instagram.com/creator',
       });
       assert.equal(feedReads, 0);
     }
+  });
+
+  // unpublished when the run checks it, published once Instagram refused it
+  it('reports a story Instagram published anyway', async () => {
+    assert.deepEqual(
+      await publish(['FINISHED', 'PUBLISHED'], {
+        postType: 'stories',
+        containers: ['container-1'],
+      }).catch((e: Error) => e.message),
+      {
+        status: 'completed',
+        postId: 'container-1',
+        releaseURL: 'https://www.instagram.com/creator',
+      }
+    );
   });
 });
 
@@ -887,6 +910,138 @@ describe('Instagram media_publish refused with 2207085', () => {
       );
     });
   }
+});
+
+// Instagram answers media_publish with a passing server error (2207001,
+// 2207082) and may still publish. fetch used to send the same container up
+// to three times more, so the post could go out twice: the container is read
+// instead. Every call goes through the provider's own fetch and mapping.
+describe('Instagram media_publish refused with a passing server error', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+  const integration = { internalId: 'ig-1', profile: 'creator' } as any;
+  const refusal = (subcode: number) => ({
+    error: { message: 'An unexpected error has occurred.', code: -2, type: 'OAuthException', error_subcode: subcode, is_transient: true },
+  });
+
+  // `statuses` is what the container says, read by read (the last one
+  // stays); `publishAnswers` what each media_publish gets.
+  const publish = async (
+    t: any,
+    statuses: string[],
+    publishAnswers: Array<[number, object]>,
+    pending: Record<string, unknown> = { postType: 'single', story: false }
+  ) => {
+    const publishes: string[] = [];
+    const reads: string[] = [];
+    const waits: number[] = [];
+    t.mock.method(globalThis, 'setTimeout', (fn: () => void, ms: number) => {
+      waits.push(ms);
+      fn();
+      return 0;
+    });
+    globalThis.fetch = (async (url: string) => {
+      const href = String(url);
+      if (href.includes('/media_publish')) {
+        const [status, body] = publishAnswers[publishes.length] || publishAnswers.at(-1)!;
+        publishes.push(href);
+        return new Response(JSON.stringify(body), { status });
+      }
+      if (href.includes('fields=status_code')) {
+        const status_code = statuses[Math.min(reads.length, statuses.length - 1)];
+        reads.push(status_code);
+        return new Response(JSON.stringify({ status_code }));
+      }
+      if (href.includes('/media?fields=id')) {
+        return new Response(JSON.stringify({ data: [{ id: 'media-live' }] }));
+      }
+      return new Response(JSON.stringify({ permalink: 'https://www.instagram.com/p/live/' }));
+    }) as typeof fetch;
+    const result = await new InstagramProvider()
+      .finalizePost(
+        'page___user',
+        { type: 'graph.facebook.com', containers: ['container-1'], ...pending } as any,
+        integration
+      )
+      .then(
+        (answer) => answer,
+        (e: Error) => e
+      );
+    return { result, publishes, reads, waits };
+  };
+
+  for (const subcode of [2207001, 2207082]) {
+    it(`${subcode}: reports the post Instagram published anyway, without sending it again`, async (t) => {
+      const { result, publishes } = await publish(t, ['PUBLISHED'], [[400, refusal(subcode)]]);
+      assert.deepEqual(result, {
+        status: 'completed',
+        postId: 'media-live',
+        releaseURL: 'https://www.instagram.com/p/live/',
+      });
+      assert.equal(publishes.length, 1);
+    });
+
+    it(`${subcode}: publishes once more after a pause when the container is still unpublished`, async (t) => {
+      const { result, publishes, reads, waits } = await publish(
+        t,
+        ['FINISHED', 'FINISHED'],
+        [[400, refusal(subcode)], [200, { id: 'media-2' }]]
+      );
+      assert.deepEqual(result, {
+        status: 'completed',
+        postId: 'media-2',
+        releaseURL: 'https://www.instagram.com/p/live/',
+      });
+      assert.equal(publishes.length, 2);
+      // read before and after the pause, then published once more
+      assert.deepEqual(reads, ['FINISHED', 'FINISHED']);
+      assert.ok(waits.includes(5000));
+    });
+
+    it(`${subcode}: never sends it a third time, and fails with Instagram's reason`, async (t) => {
+      const { result, publishes } = await publish(
+        t,
+        ['FINISHED'],
+        [[400, refusal(subcode)]]
+      );
+      assert.ok(result instanceof BadBody);
+      assert.equal(
+        (result as BadBody).message,
+        new InstagramProvider().handleErrors(JSON.stringify(refusal(subcode)), 400)!.value
+      );
+      assert.equal(publishes.length, 2);
+    });
+
+    it(`${subcode}: does not send it again when the container went live during the pause`, async (t) => {
+      const { result, publishes } = await publish(
+        t,
+        ['FINISHED', 'PUBLISHED'],
+        [[400, refusal(subcode)]]
+      );
+      assert.equal((result as any).status, 'completed');
+      assert.equal(publishes.length, 1);
+    });
+  }
+
+  // one test each: publish mocks setTimeout once per test
+  for (const status of ['ERROR', 'IN_PROGRESS']) {
+    it(`fails as before, publishing nothing again, when the container is ${status}`, async (t) => {
+      const { result, publishes } = await publish(t, [status], [[400, refusal(2207001)]]);
+      assert.ok(result instanceof BadBody);
+      assert.equal(publishes.length, 1);
+    });
+  }
+
+  // 2207085 is not a passing error: a FINISHED container is not published
+  // again, but one Instagram published is reported.
+  it('reports a container published after a 2207085 refusal, and never sends one again', async (t) => {
+    const fatal = { error: { message: 'Fatal', code: -1, type: 'OAuthException', error_subcode: 2207085 } };
+    const live = await publish(t, ['PUBLISHED'], [[400, fatal]]);
+    assert.equal((live.result as any).postId, 'media-live');
+    assert.equal(live.publishes.length, 1);
+  });
 });
 
 // The account list goes to the browser for the picker, even when Graph lists

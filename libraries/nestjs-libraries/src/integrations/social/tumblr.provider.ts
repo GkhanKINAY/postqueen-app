@@ -249,17 +249,36 @@ export class TumblrProvider extends SocialAbstract implements SocialProvider {
   }
 
   async refreshToken(refreshToken: string): Promise<AuthTokenDetails> {
-    const token = await this.requestToken(
-      new URLSearchParams({
-        grant_type: 'refresh_token',
-        refresh_token: refreshToken,
-        client_id: process.env.TUMBLR_CLIENT_ID!,
-        client_secret: process.env.TUMBLR_CLIENT_SECRET!,
-      })
-    );
+    const token: TumblrTokenResponse & Record<string, any> =
+      await this.renewalAnswer(`${TUMBLR_API_URL}/oauth2/token`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'User-Agent': TUMBLR_USER_AGENT,
+        },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          refresh_token: refreshToken,
+          client_id: process.env.TUMBLR_CLIENT_ID!,
+          client_secret: process.env.TUMBLR_CLIENT_SECRET!,
+        }),
+      });
 
-    const userInfo = await this.getUserInfo(token.access_token);
-    const user = userInfo.response?.user;
+    // An OAuth failure names itself in error / error_description.
+    if (!token.access_token) {
+      throw new BadBody(
+        this.identifier,
+        JSON.stringify(token),
+        Buffer.from('{}'),
+        [token.error, token.error_description].filter(Boolean).join(': ') ||
+          'Could not refresh the Tumblr access token'
+      );
+    }
+
+    const userInfo = await this.readAfterRenewal(() =>
+      this.getUserInfo(token.access_token)
+    );
+    const user = userInfo?.response?.user;
     const primaryBlog = this.getPrimaryBlog(user?.blogs || []);
 
     return {

@@ -1742,6 +1742,38 @@ No workflow file and no activity parameter changed.
   again, with Instagram's limits only as what to check if it keeps failing.
   Upstream says the video may be over the limits.
 
+## Silent failures from the production audit (2026-12-10)
+
+Ours on top of upstream; keep it in later syncs. No workflow file and no
+activity parameter changed.
+
+- **A refused read never flags a Meta channel.** Facebook and Instagram
+  answer no token from `refreshToken`, so a refresh after a refused read
+  could only flag the channel and email a reconnect request (one insights
+  read flagged a publishing Instagram channel on 2026-12-10). Facebook now
+  says `cannotRefreshToken` as Instagram does, and channel analytics, post
+  statistics, a post's link, missing content and the post-metrics sync skip
+  the refresh for such a provider. Upstream refreshes on every refused read.
+- **A renewal the network did not answer flags nothing.** Every provider
+  that renews tokens sends the renewal through `renewalAnswer` (no answer,
+  429, 5xx or a non-JSON page throws `RefreshUnavailable`) and reads the
+  profile after it through `readAfterRenewal` (a failed read keeps the new
+  tokens). Google: only `invalid_grant` is permanent. TikTok Business: its
+  rate-limit and server codes count as not answered. Upstream flags on all
+  of these; if it rewrites a provider's `refreshToken`, keep the two helpers.
+- **Instagram `media_publish` is never resent blind.** 2207001 and 2207082
+  are a bad body on `media_publish` (still `retry` elsewhere), and
+  `igMediaPublish` reads the container after any refusal: PUBLISHED is
+  reported as published, FINISHED after 2207001/2207082 is read again after
+  a pause and published once more, anything else fails as before. This
+  replaces the 2207051-only recovery.
+- **Wording.** Facebook 2069019 with `is_transient: true` is resent and does
+  not blame the file; Instagram 2207006 and 2207052 no longer ask for the file
+  again. The failure notice adds no second full stop.
+- **Ops alert.** `informAboutRefreshError` posts one line to the alerts
+  channel (network, channel id, cleaned reason) when `SLACK_ALERT_WEBHOOK_URL`
+  is set. Upstream has no alerts channel.
+
 ## Where the sync currently stands
 
 Watermark: `2a4f078e5` (upstream head 2026-12-08, merged with `-s ours` in #457).

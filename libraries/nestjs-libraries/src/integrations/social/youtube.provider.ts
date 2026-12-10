@@ -26,6 +26,7 @@ import {
   NotEnoughScopes,
   PublishedWithError,
   RefreshToken,
+  RefreshUnavailable,
   SocialAbstract,
   ValidityMedia,
   rangeReadFailure,
@@ -376,21 +377,39 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
   async refreshToken(refresh_token: string): Promise<AuthTokenDetails> {
     const { client, oauth2 } = clientAndYoutube();
     client.setCredentials({ refresh_token });
-    const { credentials } = await client.refreshAccessToken();
+    // Only invalid_grant says Google will not renew this refresh token
+    // (revoked, expired, or ended by a Workspace session policy, which
+    // arrives as invalid_grant with the subtype invalid_rapt). Anything else
+    // (no answer, a busy server, PostQueen's own client settings) is nothing
+    // a reconnect would fix: the channel is not flagged, and the next attempt
+    // renews.
+    const { credentials } = await client
+      .refreshAccessToken()
+      .catch((err: any) => {
+        if (err?.response?.data?.error === 'invalid_grant') {
+          throw err;
+        }
+        throw new RefreshUnavailable(
+          `youtube could not renew the token just now: ${
+            err?.response?.status || err?.message || String(err)
+          }`
+        );
+      });
     const user = oauth2(client);
     const expiryDate = new Date(credentials.expiry_date!);
     const unixTimestamp =
       Math.floor(expiryDate.getTime() / 1000) -
       Math.floor(new Date().getTime() / 1000);
 
-    const { data } = await user.userinfo.get();
+    const data = (await this.readAfterRenewal(() => user.userinfo.get()))
+      ?.data;
 
     return {
       accessToken: credentials.access_token!,
       expiresIn: unixTimestamp!,
       refreshToken: credentials.refresh_token ?? refresh_token,
-      id: data.id!,
-      name: data.name!,
+      id: data?.id || '',
+      name: data?.name || '',
       picture: upgradeProfileImageUrl(data?.picture),
       username: '',
     };

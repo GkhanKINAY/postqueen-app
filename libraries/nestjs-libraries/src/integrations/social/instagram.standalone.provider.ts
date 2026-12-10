@@ -145,22 +145,23 @@ export class InstagramStandaloneProvider
   }
 
   async refreshToken(refresh_token: string): Promise<AuthTokenDetails> {
-    const { access_token } = await (
-      await fetch(
-        `https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${refresh_token}`
-      )
-    ).json();
+    const { access_token } = await this.renewalAnswer(
+      `https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${refresh_token}`
+    );
 
     const {
-      user_id,
-      name,
-      username,
+      user_id = '',
+      name = '',
+      username = '',
       profile_picture_url = '',
-    } = await (
-      await fetch(
-        `https://graph.instagram.com/${META_GRAPH_API_VERSION}/me?fields=user_id,username,name,profile_picture_url&access_token=${access_token}`
-      )
-    ).json();
+    } =
+      (await this.readAfterRenewal(async () =>
+        (
+          await fetch(
+            `https://graph.instagram.com/${META_GRAPH_API_VERSION}/me?fields=user_id,username,name,profile_picture_url&access_token=${access_token}`
+          )
+        ).json()
+      )) || {};
 
     return {
       id: user_id,

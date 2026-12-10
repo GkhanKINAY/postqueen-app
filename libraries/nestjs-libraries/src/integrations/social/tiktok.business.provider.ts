@@ -15,6 +15,7 @@ import {
   BadBody,
   Disconnect,
   RefreshToken,
+  RefreshUnavailable,
   SocialAbstract,
   ValidityMedia,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
@@ -395,8 +396,9 @@ export class TiktokBusinessProvider
   }
 
   async refreshToken(refreshToken: string): Promise<AuthTokenDetails> {
-    const response = await (
-      await fetch(`${this.baseUrl}/tt_user/oauth2/refresh_token/`, {
+    const response = await this.renewalAnswer(
+      `${this.baseUrl}/tt_user/oauth2/refresh_token/`,
+      {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -407,8 +409,17 @@ export class TiktokBusinessProvider
           grant_type: 'refresh_token',
           refresh_token: refreshToken,
         }),
-      })
-    ).json();
+      }
+    );
+
+    // The Business API says a rate limit or a problem on its side with HTTP
+    // 200 and a code (handleErrors lists them): the token is not known to be
+    // gone, so the channel is not flagged and the next attempt renews.
+    if (/^(40016|40100|40133|50000|50002|60001)$/.test(String(response?.code))) {
+      throw new RefreshUnavailable(
+        `tiktok-business could not renew the token just now: ${response.code}`
+      );
+    }
 
     // OAuth failures also arrive as HTTP 200 with a non-zero code and no data -
     // without this check the destructure below throws an unclassified TypeError.

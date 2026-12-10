@@ -63,32 +63,44 @@ export class KickProvider extends SocialAbstract implements SocialProvider {
   }
 
   async refreshToken(refreshToken: string): Promise<AuthTokenDetails> {
-    const response = await this.fetch('https://id.kick.com/oauth/token', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: new URLSearchParams({
-        grant_type: 'refresh_token',
-        client_id: process.env.KICK_CLIENT_ID!,
-        client_secret: process.env.KICK_SECRET!,
-        refresh_token: refreshToken,
-      }),
-    });
+    const { access_token, refresh_token, expires_in, ...answer } =
+      await this.renewalAnswer('https://id.kick.com/oauth/token', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          client_id: process.env.KICK_CLIENT_ID!,
+          client_secret: process.env.KICK_SECRET!,
+          refresh_token: refreshToken,
+        }),
+      });
 
-    const { access_token, refresh_token, expires_in } = await response.json();
+    // An OAuth failure names itself in error / error_description.
+    if (!access_token) {
+      throw new BadBody(
+        this.identifier,
+        JSON.stringify(answer),
+        Buffer.from('{}'),
+        [answer.error, answer.error_description].filter(Boolean).join(': ') ||
+          'Could not refresh the Kick access token'
+      );
+    }
 
     // Get user info
-    const userInfo = await this.getUserInfo(access_token);
+    const userInfo = await this.readAfterRenewal(() =>
+      this.getUserInfo(access_token)
+    );
 
     return {
       refreshToken: refresh_token,
       expiresIn: expires_in,
       accessToken: access_token,
-      id: userInfo.id,
-      name: userInfo.name,
-      picture: userInfo.picture || '',
-      username: userInfo.username,
+      id: userInfo?.id || '',
+      name: userInfo?.name || '',
+      picture: userInfo?.picture || '',
+      username: userInfo?.username || '',
     };
   }
 

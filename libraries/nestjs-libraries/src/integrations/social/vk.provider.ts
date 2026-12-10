@@ -81,29 +81,47 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
     formData.append('state', makeId(32));
     formData.append('scope', this.scopes.join(' '));
 
-    const { access_token, refresh_token, expires_in } = await (
-      await this.fetch('https://id.vk.ru/oauth2/auth', {
+    const { access_token, refresh_token, expires_in, ...answer } =
+      await this.renewalAnswer('https://id.vk.ru/oauth2/auth', {
         method: 'POST',
         body: formData,
-      })
-    ).json();
+      });
+
+    // An OAuth failure names itself in error / error_description.
+    if (!access_token) {
+      throw new BadBody(
+        this.identifier,
+        JSON.stringify(answer),
+        Buffer.from('{}'),
+        [answer.error, answer.error_description].filter(Boolean).join(': ') ||
+          'Could not refresh the VK access token'
+      );
+    }
 
     const newFormData = new FormData();
     newFormData.append('client_id', process.env.VK_ID!);
     newFormData.append('access_token', access_token);
 
     const {
-      user: { user_id, first_name, last_name, avatar },
-    } = await (
-      await this.fetch('https://id.vk.ru/oauth2/user_info', {
-        method: 'POST',
-        body: newFormData,
-      })
-    ).json();
+      user_id = '',
+      first_name = '',
+      last_name = '',
+      avatar = '',
+    } =
+      (
+        await this.readAfterRenewal(async () =>
+          (
+            await this.fetch('https://id.vk.ru/oauth2/user_info', {
+              method: 'POST',
+              body: newFormData,
+            })
+          ).json()
+        )
+      )?.user || {};
 
     return {
       id: user_id,
-      name: first_name + ' ' + last_name,
+      name: `${first_name} ${last_name}`.trim(),
       accessToken: access_token,
       refreshToken: refresh_token + '&&&&' + device_id,
       expiresIn: dayjs().add(expires_in, 'seconds').unix() - dayjs().unix(),

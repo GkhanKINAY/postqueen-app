@@ -81,8 +81,9 @@ export class LinkedinPageProvider
       access_token: accessToken,
       expires_in,
       refresh_token: refreshToken,
-    } = await (
-      await fetch('https://www.linkedin.com/oauth/v2/accessToken', {
+    } = await this.renewalAnswer(
+      'https://www.linkedin.com/oauth/v2/accessToken',
+      {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -93,28 +94,34 @@ export class LinkedinPageProvider
           client_id: process.env.LINKEDIN_CLIENT_ID!,
           client_secret: process.env.LINKEDIN_CLIENT_SECRET!,
         }),
-      })
-    ).json();
+      }
+    );
 
-    const { vanityName } = await (
-      await fetch('https://api.linkedin.com/v2/me', {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-        },
-      })
-    ).json();
+    const { vanityName = '' } =
+      (await this.readAfterRenewal(async () =>
+        (
+          await fetch('https://api.linkedin.com/v2/me', {
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
+          })
+        ).json()
+      )) || {};
 
     const {
-      name,
-      sub: id,
+      name = '',
+      sub: id = '',
       picture,
-    } = await (
-      await fetch('https://api.linkedin.com/v2/userinfo', {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-        },
-      })
-    ).json();
+    } =
+      (await this.readAfterRenewal(async () =>
+        (
+          await fetch('https://api.linkedin.com/v2/userinfo', {
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
+          })
+        ).json()
+      )) || {};
 
     return {
       id,
