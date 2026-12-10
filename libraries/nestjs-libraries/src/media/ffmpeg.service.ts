@@ -320,6 +320,7 @@ export class FfmpegService {
     const raw = await this.capture(ffprobeBin(), [
       '-v',
       'error',
+      ...this.localOnly(),
       '-show_entries',
       'format=format_name,duration,size:format_tags=major_brand:stream=index,codec_type,codec_name,profile,pix_fmt,width,height,avg_frame_rate,r_frame_rate,sample_rate,channels,color_transfer:stream_tags=rotate:stream_side_data=rotation',
       '-of',
@@ -366,6 +367,7 @@ export class FfmpegService {
   remuxFaststart(input: string, output: string) {
     return this.run([
       ...this.leading(),
+      ...this.localOnly(),
       '-i',
       input,
       ...this.streamMaps(),
@@ -402,6 +404,7 @@ export class FfmpegService {
         '-progress',
         'pipe:1',
         '-nostats',
+        ...this.localOnly(),
         '-i',
         input,
         ...this.streamMaps(),
@@ -451,6 +454,7 @@ export class FfmpegService {
       ...this.leading(),
       '-ss',
       atSeconds.toFixed(3),
+      ...this.localOnly(),
       '-i',
       input,
       '-frames:v',
@@ -490,8 +494,10 @@ export class FfmpegService {
       '30',
       '-t',
       slide.durationSeconds.toFixed(3),
+      ...this.localOnly(),
       '-i',
       slide.imagePath,
+      ...this.localOnly(),
       '-i',
       slide.audioPath,
     ]);
@@ -563,6 +569,18 @@ export class FfmpegService {
 
   private leading() {
     return ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y'];
+  }
+
+  /**
+   * An input option, so it goes before each `-i`: what an input may open is
+   * the file protocol and nothing else. Every input here is a local file
+   * this app wrote, but what is in it came from someone else. ffmpeg's own
+   * default for a local file already refuses network protocols (it allows
+   * file, crypto and data); this narrows it to file and says so here rather
+   * than leaving it to the build.
+   */
+  private localOnly() {
+    return ['-protocol_whitelist', 'file'];
   }
 
   private streamMaps() {

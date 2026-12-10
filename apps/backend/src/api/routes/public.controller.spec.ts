@@ -274,3 +274,38 @@ describe('the /p/:id share page', { skip: !canLoad }, () => {
     }
   });
 });
+
+describe('the internal agent route', { skip: !canLoad }, () => {
+  const saved = process.env.AGENT_API_KEY;
+  after(() => {
+    if (saved === undefined) {
+      delete process.env.AGENT_API_KEY;
+    } else {
+      process.env.AGENT_API_KEY = saved;
+    }
+  });
+
+  // The texts that reached the agent
+  const send = async (apiKey: unknown) => {
+    const texts: string[] = [];
+    await new PublicController(
+      {},
+      { newPost: async (text: string) => texts.push(text) }
+    ).createAgent({ text: 'Write a post', apiKey });
+    return texts;
+  };
+
+  it('takes only the configured key, and only as a string', async () => {
+    process.env.AGENT_API_KEY = 'agent-key-1234';
+    assert.deepEqual(await send('agent-key-1234'), ['Write a post']);
+    for (const wrong of ['agent-key-1235', 'agent-key-123', '', undefined, 1234, ['agent-key-1234']]) {
+      assert.deepEqual(await send(wrong), [], String(wrong));
+    }
+  });
+
+  it('takes nothing while no key is configured', async () => {
+    delete process.env.AGENT_API_KEY;
+    assert.deepEqual(await send(''), []);
+    assert.deepEqual(await send(undefined), []);
+  });
+});

@@ -29,7 +29,15 @@ export interface GuardDecision {
 interface ActionLimit {
   email: number;
   ip: number;
+  /**
+   * A day's allowance for one address from one sender. Keyed by both, so
+   * nobody else's requests can use up the allowance of the person whose
+   * address it is.
+   */
+  emailIpDaily?: number;
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 // https://developers.cloudflare.com/turnstile/get-started/server-side-validation/
 const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
@@ -98,6 +106,9 @@ export class AbuseGuardService {
       otp_verify: {
         email: int('GUARD_OTP_VERIFY_EMAIL', 10),
         ip: int('GUARD_OTP_VERIFY_IP', 60),
+        // The 15-minute limits start afresh all day long; this caps what one
+        // sender gets at one address over the day.
+        emailIpDaily: int('GUARD_OTP_VERIFY_EMAIL_IP_DAILY', 20),
       },
       // Deliberately loose: these guard against credential stuffing and mail
       // bombing, not against a person mistyping their password. A shared office
@@ -161,36 +172,51 @@ export class AbuseGuardService {
 
   /**
    * Record a hit and report whether it is still within `limit` over the
-   * trailing window. Over-limit hits are still recorded, so a flood keeps its
-   * own window saturated instead of recovering a slot on every call.
+   * trailing window (GUARD_WINDOW_MS unless given). Over-limit hits are still
+   * recorded, so a flood keeps its own window saturated instead of recovering
+   * a slot on every call. With `keepOverLimit` false a refused hit is taken
+   * back, so the window ends when it would have, however long the requests
+   * go on.
    */
   private async hitAndCheck(
     key: string,
     limit: number,
-    now: number
+    now: number,
+    windowMs = this.windowMs,
+    keepOverLimit = true
   ): Promise<boolean> {
-    const windowMs = this.windowMs;
     const cutoff = now - windowMs;
 
     if (!this._useRedis) {
       const recent = (this._memory.get(key) ?? []).filter((t) => t > cutoff);
       recent.push(now);
+      const within = recent.length <= limit;
+      if (!within && !keepOverLimit) {
+        recent.pop();
+      }
       this._memory.set(key, recent);
-      return recent.length <= limit;
+      return within;
     }
 
     try {
       const redisKey = `abuse-guard:${key}`;
+      const member = `${now}-${randomUUID()}`;
       const result = await ioRedis
         .multi()
         .zremrangebyscore(redisKey, 0, cutoff)
-        .zadd(redisKey, now, `${now}-${randomUUID()}`)
+        .zadd(redisKey, now, member)
         .zcard(redisKey)
         .pexpire(redisKey, windowMs)
         .exec();
 
       const count = Number(result?.[2]?.[1] ?? 0);
-      return count <= limit;
+      const within = count <= limit;
+      if (!within && !keepOverLimit) {
+        // Added and then taken back rather than counted first, so two
+        // requests at once cannot both see room for one. Refused either way.
+        await ioRedis.zrem(redisKey, member).catch(() => undefined);
+      }
+      return within;
     } catch (err) {
       // Availability beats strict limiting here: a Redis outage must not lock
       // every user out of signing in.
@@ -200,6 +226,36 @@ export class AbuseGuardService {
         }`
       );
       return true;
+    }
+  }
+
+  private emailIpKey(action: GuardAction, email: string, ip: string) {
+    return `${action}:email-ip:${email.toLowerCase()}:${ip}`;
+  }
+
+  /**
+   * The request the guard let through was the person themselves (the right
+   * code): the day's count of that address from that sender starts again,
+   * so it counts wrong codes rather than sign-ins.
+   */
+  async succeeded(input: Pick<GuardChallengeInput, 'action' | 'ip' | 'email'>) {
+    if (!input.email || !input.ip) {
+      return;
+    }
+    const key = this.emailIpKey(input.action, input.email, input.ip);
+    if (!this._useRedis) {
+      this._memory.delete(key);
+      return;
+    }
+    try {
+      await ioRedis.del(`abuse-guard:${key}`);
+    } catch (err) {
+      // The count then runs out on its own a day later.
+      this._logger.warn(
+        `Abuse guard could not reach Redis to reset a count: ${
+          (err as Error)?.message
+        }`
+      );
     }
   }
 
@@ -291,6 +347,23 @@ export class AbuseGuardService {
 
       if (!valid) {
         return { allow: false, reason: 'captcha_failed' };
+      }
+    }
+
+    // Before the address's own count, so a sender past its day stops filling
+    // that count: its further requests cannot keep the person whose address
+    // it is waiting beyond the window. Refused requests are not kept here
+    // either, so going on does not stretch the sender's own day.
+    const daily = limit?.emailIpDaily ?? 0;
+    if (daily > 0 && input.email && input.ip) {
+      const key = this.emailIpKey(input.action, input.email, input.ip);
+      if (!(await this.hitAndCheck(key, daily, now, DAY_MS, false))) {
+        this._logger.warn(
+          `Rate limited ${input.action} for the day by email ${this.digest(
+            input.email
+          )} from ip ${input.ip}`
+        );
+        return { allow: false, reason: 'rate_limited' };
       }
     }
 

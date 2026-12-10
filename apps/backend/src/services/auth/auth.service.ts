@@ -60,10 +60,10 @@ const RESET_LIFETIME = '20m';
 // an unknown address costs the same bcrypt round as a wrong password and the
 // response time no longer says which addresses exist. Made on first use:
 // hashing at import would put a bcrypt round in every process's boot.
-let dummyPasswordHash: string | undefined;
-const passwordHashToCompare = (hash?: string | null) =>
+let dummyPasswordHash: Promise<string> | undefined;
+const passwordHashToCompare = async (hash?: string | null) =>
   hash ||
-  (dummyPasswordHash ??= AuthChecker.hashPassword(
+  (dummyPasswordHash ??= AuthChecker.hashPasswordAsync(
     randomBytes(16).toString('hex'),
   ));
 
@@ -137,7 +137,7 @@ export class AuthService {
     await this._otpService.invalidateActive(email, OtpPurpose.LOGIN);
     await this._otpService.create({
       email,
-      codeHash: AuthChecker.hashPassword(code),
+      codeHash: await AuthChecker.hashPasswordAsync(code),
       purpose: OtpPurpose.LOGIN,
       expiresAt: dayjs().add(10, 'minutes').toDate(),
       ip,
@@ -211,12 +211,14 @@ export class AuthService {
       throw new Error('Too many attempts, request a new code');
     }
 
-    if (!AuthChecker.comparePassword(code, record.codeHash)) {
+    if (!(await AuthChecker.comparePasswordAsync(code, record.codeHash))) {
       await this._otpService.incrementAttempts(record.id);
       throw new Error('Invalid or expired code');
     }
 
     await this._otpService.consume(record.id);
+    // The guard's daily count is of wrong codes, not of sign-ins.
+    await this._abuseGuardService.succeeded({ action: 'otp_verify', ip, email });
 
     const local = await this._userService.getUserByEmail(email);
     let user: User | null = existingAccountForEmail(
@@ -358,9 +360,9 @@ export class AuthService {
 
       // Always one bcrypt round, whether or not the address exists: skipping
       // it for an unknown address answered in ~1 ms instead of ~100 ms.
-      const passwordMatches = AuthChecker.comparePassword(
+      const passwordMatches = await AuthChecker.comparePasswordAsync(
         body.password,
-        passwordHashToCompare(loginUser?.password),
+        await passwordHashToCompare(loginUser?.password),
       );
       if (!hasPasswordHash(loginUser?.password) || !passwordMatches) {
         throw new Error('Invalid user name or password');

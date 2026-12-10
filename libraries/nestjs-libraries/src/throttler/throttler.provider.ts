@@ -64,6 +64,17 @@ export const oauthRegisterLimit = () => {
   return Number.isInteger(limit) && limit > 0 ? limit : 60;
 };
 
+/**
+ * Code exchanges and refreshes (POST /oauth/token) per client address an
+ * hour: 120 unless OAUTH_TOKEN_LIMIT is set. Twice the registrations, because
+ * a web client exchanges a code for every user it registered, and the static
+ * apps (ChatGPT, HubSpot) exchange theirs without registering.
+ */
+export const oauthTokenLimit = () => {
+  const limit = Number(process.env.OAUTH_TOKEN_LIMIT);
+  return Number.isInteger(limit) && limit > 0 ? limit : 120;
+};
+
 @Injectable()
 export class ThrottlerBehindProxyGuard extends ThrottlerGuard {
   public override async canActivate(

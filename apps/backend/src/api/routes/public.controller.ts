@@ -64,9 +64,10 @@ export class PublicController {
   @Post('/agent')
   async createAgent(@Body() body: { text: string; apiKey: string }) {
     if (
+      typeof body.apiKey !== 'string' ||
       !body.apiKey ||
       !process.env.AGENT_API_KEY ||
-      body.apiKey !== process.env.AGENT_API_KEY
+      !AuthService.safeEqual(body.apiKey, process.env.AGENT_API_KEY)
     ) {
       return;
     }

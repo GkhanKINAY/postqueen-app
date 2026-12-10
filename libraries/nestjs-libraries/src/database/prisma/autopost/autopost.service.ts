@@ -38,6 +38,10 @@ import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/s
 import { getValidationSchemas } from '@gitroom/nestjs-libraries/chat/validation.schemas.helper';
 const parser = new Parser();
 
+// The most one fetch below reads, a feed or the page an item links to. A
+// body was read whole before, however long it ran.
+export const MAX_FETCH_BYTES = 10 * 1024 * 1024;
+
 interface WorkflowChannelsState {
   messages: BaseMessage[];
   integrations: Integration[];
@@ -246,11 +250,40 @@ export class AutopostService {
     const charset = response.headers
       .get('content-type')
       ?.match(/charset=["']?([\w-]+)/i)?.[1];
-    const bytes = await response.arrayBuffer();
+    const bytes = await this.readCapped(response);
     try {
       return new TextDecoder(charset || 'utf-8').decode(bytes);
     } catch {
       return new TextDecoder('utf-8').decode(bytes);
+    }
+  }
+
+  // The body up to MAX_FETCH_BYTES, refused past it whether the server said
+  // so up front or not, as downloadToFile does for an upload.
+  private async readCapped(response: Response) {
+    const declared = Number(response.headers.get('content-length'));
+    if (declared > MAX_FETCH_BYTES) {
+      // Let go of the connection instead of leaving the body unread
+      await response.body?.cancel().catch(() => undefined);
+      throw new Error('The response is larger than an autopost reads');
+    }
+    if (!response.body) {
+      return new Uint8Array();
+    }
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let received = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        return Buffer.concat(chunks);
+      }
+      received += value.byteLength;
+      if (received > MAX_FETCH_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error('The response is larger than an autopost reads');
+      }
+      chunks.push(value);
     }
   }
 

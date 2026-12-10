@@ -72,3 +72,27 @@ describe('AuthService.encryptToken / decryptToken', () => {
     assert.equal(AuthService.decryptToken(value), '');
   });
 });
+
+describe('AuthService password hashing', () => {
+  it('hashes and compares off the event loop', async () => {
+    // Timers keep firing while a round runs, which the Sync versions stopped
+    let ticks = 0;
+    const timer = setInterval(() => (ticks += 1), 1);
+    try {
+      const hashing = AuthService.hashPasswordAsync('correct horse');
+      assert.ok(hashing instanceof Promise);
+      const hashed = await hashing;
+      assert.match(hashed, /^\$2[aby]\$10\$/);
+      assert.equal(await AuthService.comparePasswordAsync('correct horse', hashed), true);
+      assert.equal(await AuthService.comparePasswordAsync('correct horsf', hashed), false);
+      assert.ok(ticks > 0, 'the event loop was held');
+    } finally {
+      clearInterval(timer);
+    }
+  });
+
+  it('no longer offers the blocking versions, so a call written for them does not compile', () => {
+    assert.equal((AuthService as any).hashPassword, undefined);
+    assert.equal((AuthService as any).comparePassword, undefined);
+  });
+});
