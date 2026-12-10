@@ -40,7 +40,13 @@ const billing = (on: boolean) => {
 };
 
 let store: Map<string, { value: string; ttl: number }>;
-let members: { userId: string; organizationId: string; role: string }[];
+let members: {
+  userId: string;
+  organizationId: string;
+  role: string;
+  disabled?: boolean;
+  user?: { deletedAt: Date | null };
+}[];
 let subscription: { subscriptionTier: string; deletedAt: Date | null } | null;
 let inviteIdWriteFails: boolean;
 
@@ -212,6 +218,53 @@ describe('an invite to a workspace whose plan has no team members', () => {
   it('adds the member with billing off, where there is no plan', async () => {
     billing(false);
     subscription = null;
+    const added = await service().acceptInvite('user-a', link);
+    assert.equal(added.organizationId, 'org-1');
+  });
+});
+
+describe('an invite link and the admin who made it', () => {
+  const made = { ...link, invitedBy: 'admin-1' };
+  const admin = (extra: Record<string, unknown> = {}) =>
+    members.push({
+      userId: 'admin-1',
+      organizationId: 'org-1',
+      role: 'ADMIN',
+      disabled: false,
+      user: { deletedAt: null },
+      ...extra,
+    });
+
+  for (const role of ['ADMIN', 'SUPERADMIN']) {
+    it(`joins while that person is still ${role} of the workspace`, async () => {
+      admin({ role });
+      const added = await service().acceptInvite('user-a', made);
+      assert.equal(added.organizationId, 'org-1');
+    });
+  }
+
+  for (const [what, extra] of [
+    ['made a member', { role: 'USER' }],
+    ['disabled', { disabled: true }],
+    ['gone with their account', { user: { deletedAt: new Date() } }],
+  ] as const) {
+    it(`joins nobody once that person was ${what}, and does not use it up`, async () => {
+      admin(extra);
+      assert.equal(await service().acceptInvite('user-a', made), 'expired');
+      assert.deepEqual(
+        members.map((m) => m.userId),
+        ['admin-1']
+      );
+      assert.equal(store.size, 0);
+    });
+  }
+
+  it('joins nobody once that person left the workspace', async () => {
+    assert.equal(await service().acceptInvite('user-a', made), 'expired');
+    assert.deepEqual(members, []);
+  });
+
+  it('still joins with a link made before links named their admin', async () => {
     const added = await service().acceptInvite('user-a', link);
     assert.equal(added.organizationId, 'org-1');
   });

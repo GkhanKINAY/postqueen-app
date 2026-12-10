@@ -27,7 +27,10 @@ import { NotificationsLiveBridge } from '@gitroom/frontend/components/notificati
 import { NetworkErrorBridge } from '@gitroom/frontend/components/layout/network-error.bridge';
 import { ShowPostSelector } from '@gitroom/frontend/components/post-url-selector/post.url.selector';
 import { ContinueProvider } from '@gitroom/frontend/components/layout/continue.provider';
-import { InviteNotice } from '@gitroom/frontend/components/layout/invite.notice';
+import {
+  InviteJoin,
+  InviteNotice,
+} from '@gitroom/frontend/components/layout/invite.notice';
 import { ContextWrapper } from '@gitroom/frontend/components/layout/user.context';
 import { MantineWrapper } from '@gitroom/react/helpers/mantine.wrapper';
 import { Impersonate } from '@gitroom/frontend/components/layout/impersonate';
@@ -404,6 +407,7 @@ const LayoutBody = ({
         <PreConditionComponent />
         <ContinueProvider />
         <InviteNotice />
+        <InviteJoin />
         {/* h-dvh + overflow-hidden: chrome (and the rail footer) stay
             viewport-tall. min-h-screen alone lets flex-1 grow with page
             content and parks Settings / Upgrade below the fold. */}

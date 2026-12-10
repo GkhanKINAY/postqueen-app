@@ -171,9 +171,9 @@ describe('approving an OAuth app', { skip: !canLoad }, () => {
   });
 });
 
-// A client that registered itself named itself; the consent screen says so
-// and names where the answer goes
-describe('the consent screen of a self-registered client', { skip: !canLoad }, () => {
+// A client that registered itself named itself, as does an app a workspace
+// admin created; the consent screen says so and names where the answer goes
+describe('the consent screen of an app nobody checked', { skip: !canLoad }, () => {
   const consent = async (app: Record<string, unknown>, redirectUri?: string) =>
     (
       await new OAuthController({
@@ -202,10 +202,47 @@ describe('the consent screen of a self-registered client', { skip: !canLoad }, (
     }
   });
 
-  it('says nothing more of an app registered in Settings', async () => {
+  // Any workspace admin can create one in Settings > Developers and name it
+  // as they like: the screen names where its answer goes as well.
+  it('names the host of an app registered in Settings', async () => {
     const app = await consent({ dynamic: false });
     assert.equal(app.dynamic, false);
-    assert.equal(app.redirectHost, undefined);
+    assert.equal(app.firstParty, false);
+    assert.equal(app.redirectHost, 'client.example');
+  });
+
+  it('says nothing more of the apps this install connects itself', async () => {
+    const saved = {
+      openAi: process.env.OPENAI_OAUTH_CLIENT_ID,
+      hubspot: process.env.HUBSPOT_OAUTH_CLIENT_ID,
+    };
+    process.env.OPENAI_OAUTH_CLIENT_ID = 'pca_chatgpt';
+    process.env.HUBSPOT_OAUTH_CLIENT_ID = 'pca_hubspot';
+    try {
+      for (const clientId of ['pca_chatgpt', 'pca_hubspot']) {
+        const app = await consent({ dynamic: false, clientId });
+        assert.equal(app.firstParty, true, clientId);
+        assert.equal(app.redirectHost, undefined, clientId);
+      }
+      // a client that registered itself under one of those ids is not one
+      const named = await consent(
+        { dynamic: true, clientId: 'pca_chatgpt' },
+        'https://claude.ai/api/mcp/auth_callback'
+      );
+      assert.equal(named.firstParty, false);
+      assert.equal(named.redirectHost, 'claude.ai');
+    } finally {
+      for (const [key, value] of [
+        ['OPENAI_OAUTH_CLIENT_ID', saved.openAi],
+        ['HUBSPOT_OAUTH_CLIENT_ID', saved.hubspot],
+      ] as const) {
+        if (value === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = value;
+        }
+      }
+    }
   });
 });
 

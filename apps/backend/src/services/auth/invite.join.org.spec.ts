@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import * as nodeModule from 'node:module';
 import { after, before, describe, it } from 'node:test';
 
-// A signed-in visit to an invite link (`/?org=`, which the frontend's proxy
-// turns into POST /user/join-org) joins the way signing in with the invite
-// does: an emailed invite joins only the account it was sent to.
+// A signed-in visit to an invite link (`/?org=`, which the app turns into
+// POST /user/join-org once the person confirms) joins the way signing in with
+// the invite does: an emailed invite joins only the account it was sent to.
 
 // As in track.routes.spec.ts: tsx follows tsconfig's mapping of `file-type`
 // and `mime` to their declarations, so the code the controller imports is
@@ -71,7 +71,8 @@ const invite = (email?: string, lifetime = 86_400_000) =>
 const joinOrg = async (
   user: { id: string; email: string },
   org: string,
-  accepted?: string | false
+  accepted?: string | false,
+  cookies: Record<string, string> = {}
 ) => {
   const joins: string[] = [];
   const organizations = {
@@ -105,7 +106,7 @@ const joinOrg = async (
       return response;
     },
   };
-  await controller.joinOrg(user, org, response);
+  await controller.joinOrg(user, org, { cookies, headers: {} }, response);
   return { joins, body };
 };
 
@@ -159,6 +160,18 @@ describe('a signed-in visit to an invite link', { skip: !canLoad }, () => {
       assert.deepEqual(joins, ['user-a']);
       assert.deepEqual(body, { id: null, reason });
     }
+  });
+
+  it('joins nobody while a super admin impersonates someone', async () => {
+    await assert.rejects(
+      joinOrg(
+        { id: 'user-a', email: 'member@example.com' },
+        invite(),
+        undefined,
+        { impersonate: 'uo-customer' }
+      ),
+      (err: any) => err?.getStatus?.() === 400
+    );
   });
 
   it('gives no reason for a refusal with nothing to tell, as before', async () => {

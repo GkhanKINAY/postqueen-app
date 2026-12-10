@@ -184,6 +184,7 @@
 /user/identities/${provider}
 /user/identities/${provider}/link
 /user/impersonate
+/user/join-org
 /user/logout
 /user/oauth-app
 /user/oauth-app/rotate-secret

@@ -284,10 +284,17 @@ export class AuthController {
 
   @Post('/activate')
   async activate(
+    @Req() req: Request,
     @Body('code') code: string,
     @Body('datafast_visitor_id') datafast_visitor_id: string,
     @Res({ passthrough: false }) response: Response,
   ) {
+    // JSON only, as on /register: this route signs the browser in.
+    if (!req.is('application/json')) {
+      response.status(400).send('Invalid request');
+      return;
+    }
+
     const activate = await this._authService.activate(
       code,
       datafast_visitor_id,
@@ -584,6 +591,11 @@ export class AuthController {
   ) {
     if (process.env.PASSWORDLESS_LOGIN !== 'true') {
       return response.status(400).send('Passwordless login is disabled');
+    }
+
+    // JSON only, as on /login: this route signs the browser in.
+    if (!req.is('application/json')) {
+      return response.status(400).send('Invalid request');
     }
 
     try {

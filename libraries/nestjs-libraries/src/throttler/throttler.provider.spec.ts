@@ -274,3 +274,70 @@ describe('McpAllowance', () => {
     assert.equal(await allowance.take('org-4', 'posts', 5000), undefined);
   });
 });
+
+// The library's uploads to the bucket go through /media/:endpoint, one call
+// to start each file and then one per part.
+@Controller('/media')
+class MediaUploadController {
+  @Post('/:endpoint')
+  step() {
+    return { ok: true };
+  }
+}
+
+describe('the upload allowance and uploads to the bucket', () => {
+  let app: INestApplication;
+  let base: string;
+  const saved = process.env.UPLOAD_LIMIT;
+
+  beforeEach(async () => {
+    process.env.UPLOAD_LIMIT = '2';
+    @Module({
+      imports: [
+        ThrottlerModule.forRoot({
+          throttlers: [{ ttl: 3600000, limit: 100 }],
+          storage: new MemoryThrottlerStorage(),
+        }),
+      ],
+      controllers: [MediaUploadController],
+      providers: [{ provide: APP_GUARD, useClass: ThrottlerBehindProxyGuard }],
+    })
+    class TestModule {}
+
+    app = await NestFactory.create(TestModule, { logger: false });
+    await app.listen(0, '127.0.0.1');
+    base = `${await app.getUrl()}/media`;
+  });
+
+  afterEach(async () => {
+    await app.close();
+    if (saved === undefined) {
+      delete process.env.UPLOAD_LIMIT;
+    } else {
+      process.env.UPLOAD_LIMIT = saved;
+    }
+  });
+
+  const step = async (endpoint: string) =>
+    (await fetch(`${base}/${endpoint}`, { method: 'POST' })).status;
+
+  it('counts each file once, when its upload starts', async () => {
+    assert.equal(await step('create-multipart-upload'), 201);
+    assert.equal(await step('create-multipart-upload'), 201);
+    assert.equal(await step('create-multipart-upload'), 429);
+  });
+
+  it('does not count the parts of a file, of which a video has hundreds', async () => {
+    for (let i = 0; i < 5; i++) {
+      for (const endpoint of [
+        'sign-part',
+        'prepare-upload-parts',
+        'list-parts',
+        'complete-multipart-upload',
+        'abort-multipart-upload',
+      ]) {
+        assert.equal(await step(endpoint), 201, endpoint);
+      }
+    }
+  });
+});

@@ -22,6 +22,7 @@ import {
   DownloadTooLargeError,
   downloadToFile,
   MAX_UPLOAD_BYTES,
+  SIMPLE_UPLOAD_VIDEO,
   spooledFile,
   uploadTempDir,
   URL_FETCH_FAILED,
@@ -336,7 +337,7 @@ export class MediaService {
    * normalizer, as an upload does.
    */
   async saveGeneratedFromUrl(org: string, url: string) {
-    const file = await this.storage.uploadSimple(url);
+    const file = await this.storage.uploadSimple(url, SIMPLE_UPLOAD_VIDEO);
     return this.saveUploadedFile(
       org,
       file.split('/').pop()!,

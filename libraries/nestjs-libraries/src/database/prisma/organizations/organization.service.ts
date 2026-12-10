@@ -33,9 +33,10 @@ const INVITE_LIFETIME_SECONDS = 2 * 24 * 60 * 60;
 
 /**
  * Why an invite link joined nobody, for the person who opened it: someone
- * joined with it already, or the workspace's plan has no team members.
+ * joined with it already, the workspace's plan has no team members, or the
+ * admin who made it is no longer one (it reads as a link no longer valid).
  */
-export type InviteRefusal = 'used' | 'no_team_seats';
+export type InviteRefusal = 'used' | 'no_team_seats' | 'expired';
 
 @Injectable()
 export class OrganizationService {
@@ -94,6 +95,11 @@ export class OrganizationService {
    * has no team members: the invite was sent under a plan that has since
    * ended, and accepting it must not add a member.
    *
+   * The link is the admin's who made it (`invitedBy`): once they are no
+   * longer an admin of the workspace (removed, disabled, made a member, or
+   * their account deleted), it joins nobody. A link made before links named
+   * their admin carries no `invitedBy` and works for the two days it has.
+   *
    * A refusal the person can do something about is named (`InviteRefusal`);
    * one with nothing to tell them, such as a member already there, is false.
    */
@@ -104,8 +110,24 @@ export class OrganizationService {
       orgId: string;
       role: 'USER' | 'ADMIN';
       timeLimit?: string;
+      invitedBy?: string;
     }
   ): Promise<UserOrganization | InviteRefusal | false> {
+    if (invite.invitedBy) {
+      const inviter = await this._organizationRepository.getMembership(
+        invite.orgId,
+        invite.invitedBy
+      );
+      if (
+        !inviter ||
+        inviter.disabled ||
+        inviter.user.deletedAt ||
+        !['ADMIN', 'SUPERADMIN'].includes(inviter.role)
+      ) {
+        return 'expired';
+      }
+    }
+
     if (isBillingEnabled()) {
       const tier = await this._organizationRepository.getLiveSubscriptionTier(
         invite.orgId
@@ -229,7 +251,7 @@ export class OrganizationService {
       .add(INVITE_LIFETIME_SECONDS, 'second')
       .format('YYYY-MM-DD HH:mm:ss');
     const id = makeId(5);
-    // The three fields the invite actually needs, named rather than spread.
+    // The fields the invite actually needs, named rather than spread.
     // `{ ...body }` copied whatever else the caller sent: the global
     // ValidationPipe runs with `transform: true` and no `whitelist`, so
     // undeclared keys survive into the DTO instance. This endpoint returns the
@@ -239,7 +261,7 @@ export class OrganizationService {
     // unauthenticated endpoints in this app authorize on nothing more than
     // "signed with JWT_SECRET". `orgId` and `id` being written after the spread
     // is what kept that from being cross-tenant; that is a narrow margin to
-    // rely on.
+    // rely on. `invitedBy` is the admin the link acts for (acceptInvite).
     const url =
       process.env.FRONTEND_URL +
       `/?org=${AuthService.signJWT({
@@ -248,6 +270,7 @@ export class OrganizationService {
         orgId: org.id,
         timeLimit,
         id,
+        invitedBy: user.id,
       })}`;
     if (body.sendEmail) {
       const inviter = user.name || user.email;

@@ -2066,6 +2066,9 @@ invite_already_used
 invite_by_link
 invite_expired
 invite_for_other_email
+invite_join_confirm
+invite_join_description
+invite_join_title
 invite_link
 invite_link_copied_to_clipboard
 invite_link_unavailable
@@ -2296,6 +2299,7 @@ oauth_app_empty_hint
 oauth_application
 oauth_consent_redirect_to
 oauth_consent_self_registered
+oauth_consent_unverified_app
 oauth_consent_workspace
 oauth_consent_workspace_switch
 oauth_start_failed

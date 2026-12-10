@@ -110,18 +110,8 @@ describe('pages an email opens without a session', () => {
   }
 });
 
-describe('the invite notice on the way home', () => {
-  // every refusal /user/join-org names, each of which InviteNotice explains
-  for (const reason of ['other_email', 'expired', 'used', 'no_team_seats']) {
-    it(`keeps ?invite=${reason} when / sends a signed-in person on`, async () => {
-      const res = await open(`/?invite=${reason}`, { cookie: 'auth=token-1' });
-      assert.equal(res.status, 307);
-      const location = new URL(res.headers.get('location') || '');
-      assert.notEqual(location.pathname, '/');
-      assert.equal(location.searchParams.get('invite'), reason);
-    });
-  }
-
+describe('the invite notice', () => {
+  // every refusal /user/join-org names, which InviteJoin hands on as ?invite=
   it('says something for each of them', () => {
     const notice = readFileSync(
       new URL('./components/layout/invite.notice.tsx', import.meta.url),
@@ -131,13 +121,43 @@ describe('the invite notice on the way home', () => {
       assert.match(notice, new RegExp(`\\[\\s*'${reason}',\\s*t\\(`), reason);
     }
   });
+});
 
-  it('carries nothing else through', async () => {
-    const res = await open('/?invite=elsewhere&x=1', {
-      cookie: 'auth=token-1',
-    });
+describe('an invite link', () => {
+  const invite = 'invite.token.signed';
+
+  it('asks a signed-in person first, and joins nothing on the visit', async () => {
+    const res = await open(`/?org=${invite}`, { cookie: 'auth=token-1' });
+    assert.equal(res.status, 307);
     const location = new URL(res.headers.get('location') || '');
-    assert.equal(location.searchParams.get('invite'), null);
-    assert.equal(location.searchParams.get('x'), null);
+    assert.notEqual(location.pathname, '/');
+    // InviteJoin asks, and joins on the click
+    assert.equal(location.searchParams.get('join'), invite);
+    assert.equal(location.searchParams.get('org'), null);
+    assert.doesNotMatch(res.headers.get('set-cookie') || '', /showorg=/);
+  });
+
+  it('keeps the invite for sign-up when nobody is signed in', async () => {
+    const res = await open(`/?org=${invite}`);
+    assert.ok(redirectsTo(res, '/auth'), `${res.status} ${res.headers.get('location')}`);
+    const location = new URL(res.headers.get('location') || '');
+    assert.equal(location.searchParams.get('org'), invite);
+
+    // the sign-up page holds it in the cookie sign-in and sign-up join with
+    const held = await open(`/auth?org=${invite}`);
+    assert.equal(held.status, 307);
+    assert.match(held.headers.get('set-cookie') || '', new RegExp(`org=${invite}`));
+  });
+
+  it('is asked about on the page before anything is posted', () => {
+    const notice = readFileSync(
+      new URL('./components/layout/invite.notice.tsx', import.meta.url),
+      'utf8'
+    );
+    const join = notice.slice(notice.indexOf('export const InviteJoin'));
+    assert.ok(join.indexOf('await deleteDialog(') > 0);
+    assert.ok(
+      join.indexOf('await deleteDialog(') < join.indexOf("'/user/join-org'")
+    );
   });
 });

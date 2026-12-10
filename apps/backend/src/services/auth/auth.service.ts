@@ -65,7 +65,8 @@ const passwordHashToCompare = (hash?: string | null) =>
 
 // A team invite opened while logged out, as `getOrgFromCookie` reads it from
 // the `org` cookie. `email` is the address an emailed invite was sent to; a
-// copied invite link carries none.
+// copied invite link carries none. `invitedBy` is the admin who made it,
+// absent from a link made before links named one.
 type InviteToOrg =
   | boolean
   | {
@@ -74,12 +75,14 @@ type InviteToOrg =
       id: string;
       email?: string;
       timeLimit?: string;
+      invitedBy?: string;
     };
 
 // Why a signed-in visit to an invite link joined nobody (joinInviteLink):
-// the workspace's own refusals, a link that expired or is not an invite, and
-// an emailed invite opened by another account.
-export type InviteLinkRefusal = InviteRefusal | 'expired' | 'other_email';
+// the workspace's own refusals, `expired` among them for a link that is no
+// longer valid or not an invite at all, and an emailed invite opened by
+// another account.
+export type InviteLinkRefusal = InviteRefusal | 'other_email';
 
 @Injectable()
 export class AuthService {
@@ -493,7 +496,8 @@ export class AuthService {
       if (
         typeof getOrg.orgId !== 'string' ||
         typeof getOrg.id !== 'string' ||
-        !['USER', 'ADMIN'].includes(getOrg.role)
+        !['USER', 'ADMIN'].includes(getOrg.role) ||
+        (getOrg.invitedBy !== undefined && typeof getOrg.invitedBy !== 'string')
       ) {
         return false;
       }
@@ -507,6 +511,7 @@ export class AuthService {
         orgId: string;
         id: string;
         timeLimit: string;
+        invitedBy?: string;
       };
     } catch (err) {
       return false;

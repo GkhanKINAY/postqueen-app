@@ -556,8 +556,13 @@ export class UsersController {
   async joinOrg(
     @GetUserFromRequest() user: User,
     @Body('org') org: string,
+    @Req() req: Request,
     @Res({ passthrough: true }) response: Response
   ) {
+    // The app posts this from the page (InviteJoin), so an impersonation the
+    // browser holds would make the impersonated account join.
+    this.assertNotImpersonating(req);
+
     // The same join as signing in with the invite: an emailed invite joins
     // only the account it was sent to, and a refused join is `id: null`.
     // Saying which refusal it was lets the app tell the person what to do

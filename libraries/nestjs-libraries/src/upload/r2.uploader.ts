@@ -8,6 +8,7 @@ import {
   PutObjectCommand,
   GetObjectCommand,
   DeleteObjectCommand,
+  HeadObjectCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Request, Response } from 'express';
@@ -20,6 +21,10 @@ import {
 } from '@gitroom/nestjs-libraries/upload/r2.endpoint';
 import { fileTypeFromBuffer } from 'file-type';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
+import {
+  getMaxSize,
+  tooLargeMessage,
+} from '@gitroom/nestjs-libraries/upload/custom.upload.validation';
 
 const ALLOWED_EXT_TO_MIME: Record<string, string> = {
   '.jpg': 'image/jpeg',
@@ -45,6 +50,36 @@ function normalizeExtension(filename: string): string | null {
   const ext = path.extname(filename || '').toLowerCase();
   return ALLOWED_EXT_TO_MIME[ext] ? ext : null;
 }
+
+/**
+ * The browser uploads the parts straight to the bucket, so nothing here sees
+ * their bytes. What a file may be stored at (images 10 MB, videos 1 GB, as
+ * the other upload routes hold it) is held three ways: the size the browser
+ * declares, the part numbers it may have signed, and the object as stored
+ * once it is complete.
+ *
+ * Every part but the last is at least 5 MiB, as S3 and R2 require and Uppy
+ * sends (its MultipartUploader's minimum), so a file within its limit never
+ * needs more parts than this.
+ */
+const MIN_PART_BYTES = 5 * 1024 * 1024;
+const maxPartsOf = (key: string) => {
+  const ext = normalizeExtension(key || '');
+  return ext
+    ? Math.ceil(getMaxSize(ALLOWED_EXT_TO_MIME[ext]) / MIN_PART_BYTES)
+    : 0;
+};
+const isPartNumberOf = (key: string, number: unknown) =>
+  Number.isInteger(number) &&
+  (number as number) >= 1 &&
+  (number as number) <= maxPartsOf(key);
+
+const tooLarge = (res: Response, key: string) =>
+  res.status(400).json({
+    message: tooLargeMessage(
+      ALLOWED_EXT_TO_MIME[normalizeExtension(key || '') || ''] || ''
+    ),
+  });
 
 const {
   CLOUDFLARE_ACCOUNT_ID,
@@ -197,6 +232,15 @@ export async function createMultipartUpload(
   const safeContentType = ALLOWED_EXT_TO_MIME[safeExt];
   const randomFilename = generateRandomString() + safeExt;
 
+  // The size Uppy sends with the file; the parts and the stored object are
+  // held to the limit as well, whatever was declared here.
+  const declared = Number(file?.size);
+  if (Number.isFinite(declared) && declared > getMaxSize(safeContentType)) {
+    return res
+      .status(400)
+      .json({ message: tooLargeMessage(safeContentType) });
+  }
+
   try {
     const params = {
       Bucket: CLOUDFLARE_BUCKETNAME,
@@ -228,6 +272,13 @@ export async function prepareUploadParts(req: Request, res: Response) {
   const { partData } = req.body;
 
   const parts = partData.parts;
+
+  if (
+    !Array.isArray(parts) ||
+    parts.some((part: any) => !isPartNumberOf(partData.key, part?.number))
+  ) {
+    return tooLarge(res, partData.key);
+  }
 
   const response = {
     presignedUrls: {},
@@ -278,6 +329,20 @@ export async function completeMultipartUpload(req: Request, res: Response) {
   const { key, uploadId, parts } = req.body;
 
   try {
+    // More parts than a file within its limit has: the upload is dropped, so
+    // its parts stop taking room in the bucket.
+    if (!Array.isArray(parts) || parts.length > maxPartsOf(key)) {
+      await R2.send(
+        new AbortMultipartUploadCommand({
+          Bucket: CLOUDFLARE_BUCKETNAME,
+          Key: key,
+          UploadId: uploadId,
+        })
+      );
+      await forgetUploadOwner(key);
+      return tooLarge(res, key);
+    }
+
     const command = new CompleteMultipartUploadCommand({
       Bucket: CLOUDFLARE_BUCKETNAME,
       Key: key,
@@ -298,6 +363,19 @@ export async function completeMultipartUpload(req: Request, res: Response) {
       return res.status(400).json({ message: 'Unsupported file type.' });
     }
     const expectedMime = ALLOWED_EXT_TO_MIME[safeExt];
+
+    // Nothing bounded the bytes each signed part carried: the object as
+    // stored is what is held to the limit.
+    const stored = await R2.send(
+      new HeadObjectCommand({ Bucket: CLOUDFLARE_BUCKETNAME, Key: key })
+    );
+    if ((stored.ContentLength ?? 0) > getMaxSize(expectedMime)) {
+      await R2.send(
+        new DeleteObjectCommand({ Bucket: CLOUDFLARE_BUCKETNAME, Key: key })
+      );
+      await forgetUploadOwner(key);
+      return tooLarge(res, key);
+    }
 
     const head = await R2.send(
       new GetObjectCommand({
@@ -370,6 +448,9 @@ export async function abortMultipartUpload(req: Request, res: Response) {
 export async function signPart(req: Request, res: Response) {
   const { key, uploadId } = req.body;
   const partNumber = parseInt(req.body.partNumber);
+  if (!isPartNumberOf(key, partNumber)) {
+    return tooLarge(res, key);
+  }
 
   const params = {
     Bucket: CLOUDFLARE_BUCKETNAME,

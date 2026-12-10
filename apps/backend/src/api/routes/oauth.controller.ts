@@ -36,6 +36,7 @@ import {
 import {
   authorizationResponseUrl,
   extractBasicCredentials,
+  isFirstPartyOAuthApp,
   oauthAppIssuer,
   redirectTargetHost,
 } from '@gitroom/nestjs-libraries/chat/oauth-types';
@@ -66,6 +67,13 @@ export class OAuthController {
       }
     );
 
+    // An app this install does not connect itself chose its own name and
+    // nobody checked it, whether it registered itself or a workspace admin
+    // created it in Settings: the consent screen says so, and names where
+    // the answer goes, the one thing such an app cannot pretend about
+    const firstParty = isFirstPartyOAuthApp(app);
+    const redirectTarget = app.dynamic ? query.redirect_uri : app.redirectUrl;
+
     return {
       app: {
         name: app.name,
@@ -75,12 +83,10 @@ export class OAuthController {
         picture: app.picture ? { path: app.picture.path } : null,
         clientId: app.clientId,
         redirectUrl: app.redirectUrl,
-        // A client that registered itself chose its own name and nobody
-        // checked it: the consent screen says so, and names where the
-        // answer goes, the one thing such a client cannot pretend about
         dynamic: app.dynamic,
-        ...(app.dynamic && query.redirect_uri
-          ? { redirectHost: redirectTargetHost(query.redirect_uri) }
+        firstParty,
+        ...(!firstParty && redirectTarget
+          ? { redirectHost: redirectTargetHost(redirectTarget) }
           : {}),
       },
       state: query.state,

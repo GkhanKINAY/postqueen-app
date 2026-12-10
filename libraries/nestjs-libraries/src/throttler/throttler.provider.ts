@@ -24,6 +24,10 @@ import { TakeHitsThrottlerStorage } from '@gitroom/nestjs-libraries/throttler/th
 const UPLOAD_ROUTES = [
   '/media/upload-server',
   '/media/upload-simple',
+  // The library's uploads to the bucket (r2.uploader.ts), once per file: the
+  // other steps of /media/:endpoint sign one part each, and a 1 GB video has
+  // two hundred of them.
+  '/media/create-multipart-upload',
   '/public/v1/upload',
   // the MCP upload widget, and uploadLinkTool's curl link to the same route
   '/media-widget/upload',

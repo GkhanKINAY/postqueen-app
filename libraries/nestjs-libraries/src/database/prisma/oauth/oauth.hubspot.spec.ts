@@ -84,7 +84,11 @@ const service = () =>
     },
     {},
     {
-      getMembership: async () => ({ disabled: false, user: { deletedAt: null } }),
+      getMembership: async () => ({
+        role: 'ADMIN',
+        disabled: false,
+        user: { deletedAt: null },
+      }),
     }
   );
 

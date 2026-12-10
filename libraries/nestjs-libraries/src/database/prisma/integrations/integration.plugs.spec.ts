@@ -264,3 +264,61 @@ describe('A plug field on save', () => {
     assert.ok(errors[0].children?.[0]?.children?.[0]?.constraints?.maxLength);
   });
 });
+
+describe('Saving a plug', { skip: !canLoadService }, () => {
+  // The workspace's own channels, as getIntegrationByIdNotDeleted finds
+  // them: ch-1 is live, ch-removed was removed and ch-other belongs to
+  // another workspace.
+  const channels: Record<string, { organizationId: string; deletedAt: Date | null }> = {
+    'ch-1': { organizationId: 'org-1', deletedAt: null },
+    'ch-removed': { organizationId: 'org-1', deletedAt: new Date() },
+    'ch-other': { organizationId: 'org-2', deletedAt: null },
+  };
+  let written: unknown[];
+  const save = (integrationId: string) =>
+    new IntegrationService(
+      {
+        getIntegrationByIdNotDeleted: async (org: string, id: string) => {
+          const channel = channels[id];
+          return channel &&
+            channel.organizationId === org &&
+            !channel.deletedAt
+            ? { id, ...channel }
+            : null;
+        },
+        createOrUpdatePlug: async (...args: unknown[]) => {
+          written.push(args);
+          return { activated: true };
+        },
+      },
+      {},
+      {},
+      {},
+      notExpired,
+      {},
+      {}
+    ).createOrUpdatePlug('org-1', integrationId, {
+      func: 'autoPlugPost',
+      fields: [{ name: 'post', value: 'Thanks all' }],
+    });
+
+  beforeEach(() => {
+    written = [];
+  });
+
+  it("writes it for one of the workspace's channels", async () => {
+    assert.deepEqual(await save('ch-1'), { activated: true });
+    assert.equal(written.length, 1);
+  });
+
+  for (const [what, id] of [
+    ["another workspace's channel", 'ch-other'],
+    ['a removed channel', 'ch-removed'],
+    ['a channel that does not exist', 'ch-none'],
+  ]) {
+    it(`answers 404 for ${what}, and writes nothing`, async () => {
+      await assert.rejects(save(id), (err: any) => err?.getStatus?.() === 404);
+      assert.deepEqual(written, []);
+    });
+  }
+});

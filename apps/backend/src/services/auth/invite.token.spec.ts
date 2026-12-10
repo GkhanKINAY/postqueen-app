@@ -27,10 +27,35 @@ describe('team invite token', () => {
       orgId: 'org-1',
       timeLimit: tomorrow(),
       id: 'abcde',
+      invitedBy: 'admin-1',
     };
     const { iat, ...claims } = read(invite);
     assert.equal(typeof iat, 'number');
     assert.deepEqual(claims, invite);
+  });
+
+  it('accepts a link made before links named their admin', () => {
+    const invite = {
+      role: 'USER',
+      orgId: 'org-1',
+      timeLimit: tomorrow(),
+      id: 'abcde',
+    };
+    const { iat, ...claims } = read(invite);
+    assert.deepEqual(claims, invite);
+  });
+
+  it('refuses an admin that is not an id', () => {
+    assert.equal(
+      read({
+        role: 'USER',
+        orgId: 'org-1',
+        timeLimit: tomorrow(),
+        id: 'abcde',
+        invitedBy: { not: '' },
+      }),
+      false
+    );
   });
 
   it('refuses a role a member cannot be given', () => {

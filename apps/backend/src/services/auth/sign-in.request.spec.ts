@@ -187,6 +187,97 @@ describe('the provider sign-in answer takes a JSON body only', () => {
   });
 });
 
+describe('the activation link and the emailed code take a JSON body only', () => {
+  // Both sign the browser in, as /auth/login does.
+  const signIns: unknown[] = [];
+  const controller = () =>
+    new AuthController(
+      {
+        getOrgFromCookie: () => false,
+        activate: async () => {
+          signIns.push('activate');
+          return 'session-token';
+        },
+        verifyOtp: async () => {
+          signIns.push('otp');
+          return { jwt: 'session-token', isNew: false, addedOrg: false };
+        },
+      },
+      { hasProvider: () => false },
+      { challenge: async () => ({ allow: true }) },
+    );
+  const request = (type?: string) =>
+    Object.assign(Object.create(express.request), {
+      headers: {
+        'content-length': '64',
+        ...(type ? { 'content-type': type } : {}),
+      },
+      cookies: {},
+    });
+  const activate = async (type?: string) => {
+    const res = fakeResponse();
+    await controller().activate(request(type), 'link', '', res);
+    return res;
+  };
+  const verify = async (type?: string) => {
+    const res = fakeResponse();
+    await controller().otpVerify(
+      request(type),
+      { email: 'member@example.com', code: '123456' },
+      '203.0.113.7',
+      'spec',
+      res,
+    );
+    return res;
+  };
+
+  const saved = process.env.PASSWORDLESS_LOGIN;
+  before(() => {
+    process.env.PASSWORDLESS_LOGIN = 'true';
+  });
+  after(() => {
+    if (saved === undefined) {
+      delete process.env.PASSWORDLESS_LOGIN;
+    } else {
+      process.env.PASSWORDLESS_LOGIN = saved;
+    }
+  });
+
+  for (const type of [
+    'application/x-www-form-urlencoded',
+    'text/plain;application/json',
+    undefined,
+  ]) {
+    it(`/auth/activate refuses ${type || 'no content type'}`, async () => {
+      signIns.length = 0;
+      const res = await activate(type);
+      assert.equal(res.statusCode, 400);
+      assert.deepEqual(res.cookies, {});
+      assert.deepEqual(signIns, []);
+    });
+
+    it(`/auth/otp/verify refuses ${type || 'no content type'}`, async () => {
+      signIns.length = 0;
+      const res = await verify(type);
+      assert.equal(res.statusCode, 400);
+      assert.deepEqual(res.cookies, {});
+      assert.deepEqual(signIns, []);
+    });
+  }
+
+  it('/auth/activate signs in from JSON, as the activation page sends it', async () => {
+    const res = await activate('application/json');
+    assert.deepEqual(res.body, { can: true });
+    assert.equal(res.cookies.auth, 'session-token');
+  });
+
+  it('/auth/otp/verify signs in from JSON, as the code form sends it', async () => {
+    const res = await verify('application/json');
+    assert.deepEqual(res.body, { login: true, isNew: false });
+    assert.equal(res.cookies.auth, 'session-token');
+  });
+});
+
 const errorsOn = async (plain: Record<string, unknown>) =>
   (await validate(plainToInstance(CreateOrgUserDto, plain))).map(
     (e: any) => e.property,
