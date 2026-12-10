@@ -132,8 +132,8 @@ const useIdentities = () => {
 };
 
 /**
- * Personal account: name, email, password, connected accounts, timezone,
- * delete. The timezone is `User.timezoneName` (IANA); empty is the browser's.
+ * Personal account: name, email, password, sign out of all devices,
+ * connected accounts, timezone, delete. The timezone is `User.timezoneName` (IANA); empty is the browser's.
  */
 export const UserAccountComponent = () => {
   const t = useT();
@@ -456,6 +456,39 @@ export const UserAccountComponent = () => {
     [fetch, toaster, t, mutate]
   );
 
+  // Every other session ends; the answer carries a new one for this browser,
+  // so nothing here reloads.
+  const signOutAll = useCallback(async () => {
+    if (
+      !(await deleteDialog(
+        t(
+          'sign_out_all_devices_confirm',
+          'Sign out on every other browser and device? You stay signed in here.'
+        ),
+        t('sign_out', 'Sign out')
+      ))
+    ) {
+      return;
+    }
+    const res = await fetch('/user/logout-all', { method: 'POST' });
+    if (!res.ok) {
+      const { message } = await res.json().catch(() => ({ message: '' }));
+      toaster.show(
+        message ||
+          t('sign_out_all_devices_failed', 'Could not sign out the other devices'),
+        'warning'
+      );
+      return;
+    }
+    toaster.show(
+      t(
+        'signed_out_all_devices',
+        'Signed out on every other browser and device.'
+      ),
+      'success'
+    );
+  }, [fetch, toaster, t]);
+
   const providers = (data?.providers || []).filter((row) => row.enabled);
 
   if (isLoading && !data) {
@@ -730,6 +763,28 @@ export const UserAccountComponent = () => {
             </div>
           </div>
         )}
+      </div>
+
+      <div
+        data-pq="account-sign-out-all"
+        className="rounded-pqMd bg-pqPop p-[15px_16px] shadow-[inset_0_0_0_1px_var(--border)]"
+      >
+        <div className="flex items-start justify-between gap-[12px]">
+          <div className="min-w-0">
+            <div className="text-[13.5px] font-[600] text-pqText">
+              {t('sign_out_all_devices', 'Sign out of all devices')}
+            </div>
+            <div className="mt-[2px] text-[12px] leading-[1.45] text-pqMuted">
+              {t(
+                'sign_out_all_devices_description',
+                'Signs you out on every other browser and device. You stay signed in here.'
+              )}
+            </div>
+          </div>
+          <button type="button" onClick={signOutAll} className={quietBtn}>
+            {t('sign_out', 'Sign out')}
+          </button>
+        </div>
       </div>
 
       {providers.length > 0 && (

@@ -1167,5 +1167,11 @@
   "image_too_large": "Cette image est trop volumineuse. Les images peuvent faire jusqu’à {{size}} Mo.",
   "media_size_limits": "Images jusqu’à 30 Mo (GIF jusqu’à 10 Mo), vidéos jusqu’à 1 Go",
   "media_size_limits_no_compression": "Images jusqu’à 10 Mo, vidéos jusqu’à 1 Go",
-  "upload_images_or_video_or_drag_here": "Importez des images ou des vidéos, ou faites glisser les fichiers directement sur cette page."
+  "upload_images_or_video_or_drag_here": "Importez des images ou des vidéos, ou faites glisser les fichiers directement sur cette page.",
+  "sign_out": "Se déconnecter",
+  "sign_out_all_devices": "Se déconnecter de tous les appareils",
+  "sign_out_all_devices_description": "Vous déconnecte de tous les autres navigateurs et appareils. Vous restez connecté ici.",
+  "sign_out_all_devices_confirm": "Se déconnecter de tous les autres navigateurs et appareils ? Vous restez connecté ici.",
+  "sign_out_all_devices_failed": "Impossible de déconnecter les autres appareils",
+  "signed_out_all_devices": "Déconnecté de tous les autres navigateurs et appareils."
 }

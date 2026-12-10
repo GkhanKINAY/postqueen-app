@@ -621,6 +621,23 @@ export class UsersRepository {
     return count > 0;
   }
 
+  /**
+   * "Sign out of all devices": what a password change does to sessions,
+   * without the password. Every session signed before this second is
+   * refused from now on (see the auth middleware). The row as it is now,
+   * which the caller signs a new session for this browser from.
+   */
+  endSessions(id: string) {
+    return this._user.model.user.update({
+      where: {
+        id,
+      },
+      data: {
+        sessionsNotBefore: sessionsNotBeforeFrom(),
+      },
+    });
+  }
+
   changeAudienceSize(userId: string, audience: number) {
     return this._user.model.user.update({
       where: {

@@ -583,6 +583,10 @@ export class UsersService {
     return this._usersRepository.resetPassword(id, password, linkIssuedAt);
   }
 
+  endSessions(id: string) {
+    return this._usersRepository.endSessions(id);
+  }
+
   getPersonal(userId: string) {
     return this._usersRepository.getPersonal(userId);
   }

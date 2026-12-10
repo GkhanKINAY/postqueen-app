@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { before, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
@@ -89,6 +90,8 @@ let UserContext: any;
 let AppRouterContext: any;
 let SearchParamsContext: any;
 let UserAccountComponent: any;
+let ModalManagerInner: any;
+let Toaster: any;
 
 // SWR decides once, when it loads, that it runs in a browser: everything is
 // loaded after the page above exists.
@@ -104,6 +107,14 @@ before(async () => {
   ({ SearchParamsContext } =
     await import('next/dist/shared/lib/hooks-client-context.shared-runtime.js'));
   ({ UserAccountComponent } = await import('./user.account.component.tsx'));
+  // As in invite.notice.spec.ts: the instances delete.dialog and the toaster
+  // open in. An import from here loads a second copy of a module, with a
+  // store of its own.
+  const require = createRequire(import.meta.url);
+  ({ ModalManagerInner } = require(
+    '@gitroom/frontend/components/layout/new-modal'
+  ));
+  ({ Toaster } = require('@gitroom/react/toaster/toaster'));
 });
 
 const flush = () =>
@@ -113,12 +124,20 @@ const flush = () =>
 
 let posts: { url: string; body: any }[];
 let replaced: string[];
+// What POST /user/logout-all answers.
+let signOutAnswer: { status: number; body: unknown };
 beforeEach(() => {
   posts = [];
   replaced = [];
+  signOutAnswer = { status: 201, body: { signedOut: true } };
   g.fetch = async (url: string, options: any = {}) => {
     if (options.method === 'POST') {
-      posts.push({ url, body: JSON.parse(options.body) });
+      posts.push({ url, body: options.body ? JSON.parse(options.body) : null });
+      if (url === '/user/logout-all') {
+        return new Response(JSON.stringify(signOutAnswer.body), {
+          status: signOutAnswer.status,
+        });
+      }
       return new Response('{}', { status: 200 });
     }
     return new Response(
@@ -163,6 +182,8 @@ const mount = async (query: string) => {
             SearchParamsContext.Provider,
             { value: new URLSearchParams(search) },
             React.createElement(UserAccountComponent),
+            React.createElement(ModalManagerInner),
+            React.createElement(Toaster),
           ),
         ),
       ),
@@ -177,7 +198,24 @@ const mount = async (query: string) => {
       await act(async () => root.render(tree(search)));
       await flush();
     },
-    unmount: () => act(async () => root.unmount()),
+    // The last button with this label: the dialog's, once one is open.
+    click: async (label: string) => {
+      const button = Array.from(document.querySelectorAll('button'))
+        .filter((b) => b.textContent === label)
+        .pop();
+      assert.ok(button, `no "${label}" button`);
+      await act(async () => button!.click());
+      await flush();
+    },
+    buttons: (label: string) =>
+      Array.from(document.querySelectorAll('button')).filter(
+        (b) => b.textContent === label,
+      ).length,
+    text: () => document.body.textContent || '',
+    unmount: async () => {
+      await act(async () => root.unmount());
+      container.remove();
+    },
   };
 };
 
@@ -222,6 +260,62 @@ describe('Confirming a new email', () => {
     assert.equal(confirmed().length, 1);
     assert.deepEqual(confirmed()[0].body, { token: 't1' });
     assert.deepEqual(replaced, ['/settings?tab=account']);
+    await page.unmount();
+  });
+});
+
+describe('Signing out of all devices', () => {
+  const signedOut = () =>
+    posts.filter((post) => post.url === '/user/logout-all');
+
+  it('asks first, then ends the other sessions and says so', async () => {
+    const page = await mount('tab=account');
+    assert.match(page.text(), /Sign out of all devices/);
+    assert.match(page.text(), /You stay signed in here\./);
+
+    await page.click('Sign out');
+    assert.match(
+      page.text(),
+      /Sign out on every other browser and device\? You stay signed in here\./,
+    );
+    // nothing is sent before the answer
+    assert.deepEqual(signedOut(), []);
+    // the row's button and the dialog's
+    assert.equal(page.buttons('Sign out'), 2);
+
+    await page.click('Sign out');
+    assert.equal(signedOut().length, 1);
+    assert.equal(signedOut()[0].body, null);
+    assert.match(
+      page.text(),
+      /Signed out on every other browser and device\./,
+    );
+    // the dialog closed, and the page did not move
+    assert.equal(page.buttons('Sign out'), 1);
+    assert.deepEqual(replaced, []);
+    await page.unmount();
+  });
+
+  it('sends nothing when the question is cancelled', async () => {
+    const page = await mount('tab=account');
+    await page.click('Sign out');
+    await page.click('No, cancel!');
+    assert.deepEqual(signedOut(), []);
+    assert.doesNotMatch(page.text(), /Signed out on every other/);
+    await page.unmount();
+  });
+
+  it("says why when it is refused, in the server's words", async () => {
+    signOutAnswer = {
+      status: 429,
+      body: { message: 'Too many requests, please try again later' },
+    };
+    const page = await mount('tab=account');
+    await page.click('Sign out');
+    await page.click('Sign out');
+    assert.equal(signedOut().length, 1);
+    assert.match(page.text(), /Too many requests, please try again later/);
+    assert.doesNotMatch(page.text(), /Signed out on every other/);
     await page.unmount();
   });
 });

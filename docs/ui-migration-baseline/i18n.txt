@@ -2694,6 +2694,10 @@ sign_in_with
 sign_in_with_github
 sign_in_with_password_instead
 sign_out
+sign_out_all_devices
+sign_out_all_devices_confirm
+sign_out_all_devices_description
+sign_out_all_devices_failed
 sign_up
 sign_up_1
 sign_up_subtitle
@@ -2701,6 +2705,7 @@ signature_delete_failed
 signature_deleted_successfully
 signature_editor_description
 signatures
+signed_out_all_devices
 signup_product_news_notice
 six_days
 six_digit_code

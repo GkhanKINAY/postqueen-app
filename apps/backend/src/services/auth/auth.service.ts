@@ -1309,7 +1309,9 @@ export class AuthService {
     });
   }
 
-  private async jwt(user: User) {
+  // Also the new session of the browser that just ended every other one
+  // (UsersController, after `sessionsNotBefore` moved to now).
+  async jwt(user: User) {
     // The row, never claims left over from a token it was read out of: `sign`
     // refuses a payload that already has `exp` when `expiresIn` is given, and
     // a `purpose` would make the middleware refuse the session issued here.

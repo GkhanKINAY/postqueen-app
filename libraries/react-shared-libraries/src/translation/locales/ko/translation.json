@@ -1167,5 +1167,11 @@
   "image_too_large": "이미지가 너무 큽니다. 이미지는 최대 {{size}}MB까지 가능합니다.",
   "media_size_limits": "이미지 최대 30MB(GIF 최대 10MB), 동영상 최대 1GB",
   "media_size_limits_no_compression": "이미지 최대 10MB, 동영상 최대 1GB",
-  "upload_images_or_video_or_drag_here": "이미지나 동영상을 업로드하거나 파일을 이 페이지로 바로 끌어다 놓으세요."
+  "upload_images_or_video_or_drag_here": "이미지나 동영상을 업로드하거나 파일을 이 페이지로 바로 끌어다 놓으세요.",
+  "sign_out": "로그아웃",
+  "sign_out_all_devices": "모든 기기에서 로그아웃",
+  "sign_out_all_devices_description": "다른 모든 브라우저와 기기에서 로그아웃합니다. 이 기기에서는 로그인 상태가 유지됩니다.",
+  "sign_out_all_devices_confirm": "다른 모든 브라우저와 기기에서 로그아웃하시겠습니까? 이 기기에서는 로그인 상태가 유지됩니다.",
+  "sign_out_all_devices_failed": "다른 기기에서 로그아웃하지 못했습니다",
+  "signed_out_all_devices": "다른 모든 브라우저와 기기에서 로그아웃했습니다."
 }

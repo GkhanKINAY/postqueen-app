@@ -372,6 +372,26 @@ export class UsersController {
     );
   }
 
+  // "Sign out of all devices": every session signed until now stops working,
+  // as after a password change, and this browser is handed a new one so it
+  // stays signed in. Workspace API keys and the apps connected with OAuth
+  // (MCP clients among them) are not sessions, and keep working.
+  @Post('/logout-all')
+  @UseGuards(SameOriginGuard)
+  async logoutAll(
+    @GetUserFromRequest() user: User,
+    @Req() req: Request,
+    @ClientIp() ip: string,
+    @Res({ passthrough: true }) response: Response
+  ) {
+    // The session handed out below would be the impersonated account's.
+    this.assertNotImpersonating(req);
+    await this.assertAbuse('sign_out_all', user.email, ip);
+    const row = await this._userService.endSessions(user.id);
+    this.setAuthCookie(response, await this._authService.jwt(row));
+    return { signedOut: true };
+  }
+
   @Post('/email/request')
   @UseGuards(SameOriginGuard)
   async requestEmailChange(
@@ -440,7 +460,11 @@ export class UsersController {
   }
 
   private async assertAbuse(
-    action: 'password_change' | 'email_change' | 'identity_link',
+    action:
+      | 'password_change'
+      | 'email_change'
+      | 'identity_link'
+      | 'sign_out_all',
     email: string,
     ip: string
   ) {
@@ -451,6 +475,25 @@ export class UsersController {
     });
     if (!decision.allow) {
       throw new HttpException('Too many requests, please try again later', 429);
+    }
+  }
+
+  // As AuthController hands a session out at sign-in
+  private setAuthCookie(response: Response, jwt: string) {
+    response.cookie('auth', jwt, {
+      domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
+      ...(areCookiesSecured()
+        ? {
+            secure: true,
+            httpOnly: true,
+            sameSite: 'none',
+          }
+        : {}),
+      expires: new Date(Date.now() + 1000 * 60 * 60 * 24 * 365),
+    });
+
+    if (!areCookiesSecured()) {
+      response.header('auth', jwt);
     }
   }
 
