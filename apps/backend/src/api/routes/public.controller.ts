@@ -18,6 +18,7 @@ import { Throttle } from '@nestjs/throttler';
 import { ThrottlerRealIpGuard } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 import { TrackService } from '@gitroom/nestjs-libraries/track/track.service';
+import { adsConsent } from '@gitroom/nestjs-libraries/track/track.cookies';
 import { ClientIp } from '@gitroom/nestjs-libraries/user/client.ip';
 import { UserAgent } from '@gitroom/nestjs-libraries/user/user.agent';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
@@ -271,8 +272,16 @@ export class PublicController {
       ttclid?: string;
       tt: TrackEnum;
       additional: Record<string, any>;
+      ads_consent?: string;
     }
   ) {
+    // Without the visitor's yes to ads measurement nothing is sent and no
+    // cookie is set, and with no id the browser pixels fire nothing either.
+    if (adsConsent(req, body) !== '1') {
+      res.status(200).json({});
+      return;
+    }
+
     const { eventId, identifiers } = this._trackService.identify(
       req,
       res,

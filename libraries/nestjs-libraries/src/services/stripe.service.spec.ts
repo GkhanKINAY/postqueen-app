@@ -2837,6 +2837,7 @@ describe('a plan change', () => {
   const checkoutOnce = async (
     allowTrial: boolean,
     body: Record<string, unknown>,
+    adsConsent: '1' | '0' = '1',
   ) => {
     subs = [];
     localPlan = null;
@@ -2854,7 +2855,7 @@ describe('a plan change', () => {
         'user1',
         { billing: 'PRO', period: 'MONTHLY', ...body } as any,
         allowTrial,
-        { ip: '203.0.113.7', userAgent: 'U'.repeat(600) },
+        { adsConsent, ip: '203.0.113.7', userAgent: 'U'.repeat(600) },
       );
     } finally {
       fake(probe.checkout.sessions, { create: checkout });
@@ -2862,8 +2863,8 @@ describe('a plan change', () => {
     return called('checkout.sessions.create')[0][0] as any;
   };
 
-  it("writes the checkout's address and browser itself, over anything a body says", async () => {
-    const session = await checkoutOnce(false, {
+  it("writes the answer on ads measurement, and with a yes the checkout's address and browser, over anything a body says", async () => {
+    const forged = {
       client_ip: '6.6.6.6',
       client_ua: 'forged',
       ttclid: 'ttc1',
@@ -2872,21 +2873,31 @@ describe('a plan change', () => {
       wbraid: 'w1',
       gbraid: 'gb1',
       ads_consent: '0',
-    });
-    const metadata = session.subscription_data.metadata;
-    assert.equal(metadata.client_ip, '203.0.113.7');
+    };
+    const yes = (await checkoutOnce(false, forged, '1')).subscription_data
+      .metadata;
+    assert.equal(yes.ads_consent, '1');
+    assert.equal(yes.client_ip, '203.0.113.7');
     // cut to a Stripe metadata value
-    assert.equal(metadata.client_ua, 'U'.repeat(500));
+    assert.equal(yes.client_ua, 'U'.repeat(500));
     for (const [key, value] of Object.entries({
       ttclid: 'ttc1',
       ttp: 'ttp1',
       gclid: 'g1',
       wbraid: 'w1',
       gbraid: 'gb1',
-      ads_consent: '0',
     })) {
-      assert.equal(metadata[key], value, key);
+      assert.equal(yes[key], value, key);
     }
+
+    // without a yes no address or browser is kept, and a body's yes is not
+    // the server's
+    const no = (
+      await checkoutOnce(false, { ...forged, ads_consent: '1' }, '0')
+    ).subscription_data.metadata;
+    assert.equal(no.ads_consent, '0');
+    assert.equal('client_ip' in no, false);
+    assert.equal('client_ua' in no, false);
   });
 
   it('says on the way back whether the checkout had a trial', async () => {
@@ -4439,9 +4450,15 @@ describe('the ads pixel conversion', () => {
       { inAppNotification: async () => ({}) } as any,
       { announce: async () => false } as any,
     ) as any;
+  // stamped at checkout with the buyer's yes to ads measurement
   const subscription = (metadata: Record<string, string>) =>
     sub('sub_px', 100, {
-      metadata: { userId: 'user1', organizationId: 'org1', ...metadata },
+      metadata: {
+        userId: 'user1',
+        organizationId: 'org1',
+        ads_consent: '1',
+        ...metadata,
+      },
     });
   const invoice = (
     id: string,
@@ -4568,6 +4585,26 @@ describe('the ads pixel conversion', () => {
     );
   });
 
+  it('takes a first and a last name from one source: the full name in Settings, else the billing name', async () => {
+    subscriptionInvoices = [invoice('in_first', 4900)];
+    const names = async (name: string | null, billingName: string) => {
+      tracked = [];
+      user = { ...user, name, lastName: null };
+      await tracking().trackConversion(
+        invoice('in_first', 4900, 500, { customer_name: billingName }),
+        subscription({ service: 'postqueen' }),
+      );
+      const [event] = tracked[0] as any[];
+      return [event.customer.firstName, event.customer.lastName];
+    };
+    // Settings keeps a full name in `name`, never the first name alone
+    assert.deepEqual(await names('Ada King Lovelace', 'John Smith'), ['Ada', 'Lovelace']);
+    // one word is no first and last name, so both come from the billing name
+    assert.deepEqual(await names('Cher', 'John Smith'), ['John', 'Smith']);
+    assert.deepEqual(await names(null, 'John Smith'), ['John', 'Smith']);
+    assert.deepEqual(await names(null, 'Cher'), [undefined, undefined]);
+  });
+
   it("prefers the account's own names, and reads a name given with a tax id as the company's", async () => {
     subscriptionInvoices = [invoice('in_first', 4900)];
     user = { ...user, name: 'Gökhan', lastName: 'Kinay' };
@@ -4631,7 +4668,7 @@ describe('the ads pixel conversion', () => {
     assert.equal(tracked.length, 0);
   });
 
-  it('sends nothing, and asks no one, for a buyer who said no to ads measurement', async () => {
+  it('sends nothing, and asks no one, without a yes to ads measurement on the checkout', async () => {
     subscriptionInvoices = [invoice('in_first', 4900)];
     let askedForUser = false;
     const svc = tracking();
@@ -4646,12 +4683,20 @@ describe('the ads pixel conversion', () => {
       retrieve: record('customers.retrieve', () => ({ id: 'cus_1' })),
     });
     try {
-      const declined = subscription({ service: 'postqueen', ads_consent: '0' });
-      await svc.trackConversion(invoice('in_first', 4900), declined);
-      await svc.trackCheckout(TrackEnum.StartTrial, { trial: declined });
-      await svc.trackCheckout(TrackEnum.Purchase, {
-        session: { id: 'cs_1', metadata: { userId: 'user1', ads_consent: '0' } },
+      // a no, and a checkout made before the answer was kept
+      for (const answer of [{ ads_consent: '0' }, { ads_consent: '' }]) {
+        const declined = subscription({ service: 'postqueen', ...answer });
+        await svc.trackConversion(invoice('in_first', 4900), declined);
+        await svc.trackCheckout(TrackEnum.StartTrial, { trial: declined });
+        await svc.trackCheckout(TrackEnum.Purchase, {
+          session: { id: 'cs_1', metadata: { userId: 'user1', ...answer } },
+        });
+      }
+      const before = sub('sub_old_px', 100, {
+        metadata: { userId: 'user1', service: 'postqueen' },
       });
+      await svc.trackConversion(invoice('in_first', 4900), before);
+      await svc.trackCheckout(TrackEnum.StartTrial, { trial: before });
     } finally {
       fake(probe.customers, { retrieve });
     }
@@ -4709,10 +4754,11 @@ describe('the ads pixel conversion', () => {
         },
         metadata: {
           kind: 'credit_pack',
-          pack: 'pack_200',
+          pack: 'credits_500',
           userId: 'user1',
           organizationId: 'org1',
           fbc: 'fb.1.1.abc',
+          ads_consent: '1',
           client_ip: '198.51.100.4',
           client_ua: 'Checkout UA',
         },
@@ -4724,11 +4770,69 @@ describe('the ads pixel conversion', () => {
       ['cs_pack', TrackEnum.Purchase, 60, 'eur', undefined],
     );
     assert.deepEqual([event.ip, event.userAgent], ['198.51.100.4', 'Checkout UA']);
-    assert.equal(event.contentId, 'pack_200');
+    assert.equal(event.contentId, 'credits_500');
     assert.equal(event.orderId, 'in_pack');
     assert.equal(event.subscriptionId, undefined);
     assert.equal(event.customer.postalCode, 'SW1A 1AA');
     assert.equal(event.identifiers.fbc, 'fb.1.1.abc');
+  });
+
+  it("stamps a credits pack's checkout with its buyer, ad ids and answer on ads measurement", async () => {
+    const checkout = Object.getPrototypeOf(probe.checkout.sessions).create;
+    fake(probe.checkout.sessions, {
+      create: record('checkout.sessions.create', () => ({
+        url: 'https://checkout.stripe.test/p',
+      })),
+    });
+    try {
+      const org = { id: 'org1', paymentId: 'cus_1' } as any;
+      const body = {
+        pack: 'credits_500',
+        fbc: 'fb.1.1.abc',
+        ttclid: 'ttc1',
+        // a body never writes these
+        ads_consent: '1',
+        service: 'someone-else',
+        kind: 'lifetime',
+      } as any;
+      for (const adsConsent of ['1', '0'] as const) {
+        await tracking().createCreditPackCheckout(org, 'credits_500', 'user1', body, {
+          adsConsent,
+          ip: '203.0.113.7',
+          userAgent: 'Mozilla/5.0',
+        });
+      }
+    } finally {
+      fake(probe.checkout.sessions, { create: checkout });
+    }
+    const [yes, no] = called('checkout.sessions.create').map(
+      ([session]: any[]) => session,
+    );
+    const server = {
+      service: 'postqueen',
+      organizationId: 'org1',
+      kind: 'credit_pack',
+      pack: 'credits_500',
+    };
+    assert.deepEqual(
+      { ...yes.metadata, credits: undefined },
+      {
+        fbc: 'fb.1.1.abc',
+        ttclid: 'ttc1',
+        ads_consent: '1',
+        client_ip: '203.0.113.7',
+        client_ua: 'Mozilla/5.0',
+        userId: 'user1',
+        ...server,
+        credits: undefined,
+      },
+    );
+    // the same on the payment and the invoice the refund paths read
+    assert.deepEqual(yes.payment_intent_data.metadata, yes.metadata);
+    assert.deepEqual(yes.invoice_creation.invoice_data.metadata, yes.metadata);
+    assert.equal(no.metadata.ads_consent, '0');
+    assert.equal('client_ip' in no.metadata, false);
+    assert.equal('client_ua' in no.metadata, false);
   });
 
   it('is a Purchase once a credits pack is granted, and never for a pack granted before', async () => {
@@ -4761,7 +4865,7 @@ describe('the ads pixel conversion', () => {
           service: 'postqueen',
           kind: 'credit_pack',
           organizationId: 'org1',
-          pack: 'pack_200',
+          pack: 'credits_500',
           credits: '200',
           userId: 'user1',
         },

@@ -31,6 +31,7 @@ import { StripeService } from '@gitroom/nestjs-libraries/services/stripe.service
 import { CreditsService } from '@gitroom/nestjs-libraries/database/prisma/credits/credits.service';
 import { ClientIp } from '@gitroom/nestjs-libraries/user/client.ip';
 import { UserAgent } from '@gitroom/nestjs-libraries/user/user.agent';
+import { adsConsent } from '@gitroom/nestjs-libraries/track/track.cookies';
 
 @ApiTags('Billing')
 @Controller('/billing')
@@ -317,7 +318,7 @@ export class BillingController {
       await this._usersService.withSignupAttribution(user.id, body),
       org.allowTrial,
       // for the ads pixel events of the trial and the subscription
-      { ip, userAgent }
+      { adsConsent: adsConsent(req, body), ip, userAgent }
     );
   }
 
@@ -345,7 +346,7 @@ export class BillingController {
       // As in /embedded.
       await this._usersService.withSignupAttribution(user.id, body),
       org.allowTrial,
-      { ip, userAgent }
+      { adsConsent: adsConsent(req, body), ip, userAgent }
     );
   }
 
@@ -595,6 +596,7 @@ export class BillingController {
     @GetOrgFromRequest() org: Organization,
     @GetUserFromRequest() user: User,
     @Body() body: BuyCreditsDto,
+    @Req() req: Request,
     @ClientIp() ip: string,
     @UserAgent() userAgent: string
   ) {
@@ -615,7 +617,7 @@ export class BillingController {
       body.pack,
       user.id,
       await this._usersService.withSignupAttribution(user.id, body),
-      { ip, userAgent }
+      { adsConsent: adsConsent(req, body), ip, userAgent }
     );
   }
 

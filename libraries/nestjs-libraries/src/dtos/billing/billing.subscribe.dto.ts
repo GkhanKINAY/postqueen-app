@@ -26,6 +26,16 @@ export const SELLABLE_TIERS = Object.keys(pricing).filter(
 const clip = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.slice(0, 200) : value;
 
+// An ad click or browser id that fits a Stripe metadata value (500), or
+// nothing: a cut one would not match.
+const adId = ({ value }: { value: unknown }) =>
+  typeof value === 'string' && value.length <= 500 ? value : undefined;
+
+// A yes or a no, or nothing: a value that is neither is no answer, which the
+// cookies may still give (adsConsent), not a reason to refuse the checkout.
+const consentAnswer = ({ value }: { value: unknown }) =>
+  value === '0' || value === '1' ? value : undefined;
+
 /**
  * What a checkout (a plan's, or a credits pack's) keeps for the ads pixel
  * events its webhooks send: the ad click and browser ids (Meta _fbc / _fbp,
@@ -36,63 +46,47 @@ const clip = ({ value }: { value: unknown }) =>
  */
 export class CheckoutAdIdsDto {
   @IsOptional()
-  @Transform(({ value }) =>
-    typeof value === 'string' && value.length <= 500 ? value : undefined
-  )
+  @Transform(adId)
   fbc?: string;
 
   @IsOptional()
-  @Transform(({ value }) =>
-    typeof value === 'string' && value.length <= 500 ? value : undefined
-  )
+  @Transform(adId)
   fbp?: string;
 
   @IsOptional()
-  @Transform(({ value }) =>
-    typeof value === 'string' && value.length <= 500 ? value : undefined
-  )
+  @Transform(adId)
   twclid?: string;
 
   @IsOptional()
-  @Transform(({ value }) =>
-    typeof value === 'string' && value.length <= 500 ? value : undefined
-  )
+  @Transform(adId)
   li_fat_id?: string;
 
   @IsOptional()
-  @Transform(({ value }) =>
-    typeof value === 'string' && value.length <= 500 ? value : undefined
-  )
+  @Transform(adId)
   ttclid?: string;
 
   @IsOptional()
-  @Transform(({ value }) =>
-    typeof value === 'string' && value.length <= 500 ? value : undefined
-  )
+  @Transform(adId)
   ttp?: string;
 
   @IsOptional()
-  @Transform(({ value }) =>
-    typeof value === 'string' && value.length <= 500 ? value : undefined
-  )
+  @Transform(adId)
   gclid?: string;
 
   @IsOptional()
-  @Transform(({ value }) =>
-    typeof value === 'string' && value.length <= 500 ? value : undefined
-  )
+  @Transform(adId)
   wbraid?: string;
 
   @IsOptional()
-  @Transform(({ value }) =>
-    typeof value === 'string' && value.length <= 500 ? value : undefined
-  )
+  @Transform(adId)
   gbraid?: string;
 
-  // The buyer's answer on ads measurement: '0' sends nothing of the
-  // checkout to the ads platforms, '1' or no answer sends as before.
+  // The buyer's answer on ads measurement, when the app asked. The server
+  // decides from it, else from the cookies (adsConsent), and stamps the
+  // decision on what is sold: only a yes sends its trial, subscription or
+  // purchase to the ads platforms.
   @IsOptional()
-  @IsIn(['0', '1'])
+  @Transform(consentAnswer)
   ads_consent?: '0' | '1';
 }
 

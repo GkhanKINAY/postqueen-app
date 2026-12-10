@@ -52,6 +52,7 @@ import { ThrottlerRealIpGuard } from '@gitroom/nestjs-libraries/throttler/thrott
 import { UserAgent } from '@gitroom/nestjs-libraries/user/user.agent';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import { TrackService } from '@gitroom/nestjs-libraries/track/track.service';
+import { adsConsent } from '@gitroom/nestjs-libraries/track/track.cookies';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import {
   AuthorizationActions,
@@ -721,8 +722,16 @@ export class UsersController {
       li_fat_id?: string;
       ttclid?: string;
       additional: Record<string, any>;
+      ads_consent?: string;
     }
   ) {
+    // Without the visitor's yes to ads measurement nothing is sent and no
+    // cookie is set, and with no id the browser pixels fire nothing either.
+    if (adsConsent(req, body) !== '1') {
+      res.status(200).json({});
+      return;
+    }
+
     const { eventId, identifiers } = this._trackService.identify(
       req,
       res,

@@ -64,15 +64,18 @@ after(() => {
 
 // A TrackService that records what the route asked of it
 const fakeTrack = () => {
-  const calls = { browser: [] as any[], track: [] as any[] };
+  const calls = { browser: [] as any[], track: [] as any[], identify: 0 };
   return {
     calls,
     service: {
-      identify: () => ({
-        uniqueId: 'visitor1',
-        eventId: 'visitor1-event001',
-        identifiers: { twclid: 'tw' },
-      }),
+      identify: () => {
+        calls.identify++;
+        return {
+          uniqueId: 'visitor1',
+          eventId: 'visitor1-event001',
+          identifiers: { twclid: 'tw' },
+        };
+      },
       trackBrowserEvent: async (event: any) => {
         calls.browser.push(event);
       },
@@ -113,17 +116,17 @@ const routes = () => {
     {
       name: '/public/t',
       track: publicTrack,
-      call: (res: any, body: any) =>
-        publicController.trackEvent(res, { cookies: {} }, '203.0.113.7', 'UA', body),
+      call: (res: any, body: any, cookies: Record<string, string> = {}) =>
+        publicController.trackEvent(res, { cookies }, '203.0.113.7', 'UA', body),
       handler: PublicController.prototype.trackEvent,
     },
     {
       name: '/user/t',
       track: userTrack,
-      call: (res: any, body: any) =>
+      call: (res: any, body: any, cookies: Record<string, string> = {}) =>
         usersController.trackEvent(
           res,
-          { cookies: {} },
+          { cookies },
           { id: 'u1', email: 'a@b.co' },
           '203.0.113.7',
           'UA',
@@ -143,6 +146,7 @@ describe('the /t routes', { skip: !canLoad }, () => {
           tt,
           twclid: 'tw',
           additional: { value: 999, currency: 'usd' },
+          ads_consent: '1',
         });
         // the event's own id, not the visitor's
         assert.deepEqual(res.body, { track: 'visitor1-event001' }, route.name);
@@ -162,6 +166,37 @@ describe('the /t routes', { skip: !canLoad }, () => {
     }
   });
 
+  it('send nothing, set nothing and give no id without a yes to ads measurement', async () => {
+    for (const route of routes()) {
+      for (const [body, cookies] of [
+        [{}, {}],
+        [{ ads_consent: '0' }, { pq_ads_consent: '1' }],
+        [{}, { pq_ads_consent: '0' }],
+        [{}, { pq_consent: 'v=1&marketing=0&analytics=1' }],
+      ] as const) {
+        const res = response();
+        await route.call(res, { tt: 2, ...body }, { ...cookies });
+        assert.deepEqual(res.body, {}, route.name);
+      }
+      assert.equal(route.track.calls.identify, 0, route.name);
+      assert.equal(route.track.calls.browser.length, 0, route.name);
+    }
+  });
+
+  it("take a yes from the app's cookie or the website's", async () => {
+    for (const route of routes()) {
+      for (const cookies of [
+        { pq_ads_consent: '1' },
+        { pq_consent: 'v=1&marketing=1&analytics=0' },
+      ]) {
+        const res = response();
+        await route.call(res, { tt: 2 }, cookies);
+        assert.deepEqual(res.body, { track: 'visitor1-event001' }, route.name);
+      }
+      assert.equal(route.track.calls.browser.length, 2, route.name);
+    }
+  });
+
   it("give the browser pixels the id of the event Meta got from the server", async () => {
     const env = { ...process.env };
     process.env.FACEBOOK_PIXEL_ACCESS_TOKEN = 'token';
@@ -178,12 +213,25 @@ describe('the /t routes', { skip: !canLoad }, () => {
         { alertOnce: async () => false }
       );
       const controller = new PublicController(track);
+      // without a yes, not one call reaches Meta
+      const refused = Object.assign(response(), { cookie: () => refused });
+      await controller.trackEvent(
+        refused,
+        { cookies: { track: 'visitor1' } },
+        '203.0.113.7',
+        'UA',
+        { tt: 2 }
+      );
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.deepEqual(sent, []);
+      assert.deepEqual(refused.body, {});
+
       const answers: string[] = [];
       for (let i = 0; i < 2; i++) {
         const res = Object.assign(response(), { cookie: () => res });
         await controller.trackEvent(
           res,
-          { cookies: { track: 'visitor1' } },
+          { cookies: { track: 'visitor1', pq_ads_consent: '1' } },
           '203.0.113.7',
           'UA',
           { tt: 2 }

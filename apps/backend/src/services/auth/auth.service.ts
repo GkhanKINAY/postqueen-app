@@ -661,10 +661,10 @@ export class AuthService {
 
   // The sign-up goes to the ads platforms from here, where the user (and the
   // email every platform matches with) exists, with the event id the browser
-  // pixels get in the response. Only with the visitor's ids (`pixel`): the
-  // sign-up form asks for them (trackSignup) only while a pixel is on and the
-  // visitor did not say no to ads measurement; Google, Apple and the emailed
-  // code read them while a platform is configured.
+  // pixels get in the response. Only with the visitor's ids (`pixel`), which
+  // the routes read only with the visitor's yes to ads measurement
+  // (adsConsent): the sign-up form while a pixel is on (trackSignup), Google,
+  // Apple and the emailed code while a platform is configured.
   private trackRegistration(
     user: User,
     ip: string,

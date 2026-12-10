@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { TrackService } from './track.service.ts';
 import { PixelProviderManager } from './pixel.provider.manager.ts';
 import { XPixelProvider } from './providers/x.pixel.provider.ts';
+import { adsConsent } from './track.cookies.ts';
 import './providers/facebook.pixel.provider.ts';
 import './providers/linkedin.pixel.provider.ts';
 import './providers/tiktok.pixel.provider.ts';
@@ -236,5 +237,41 @@ describe('the visitor cookies of /t', () => {
     process.env.FRONTEND_URL = 'http://localhost:4200';
     service().identify(req(), res, {});
     assert.equal(set.track.options.domain, 'localhost');
+  });
+});
+
+describe('the answer on ads measurement', () => {
+  const ask = (body: unknown, cookies: Record<string, string> = {}) =>
+    adsConsent({ cookies } as any, body as any);
+
+  it('is no when nothing says yes', () => {
+    assert.equal(ask(undefined), '0');
+    assert.equal(ask({}), '0');
+    // a value that is not a yes or a no is no answer
+    assert.equal(ask({ ads_consent: 'yes' }, { pq_ads_consent: 'true' }), '0');
+    assert.equal(ask({ ads_consent: 1 }), '0');
+    assert.equal(ask({}, { pq_consent: 'v=1&analytics=1' }), '0');
+  });
+
+  it("takes the request's own answer first", () => {
+    assert.equal(ask({ ads_consent: '1' }), '1');
+    assert.equal(ask({ ads_consent: '1' }, { pq_ads_consent: '0' }), '1');
+    assert.equal(ask({ ads_consent: '0' }, { pq_ads_consent: '1' }), '0');
+  });
+
+  it("then the app's cookie, then the website's marketing choice", () => {
+    assert.equal(ask({}, { pq_ads_consent: '1' }), '1');
+    assert.equal(
+      ask({}, { pq_ads_consent: '0', pq_consent: 'v=2&marketing=1&analytics=1' }),
+      '0'
+    );
+    assert.equal(ask({}, { pq_consent: 'v=2&marketing=1&analytics=0' }), '1');
+    assert.equal(ask({}, { pq_consent: 'v=2&marketing=0&analytics=1' }), '0');
+  });
+
+  it("reads the request's body when it is not handed one", () => {
+    assert.equal(adsConsent({ body: { ads_consent: '1' }, cookies: {} }), '1');
+    assert.equal(adsConsent({ cookies: { pq_ads_consent: '1' } }), '1');
+    assert.equal(adsConsent({} as any), '0');
   });
 });

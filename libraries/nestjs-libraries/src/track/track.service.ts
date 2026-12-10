@@ -11,8 +11,8 @@ import {
 } from '@gitroom/nestjs-libraries/track/pixel.provider.interface';
 import { OpsAlertService } from '@gitroom/nestjs-libraries/track/ops.alert.service';
 
-// What a browser may report through /t. StartTrial and Purchase are sent only
-// by the Stripe webhooks, so a request cannot invent a sale, and
+// What a browser may report through /t. StartTrial, Subscribe and Purchase are
+// sent only by the Stripe webhooks, so a request cannot invent a sale, and
 // CompleteRegistration only where the account is created (AuthService), so a
 // request cannot invent a sign-up.
 const BROWSER_EVENTS = [TrackEnum.ViewContent, TrackEnum.InitiateCheckout];

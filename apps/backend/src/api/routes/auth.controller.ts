@@ -35,6 +35,7 @@ import { AbuseGuardService } from '@gitroom/nestjs-libraries/services/abuse-guar
 import { isWalletLoginEnabled } from '@gitroom/helpers/utils/wallet.login';
 import { FarcasterProvider } from '@gitroom/nestjs-libraries/integrations/social/farcaster.provider';
 import { TrackService } from '@gitroom/nestjs-libraries/track/track.service';
+import { adsConsent } from '@gitroom/nestjs-libraries/track/track.cookies';
 
 @ApiTags('Auth')
 @Controller('/auth')
@@ -101,11 +102,11 @@ export class AuthController {
       );
 
       // the web app runs the ads pixels: the visitor and ad click ids of the
-      // sign-up, its event id goes back to the browser pixels. A visitor who
-      // said no to ads measurement is not identified, so nothing of the
-      // sign-up reaches the platforms.
+      // sign-up, its event id goes back to the browser pixels. Only with the
+      // visitor's yes to ads measurement (adsConsent): without it nothing of
+      // the sign-up reaches the platforms and no ads cookie is set.
       const pixel =
-        body.trackSignup && body.attribution?.ads_consent !== '0'
+        body.trackSignup && adsConsent(req, body) === '1'
           ? this._trackService.identify(req, response, body)
           : undefined;
       const track = pixel ? { track: pixel.eventId } : {};
@@ -421,11 +422,13 @@ export class AuthController {
 
     try {
       // Google and Apple open the account here, with no sign-up form to ask
-      // for the visitor's ids: read while an ads platform is configured, for
-      // the sign-up's CompleteRegistration.
-      const pixel = this._trackService.isEnabled()
-        ? this._trackService.identify(req, response, {})
-        : undefined;
+      // for the visitor's ids: read while an ads platform is configured and
+      // the visitor said yes to ads measurement, for the sign-up's
+      // CompleteRegistration.
+      const pixel =
+        this._trackService.isEnabled() && adsConsent(req) === '1'
+          ? this._trackService.identify(req, response, {})
+          : undefined;
       const { jwt, token, isNew, linked, stepUp, addedOrg } =
         await this._authService.checkExists(
           provider,
@@ -612,9 +615,10 @@ export class AuthController {
 
     try {
       // As on /oauth/:provider/exists: the code can open the account
-      const pixel = this._trackService.isEnabled()
-        ? this._trackService.identify(req, response, {})
-        : undefined;
+      const pixel =
+        this._trackService.isEnabled() && adsConsent(req) === '1'
+          ? this._trackService.identify(req, response, {})
+          : undefined;
       const { jwt, isNew, addedOrg } = await this._authService.verifyOtp(
         body.email,
         body.code,

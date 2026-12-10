@@ -459,12 +459,17 @@ export class UsersService {
     attribution?: SignupAttributionDto,
     identifiers?: Record<string, string | undefined>
   ) {
-    // Only these keys: the pipe passes on whatever else a body carries.
+    // Only these keys: the pipe passes on whatever else a body carries. And
+    // only what fits a Stripe metadata value (500): an id the server read
+    // from a cookie has no DTO to cap it, and a longer one would make Stripe
+    // refuse the checkout it fills.
     const values = Object.fromEntries(
       SIGNUP_ATTRIBUTION_KEYS.map((key) => [
         key,
         attribution?.[key] || identifiers?.[key],
-      ]).filter(([, value]) => typeof value === 'string' && value)
+      ]).filter(
+        ([, value]) => typeof value === 'string' && value && value.length <= 500
+      )
     );
     if (!Object.keys(values).length) {
       return;

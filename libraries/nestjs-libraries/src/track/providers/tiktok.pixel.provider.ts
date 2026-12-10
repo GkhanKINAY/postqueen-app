@@ -23,7 +23,9 @@ const TOKEN_REFUSED = [40104, 40105];
 //
 // TikTok's standard events have the app's names (CompleteRegistration,
 // InitiateCheckout, StartTrial, Subscribe, Purchase), so like Meta every
-// event is sent under its own name, with the event id the browser pixel gets.
+// event is sent under its own name. The id is the one /t and the sign-up
+// routes hand the app, for TikTok's browser pixel on the same TIKTOK_PIXEL_ID
+// to send with its copy.
 @PixelProvider({ provider: 'tiktok' })
 export class TikTokPixelProvider extends PixelProviderAbstract {
   isEnabled() {
@@ -32,10 +34,11 @@ export class TikTokPixelProvider extends PixelProviderAbstract {
     );
   }
 
-  // The TikTok pixel keeps the ad click in the ttclid cookie of the root
-  // domain for 30 days, and its browser id in _ttp. The server writes the
-  // click the same way when the website passes a new one on, so it survives
-  // an adblocker; _ttp is only the pixel's to make.
+  // TikTok keeps the ad click in the ttclid cookie of the root domain for 30
+  // days (as its own server tag does), and its browser pixel keeps a browser
+  // id in _ttp. The server writes the click when the website or the app
+  // passes a new one on, so it survives an adblocker. _ttp is read only:
+  // its format is the pixel's own.
   identify(req: Request, res: Response, body: Record<string, any>) {
     const currentTtclid =
       typeof req?.cookies?.ttclid === 'string' ? req.cookies.ttclid : '';

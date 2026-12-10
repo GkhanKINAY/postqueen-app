@@ -3,7 +3,6 @@ import {
   IsDefined,
   IsEmail,
   IsEnum,
-  IsIn,
   IsOptional,
   IsString,
   MaxLength,
@@ -49,16 +48,16 @@ export const SIGNUP_ATTRIBUTION_KEYS = [
   'gclid',
   'wbraid',
   'gbraid',
-  'ads_consent',
 ] as const;
 
 /**
  * The visit a sign-up came from, as the checkout sends it
  * (`BillingSubscribeDto`): UtmSaver's first visit, the Dub click, the
- * DataFast ids, the ads platforms' click and browser ids and the visitor's
- * answer on ads measurement. Kept for the checkout, which may run in another
- * browser than the sign-up (an activation link opened on a phone, another
- * device), where none of it is stored (UsersService.keepSignupAttribution).
+ * DataFast ids and the ads platforms' click and browser ids. Kept for the
+ * checkout, which may run in another browser than the sign-up (an activation
+ * link opened on a phone, another device), where none of it is stored
+ * (UsersService.keepSignupAttribution). The answer on ads measurement is not
+ * among them: each browser gives its own (adsConsent).
  */
 export class SignupAttributionDto {
   @IsOptional()
@@ -148,12 +147,6 @@ export class SignupAttributionDto {
   @IsOptional()
   @Transform(adId)
   gbraid?: string;
-
-  // The visitor's answer on ads measurement: '0' sends nothing of the sign-up
-  // or its checkout to the ads platforms, '1' or no answer sends as before.
-  @IsOptional()
-  @IsIn(['0', '1'])
-  ads_consent?: '0' | '1';
 }
 
 export class CreateOrgUserDto {
@@ -196,6 +189,16 @@ export class CreateOrgUserDto {
   @IsOptional()
   @IsBoolean()
   trackSignup?: boolean;
+
+  // The visitor's answer on ads measurement, when the app asked: '1' lets the
+  // sign-up go to the ads platforms. Without it the cookies decide
+  // (adsConsent), and no answer anywhere sends nothing. A value that is
+  // neither a yes nor a no is no answer, not a refused sign-up.
+  @IsOptional()
+  @Transform(({ value }) =>
+    value === '0' || value === '1' ? value : undefined,
+  )
+  ads_consent?: '0' | '1';
 
   @IsOptional()
   @ValidateNested()

@@ -89,7 +89,10 @@ const fakeResponse = () => {
   return res;
 };
 
-const register = async (extra: Record<string, unknown>) => {
+const register = async (
+  extra: Record<string, unknown>,
+  cookies: Record<string, string> = {},
+) => {
   const routed: unknown[][] = [];
   const identified: unknown[] = [];
   const pixel = {
@@ -120,7 +123,7 @@ const register = async (extra: Record<string, unknown>) => {
       'content-type': 'application/json',
       'content-length': '96',
     },
-    cookies: {},
+    cookies,
   });
   await controller.register(
     req,
@@ -152,6 +155,7 @@ describe('the sign-up and the ads pixels', () => {
   it('identifies the visitor and gives the browser pixels its event id', async () => {
     const { res, routed, identified, pixel } = await register({
       trackSignup: true,
+      ads_consent: '1',
     });
     assert.equal(identified.length, 1);
     // the event's own id, the one the server sends CompleteRegistration with
@@ -159,23 +163,36 @@ describe('the sign-up and the ads pixels', () => {
     assert.equal(routed[0][5], pixel);
   });
 
-  it('leaves a visitor who said no to ads measurement alone', async () => {
-    const { res, routed, identified } = await register({
-      trackSignup: true,
-      attribution: { ads_consent: '0' },
-    });
-    assert.deepEqual(identified, []);
-    assert.deepEqual(res.body, { register: true });
-    assert.deepEqual(Object.keys(res.cookies), ['auth']);
-    assert.equal(routed[0][5], undefined);
+  it('leaves a visitor alone without a yes to ads measurement', async () => {
+    for (const [body, cookies] of [
+      [{}, {}],
+      [{ ads_consent: '0' }, {}],
+      [{ ads_consent: '0' }, { pq_ads_consent: '1' }],
+      [{}, { pq_consent: 'v=1&marketing=0&analytics=1' }],
+    ] as const) {
+      const { res, routed, identified } = await register(
+        { trackSignup: true, ...body },
+        { ...cookies },
+      );
+      assert.deepEqual(identified, []);
+      assert.deepEqual(res.body, { register: true });
+      assert.deepEqual(Object.keys(res.cookies), ['auth']);
+      assert.equal(routed[0][5], undefined);
+    }
+  });
 
-    // a yes, or no answer at all, is as before
-    for (const ads_consent of ['1', undefined]) {
-      const yes = await register({
-        trackSignup: true,
-        attribution: { ads_consent },
-      });
-      assert.equal(yes.identified.length, 1);
+  it("takes the yes from the body, the app's cookie or the website's", async () => {
+    for (const [body, cookies] of [
+      [{ ads_consent: '1' }, {}],
+      [{}, { pq_ads_consent: '1' }],
+      [{}, { pq_consent: 'v=1&marketing=1&analytics=0' }],
+    ] as const) {
+      const { identified, res } = await register(
+        { trackSignup: true, ...body },
+        { ...cookies },
+      );
+      assert.equal(identified.length, 1);
+      assert.equal(res.body.track, 'visitor1-ev000001');
     }
   });
 
@@ -351,7 +368,7 @@ describe('a sign-up through Google, Apple or an emailed code', () => {
 });
 
 describe('the Google, Apple and emailed code routes', () => {
-  const routes = (enabled: boolean) => {
+  const routes = (enabled: boolean, cookies: Record<string, string> = {}) => {
     const handed: unknown[][] = [];
     const identified: unknown[][] = [];
     const service = {
@@ -380,7 +397,7 @@ describe('the Google, Apple and emailed code routes', () => {
     const req = () =>
       Object.assign(Object.create(express.request), {
         headers: { 'content-type': 'application/json', 'content-length': '64' },
-        cookies: {},
+        cookies,
       });
     const call = async () => {
       process.env.PASSWORDLESS_LOGIN = 'true';
@@ -408,8 +425,8 @@ describe('the Google, Apple and emailed code routes', () => {
     return { call, handed, identified };
   };
 
-  it('read the visitor while a platform is on, and give the new account its event id', async () => {
-    const { call, handed, identified } = routes(true);
+  it('read the visitor while a platform is on and the visitor said yes, and give the new account its event id', async () => {
+    const { call, handed, identified } = routes(true, { pq_ads_consent: '1' });
     const { google, code } = await call();
     assert.equal(identified.length, 2);
     // nothing of the body: there is no sign-up form here
@@ -431,13 +448,20 @@ describe('the Google, Apple and emailed code routes', () => {
     });
   });
 
-  it('leave the visitor alone while no platform is on', async () => {
-    const { call, handed, identified } = routes(false);
-    const { google, code } = await call();
-    assert.deepEqual(identified, []);
-    assert.equal(handed[0][9], undefined);
-    assert.equal(handed[1][5], undefined);
-    assert.deepEqual(google.body, { login: true, isNew: true });
-    assert.deepEqual(code.body, { login: true, isNew: true });
+  it('leave the visitor alone while no platform is on, or without a yes', async () => {
+    for (const [enabled, cookies] of [
+      [false, { pq_ads_consent: '1' }],
+      [true, {}],
+      [true, { pq_ads_consent: '0' }],
+      [true, { pq_consent: 'v=1&marketing=0&analytics=1' }],
+    ] as const) {
+      const { call, handed, identified } = routes(enabled, { ...cookies });
+      const { google, code } = await call();
+      assert.deepEqual(identified, []);
+      assert.equal(handed[0][9], undefined);
+      assert.equal(handed[1][5], undefined);
+      assert.deepEqual(google.body, { login: true, isNew: true });
+      assert.deepEqual(code.body, { login: true, isNew: true });
+    }
   });
 });

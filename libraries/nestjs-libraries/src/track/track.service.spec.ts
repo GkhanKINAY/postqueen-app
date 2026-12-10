@@ -751,7 +751,7 @@ describe('the TikTok Events API', () => {
       value: 60,
       currency: 'eur',
       eventTime: at,
-      contentId: 'pack_200',
+      contentId: 'credits_500',
       orderId: 'in_9',
       identifiers: { ttclid: 'ttc1', ttp: 'ttp1', fbc: 'not-for-tiktok' },
     });
@@ -780,7 +780,7 @@ describe('the TikTok Events API', () => {
             value: 60,
             currency: 'EUR',
             content_type: 'product',
-            contents: [{ content_id: 'pack_200' }],
+            contents: [{ content_id: 'credits_500' }],
             order_id: 'in_9',
           },
         },

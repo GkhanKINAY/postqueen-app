@@ -97,10 +97,10 @@ const MONTHLY_CREDITS = 'monthly';
  */
 
 /**
- * The ads fields of a checkout's body (`CheckoutAdIdsDto`): the ad click and
- * browser ids and the buyer's answer on ads measurement, for the pixel events
- * its webhooks send (`trackCheckout`). All a credits pack's checkout keeps of
- * its body.
+ * The ad click and browser ids of a checkout's body (`CheckoutAdIdsDto`), for
+ * the pixel events its webhooks send (`trackCheckout`). All a credits pack's
+ * checkout keeps of its body. The answer on ads measurement is the server's
+ * to write (`clientMetadata`).
  */
 const AD_METADATA_KEYS = [
   'fbc',
@@ -112,7 +112,6 @@ const AD_METADATA_KEYS = [
   'gclid',
   'wbraid',
   'gbraid',
-  'ads_consent',
 ] as const;
 
 /**
@@ -147,15 +146,23 @@ const bodyMetadata = (body: BillingSubscribeDto) =>
   pick(body, BODY_METADATA_KEYS);
 
 /**
- * The address and browser a checkout was made from, written by the server
- * (never a body) for the ads pixel events its webhooks send
- * (`trackCheckout`): a webhook has no request of its own, and the sign-up's
- * can be months old. Cut to a Stripe metadata value's 500 characters.
+ * The buyer's answer on ads measurement as the checkout's request gave it
+ * (adsConsent), and with a yes the address and browser it was made from,
+ * written by the server (never a body) for the ads pixel events its webhooks
+ * send (`trackCheckout`): a webhook has no request of its own, and the
+ * sign-up's can be months old. Only `ads_consent` '1' sends anything. Cut to
+ * a Stripe metadata value's 500 characters.
  */
-const clientMetadata = (client?: CheckoutClient) => ({
-  ...(client?.ip ? { client_ip: client.ip.slice(0, 500) } : {}),
-  ...(client?.userAgent ? { client_ua: client.userAgent.slice(0, 500) } : {}),
-});
+const clientMetadata = (client?: CheckoutClient) =>
+  client?.adsConsent === '1'
+    ? {
+        ads_consent: '1',
+        ...(client.ip ? { client_ip: client.ip.slice(0, 500) } : {}),
+        ...(client.userAgent
+          ? { client_ua: client.userAgent.slice(0, 500) }
+          : {}),
+      }
+    : { ads_consent: '0' };
 
 /**
  * What an ads pixel event of a sale is told from (`trackCheckout`).
@@ -4454,7 +4461,7 @@ export class StripeService extends PaymentProviderAbstract {
       );
     }
 
-    // The Meta pixel's Purchase, after the credits above. In the background:
+    // The ads pixels' Subscribe, after the credits above. In the background:
     // tracking never holds up or fails this webhook.
     this.trackConversion(event.data.object, subscription).catch(() => {});
 
@@ -4698,15 +4705,7 @@ export class StripeService extends PaymentProviderAbstract {
           metadata: {
             ...omit(subscription.metadata, [
               'userId',
-              'fbc',
-              'fbp',
-              'twclid',
-              'li_fat_id',
-              'ttclid',
-              'ttp',
-              'gclid',
-              'wbraid',
-              'gbraid',
+              ...AD_METADATA_KEYS,
               'client_ip',
               'client_ua',
             ]),
@@ -4919,36 +4918,61 @@ export class StripeService extends PaymentProviderAbstract {
   }
 
   /**
+   * What an ads pixel event is told from, for each kind of sale: what was
+   * sold, the metadata its checkout stamped, an id Stripe repeats on a
+   * redelivery (so the platforms keep one copy), when it happened (a pack's
+   * is now), and the invoice that paid it.
+   */
+  private checkoutOf(paid: PaidCheckout) {
+    if ('invoice' in paid) {
+      return {
+        subscription: paid.subscription,
+        metadata: paid.subscription.metadata,
+        eventId: paid.invoice.id!,
+        eventTime: paid.invoice.status_transitions?.paid_at || undefined,
+        orderId: paid.invoice.id,
+      };
+    }
+    if ('trial' in paid) {
+      return {
+        subscription: paid.trial,
+        metadata: paid.trial.metadata,
+        eventId: paid.trial.id,
+        eventTime: paid.trial.created,
+        orderId: undefined,
+      };
+    }
+    const invoice = paid.session.invoice;
+    return {
+      subscription: undefined,
+      metadata: paid.session.metadata,
+      eventId: paid.session.id,
+      eventTime: undefined,
+      orderId:
+        (typeof invoice === 'string' ? invoice : invoice?.id) ||
+        paid.session.id,
+    };
+  }
+
+  /**
    * An ads pixel event (Meta, X, LinkedIn, TikTok) for the user who checked
    * out, with what the checkout saved on what it sold: the ad click and
-   * browser ids, the address and browser it was made from (`client_ip` /
-   * `client_ua`, else the sign-up's), and the buyer's answer on ads
-   * measurement, where '0' sends nothing. The billing name and address go
-   * with it, for the platforms to match the buyer by. Never throws: tracking
-   * must not affect billing.
+   * browser ids, and the address and browser it was made from (`client_ip` /
+   * `client_ua`, else the sign-up's). Only for a checkout stamped with the
+   * buyer's yes to ads measurement (`ads_consent` '1'): a no, or a checkout
+   * made before the answer was kept, sends nothing. The billing name and
+   * address go with it, for the platforms to match the buyer by. Never
+   * throws: tracking must not affect billing.
    */
   private async trackCheckout(tt: TrackEnum, paid: PaidCheckout) {
     if (!this._trackService.isEnabled()) {
       return;
     }
-    const subscription =
-      'session' in paid
-        ? undefined
-        : 'trial' in paid
-        ? paid.trial
-        : paid.subscription;
-    const metadata =
-      ('session' in paid ? paid.session.metadata : subscription?.metadata) ||
-      {};
-    // the platforms keep one copy of an event Stripe delivers twice
-    const eventId =
-      'invoice' in paid
-        ? paid.invoice.id!
-        : 'session' in paid
-        ? paid.session.id
-        : paid.trial.id;
+    const { subscription, eventId, eventTime, orderId, ...checkout } =
+      this.checkoutOf(paid);
+    const metadata = checkout.metadata || {};
     try {
-      if (!metadata.userId || metadata.ads_consent === '0') {
+      if (!metadata.userId || metadata.ads_consent !== '1') {
         return;
       }
 
@@ -4959,18 +4983,19 @@ export class StripeService extends PaymentProviderAbstract {
 
       const billing = await this.billingDetailsOf(paid);
       const address = billing.address;
-      // the account's own name first; a Stripe name only when it is a
-      // person's, split at its first and last words
-      const words = (billing.business ? '' : billing.name || '')
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean);
-      const sessionInvoice =
-        'session' in paid
-          ? typeof paid.session.invoice === 'string'
-            ? paid.session.invoice
-            : paid.session.invoice?.id
-          : undefined;
+      // A first and a last name from one source: the account's (Settings
+      // keeps a full name in `name`), else the billing name when it is a
+      // person's. A single word is not split into two.
+      const firstAndLast = (value?: string | null) => {
+        const words = (value || '').trim().split(/\s+/).filter(Boolean);
+        return words.length > 1 ? [words[0], words[words.length - 1]] : [];
+      };
+      const [firstName, lastName] =
+        user.name && user.lastName
+          ? [user.name, user.lastName]
+          : firstAndLast(user.name).length
+          ? firstAndLast(user.name)
+          : firstAndLast(billing.business ? '' : billing.name);
 
       await this._trackService.track({
         eventId,
@@ -4979,17 +5004,10 @@ export class StripeService extends PaymentProviderAbstract {
         userAgent: metadata.client_ua || user.agent || undefined,
         user,
         ...this.conversionValue(paid),
-        // when it was paid, or when the trial started; a pack now
-        eventTime:
-          'invoice' in paid
-            ? paid.invoice.status_transitions?.paid_at || undefined
-            : 'trial' in paid
-            ? paid.trial.created
-            : undefined,
+        eventTime,
         customer: {
-          firstName: user.name || (words.length > 1 ? words[0] : undefined),
-          lastName:
-            user.lastName || (words.length > 1 ? words[words.length - 1] : undefined),
+          firstName,
+          lastName,
           city: address?.city || undefined,
           state: address?.state || undefined,
           postalCode: address?.postal_code || undefined,
@@ -5002,12 +5020,7 @@ export class StripeService extends PaymentProviderAbstract {
         contentId: subscription
           ? this.tierOfSubscription(subscription).billing
           : metadata.pack,
-        orderId:
-          'invoice' in paid
-            ? paid.invoice.id
-            : 'session' in paid
-            ? sessionInvoice || paid.session.id
-            : undefined,
+        orderId,
         // the checkout saved the ad click / browser ids (fbc, fbp, twclid,
         // li_fat_id, ttclid, ttp)
         identifiers: metadata,
