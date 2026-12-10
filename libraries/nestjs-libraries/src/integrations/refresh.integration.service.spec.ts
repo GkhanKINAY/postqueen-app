@@ -958,3 +958,100 @@ describe('RefreshIntegrationService.setBetweenSteps', { skip: !canLoad }, () => 
     assert.deepEqual(told, ['org-a:ch1:refresh failed']);
   });
 });
+
+// A provider with refreshCron keeps one renewal workflow per channel, under
+// refresh_<id>. A connect or reconnect replaces the running one; the sweep
+// starts one only where none runs, so a running v1 or v2 goes on as it is.
+describe('RefreshIntegrationService renewal workflows', { skip: !canLoad }, () => {
+  const renewals = async (
+    channels: Record<string, Array<{ id: string; organizationId: string }>>,
+    failFor: string[] = [],
+  ) => {
+    const { RefreshIntegrationService } =
+      await import('./refresh.integration.service.ts');
+    const listed: string[] = [];
+    const started: Array<{ name: string; options: any }> = [];
+    const service = new RefreshIntegrationService(
+      {
+        getAllowedSocialsIntegrations: () => ['renewing', 'plain', 'other'],
+        getSocialIntegration: (id: string) =>
+          id === 'renewing'
+            ? { refreshCron: true }
+            : id === 'other'
+              ? { refreshCron: false }
+              : {},
+      } as any,
+      {
+        listRefreshWorkflowChannels: async (identifier: string) => {
+          listed.push(identifier);
+          return channels[identifier] || [];
+        },
+      } as any,
+      {
+        client: {
+          getRawClient: () => ({
+            workflow: {
+              start: async (name: string, options: any) => {
+                if (failFor.includes(options.workflowId)) {
+                  throw new Error('Temporal is unavailable');
+                }
+                started.push({ name, options });
+                return {};
+              },
+            },
+          }),
+        },
+      } as any,
+    );
+    return { service, listed, started };
+  };
+
+  it('replaces the running renewal with v2 on a connect', async () => {
+    const { service, started } = await renewals({});
+    await service.startRefreshWorkflow('org-a', 'ch1', { refreshCron: true } as any);
+    assert.deepEqual(started, [
+      {
+        name: 'refreshTokenWorkflowV2',
+        options: {
+          workflowId: 'refresh_ch1',
+          args: [{ integrationId: 'ch1', organizationId: 'org-a' }],
+          taskQueue: 'main',
+          workflowIdConflictPolicy: 'TERMINATE_EXISTING',
+        },
+      },
+    ]);
+
+    assert.equal(
+      await service.startRefreshWorkflow('org-a', 'ch2', {} as any),
+      false,
+    );
+    assert.equal(started.length, 1);
+  });
+
+  it('sweeps only the providers with refreshCron, starting v2 only where none runs', async () => {
+    const { service, listed, started } = await renewals(
+      {
+        renewing: [
+          { id: 'ch1', organizationId: 'org-a' },
+          { id: 'ch2', organizationId: 'org-b' },
+          { id: 'ch3', organizationId: 'org-b' },
+        ],
+        other: [{ id: 'ch9', organizationId: 'org-a' }],
+      },
+      ['refresh_ch2'],
+    );
+    await service.resumeRefreshWorkflows();
+    assert.deepEqual(listed, ['renewing']);
+    // a start that fails leaves the others to go on
+    const sweep = (id: string, organizationId: string) => ({
+      name: 'refreshTokenWorkflowV2',
+      options: {
+        workflowId: `refresh_${id}`,
+        args: [{ integrationId: id, organizationId }],
+        taskQueue: 'main',
+        workflowIdConflictPolicy: 'USE_EXISTING',
+      },
+    });
+    assert.deepEqual(started, [sweep('ch1', 'org-a'), sweep('ch3', 'org-b')]);
+  });
+});
