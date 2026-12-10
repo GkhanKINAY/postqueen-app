@@ -38,6 +38,8 @@ const SECRET_PARAMS = [
   'state',
   'token',
   'org',
+  // the same invite, handed on to the app page that asks about it (proxy.ts)
+  'join',
   'returnUrl',
   'confirmEmail',
   'setPassword',

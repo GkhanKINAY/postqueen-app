@@ -219,12 +219,14 @@ export async function proxy(request: NextRequest) {
     // with a copied link (the backend keeps its cookie), so the first app
     // page after it asks, and the cookie goes. The consent screen and the
     // extension's modal are not app pages and cannot ask: it waits for one,
-    // as it does behind a page that is asking about another link already,
-    // and for a prefetch, which may never be opened.
+    // as it does behind a page that is asking about another link already.
+    // It is handed on to a full page load only. A navigation inside a page
+    // (a prefetch among them) carries the `rsc` header and keeps the tags
+    // that page loaded, which would read the address with the link in it.
     const held = request.cookies.get('org')?.value;
     if (
       held &&
-      !request.headers.has('next-router-prefetch') &&
+      !request.headers.has('rsc') &&
       !nextUrl.searchParams.has('join') &&
       !nextUrl.pathname.startsWith('/oauth/') &&
       !nextUrl.pathname.startsWith('/modal/')

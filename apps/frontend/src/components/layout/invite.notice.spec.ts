@@ -162,6 +162,9 @@ describe('The join question', () => {
       '/user/change-org',
     ]);
     assert.deepEqual(posts[1].body, { org: 'tok-1' });
+    // the workspace opens with a full load, whose referrer is this address:
+    // the link left it before
+    assert.equal(window.location.search, '?tour=true');
     await page.unmount();
   });
 

@@ -170,18 +170,21 @@ describe('an invite link', () => {
     assert.equal(path(cleared), 'Path=/');
   });
 
-  it('is not handed on to a prefetch, which may never be opened', async () => {
-    const res = await proxy(
-      new NextRequest('https://app.example.com/launches', {
-        headers: {
-          cookie: `auth=token-1; org=${invite}`,
-          rsc: '1',
-          'next-router-prefetch': '1',
-        },
-      })
-    );
-    assert.equal(res.headers.get('location'), null);
-    assert.equal(res.headers.get('set-cookie'), null);
+  // A navigation inside a page keeps the tags that page loaded, which would
+  // read the new address; a prefetch may never be opened at all.
+  it('is handed on to a full page load only', async () => {
+    for (const headers of [
+      { rsc: '1' },
+      { rsc: '1', 'next-router-prefetch': '1' },
+    ]) {
+      const res = await proxy(
+        new NextRequest('https://app.example.com/launches', {
+          headers: { cookie: `auth=token-1; org=${invite}`, ...headers },
+        })
+      );
+      assert.equal(res.headers.get('location'), null, JSON.stringify(headers));
+      assert.equal(res.headers.get('set-cookie'), null, JSON.stringify(headers));
+    }
   });
 
   it('sends `/` to the app home to ask, as a signed-in visit to the link does', async () => {

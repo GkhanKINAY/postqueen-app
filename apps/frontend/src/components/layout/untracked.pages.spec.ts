@@ -60,6 +60,9 @@ describe('pages whose address carries a secret', () => {
       '/settings?tab=account&confirmEmail=token',
       '/settings?tab=account&setPassword=token',
       '/?org=invite',
+      // the invite as the proxy hands it on, to the page that asks about it
+      '/analytics?join=invite',
+      '/launches?display=week&tour=true&join=invite',
       '/billing?payment_intent_client_secret=pi_1_secret_2',
     ]) {
       assert.equal(at(href), true, href);

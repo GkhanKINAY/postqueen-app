@@ -130,10 +130,10 @@ export const InviteJoin: FC = () => {
       return;
     }
     asked.current = link;
-    // From the address as it is when the answer comes, which may have moved
-    // since the link showed up: the link leaves it, and a refusal joins it
-    // for InviteNotice.
-    const leave = (reason?: string) => {
+    // The address as it is when the answer comes, which may have moved since
+    // the link showed up: the link leaves it, and a refusal joins it for
+    // InviteNotice.
+    const answered = (reason?: string) => {
       const params = new URLSearchParams(window.location.search);
       if (params.get('join') === link) {
         params.delete('join');
@@ -142,10 +142,11 @@ export const InviteJoin: FC = () => {
         params.set('invite', reason);
       }
       const rest = params.toString();
-      router.replace(
-        rest ? `${window.location.pathname}?${rest}` : window.location.pathname
-      );
+      return rest
+        ? `${window.location.pathname}?${rest}`
+        : window.location.pathname;
     };
+    const leave = (reason?: string) => router.replace(answered(reason));
 
     (async () => {
       // An answer without a workspace: the join would refuse, with a reason
@@ -208,6 +209,9 @@ export const InviteJoin: FC = () => {
           method: 'POST',
           body: JSON.stringify({ id }),
         });
+        // The link leaves the address first: the page this opens has it as
+        // its referrer otherwise, which the ads tags there read and send.
+        window.history.replaceState(null, '', answered());
         window.location.href = '/';
         return;
       }
