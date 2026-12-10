@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `post()` fills in each picture's `id` when it is left out, as the CLI does. The API refuses a picture without one, and the types already let you leave it out.
 - `postList()` takes `PostListInput`, where `customer` is optional, as it is to the API. Typed as the server's `GetPostsDto`, a call without it did not compile.
 - The README's quick start compiles with `strict` on: it runs inside an async function and says what it expects from the JSON `integrations()` and `upload()` return.
+- The README's quick start schedules its post for a date to come. Its date had passed, and a post scheduled in the past goes out at once.
 
 ### Changed
 

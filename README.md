@@ -70,7 +70,7 @@
 - **Your AI agent writes the posts.** Grok Bot, Muse, ChatGPT, Claude, Claude Code, Cursor and other agents list your channels, write posts, add images and video, and read results through the MCP server or the API. PostQueen schedules and publishes every post they hand over.
 - **AI in the composer.** The AI copilot drafts and rewrites posts. Generate images, and videos with Seedance or narrated image slides. Make avatar videos with your own HeyGen account.
 - **Analytics** for the networks that report them: X, Facebook, Instagram, LinkedIn Pages, YouTube, Threads, Pinterest, TikTok and Google Business Profile.
-- **Automation.** Auto Post publishes new items from your RSS feeds, Auto-Plugs reply or repost once a post takes off, webhooks tell your own systems when a post goes out, and time slots pick the next free time.
+- **Automation.** Auto Post turns new items from your RSS feeds into drafts for review, or publishes them if you choose, Auto-Plugs reply or repost once a post takes off, webhooks tell your own systems when a post goes out, and time slots pick the next free time.
 - **Teams and clients.** Workspaces with roles, customers to group channels by client, signatures, reusable sets and notifications.
 
 ## Four ways to post
