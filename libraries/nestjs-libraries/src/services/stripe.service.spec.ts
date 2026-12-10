@@ -8,6 +8,7 @@ import {
   describe,
   it,
   mock,
+  type TestContext,
 } from 'node:test';
 import Stripe from 'stripe';
 import { Logger } from '@nestjs/common';
@@ -679,6 +680,55 @@ describe('the $1 card check before a trial', () => {
     } as unknown as Stripe.CustomerSubscriptionDeletedEvent);
     assert.equal((result as { reason?: string }).reason, 'trial card refused');
     assert.equal(called('deleteSubscription').length, 0);
+  });
+});
+
+describe('a $1 card check left held', () => {
+  const intents = Object.getPrototypeOf(probe.paymentIntents);
+  const saved = { list: intents.list, cancel: intents.cancel };
+  let listed: Partial<Stripe.PaymentIntent>[];
+  before(() => {
+    // Not `record`: Stripe's list is read with `for await`, so it answers
+    // with an iterable at once rather than a promise.
+    intents.list = (...args: unknown[]) => {
+      calls.push({ method: 'paymentIntents.list', args });
+      return {
+        async *[Symbol.asyncIterator]() {
+          yield* listed;
+        },
+      };
+    };
+    intents.cancel = record('paymentIntents.cancel', (id) => ({ id }));
+  });
+  after(() => {
+    Object.assign(intents, saved);
+  });
+
+  it('is released by the nightly pass, and nothing else is touched', async () => {
+    listed = [
+      { id: 'pi_held', status: 'requires_capture', metadata: { trial_card_check: 'sub_1' } },
+      { id: 'pi_released', status: 'canceled', metadata: { trial_card_check: 'sub_2' } },
+      { id: 'pi_other_hold', status: 'requires_capture', metadata: {} },
+      { id: 'pi_paid', status: 'succeeded', metadata: {} },
+    ];
+    assert.equal(await service().releaseTrialCardHolds(), 1);
+    assert.deepEqual(called('paymentIntents.cancel'), [['pi_held']]);
+    // Old enough to have missed its own release, young enough to still hold.
+    const [[{ created }]] = called('paymentIntents.list') as any;
+    assert.equal(created.lte - created.gte, 8 * 24 * 60 * 60);
+    assert.ok(created.lte <= Date.now() / 1000 - 10 * 60);
+  });
+
+  it('never stops the nightly pass when Stripe fails', async (t) => {
+    t.mock.method(Logger, 'warn', () => undefined);
+    intents.cancel = record('paymentIntents.cancel', () => {
+      throw new Error('stripe down');
+    });
+    listed = [
+      { id: 'pi_held', status: 'requires_capture', metadata: { trial_card_check: 'sub_1' } },
+    ];
+    assert.equal(await service().releaseTrialCardHolds(), 0);
+    intents.cancel = record('paymentIntents.cancel', (id) => ({ id }));
   });
 });
 
@@ -3261,6 +3311,22 @@ describe('a founding member’s plan', () => {
     assert.equal(result.revoked, true);
     assert.equal(called('checkout.sessions.list').length, 0);
   });
+
+  it('leaves a store plan when a month paid on the web before it is refunded', async () => {
+    localSub = { isLifetime: false, provider: 'revenuecat' };
+    paidInvoice = 'in_month';
+    const result = await refund();
+    assert.equal(called('revokeLocalSubscription').length, 0);
+    assert.equal(result.reason, 'another provider');
+  });
+
+  it('leaves a plan our team set up when an old web charge is disputed', async () => {
+    localSub = { isLifetime: false, provider: 'manual' };
+    paidInvoice = 'in_month';
+    const result = await dispute();
+    assert.equal(called('revokeLocalSubscription').length, 0);
+    assert.equal(result.reason, 'another provider');
+  });
 });
 
 describe('an admin refund', () => {
@@ -5220,5 +5286,104 @@ describe('the retention offer', () => {
 
   it('is still not offered on a yearly plan', async (t) => {
     assert.equal(await offered(t, [{ amount: 39600 }], 'year'), false);
+  });
+});
+
+describe('the retention offer on a plan with a downgrade waiting', () => {
+  const schedules = Object.getPrototypeOf(probe.subscriptionSchedules);
+  const saved = { retrieve: schedules.retrieve, update: schedules.update };
+  const end = 2_000_000_000;
+  const monthly = (id: string) => ({ id, recurring: { interval: 'month' } });
+  let phases: unknown[];
+  before(() => {
+    schedules.retrieve = record('subscriptionSchedules.retrieve', () => ({
+      id: 'sub_sched_1',
+      status: 'active',
+      phases,
+    }));
+    schedules.update = record('subscriptionSchedules.update', () => ({}));
+  });
+  after(() => {
+    Object.assign(schedules, saved);
+  });
+
+  const offer = async (t: TestContext) => {
+    const svc = new StripeService(
+      {
+        ...subscriptionService,
+        createUsedCode: record('createUsedCode', () => ({})),
+      } as any,
+      organizationService as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      { announce: async () => false } as any,
+    );
+    t.mock.method(svc, 'checkDiscount', async () => ({ offerCoupon: true }));
+    return svc.applyDiscount({ id: 'org1', paymentId: 'cus_1' } as any);
+  };
+
+  it('carries the offer into the plan the downgrade starts', async (t) => {
+    phases = [
+      // Ended already: left out, Stripe does not take it back.
+      { start_date: 1, end_date: 2, items: [{ price: monthly('price_pro'), quantity: 1 }], discounts: [] },
+      { start_date: 2, end_date: end, items: [{ price: monthly('price_pro'), quantity: 1 }], discounts: [], metadata: {} },
+      {
+        start_date: end,
+        end_date: null,
+        items: [{ price: monthly('price_creator'), quantity: 1 }],
+        proration_behavior: 'none',
+        automatic_tax: { enabled: true, liability: null },
+        metadata: { credit_pricing: 'v2' },
+        discounts: [],
+      },
+    ];
+    subs = [sub('sub_1', 100, { schedule: 'sub_sched_1', discounts: ['di_offer'] as any })];
+    assert.equal(await offer(t), true);
+
+    const [[id, body]] = called('subscriptionSchedules.update') as any;
+    assert.equal(id, 'sub_sched_1');
+    assert.deepEqual(body.phases, [
+      {
+        items: [{ price: 'price_pro', quantity: 1 }],
+        start_date: 2,
+        end_date: end,
+        proration_behavior: undefined,
+        discounts: [{ discount: 'di_offer' }],
+      },
+      {
+        items: [{ price: 'price_creator', quantity: 1 }],
+        start_date: end,
+        end_date: null,
+        proration_behavior: 'none',
+        automatic_tax: { enabled: true },
+        metadata: { credit_pricing: 'v2' },
+        discounts: [{ discount: 'di_offer' }],
+      },
+    ]);
+  });
+
+  it('leaves a yearly phase what it was given', async (t) => {
+    phases = [
+      { start_date: 2, end_date: end, items: [{ price: monthly('price_pro'), quantity: 1 }], discounts: [] },
+      {
+        start_date: end,
+        end_date: null,
+        items: [{ price: { id: 'price_creator_year', recurring: { interval: 'year' } }, quantity: 1 }],
+        discounts: [{ discount: 'di_forever', coupon: null }],
+      },
+    ];
+    subs = [sub('sub_1', 100, { schedule: 'sub_sched_1', discounts: ['di_offer'] as any })];
+    await offer(t);
+    const [[, body]] = called('subscriptionSchedules.update') as any;
+    assert.deepEqual(body.phases[0].discounts, [{ discount: 'di_offer' }]);
+    assert.deepEqual(body.phases[1].discounts, [{ discount: 'di_forever' }]);
+  });
+
+  it('touches no schedule when nothing is waiting', async (t) => {
+    subs = [sub('sub_1', 100, { discounts: ['di_offer'] as any })];
+    assert.equal(await offer(t), true);
+    assert.equal(called('subscriptionSchedules.retrieve').length, 0);
+    assert.equal(called('subscriptionSchedules.update').length, 0);
   });
 });
