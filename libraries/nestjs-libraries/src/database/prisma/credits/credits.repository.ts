@@ -498,6 +498,54 @@ export class CreditsRepository {
   }
 
   /**
+   * Whether a reservation is open under `key` and paid for, as its work is
+   * about to run. A save reserves even when another spend got in after its
+   * check (a second save of the same last credits, a Copilot turn), so part
+   * of a reservation can be debt. The debt is paid first from whatever is
+   * free by now; a reservation still owed after that is handed back, as
+   * `release` hands back, and refused with a 402, so no work runs on credits
+   * nobody has. False when nothing is open under the key.
+   */
+  async honour(organizationId: string, key: string) {
+    const outcome = await this._transaction.model.$transaction(async (tx) => {
+      await this.lock(tx, organizationId);
+      await this.payDebt(tx, organizationId);
+
+      const reservation = await tx.credits.findUnique({
+        where: {
+          organizationId_idempotencyKey: {
+            organizationId,
+            idempotencyKey: key,
+          },
+        },
+        select: {
+          status: true,
+          credits: true,
+          allocations: { select: { grant: { select: { id: true } } } },
+        },
+      });
+      if (!reservation || reservation.status !== 'settled') {
+        return { open: false, refused: 0 };
+      }
+      // Paid for when a grant pays every part; a part without one is debt.
+      if (reservation.allocations.every((allocation) => allocation.grant)) {
+        return { open: true, refused: 0 };
+      }
+
+      await this.refundIn(tx, organizationId, key, false);
+      return { open: false, refused: reservation.credits };
+    });
+
+    // Thrown once the hand-back is written: thrown inside the transaction,
+    // the refusal would roll it back.
+    if (outcome.refused) {
+      const { balance } = await this.balance(organizationId);
+      throw insufficientCredits(outcome.refused, balance);
+    }
+    return outcome.open;
+  }
+
+  /**
    * Marks a reservation as used by the work it was made for: the key gains
    * `@<suffix>`, which keeps the charge and frees the key for the next time
    * the same work is reserved (a repeating post's next run). Settling the

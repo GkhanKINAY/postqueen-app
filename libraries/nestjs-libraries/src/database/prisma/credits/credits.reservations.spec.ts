@@ -4,8 +4,9 @@ import { HttpException } from '@nestjs/common';
 import { CreditsRepository } from './credits.repository.ts';
 
 // The ledger's own code over the few Prisma calls it makes, kept in memory:
-// enough to run reservations end to end. The lock is Postgres's; one test
-// runs at a time here, so it is a no-op.
+// enough to run reservations end to end. The lock is Postgres's; here the
+// transactions run one at a time instead, so work started together waits
+// its turn as it does under the lock.
 type Row = Record<string, any>;
 let credits: Row[];
 let grants: Row[];
@@ -93,7 +94,9 @@ const prisma: any = {
       },
     }),
     create: async ({ data }: Row) => {
-      grants.push({ id: id(), revokedAt: null, ...data });
+      const row = { id: id(), revokedAt: null, ...data };
+      grants.push(row);
+      return { id: row.id };
     },
     update: async ({ where, data }: Row) => {
       const grant = grants.find((g) => g.id === where.id)!;
@@ -139,14 +142,19 @@ const prisma: any = {
 
 // All or nothing, as in Postgres: a transaction that throws leaves the
 // tables as they were.
-const transaction = async (work: (tx: any) => Promise<unknown>) => {
-  const before = structuredClone({ credits, grants, allocations });
-  try {
-    return await work(prisma);
-  } catch (err) {
-    ({ credits, grants, allocations } = before);
-    throw err;
-  }
+let queue: Promise<unknown> = Promise.resolve();
+const transaction = (work: (tx: any) => Promise<unknown>) => {
+  const run = queue.then(async () => {
+    const before = structuredClone({ credits, grants, allocations });
+    try {
+      return await work(prisma);
+    } catch (err) {
+      ({ credits, grants, allocations } = before);
+      throw err;
+    }
+  });
+  queue = run.catch(() => undefined);
+  return run;
 };
 
 const repository = () =>
@@ -163,6 +171,24 @@ const reserve = (key: string, amount: number) =>
   repository().reserve(org, { key, amount, action: 'publish' });
 // Which grant pays how much of what is set aside.
 const held = () => allocations.map((a) => [a.grantId, a.amount]);
+// A save that passed its check, reserved as syncPublishReservation reserves
+// after a save: past zero, when another spend got in between.
+const saved = (key: string, amount: number) =>
+  repository().reserve(org, {
+    key,
+    amount,
+    action: 'publish',
+    allowOverdraft: true,
+  });
+// What an item comes to as it publishes: its reservation used, nothing
+// reserved to use (it is charged instead), or the status it was refused with.
+const publish = (key: string) =>
+  repository()
+    .honour(org, key)
+    .then(
+      (open) => (open ? 'published' : 'not reserved'),
+      (err) => (err instanceof HttpException ? err.getStatus() : err)
+    );
 
 beforeEach(() => {
   credits = [];
@@ -327,5 +353,126 @@ describe('Reservations', () => {
     await repository().refund(org, 'publish:p1:a');
     assert.equal(await repository().everReserved(org, 'publish:p1:a'), true);
     assert.equal(await repository().everReserved(org, 'publish:p1:b'), false);
+  });
+});
+
+describe('A reservation as its item publishes', () => {
+  it('is used once when a double click reserved the last credits twice, and the other is handed back', async () => {
+    // credits for one X post with a link
+    grants[0].remaining = 1000;
+    const keys = ['publish:p1:p1', 'publish:p2:p2'];
+    // both checks read these 10 credits before either save reserves, so
+    // both pass
+    await Promise.all(keys.map((key) => saved(key, 1000)));
+    assert.equal(await balance(), -1000);
+
+    assert.equal(await publish('publish:p1:p1'), 'published');
+    await assert.rejects(repository().honour(org, 'publish:p2:p2'), (err) => {
+      assert.ok(err instanceof HttpException);
+      assert.equal(err.getStatus(), 402);
+      assert.match(
+        (err.getResponse() as any).message,
+        /costs 10 and the balance is 0\./
+      );
+      return true;
+    });
+    // the refused one holds nothing and owes nothing
+    assert.equal(await balance(), 0);
+    assert.deepEqual(held(), [['grant-1', 1000]]);
+    const open = await repository().reservations(org, 'publish:');
+    assert.deepEqual(
+      open.map((r) => r.idempotencyKey),
+      ['publish:p1:p1']
+    );
+    // a retried activity finds the one that went out still paid
+    assert.equal(await publish('publish:p1:p1'), 'published');
+    assert.equal(await repository().settle(org, 'publish:p1:p1', 'x-1'), true);
+    assert.equal(await balance(), 0);
+  });
+
+  it('is used only as far as the credits go when twenty saves reserved at once', async () => {
+    grants[0].remaining = 1000;
+    const keys = Array.from({ length: 20 }, (_, i) => `publish:p${i}:p${i}`);
+    // every check sees the 10 credits: none of the saves has reserved yet
+    await Promise.all(keys.map((key) => saved(key, 1000)));
+    assert.equal(await balance(), -19000);
+
+    assert.deepEqual(await Promise.all(keys.map((key) => publish(key))), [
+      'published',
+      ...Array(19).fill(402),
+    ]);
+    assert.equal(await balance(), 0);
+    assert.equal(allocations.filter((a) => a.grantId === null).length, 0);
+  });
+
+  it('is used once credits have paid what a save left owed', async () => {
+    grants[0].remaining = 1000;
+    await saved('publish:p1:p1', 1000);
+    await saved('publish:p2:p2', 1000);
+    // credits bought before the second post goes out
+    await repository().grant(org, { source: 'pack', amount: 1000 });
+    assert.equal(await publish('publish:p2:p2'), 'published');
+
+    // or another post handed its reservation back
+    await saved('publish:p3:p3', 1000);
+    await repository().release(org, 'publish:p1:p1');
+    assert.equal(await publish('publish:p3:p3'), 'published');
+
+    // or credits were added without `grant`, which would have paid the debt
+    // itself
+    await saved('publish:p4:p4', 1000);
+    grants.push({
+      id: 'by-hand',
+      organizationId: org,
+      remaining: 1000,
+      revokedAt: null,
+      expiresAt: null,
+    });
+    assert.equal(await publish('publish:p4:p4'), 'published');
+    assert.equal(await balance(), 0);
+    assert.equal(allocations.filter((a) => a.grantId === null).length, 0);
+  });
+
+  it('is used when it is paid in full, while a Copilot turn has the balance below zero', async () => {
+    grants[0].remaining = 1000;
+    await saved('publish:p1:p1', 1000);
+    // a turn's tokens are charged after the call, past zero if need be
+    await repository().spend(org, {
+      key: 'llm:1',
+      amount: 300,
+      action: 'copilot',
+      allowOverdraft: true,
+    });
+    assert.equal(await balance(), -300);
+    assert.equal(await publish('publish:p1:p1'), 'published');
+    assert.equal(await balance(), -300);
+  });
+
+  it('is refused when a Copilot turn took part of what its check saw', async () => {
+    grants[0].remaining = 1000;
+    // the check passes, then a turn is charged before the save reserves
+    assert.equal(await balance(), 1000);
+    await repository().spend(org, {
+      key: 'llm:1',
+      amount: 300,
+      action: 'copilot',
+      allowOverdraft: true,
+    });
+    await saved('publish:p1:p1', 1000);
+    assert.equal(await balance(), -300);
+    assert.equal(await publish('publish:p1:p1'), 402);
+    // what it held goes back; the turn stays paid
+    assert.equal(await balance(), 700);
+  });
+
+  it('is nothing to use when none is open under the key', async () => {
+    assert.equal(await publish('publish:p1:p1'), 'not reserved');
+    await reserve('publish:p1:p1', 40);
+    await repository().settle(org, 'publish:p1:p1', 'x-1');
+    assert.equal(await publish('publish:p1:p1'), 'not reserved');
+    await reserve('publish:p2:p2', 40);
+    await repository().release(org, 'publish:p2:p2');
+    assert.equal(await publish('publish:p2:p2'), 'not reserved');
+    assert.equal(await balance(), 960);
   });
 });

@@ -29,7 +29,9 @@ Nothing has to be deployed or run on the day. Both checks read the clock:
   read through it, so from that moment everyone is charged and granted on `v2`.
 - `creditMonth` (`stripe.service.ts`) gives a yearly plan its credits a month at a
   time from its first year that starts on or after the date. A year already granted
-  whole is never taken back.
+  whole is never taken back. This is Stripe's: a yearly store plan (RevenueCat)
+  still gets its year at once, from the store's purchase. No store plan was
+  sold when this was written; give it a month at a time before one is.
 
 Credits already granted stay where they are. A month that started before the date
 is not topped up or cut; the next grant is on the new list.

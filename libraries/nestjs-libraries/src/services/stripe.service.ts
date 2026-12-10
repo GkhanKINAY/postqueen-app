@@ -332,6 +332,27 @@ const discountsOnYearly = (subscription: Stripe.Subscription) => {
   return kept.length ? kept : ('' as const);
 };
 
+/** Whether a schedule phase bills a yearly price. */
+const isYearlyPhase = (phase: Stripe.SubscriptionSchedule.Phase) =>
+  phase.items.some(
+    (item) =>
+      typeof item.price !== 'string' &&
+      'recurring' in item.price &&
+      item.price.recurring?.interval === 'year'
+  );
+
+/** A schedule phase's own discounts, in the form an update takes them back. */
+const phaseDiscounts = (phase: Stripe.SubscriptionSchedule.Phase) =>
+  (phase.discounts || []).map((discount) => {
+    const id = (value: string | { id: string } | null) =>
+      typeof value === 'string' ? value : value?.id;
+    return discount.discount
+      ? { discount: id(discount.discount) }
+      : discount.promotion_code
+      ? { promotion_code: id(discount.promotion_code) }
+      : { coupon: id(discount.coupon) };
+  });
+
 @PaymentProvider({ provider: STRIPE_PROVIDER })
 export class StripeService extends PaymentProviderAbstract {
   platform: PaymentPlatform = 'web';
@@ -2507,6 +2528,12 @@ export class StripeService extends PaymentProviderAbstract {
     const pricesList = await stripe.prices.list({
       active: true,
       product: findProduct!.id,
+      // Every price is charged in dollars; the account's own default is EUR,
+      // so a same-amount price made in the Dashboard must not be picked.
+      currency: 'usd',
+      // Stripe's default is 10, and the tax-inclusive prices came on top of
+      // the ones before them.
+      limit: 100,
     });
 
     const findPrice =
@@ -3686,19 +3713,94 @@ export class StripeService extends PaymentProviderAbstract {
       return false;
     }
 
-    await stripe.subscriptions.update(currentUserSubscription.id, {
-      discounts: [
-        {
-          coupon: process.env.STRIPE_DISCOUNT_ID!,
-        },
-      ],
-    });
+    const updated = await stripe.subscriptions.update(
+      currentUserSubscription.id,
+      {
+        discounts: [
+          {
+            coupon: process.env.STRIPE_DISCOUNT_ID!,
+          },
+        ],
+      }
+    );
     await this._subscriptionService.createUsedCode(
       organization.id,
       `retention:${customer}`
     );
+    // The offer is on and recorded; a schedule that cannot take it is logged,
+    // not reported to the customer as an offer that failed.
+    try {
+      await this.carryDiscountsIntoSchedule(updated);
+    } catch (err) {
+      Logger.error(
+        `[stripe] retention offer on ${updated.id} not carried into its schedule: ${
+          (err as Error)?.message || err
+        }`
+      );
+    }
 
     return true;
+  }
+
+  /**
+   * A downgrade waiting for renewal is a schedule whose phases were written
+   * with the discounts the subscription had then (`changePlan`). An offer
+   * taken after it lasted one month: at the change, Stripe applied the next
+   * phase as written, without it, and billed the lower plan in full. The
+   * phases running or to come get the subscription's discounts, the same
+   * discount objects, so the offer keeps its own end. A yearly phase keeps
+   * what it was given (`discountsOnYearly`): the offer is for monthly plans,
+   * and on a yearly invoice it would come off the whole year.
+   *
+   * Only a schedule `changePlan` wrote (its last phase carries our service
+   * tag) is rewritten: it sets nothing but what is echoed here, while one
+   * made in the Dashboard can hold a trial, invoice items or a coupon of its
+   * own that a rewrite would drop.
+   */
+  private async carryDiscountsIntoSchedule(subscription: Stripe.Subscription) {
+    const scheduleId =
+      typeof subscription.schedule === 'string'
+        ? subscription.schedule
+        : subscription.schedule?.id;
+    if (!scheduleId) {
+      return;
+    }
+    const schedule = await stripe.subscriptionSchedules.retrieve(scheduleId, {
+      expand: ['phases.items.price'],
+    });
+    if (
+      (schedule.status !== 'active' && schedule.status !== 'not_started') ||
+      schedule.phases.at(-1)?.metadata?.service !== SUBSCRIPTION_SERVICE_TAG
+    ) {
+      return;
+    }
+    const discounts = (subscription.discounts || []).map((discount) => ({
+      discount: typeof discount === 'string' ? discount : discount.id,
+    }));
+    // From the phase running now, as `changePlan` counts it: Stripe's clock,
+    // not this server's, which near a renewal can be past the phase's end
+    // while Stripe has not moved on yet.
+    const from = schedule.current_phase?.start_date ?? 0;
+    await stripe.subscriptionSchedules.update(scheduleId, {
+      phases: schedule.phases
+        .filter((phase) => phase.start_date >= from)
+        .map((phase) => ({
+          items: phase.items.map((item) => ({
+            price: typeof item.price === 'string' ? item.price : item.price.id,
+            quantity: item.quantity,
+          })),
+          start_date: phase.start_date,
+          end_date: phase.end_date,
+          proration_behavior: phase.proration_behavior,
+          ...(phase.automatic_tax
+            ? { automatic_tax: { enabled: phase.automatic_tax.enabled } }
+            : {}),
+          ...(Object.keys(phase.metadata || {}).length
+            ? { metadata: phase.metadata! }
+            : {}),
+          discounts: isYearlyPhase(phase) ? phaseDiscounts(phase) : discounts,
+        })),
+    });
   }
 
   async checkSubscription(organizationId: string, subscriptionId: string) {
@@ -3850,6 +3952,12 @@ export class StripeService extends PaymentProviderAbstract {
     const pricesList = await stripe.prices.list({
       active: true,
       product: findProduct!.id,
+      // Every price is charged in dollars; the account's own default is EUR,
+      // so a same-amount price made in the Dashboard must not be picked.
+      currency: 'usd',
+      // Stripe's default is 10, and the tax-inclusive prices came on top of
+      // the ones before them.
+      limit: 100,
     });
 
     const findPrice =
@@ -3929,6 +4037,12 @@ export class StripeService extends PaymentProviderAbstract {
     const pricesList = await stripe.prices.list({
       active: true,
       product: findProduct!.id,
+      // Every price is charged in dollars; the account's own default is EUR,
+      // so a same-amount price made in the Dashboard must not be picked.
+      currency: 'usd',
+      // Stripe's default is 10, and the tax-inclusive prices came on top of
+      // the ones before them.
+      limit: 100,
     });
 
     const findPrice =
@@ -5115,6 +5229,22 @@ export class StripeService extends PaymentProviderAbstract {
   }
 
   /**
+   * Whether the organization's plan is one Stripe does not bill: a store plan,
+   * or a `manual` one our team set up (`SubscriptionService.addSubscription`).
+   * Its `paymentId` can still point at the Stripe customer of an earlier web
+   * plan, and a refund or a dispute of one of those old charges used to
+   * delete it: the store went on billing for a plan that was gone, and a plan
+   * no Stripe flow is meant to touch ended.
+   */
+  private async keepsPlanOfAnotherProvider(organizationId: string) {
+    const local =
+      await this._subscriptionService.getSubscriptionByOrganizationId(
+        organizationId
+      );
+    return !!local && (local.provider ?? STRIPE_PROVIDER) !== STRIPE_PROVIDER;
+  }
+
+  /**
    * A chargeback. The money is already gone and the bank has taken a fee on top,
    * so access goes with it — until now a disputed charge cost the payment, the
    * fee, and continued service.
@@ -5174,6 +5304,11 @@ export class StripeService extends PaymentProviderAbstract {
     // Nor one on a payment that did not buy the founding plan they hold.
     if (await this.keepsFoundingPlan(org.id, charge)) {
       return { ok: true, revoked: false, reason: 'founding plan' };
+    }
+
+    // Nor a plan Stripe does not bill.
+    if (await this.keepsPlanOfAnotherProvider(org.id)) {
+      return { ok: true, revoked: false, reason: 'another provider' };
     }
 
     await this._subscriptionService.revokeLocalSubscription(org.id);
@@ -5246,6 +5381,11 @@ export class StripeService extends PaymentProviderAbstract {
 
     if (await this.keepsFoundingPlan(org.id, charge)) {
       return { ok: true, revoked: false, reason: 'founding plan' };
+    }
+
+    // Nor a plan Stripe does not bill.
+    if (await this.keepsPlanOfAnotherProvider(org.id)) {
+      return { ok: true, revoked: false, reason: 'another provider' };
     }
 
     await this._subscriptionService.revokeLocalSubscription(org.id);
@@ -5648,6 +5788,62 @@ export class StripeService extends PaymentProviderAbstract {
   }
 
   /**
+   * Releases a $1 trial card check still held (`trialCardHoldDeclined`):
+   * one whose answer was lost on the way back, a timeout after Stripe had
+   * placed it, or whose release failed. Nothing is ever captured, but the
+   * bank would show the $1 on the card for up to a week, and the trial
+   * notice says it is released at once. A check younger than ten minutes may
+   * still be on its way to its own release and is left to it.
+   */
+  async releaseTrialCardHolds() {
+    const before = Math.floor(Date.now() / 1000) - 10 * 60;
+    let released = 0;
+    try {
+      for await (const intent of stripe.paymentIntents.list({
+        // Past the week a bank keeps an uncaptured hold.
+        created: { gte: before - 8 * 24 * 60 * 60, lte: before },
+        limit: 100,
+      })) {
+        if (
+          intent.status !== 'requires_capture' ||
+          intent.capture_method !== 'manual' ||
+          intent.amount !== 100 ||
+          !intent.metadata?.trial_card_check
+        ) {
+          continue;
+        }
+        try {
+          await stripe.paymentIntents.cancel(intent.id);
+          released++;
+        } catch (err) {
+          // Released meanwhile by its own event; any other failure waits for
+          // the next night, and the rest go on.
+          if (
+            (err as Stripe.errors.StripeError)?.code !==
+            'payment_intent_unexpected_state'
+          ) {
+            Logger.warn(
+              `[stripe] trial card check ${intent.id} not released: ${
+                (err as Error)?.message || err
+              }`
+            );
+          }
+        }
+      }
+    } catch (err) {
+      Logger.warn(
+        `[stripe] trial card checks not released: ${
+          (err as Error)?.message || err
+        }`
+      );
+    }
+    if (released) {
+      Logger.warn(`[stripe] released ${released} trial card check(s) left held`);
+    }
+    return released;
+  }
+
+  /**
    * Revokes every local Stripe plan Stripe no longer backs.
    *
    * Webhooks are the only thing that write plans, and a webhook can be lost:
@@ -5668,6 +5864,8 @@ export class StripeService extends PaymentProviderAbstract {
     if (!isBillingEnabled()) {
       return result;
     }
+    // Rides the nightly pass rather than a workflow of its own.
+    await this.releaseTrialCardHolds();
     for (const row of await this._subscriptionService.getStripeSubscriptionCustomers()) {
       const customer = row.organization?.paymentId;
       if (!customer?.startsWith('cus_')) {

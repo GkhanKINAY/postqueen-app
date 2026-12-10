@@ -199,6 +199,15 @@ export class CreditsService {
     return this._creditsRepository.release(organizationId, key);
   }
 
+  /** See `CreditsRepository.honour`: a reservation is used only once it is
+   * paid for, and one still owed is handed back and refused with a 402. */
+  honour(organizationId: string, key: string) {
+    if (!isBillingEnabled()) {
+      return Promise.resolve(false);
+    }
+    return this._creditsRepository.honour(organizationId, key);
+  }
+
   /** See `CreditsRepository.settle`: a reservation used by its work. */
   settle(organizationId: string, key: string, suffix: string) {
     if (!isBillingEnabled()) {
