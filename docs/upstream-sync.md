@@ -1803,7 +1803,6 @@ Skipped, deliberately:
 | `5fb2f5368` `280080793` `f65de34e2` | An unused import, a formatting-only redeploy, an empty commit |
 | `c145f0c3b` (in part) `70911f869` | The post-checkout "channels re-enabled" notice. Its backend half was already here (`enableAutoDisabledIntegrations` with headroom), and its all-or-nothing copy does not fit our partial re-enable |
 | `3f848ccb6` | `db push` without `--accept-data-loss`. Taken in #330 and reverted: our schema since v3.6.89 (the `AGENCY` to `ULTIMATE` enum rename, then the `Credits` idempotency index in v3.6.107) carries changes Prisma flags as data loss even on an empty table, so every self-hosted install on `db push` older than v3.6.107 stopped booting. Those changes cannot actually drop rows (Postgres refuses the cast or the index instead). Self-hosters are pointed at `PRISMA_MIGRATE` with a full baseline in `.env.example` |
-| `80d527b48` | AM/PM in the date picker's time input; ours is Mantine 9's native `TimeInput`, to be redone on our date-format hook |
 | `24fa15026` `e162ffc57` `47f3b3ae8` `ae69cb72a` (November) | RunPod and Transloadit: a local uploader address, a reflow of the RunPod check in the app layout, Image Text Slides rendered on RunPod, and that render's polling. This fork runs its own ffmpeg (see Media below) |
 | `acf6c2430` | Patches `getLastPublishDate` from the skipped `273c7b504`; our streak runs on `streakWorkflowV3` |
 | `38f0f5a4a` | Upstream's AWS deploy workflow |
@@ -1882,6 +1881,7 @@ Already here, or empty once picked (second sync):
 | `885053277` | Both LinkedIn providers already send `LinkedIn-Version: 202610` on every `/rest` call (`91bd55315`); upstream moved from 202601 to 202611. A bump can wait until LinkedIn retires 202610 |
 | `23f9c85fb` | Role changes already exist (`PATCH /settings/team/:id`, `changeTeamRole`, ownership transfer); its rules and the email to the member were taken with "Back to upstream's behaviour: API, MCP and teams" |
 | `e00e53770` | Every post create path already resolves its channels with `getIntegrationByIdNotDeleted` |
+| `80d527b48` | AM/PM in the post date picker's time input: `c2821f13d` (#339) already sets that input to 12 or 24 hours from the date metric, on our date-format hook (`use12Hour`) |
 
 Also left out of commits that were otherwise taken: `chatgpt-app-submission.json`
 (`61cc2d47`, `50b171e6`, `88332766`), upstream's ChatGPT app-directory listing

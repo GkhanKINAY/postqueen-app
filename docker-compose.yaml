@@ -184,11 +184,14 @@ services:
       - postqueen-network
 
   # For Application Monitoring / Debugging
+  # Spotlight, Temporal (7233) and the Temporal UI (8080) have no sign-in, so
+  # they listen on this machine only. To reach one from elsewhere, use an SSH
+  # tunnel (ssh -L 8080:127.0.0.1:8080 your-server) rather than opening the port.
   spotlight:
     pull_policy: always
     container_name: spotlight
     ports:
-      - 8969:8969/tcp
+      - '127.0.0.1:8969:8969/tcp'
     image: ghcr.io/getsentry/spotlight:latest
     networks:
       - postqueen-network
@@ -230,7 +233,7 @@ services:
   temporal:
     container_name: temporal
     ports:
-      - '7233:7233'
+      - '127.0.0.1:7233:7233'
     image: temporalio/auto-setup:1.28.1
     depends_on:
       - temporal-postgresql
@@ -275,7 +278,7 @@ services:
     networks:
       - temporal-network
     ports:
-      - '8080:8080'
+      - '127.0.0.1:8080:8080'
 
 volumes:
   postgres-volume:
