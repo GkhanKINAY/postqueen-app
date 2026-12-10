@@ -8,7 +8,9 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 // behind the real AuthMiddleware, as session.csrf.spec.ts boots them, and
 // the real UsersService, UsersRepository and session signing (AuthService)
 // over one account kept in memory: every session signed until then stops
-// working, and the browser that asked is handed a new one.
+// working, and the browser that asked is handed a new one. A password change
+// ends the sessions the same way, and keeps the browser that made it signed
+// in too.
 
 // As in session.csrf.spec.ts: tsx follows tsconfig's mapping of `file-type`
 // and `mime` to their declarations, so the code the controller imports is
@@ -109,8 +111,11 @@ before(async () => {
     getUserById: async (id: string) => (id === row.id ? { ...row } : null),
     markOnline: async () => undefined,
     endSessions: (id: string) => users.endSessions(id),
+    changePassword: (id: string, body: any, stepUp: boolean) =>
+      users.changePassword(id, body, stepUp),
     // AuthService
     jwt: (user: any) => auth.jwt(user),
+    isFreshOauth: () => false,
     // AbuseGuardService
     challenge: async ({ action, email }: any) => {
       challenges.push({ action, email });
@@ -320,5 +325,44 @@ describe('signing out of all devices', { skip: !canLoad }, () => {
     assert.equal(handedOut(impersonating), '');
 
     assert.equal(row.sessionsNotBefore, null);
+  });
+});
+
+describe('changing the password', { skip: !canLoad }, () => {
+  const change = (token: string, currentPassword: string) =>
+    send(
+      'POST',
+      '/user/password',
+      { origin: FRONTEND, cookie: `auth=${token}` },
+      JSON.stringify({
+        currentPassword,
+        password: 'a new password',
+        repeatPassword: 'a new password',
+      }),
+    );
+
+  it('ends the other sessions, and keeps this browser signed in', async () => {
+    const here = session(120);
+    const phone = session(60_000);
+    const res = await change(here, 'the old password');
+    assert.equal(res.status, 201);
+    assert.deepEqual(JSON.parse(res.body), { changed: true });
+    assert.notEqual(row.password, oldHash);
+
+    assert.equal((await read(phone)).status, 401);
+    assert.equal((await read(here)).status, 401);
+    const fresh = handedOut(res);
+    assert.ok(fresh, String(res.headers['set-cookie']));
+    assert.equal((await read(fresh)).status, 200);
+    assert.equal(AuthChecker.verifyJWT(fresh).password, undefined);
+  });
+
+  it('hands out nothing when the current password is wrong', async () => {
+    const here = session(120);
+    const res = await change(here, 'not the password');
+    assert.equal(res.status, 400);
+    assert.equal(handedOut(res), '');
+    assert.equal(row.sessionsNotBefore, null);
+    assert.equal((await read(here)).status, 200);
   });
 });

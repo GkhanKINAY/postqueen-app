@@ -361,15 +361,23 @@ export class UsersController {
     @GetUserFromRequest() user: User,
     @Body() body: ChangePasswordDto,
     @Req() req: Request,
-    @ClientIp() ip: string
+    @ClientIp() ip: string,
+    @Res({ passthrough: true }) response: Response
   ) {
     this.assertNotImpersonating(req);
     await this.assertAbuse('password_change', user.email, ip);
-    return this._userService.changePassword(
+    const result = await this._userService.changePassword(
       user.id,
       body,
       this.isStepUp(req, user.id)
     );
+    // A new password ends every session signed until now, this browser's
+    // too. "Other sessions were signed out", the screen says: this one is
+    // handed a new session, as after signing out of all devices.
+    if ('changed' in result) {
+      this.setAuthCookie(response, await this._authService.jwt(user));
+    }
+    return result;
   }
 
   // "Sign out of all devices": every session signed until now stops working,
