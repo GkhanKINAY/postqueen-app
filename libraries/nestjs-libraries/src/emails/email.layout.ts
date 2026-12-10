@@ -359,7 +359,9 @@ const FOOTER_WHY: Record<EmailFooter, string> = {
     'You get this summary because success or failure emails are on for your account.',
   streak: 'You get this because streak emails are on for your account.',
   alert:
-    'Channel alerts are always on, because they decide whether your posts go out.',
+    'These alerts are always on, because they decide whether your posts go out.',
+  channel:
+    'You get this because channel status emails are on for your account.',
   billing: 'Billing emails about your plan are always on.',
   internal:
     'Internal. Sent to the support inbox when a customer does something the team should know about.',
@@ -368,12 +370,19 @@ const FOOTER_WHY: Record<EmailFooter, string> = {
   legal:
     'You get this because we must tell every account holder about changes to our Terms.',
 };
-const MANAGE: EmailFooter[] = ['success', 'failure', 'digest', 'streak'];
+const MANAGE: EmailFooter[] = [
+  'success',
+  'failure',
+  'digest',
+  'streak',
+  'channel',
+];
 const TURN_OFF: Partial<Record<EmailFooter, string>> = {
   success: 'Turn off success emails',
   failure: 'Turn off failure emails',
   digest: 'Turn off these summaries',
   streak: 'Turn off streak emails',
+  channel: 'Turn off channel status emails',
 };
 
 const footerLines = (

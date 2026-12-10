@@ -29,7 +29,8 @@ const run = async (
   notice: any,
   detail?: string,
   sent: { org: string; message: string; link: string; at: number }[] = [],
-  target: any = post
+  target: any = post,
+  failSend = false
 ) => {
   const calls: any[] = [];
   const activity = new (PostActivity as any)(
@@ -41,6 +42,9 @@ const run = async (
       inAppNotification: async (...args: any[]) => {
         calls.push(args);
         sent.push({ org: args[0], message: args[2], link: args[6], at: Date.now() });
+        if (failSend) {
+          throw new Error('The email provider is down');
+        }
       },
       hasNotificationSince: async (org: string, message: string, link: string, since: Date) =>
         sent.some(
@@ -50,6 +54,9 @@ const run = async (
             n.link === link &&
             n.at >= since.getTime()
         ),
+      // each run is its own moment: the two-minute hold never meets another
+      claimChannelNotice: async () => true,
+      releaseChannelNotice: async () => undefined,
     },
     {
       getSocialIntegrationName: () => 'LinkedIn Page',
@@ -69,10 +76,107 @@ describe('publishingNotice', () => {
     assert.doesNotMatch(message, /enable it/);
     assert.equal(subject, 'Reconnect LinkedIn Page to publish your post');
     assert.equal(sendEmail, true);
-    assert.equal(digest, true);
+    assert.equal(digest, false);
     assert.equal(type, 'info');
     assert.equal(link, '/channels?channel=linkedin-page&focus=i1');
-    assert.equal(email.footer, 'alert');
+    assert.equal(email.footer, 'channel');
+  });
+
+  // The channel status emails are the ones a person can turn off
+  // (sendInfoEmails), which the frozen digest workflow cannot read, so they
+  // go out at once, marked by their footer. Everything else still waits for
+  // the hourly summary, as before.
+  it('emails the channel notices at once, and only those', async () => {
+    for (const notice of ['reconnect', 'disabled', 'unfinished']) {
+      const [, , , sendEmail, digest, type, , email, row] = await run(notice);
+      assert.equal(sendEmail, true, notice);
+      assert.equal(digest, false, notice);
+      assert.equal(type, 'info', notice);
+      assert.equal(email.footer, 'channel', notice);
+      assert.equal(email.category, 'Channel alert', notice);
+      assert.equal(row, undefined, notice);
+    }
+    for (const [notice, detail] of [
+      ['published', 'https://www.linkedin.com/feed/update/1'],
+      ['bad_body', 'Duplicate content'],
+      ['bad_body_comment', 'Duplicate content'],
+      ['unconfirmed', undefined],
+      ['unconfirmed_comment', undefined],
+    ] as const) {
+      const [, , , , digest, , , email] = await run(notice, detail);
+      assert.equal(digest, true, notice);
+      assert.notEqual(email.footer, 'channel', notice);
+    }
+  });
+
+  it('never fails the run over a channel notice that could not be sent', async () => {
+    // the row was written (the stand-in records it before it throws)
+    await assert.doesNotReject(
+      run('reconnect', undefined, [], post, true)
+    );
+    await assert.rejects(
+      run('bad_body', 'Duplicate content', [], post, true),
+      /The email provider is down/
+    );
+  });
+
+  it('tries a channel notice again when its row could not be written', async () => {
+    const released: string[] = [];
+    const activity = new (PostActivity as any)(
+      { getPostsRecursively: async () => [post] },
+      {
+        inAppNotification: async () => {
+          throw new Error('The database is down');
+        },
+        hasNotificationSince: async () => false,
+        claimChannelNotice: async () => true,
+        releaseChannelNotice: async (org: string, channel: string, notice: string) => {
+          released.push(`${org}:${channel}:${notice}`);
+        },
+      },
+      { getSocialIntegrationName: () => 'LinkedIn Page', getSocialIntegration: () => ({}) }
+    );
+    await assert.rejects(
+      activity.publishingNotice('org1', 'p1', 'reconnect'),
+      /The database is down/
+    );
+    // the retry may hold the channel again
+    assert.deepEqual(released, ['org1:i1:reconnect']);
+  });
+
+  // Two posts due on one channel at the same moment both find no notice in
+  // the table; the two-minute hold lets one of them send it.
+  it('emails two simultaneous notices of one channel once', async () => {
+    const held = new Set<string>();
+    const rows: string[] = [];
+    const activity = new (PostActivity as any)(
+      { getPostsRecursively: async () => [post] },
+      {
+        hasNotificationSince: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          return rows.length > 0;
+        },
+        claimChannelNotice: async (org: string, channel: string, notice: string) => {
+          const key = `${org}:${channel}:${notice}`;
+          if (held.has(key)) {
+            return false;
+          }
+          held.add(key);
+          return true;
+        },
+        releaseChannelNotice: async () => undefined,
+        inAppNotification: async (...args: any[]) => {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          rows.push(args[2]);
+        },
+      },
+      { getSocialIntegrationName: () => 'LinkedIn Page', getSocialIntegration: () => ({}) }
+    );
+    await Promise.all([
+      activity.publishingNotice('org1', 'p1', 'reconnect'),
+      activity.publishingNotice('org1', 'p2', 'reconnect'),
+    ]);
+    assert.equal(rows.length, 1);
   });
 
   it('carries the platform message on a refused post', async () => {
@@ -234,7 +338,10 @@ describe('publishingNotice', () => {
     // The link falls back to /channels then, the same for every channel
     const sent: any[] = [];
     assert.ok(await run('disabled', undefined, sent, null));
-    assert.ok(await run('disabled', undefined, sent, null));
+    const [, , , sendEmail, digest] = await run('disabled', undefined, sent, null);
+    // with the hourly summary, as before, rather than one email per post
+    assert.equal(sendEmail, true);
+    assert.equal(digest, true);
   });
 });
 

@@ -2,8 +2,9 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describe, it } from 'node:test';
+import { describe, it, mock } from 'node:test';
 import { NotificationService } from './notification.service.ts';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 
 /**
  * The hand-over from digestEmailWorkflowV2 to V3. Every new digest item goes
@@ -105,6 +106,43 @@ describe('the push of a new notification', () => {
   });
 });
 
+// Two runs that reach one channel's notice at the same moment: the first to
+// hold it for two minutes sends it. A Redis that does not answer holds
+// nothing back, so the notice goes out as before.
+describe('the hold on a channel notice', () => {
+  const holding = new NotificationService({} as any, {} as any, {} as any, {} as any);
+
+  it('is held by the first caller only, for two minutes', async (t) => {
+    let held = false;
+    const set = t.mock.method(ioRedis, 'set', async () => {
+      if (held) {
+        return null;
+      }
+      held = true;
+      return 'OK';
+    });
+    assert.equal(await holding.claimChannelNotice('org1', 'i1', 'reconnect'), true);
+    assert.equal(await holding.claimChannelNotice('org1', 'i1', 'reconnect'), false);
+    assert.deepEqual(set.mock.calls[0].arguments, [
+      'channel-notice:org1:i1:reconnect',
+      '1',
+      'EX',
+      120,
+      'NX',
+    ]);
+  });
+
+  it('holds nothing back when Redis fails or does not answer', async (t) => {
+    t.mock.method(ioRedis, 'set', async () => {
+      throw new Error('Redis is down');
+    });
+    assert.equal(await holding.claimChannelNotice('org1', 'i1', 'disabled'), true);
+    mock.restoreAll();
+    t.mock.method(ioRedis, 'set', () => new Promise(() => undefined));
+    assert.equal(await holding.claimChannelNotice('org1', 'i1', 'disabled'), true);
+  });
+});
+
 describe('who an email sent at once goes to', () => {
   const members = [
     { role: 'SUPERADMIN', disabled: false, user: { email: 'owner@example.com', deletedAt: null, sendSuccessEmails: true, sendFailureEmails: true } },
@@ -140,6 +178,40 @@ describe('who an email sent at once goes to', () => {
       'owner@example.com',
       'admin@example.com',
     ]);
+  });
+
+  // Channel status emails carry the 'channel' footer, and only they read
+  // sendInfoEmails: a plan, trial or billing notice, or any other 'info'
+  // email, still goes to everyone.
+  it('skips a channel status email for members who turned those off, and nothing else', async () => {
+    const team = [
+      { role: 'SUPERADMIN', disabled: false, user: { email: 'owner@example.com', deletedAt: null, sendSuccessEmails: true, sendFailureEmails: true, sendInfoEmails: true } },
+      { role: 'USER', disabled: false, user: { email: 'quiet@example.com', deletedAt: null, sendSuccessEmails: true, sendFailureEmails: true, sendInfoEmails: false } },
+    ];
+    const sent = async (footer: string) => {
+      const to: string[] = [];
+      const notifying = new NotificationService(
+        { createNotification: async () => undefined } as any,
+        { sendEmail: async (address: string) => { to.push(address); } } as any,
+        { getAllUsersOrgs: async () => ({ users: team }) } as any,
+        {} as any,
+      );
+      await notifying.inAppNotification(
+        'org1',
+        'Subject',
+        'Message',
+        true,
+        false,
+        'info',
+        '/channels',
+        { stream: 'notifications', category: 'x', preheader: 'x', tone: 'warn', icon: 'plug', title: 'x', blocks: [], footer } as any,
+      );
+      return to;
+    };
+    assert.deepEqual(await sent('channel'), ['owner@example.com']);
+    for (const footer of ['alert', 'billing', 'general']) {
+      assert.deepEqual(await sent(footer), ['owner@example.com', 'quiet@example.com'], footer);
+    }
   });
 
   it('writes about the plan to the admins and super admins only', async () => {

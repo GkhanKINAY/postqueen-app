@@ -16,6 +16,8 @@ import {
   LiveChannel,
   LiveListener,
 } from '@gitroom/nestjs-libraries/redis/live.channel';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
+import { timer } from '@gitroom/helpers/utils/timer';
 
 export type NotificationType = 'success' | 'fail' | 'info';
 
@@ -47,6 +49,25 @@ export const liveNotifications = new LiveChannel<LiveNotification>(
  * it in the app. `'admins'` applies to emails sent at once, not to the digest.
  */
 export type NotificationEmail = boolean | 'admins';
+
+/** How long one run holds a channel's notice (claimChannelNotice). */
+const CHANNEL_NOTICE_CLAIM_SECONDS = 120;
+// The Redis client holds a command until Redis is back; a notice never waits
+// on that longer than this.
+const REDIS_ANSWER_MS = 1000;
+
+const channelNoticeKey = (
+  orgId: string,
+  integrationId: string,
+  notice: string
+) => `channel-notice:${orgId}:${integrationId}:${notice}`;
+
+// undefined when Redis failed or did not answer in time
+const redisAnswer = <T>(command: Promise<T>) =>
+  Promise.race([
+    command.catch(() => undefined),
+    timer(REDIS_ANSWER_MS).then(() => undefined),
+  ]);
 
 @Injectable()
 export class NotificationService {
@@ -91,6 +112,38 @@ export class NotificationService {
     listener: LiveListener<LiveNotification>
   ) {
     return liveNotifications.subscribe(organizationId, listener, userId);
+  }
+
+  /**
+   * Holds the notice of one channel for two minutes, so two runs that reach
+   * it at the same moment send it once (the notice row, hasNotificationSince,
+   * stays the lasting limit). True when this caller holds it, and when Redis
+   * did not answer: the notice then goes out as it did without the hold.
+   */
+  async claimChannelNotice(
+    orgId: string,
+    integrationId: string,
+    notice: string
+  ) {
+    const answer = await redisAnswer(
+      ioRedis.set(
+        channelNoticeKey(orgId, integrationId, notice),
+        '1',
+        'EX',
+        CHANNEL_NOTICE_CLAIM_SECONDS,
+        'NX'
+      )
+    );
+    return answer !== null;
+  }
+
+  /** Lets the channel go when its notice could not be written. */
+  async releaseChannelNotice(
+    orgId: string,
+    integrationId: string,
+    notice: string
+  ) {
+    await redisAnswer(ioRedis.del(channelNoticeKey(orgId, integrationId, notice)));
   }
 
   hasNotificationSince(
@@ -177,21 +230,29 @@ export class NotificationService {
       return;
     }
 
+    const content = email || noticeEmail(item);
     await this.sendEmailsToOrg(
       orgId,
       subject,
-      emailContent(email || noticeEmail(item)),
+      emailContent(content),
       type,
-      sendEmail === 'admins'
+      sendEmail === 'admins',
+      content.footer === 'channel'
     );
   }
 
+  /**
+   * `channelStatus`: a channel status email (the 'channel' footer), which
+   * goes only to members who keep sendInfoEmails on. Every other 'info'
+   * email, a plan, trial or billing notice among them, goes to all of them.
+   */
   async sendEmailsToOrg(
     orgId: string,
     subject: string,
     message: string,
     type?: NotificationType,
-    adminsOnly = false
+    adminsOnly = false,
+    channelStatus = false
   ) {
     const userOrg = await this._organizationRepository.getAllUsersOrgs(orgId);
     for (const user of userOrg?.users || []) {
@@ -204,7 +265,7 @@ export class NotificationService {
       if (adminsOnly && user.role !== 'ADMIN' && user.role !== 'SUPERADMIN') {
         continue;
       }
-      // 'info' type is always sent regardless of preferences
+      // 'info' is sent regardless of the success and failure preferences
       if (type !== 'info') {
         // Filter users based on their email preferences
         if (type === 'success' && !user.user.sendSuccessEmails) {
@@ -213,6 +274,9 @@ export class NotificationService {
         if (type === 'fail' && !user.user.sendFailureEmails) {
           continue;
         }
+      }
+      if (channelStatus && !user.user.sendInfoEmails) {
+        continue;
       }
       await this.sendEmail(user.user.email, subject, message);
     }

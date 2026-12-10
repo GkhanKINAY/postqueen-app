@@ -14,6 +14,7 @@ interface EmailNotifications {
   sendSuccessEmails: boolean;
   sendFailureEmails: boolean;
   sendStreakEmails: boolean;
+  sendInfoEmails: boolean;
 }
 
 export const useEmailNotifications = () => {
@@ -104,6 +105,7 @@ const EmailNotificationsComponent = () => {
     sendSuccessEmails: true,
     sendFailureEmails: true,
     sendStreakEmails: true,
+    sendInfoEmails: true,
   });
 
   // Keep a ref to always have the latest state
@@ -208,12 +210,20 @@ const EmailNotificationsComponent = () => {
         'Receive an email when your posting streak ends, 24 hours after your last published post'
       ),
     },
+    {
+      key: 'sendInfoEmails',
+      name: t('info_emails', 'Channel Status Emails'),
+      description: t(
+        'info_emails_description',
+        'Receive an email when a channel needs to be reconnected, is turned off or was never finished connecting'
+      ),
+    },
   ];
 
   if (isLoading) {
     return (
       <div className="mt-[18px] flex flex-col gap-[12px] rounded-pqMd bg-pqPop p-[15px_16px] shadow-[inset_0_0_0_1px_var(--border)]">
-        {Array.from({ length: productNewsEnabled ? 4 : 3 }).map((_, i) => (
+        {Array.from({ length: rows.length + (productNewsEnabled ? 1 : 0) }).map((_, i) => (
           <div key={i} className="flex items-center gap-[12px]">
             <Skeleton className="h-[13px] min-w-0 flex-1" />
             <Skeleton className="h-[20px] w-[38px] shrink-0 rounded-full" />

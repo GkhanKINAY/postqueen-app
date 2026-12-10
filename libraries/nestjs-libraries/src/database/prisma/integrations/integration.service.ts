@@ -1428,7 +1428,8 @@ export class IntegrationService implements OnModuleInit {
             link: { label: `Reconnect ${providerName}`, url: link },
           },
         ],
-        footer: 'alert',
+        // A channel status email: members who turned those off skip it
+        footer: 'channel',
       },
     );
     if (err?.trim()) {

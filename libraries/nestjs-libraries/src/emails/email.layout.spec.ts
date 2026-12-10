@@ -167,6 +167,25 @@ describe('one-click unsubscribe', () => {
     assert.equal(emailUnsubscribeKind('digest'), 'publishing');
     assert.equal(emailUnsubscribeKind('security'), undefined);
     assert.equal(emailUnsubscribeKind('billing'), undefined);
+    // Channel status emails can be turned off; the other channel alerts and
+    // plan notices cannot.
+    assert.equal(emailUnsubscribeKind('channel'), 'channel');
+    assert.equal(emailUnsubscribeKind('alert'), undefined);
+  });
+
+  it('turns off channel status emails with their own switch', () => {
+    const url = 'https://app.example.com/unsubscribe?token=abc';
+    const channel: EmailContent = {
+      ...noticeEmail({ title: 'Reconnect', message: 'Reconnect it.', type: 'info' }),
+      footer: 'channel',
+    };
+    const { html, text } = renderEmail(env, 'x', channel, url);
+    assert.ok(html.includes('Turn off channel status emails</a> in one click'));
+    assert.ok(text.includes(`Turn off channel status emails: ${url}`));
+    assert.ok(
+      text.includes('You get this because channel status emails are on for your account.')
+    );
+    assert.ok(text.includes('/settings?tab=notifications'));
   });
 
   it('does not take inherited names for a kind', () => {

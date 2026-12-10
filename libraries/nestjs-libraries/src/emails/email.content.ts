@@ -50,6 +50,9 @@ export type EmailFooter =
   | 'digest'
   | 'streak'
   | 'alert'
+  // A channel that needs reconnecting, is turned off or was never finished.
+  // The one kind of channel alert a person can turn off (sendInfoEmails).
+  | 'channel'
   | 'billing'
   | 'internal'
   | 'welcome'
@@ -58,6 +61,13 @@ export type EmailFooter =
   // sub-processor). It is about the account, not marketing, so it has no
   // unsubscribe, the way security and billing emails have none.
   | 'legal';
+
+/** The email switches a person has in Settings, under Notifications. */
+export type EmailPreference =
+  | 'sendSuccessEmails'
+  | 'sendFailureEmails'
+  | 'sendStreakEmails'
+  | 'sendInfoEmails';
 
 /**
  * What one-click unsubscribe switches off, by the footer the email carries.
@@ -69,10 +79,8 @@ export const EMAIL_UNSUBSCRIBE_FIELDS = {
   failure: ['sendFailureEmails'],
   streak: ['sendStreakEmails'],
   publishing: ['sendSuccessEmails', 'sendFailureEmails'],
-} as const satisfies Record<
-  string,
-  readonly ('sendSuccessEmails' | 'sendFailureEmails' | 'sendStreakEmails')[]
->;
+  channel: ['sendInfoEmails'],
+} as const satisfies Record<string, readonly EmailPreference[]>;
 
 export type EmailUnsubscribeKind = keyof typeof EMAIL_UNSUBSCRIBE_FIELDS;
 
@@ -88,6 +96,7 @@ const UNSUBSCRIBE_BY_FOOTER: Partial<Record<EmailFooter, EmailUnsubscribeKind>> 
     failure: 'failure',
     streak: 'streak',
     digest: 'publishing',
+    channel: 'channel',
   };
 
 export const emailUnsubscribeKind = (footer: EmailFooter) =>
