@@ -59,17 +59,16 @@ export const readClickIdsFromUrl = (): Record<string, string> => {
   }
 };
 
-// What a sign-up or a checkout tells the server for the ads events its
-// webhooks send: the ad click and browser ids this browser holds (Meta _fbc /
-// _fbp, X _twclid, LinkedIn li_fat_id, TikTok ttclid / _ttp) and the
-// visitor's answer on ads measurement (ads_consent), which alone goes when
-// it is no. Read when the request is sent.
+// The ad click and browser ids this browser holds (Meta _fbc / _fbp, X
+// _twclid, LinkedIn li_fat_id, TikTok ttclid / _ttp), for the server events
+// of a sign-up or a checkout, which also say the visitor's answer
+// (ads_consent, adsConsentValue). None without the visitor's consent. Read
+// when the request is sent.
 export const useAdIds = () => {
   const { xPixel, linkedinPixel, tiktokPixel } = useVariables();
   return useCallback((): Record<string, string> => {
-    const ads_consent = adsConsentValue();
-    if (ads_consent === '0') {
-      return { ads_consent };
+    if (!readAdsConsent().marketing) {
+      return {};
     }
     const tiktok: { ttclid?: string; ttp?: string } = tiktokPixel
       ? readTikTokIds()
@@ -82,12 +81,9 @@ export const useAdIds = () => {
       ttclid: tiktok.ttclid,
       ttp: tiktok.ttp,
     };
-    return {
-      ...(Object.fromEntries(
-        Object.entries(ids).filter(([, value]) => !!value)
-      ) as Record<string, string>),
-      ads_consent,
-    };
+    return Object.fromEntries(
+      Object.entries(ids).filter(([, value]) => !!value)
+    ) as Record<string, string>;
   }, [xPixel, linkedinPixel, tiktokPixel]);
 };
 
@@ -148,6 +144,7 @@ export const useTrack = () => {
           },
           body: JSON.stringify({
             tt: track,
+            ads_consent: adsConsentValue(),
             ...readClickIdsFromUrl(),
             ...(additional
               ? {

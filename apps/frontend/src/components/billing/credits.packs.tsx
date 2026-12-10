@@ -26,6 +26,7 @@ import {
   CreditsIcon,
 } from '@gitroom/frontend/components/billing/credits.amount';
 import { useAdIds } from '@gitroom/react/helpers/use.track';
+import { adsConsentValue } from '@gitroom/frontend/components/layout/ads.consent';
 import { rememberCheckoutValue } from '@gitroom/frontend/components/layout/gtm.component';
 
 /**
@@ -151,7 +152,11 @@ export const CreditsPacksCard: FC<{ tier?: string; period?: string }> = ({
         // payment for the purchase's server event
         const response = await fetch('/billing/credits/checkout', {
           method: 'POST',
-          body: JSON.stringify({ pack, ...adIds() }),
+          body: JSON.stringify({
+            pack,
+            ...adIds(),
+            ads_consent: adsConsentValue(),
+          }),
         });
         const body = await response.json().catch(() => ({}) as any);
         if (response.ok && body?.url) {

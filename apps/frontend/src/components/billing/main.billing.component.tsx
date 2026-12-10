@@ -33,6 +33,7 @@ import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import { readAttribution } from '@gitroom/helpers/utils/utm.saver';
 import { useAdIds, useTrack } from '@gitroom/react/helpers/use.track';
+import { adsConsentValue } from '@gitroom/frontend/components/layout/ads.consent';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
@@ -1066,6 +1067,7 @@ export const MainBillingComponent: FC<{
             billing,
             ...(dub ? { dub } : {}),
             ...adIds(),
+            ads_consent: adsConsentValue(),
           }),
         });
 

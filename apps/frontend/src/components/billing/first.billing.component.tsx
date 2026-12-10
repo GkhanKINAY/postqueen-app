@@ -41,6 +41,7 @@ import {
 } from '@gitroom/frontend/components/layout/user.context';
 import { useDubClickId } from '@gitroom/frontend/components/layout/dubAnalytics';
 import { useAdIds, useTrack } from '@gitroom/react/helpers/use.track';
+import { adsConsentValue } from '@gitroom/frontend/components/layout/ads.consent';
 import { rememberCheckoutValue } from '@gitroom/frontend/components/layout/gtm.component';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import { readAttribution } from '@gitroom/helpers/utils/utm.saver';
@@ -884,6 +885,7 @@ export const FirstBillingComponent = () => {
           : {}),
         ...(dub ? { dub } : {}),
         ...adIds(),
+        ads_consent: adsConsentValue(),
       }),
     });
     const json = await res.json().catch(() => ({}));

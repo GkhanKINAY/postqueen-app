@@ -22,6 +22,7 @@ import {
   usePixelEvent,
   usePixelsEnabled,
 } from '@gitroom/react/helpers/use.track';
+import { adsConsentValue } from '@gitroom/frontend/components/layout/ads.consent';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import dynamic from 'next/dynamic';
 import { WalletUiProvider } from '@gitroom/frontend/components/auth/providers/placeholder/wallet.ui.provider';
@@ -162,7 +163,9 @@ export function RegisterAfter({
         // this page its cookie did not exist yet when the form mounted.
         datafast_visitor_id: getCookie('datafast_visitor_id'),
         ...(pixelsEnabled ? { trackSignup: true } : {}),
-        // An ad click in this page's address, for the sign-up's server event
+        // The answer on ads measurement, and an ad click in this page's
+        // address, for the sign-up's server event
+        ads_consent: adsConsentValue(),
         ...readClickIdsFromUrl(),
         // The visit this sign-up came from, as the checkout sends it. The
         // server keeps it while the activation link is opened, which may be
@@ -178,8 +181,8 @@ export function RegisterAfter({
                 datafast_session_id: getCookie('datafast_session_id'),
               }
             : {}),
-          // The ads ids and the answer on ads measurement, kept with the
-          // visit for the sign-up's event and a checkout in another browser
+          // The ads ids, kept with the visit for a checkout in another
+          // browser
           ...adIds(),
         },
       }),

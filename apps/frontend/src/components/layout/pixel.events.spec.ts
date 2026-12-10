@@ -178,7 +178,7 @@ describe('a browser event', () => {
 });
 
 describe('a sign-up or checkout body', () => {
-  it('carries the ads ids and the yes', () => {
+  it('carries the ads ids with the yes', () => {
     cookies = [
       'pq_consent=v=4&marketing=1&analytics=0',
       '_fbc=fb.1.1700000000000.abc',
@@ -195,20 +195,22 @@ describe('a sign-up or checkout body', () => {
       li_fat_id: 'li1',
       ttclid: 'E.C.P.tt1',
       ttp: 'ttp1',
-      ads_consent: '1',
     });
   });
 
-  it('carries only the no after a refusal', () => {
+  it('carries none after a refusal', () => {
     cookies = 'pq_consent=v=4&marketing=0&analytics=0; _fbc=fb.1.1.abc';
-    assert.deepEqual(hook(useAdIds)(), { ads_consent: '0' });
+    assert.deepEqual(hook(useAdIds)(), {});
   });
 });
 
 describe('the sign-up form', () => {
   it("sends the server the answer and the ids, and the pixels the server's event id with the email", () => {
     const register = read('../auth/register.tsx');
-    assert.match(register, /\.\.\.readClickIdsFromUrl\(\),/);
+    assert.match(
+      register,
+      /ads_consent: adsConsentValue\(\),\s*\.\.\.readClickIdsFromUrl\(\),/,
+    );
     assert.match(register, /attribution: \{[\s\S]*?\.\.\.adIds\(\),\s*\},/);
     assert.match(
       register,
@@ -222,7 +224,11 @@ describe('the sign-up form', () => {
       '../billing/main.billing.component.tsx',
       '../billing/credits.packs.tsx',
     ]) {
-      assert.match(read(file), /\.\.\.adIds\(\)/, file);
+      assert.match(
+        read(file),
+        /\.\.\.adIds\(\),\s*ads_consent: adsConsentValue\(\),/,
+        file,
+      );
     }
   });
 });
