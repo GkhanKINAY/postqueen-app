@@ -369,6 +369,16 @@ export class PublicIntegrationsController {
         identifier: integration.providerIdentifier,
         picture: integration.picture,
         disabled: integration.disabled,
+        // what else keeps a channel from publishing, as integrationList
+        // tells an agent: a channel to reconnect, and one whose connection
+        // never picked its page (decided as the Channels page decides it)
+        refreshNeeded: integration.refreshNeeded,
+        inBetweenSteps: this._integrationService.needsPageSelection(
+          integration,
+          this._integrationManager.getSocialIntegration(
+            integration.providerIdentifier
+          )
+        ),
         profile: integration.profile,
         customer: integration.customer
           ? {

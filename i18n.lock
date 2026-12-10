@@ -25,7 +25,7 @@ checksums:
     remove: dba2fe5fe9f83f8078c687f28cba4b52
     add_another_member: 02947deaa4710893794f3cc6e160c2b4
     signatures: 681d432cf5709e710da79b9d0155aaa2
-    you_can_add_signatures_to_your_account_to_be_used_in_your_posts: 14ee7a89e90ddbca11da6abf70a25ab0
+    you_can_add_signatures_to_your_account_to_be_used_in_your_posts: 9972c5d2f41430a679461bb1958cef63
     content: 669b337031ef165af577f04f2b7fd54f
     auto_add: 35002db73ce495c51c5e7ebb9ea6c480
     delay_comment: 1e29aaf362d5a0b52c57b692f3c18064
@@ -36,9 +36,7 @@ checksums:
     yes: ec580fd11a45779b039466f1e35eed2a
     your_git_repository: 10091ab19adfadec70c5269a6ca9aa0f
     connect_your_github_repository_to_receive_updates_and_analytics: ad486f2ebeb9c991a798ee4e3c3ecacd
-    connected: 710683ddc8722919cf7a4e2d9f8412fc
     disconnect: 8cd3daae20ec3d3bf09b25881caa2b8f
-    connect_your_repository: 50711cd5503c7d6cc5457cfb55ac0976
     cancel: 2e2a849c2223911717de8caa2c71bade
     connect: 8778ee245078a8be4a2ce855c8c56edc
     public_api: f02b394bb952777eb3e2432b3c78556b
@@ -268,7 +266,7 @@ checksums:
     you_will_never_be_charged_again: 75c6c71ea42514133f2324d7043b5274
     frequently_asked_questions: 212c5c784d5580b2f8b9481cb102cb4c
     autopost: 516cc6b9321aa2b3da4d89bc6ded71ab
-    autopost_can_automatically_posts_your_rss_new_items_to_social_media: a088be5dc3884e6e548b6fdd3ad833a8
+    autopost_can_automatically_posts_your_rss_new_items_to_social_media: 08b421353a5d85353f6944798f581355
     title: 344e64395eaff6822a57d18623853e1a
     add_an_autopost: a3f7c9403df5038af2e46064153ce36a
     post_content: 8a21638d6bacafe3cb39a4dd5e780a26

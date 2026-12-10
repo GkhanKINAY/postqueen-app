@@ -7,14 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.0.9] - 2026-12-08
+## [1.0.9] - 2026-12-10
+
+1.0.9 was not published on 2026-12-08 (npm's latest is 1.0.8), so this release carries those changes and the fixes after them.
+
+### Fixed
+
+- `post()` fills in each picture's `id` when it is left out, as the CLI does. The API refuses a picture without one, and the types already let you leave it out.
+- `postList()` takes `PostListInput`, where `customer` is optional, as it is to the API. Typed as the server's `GetPostsDto`, a call without it did not compile.
+- The README's quick start compiles with `strict` on: it runs inside an async function and says what it expects from the JSON `integrations()` and `upload()` return.
 
 ### Changed
 
+- `package.json` declares `"engines": { "node": "^20.19.0 || >=22.12.0" }`. `node-fetch` 3 is an ES module and the SDK is CommonJS, so it needs a Node.js that can `require()` one; those versions also have the global `Blob` that `upload()` uses.
 - The README names the menu entry as the app shows it: Connections > API key. It said API Keys, which is the Settings tab's name.
 - The npm page drops the NEW pills on Grok Bot and Muse.
-- `package.json` declares `"engines": { "node": ">=18" }`, the first Node.js release with a global `Blob`, which `upload()` uses. The homepage is the SDK guide, https://docs.postqueen.ai/public-api/sdk, and the keywords describe the package: `sdk`, `api-client`, `typescript`, `social-media-api`, `social-media-scheduler` and the rest.
-- The package ships this changelog. No code changes.
+- The homepage is the SDK guide, https://docs.postqueen.ai/public-api/sdk, and the keywords describe the package: `sdk`, `api-client`, `typescript`, `social-media-api`, `social-media-scheduler` and the rest.
+- The package ships this changelog.
 
 ## [1.0.8] - 2026-10-28
 

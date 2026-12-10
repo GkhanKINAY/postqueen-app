@@ -106,7 +106,7 @@ const WorkspaceNameComponent = () => {
       <div className="mt-[2px] text-[12px] text-pqMuted">
         {t(
           'organization_name_description',
-          'Shown in the organization switcher and on invoices.'
+          'Shown in the organization switcher.'
         )}
       </div>
       {!nameOpen ? (

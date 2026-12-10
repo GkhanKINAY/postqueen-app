@@ -167,3 +167,118 @@ describe('Clipping during the trial', { skip: !canLoadService }, () => {
     });
   });
 });
+
+// A record past STALE_HOURS is closed and refunded. Its workflow may still be
+// alive behind a worker that is away, and would go on after the minutes were
+// given back, so it is terminated first; the record is closed only when the
+// workflow is known to have stopped.
+describe('A clipping that never finished', { skip: !canLoadService }, () => {
+  let ClippingService: any;
+  before(async () => {
+    ({ ClippingService } = await import('./clipping.service.ts'));
+  });
+
+  const gone = () =>
+    Object.assign(new Error('workflow execution already completed'), {
+      name: 'WorkflowNotFoundError',
+    });
+
+  // terminate: what Temporal answers; null: no client at all
+  const setup = (
+    hours: number,
+    terminate: (() => Promise<void>) | null,
+    calls: string[]
+  ) => {
+    const service = Object.create(ClippingService.prototype);
+    service._temporalService = {
+      client: {
+        getRawClient: () =>
+          terminate && {
+            workflow: {
+              getHandle: (workflowId: string) => ({
+                terminate: async (reason: string) => {
+                  calls.push(`terminate ${workflowId} ${reason}`);
+                  return terminate();
+                },
+              }),
+            },
+          },
+      },
+    };
+    const record = {
+      id: 'c-1',
+      status: 'clipping',
+      createdAt: new Date(Date.now() - hours * 3600 * 1000),
+      clips: [],
+    };
+    service._clippingRepository = {
+      getClipping: async () => record,
+      getRunningClippings: async () => [record],
+    };
+    service.failClipping = async (id: string, error: string, customer: boolean) => {
+      calls.push(`fail ${id} ${error} ${customer}`);
+    };
+    return service;
+  };
+
+  const reap = async (hours: number, terminate: (() => Promise<void>) | null) => {
+    const calls: string[] = [];
+    await setup(hours, terminate, calls).getClipping('org-1', 'c-1');
+    return calls;
+  };
+
+  it('terminates its workflow, then closes and refunds it', async () => {
+    assert.deepEqual(await reap(15, async () => {}), [
+      'terminate clipping_c-1 The clipping never finished',
+      'fail c-1 The clipping never finished true',
+    ]);
+  });
+
+  it('closes it when the workflow already closed or is gone', async () => {
+    assert.deepEqual(
+      await reap(15, async () => {
+        throw gone();
+      }),
+      [
+        'terminate clipping_c-1 The clipping never finished',
+        'fail c-1 The clipping never finished true',
+      ]
+    );
+  });
+
+  // A refund while the workflow may still run would let it spend minutes
+  // that were given back; the next read tries again
+  it('leaves it when Temporal cannot be reached', async () => {
+    assert.deepEqual(
+      await reap(15, async () => {
+        throw new Error('14 UNAVAILABLE: Connection refused');
+      }),
+      ['terminate clipping_c-1 The clipping never finished']
+    );
+    assert.deepEqual(await reap(15, null), []);
+  });
+
+  it('counts one it could not stop as running', async () => {
+    const calls: string[] = [];
+    const service = setup(
+      15,
+      async () => {
+        throw new Error('14 UNAVAILABLE: Connection refused');
+      },
+      calls
+    );
+    await assert.rejects(
+      service.createClipping('org-1', { url: 'https://youtu.be/x' }, [], {}),
+      (err: any) => {
+        assert.equal(err.getStatus(), 429);
+        return true;
+      }
+    );
+    assert.deepEqual(calls, ['terminate clipping_c-1 The clipping never finished']);
+  });
+
+  // A live clipping that uses up every timeout and retry runs about 13 hours
+  it('leaves one alone that can still be running', async () => {
+    assert.deepEqual(await reap(13, async () => {}), []);
+  });
+});

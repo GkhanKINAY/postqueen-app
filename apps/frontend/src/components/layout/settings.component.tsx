@@ -513,7 +513,7 @@ export const SettingsPopup: FC<{
         title: t('autopost', 'Autopost'),
         desc: t(
           'autopost_can_automatically_posts_your_rss_new_items_to_social_media',
-          'Auto Post publishes the new items of your RSS feeds to your channels'
+          'Auto Post turns the new items of your RSS feeds into drafts for review, or publishes them to your channels if you choose'
         ),
       },
       sets: {
@@ -527,7 +527,7 @@ export const SettingsPopup: FC<{
         title: t('signatures', 'Signatures'),
         desc: t(
           'you_can_add_signatures_to_your_account_to_be_used_in_your_posts',
-          'You can add signatures to your account to be used in your posts.'
+          'You can add signatures to this workspace to be used in your posts.'
         ),
       },
       api: {

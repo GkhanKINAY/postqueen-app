@@ -3916,7 +3916,7 @@ openclaw pairing approve discord <CODE>`,
               title: t('conn_other_mcp_step_bearer', 'Or Bearer auth'),
               detail: t(
                 'conn_other_mcp_step_bearer_detail',
-                'Some clients prefer a bare URL plus an Authorization header. MCP Bearer is fine here. The Public API is different: it wants the raw key with no Bearer prefix.'
+                'Some clients prefer a bare URL plus an Authorization header. Bearer is optional, here and on the Public API: both take the key with or without it.'
               ),
               code: `${mcpUrl}\nAuthorization: Bearer ${apiKey}`,
             },
@@ -3980,7 +3980,7 @@ openclaw pairing approve discord <CODE>`,
           ],
           info: t(
             'conn_n8n_note',
-            'Self-hosted n8n only: n8n Cloud installs only verified community nodes, and this one is not verified yet. On n8n Cloud, use the HTTP Request node with a Header Auth credential (Name `Authorization`, Value your API key, no Bearer).'
+            'Self-hosted n8n only: n8n Cloud installs only verified community nodes, and this one is not verified yet. On n8n Cloud, use the HTTP Request node with a Header Auth credential (Name `Authorization`, Value your API key, with or without Bearer).'
           ),
           docs: [
             {
@@ -4049,7 +4049,7 @@ openclaw pairing approve discord <CODE>`,
           ),
           info: t(
             'conn_zapier_note',
-            'Use Custom Request, not the plain POST event: POST cannot send the arrays of objects a post needs. Authorization is the raw API key, no Bearer prefix.'
+            'Use Custom Request, not the plain POST event: POST cannot send the arrays of objects a post needs. Authorization is your API key; a Bearer prefix is optional.'
           ),
           examples: [
             {
@@ -4093,7 +4093,7 @@ openclaw pairing approve discord <CODE>`,
               title: t('conn_zapier_step_auth', 'Authenticate the request'),
               detail: t(
                 'conn_zapier_step_auth_detail',
-                'Add these headers. No Bearer prefix, the Public API expects the raw key.'
+                'Add these headers. The Public API takes the key on its own or with a Bearer prefix.'
               ),
               code: `Authorization: ${apiKey}\nContent-Type: application/json`,
             },
@@ -4153,7 +4153,7 @@ openclaw pairing approve discord <CODE>`,
               title: t('conn_make_step_auth', 'Authenticate the request'),
               detail: t(
                 'conn_make_step_auth_detail',
-                'Headers → Add item. Name Authorization. Value is your API key with no Bearer prefix. That trips people who have wired other APIs into Make.'
+                'Headers → Add item. Name Authorization. Value is your API key, with or without a Bearer prefix.'
               ),
               code: `Authorization: ${apiKey}`,
             },
@@ -4392,18 +4392,18 @@ openclaw pairing approve discord <CODE>`,
           short: t('conn_api_short', 'REST for channels, posts and media'),
           intro: t(
             'conn_api_intro',
-            'REST at /public/v1. List channels, schedule and delete posts, upload media, generate video, read analytics. This is the widest surface. Image generation is MCP only. The header is the raw key, no Bearer prefix.'
+            'REST at /public/v1. List channels, schedule and delete posts, upload media, generate video, read analytics. This is the widest surface. Image generation is MCP only. The header is your API key, with or without a Bearer prefix.'
           ),
           info: t(
             'conn_api_note',
-            'MCP Bearer headers are for /mcp. Here, Authorization is the raw key. pos_ OAuth tokens use the same raw header. Video: POST /generate-video. There is no image generation endpoint on this API.'
+            'Authorization takes the key with or without Bearer, here as on /mcp. pos_ OAuth tokens go in the same header. Video: POST /generate-video. There is no image generation endpoint on this API.'
           ),
           examples: [
             {
               title: t('conn_api_ex_title', 'List channels'),
               body: t(
                 'conn_api_ex_body',
-                'Send the key in Authorization with no Bearer.'
+                'Send the key in Authorization. A Bearer prefix is optional.'
               ),
               code: `curl -H "Authorization: ${apiKey}" ${backendUrl}/public/v1/integrations`,
             },
@@ -4423,7 +4423,7 @@ openclaw pairing approve discord <CODE>`,
               title: t('conn_api_step_auth', 'Authenticate'),
               detail: t(
                 'conn_api_step_auth_detail',
-                'Send your key in the Authorization header on every request. Do not prefix Bearer, that is for MCP, not this API.'
+                'Send your key in the Authorization header on every request, with or without a Bearer prefix.'
               ),
               code: `curl -H "Authorization: ${apiKey}" ${backendUrl}/public/v1/integrations`,
               codeLabel: 'terminal',
@@ -4520,7 +4520,7 @@ await pq.post({
           short: t('conn_oauth_short', 'Let other apps post for your users'),
           intro: t(
             'conn_oauth_intro',
-            'If you are building a product rather than automating your own account, register an OAuth app under OAuth apps in this panel. Users approve access and you receive a pos_ token. That token works on the Public API (raw key header) and on MCP as a Bearer token on /mcp. Do not put it in the URL, where it can end up in logs.'
+            'If you are building a product rather than automating your own account, register an OAuth app under OAuth apps in this panel. Users approve access and you receive a pos_ token. That token works on the Public API and on MCP at /mcp, in the Authorization header with or without Bearer. Do not put it in the URL, where it can end up in logs.'
           ),
           docs: [
             {
@@ -4540,7 +4540,7 @@ await pq.post({
               title: t('conn_oauth_step_token', 'Use the token'),
               detail: t(
                 'conn_oauth_step_token_detail',
-                'Tokens are prefixed pos_ and go in the same Authorization header as an API key (raw, no Bearer) on the Public API. On MCP, send them as Authorization: Bearer pos_… on {{mcp}}. Do not put a pos_ token in the URL, where it can end up in logs.',
+                'Tokens are prefixed pos_ and go in the same Authorization header as an API key, on the Public API and on MCP at {{mcp}}: Authorization: Bearer pos_…, or the token on its own. Do not put a pos_ token in the URL, where it can end up in logs.',
                 urlVars
               ),
             },

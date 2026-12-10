@@ -393,6 +393,75 @@ describe('POST /public/v1/posts to a channel that cannot publish', { skip: !canL
   });
 });
 
+// The same channels as the MCP list in integration.list.tool.spec.ts: a
+// caller of the public API is told what keeps one from publishing as well
+describe('GET /public/v1/integrations', { skip: !canLoad }, () => {
+  it('lists every channel, with what keeps one from publishing', async () => {
+    const row = (
+      id: string,
+      provider: string,
+      fields: Record<string, unknown>
+    ) => ({
+      id,
+      name: id,
+      providerIdentifier: provider,
+      internalId: 'login-1',
+      rootInternalId: 'login-1',
+      inBetweenSteps: false,
+      disabled: false,
+      refreshNeeded: false,
+      ...fields,
+    });
+    const pageProviders: Record<string, Record<string, unknown>> = {
+      facebook: { pageRequiredToPost: true },
+      youtube: {},
+    };
+    const controller = new PublicIntegrationsController(
+      {
+        getIntegrationsList: async () => [
+          // a renewal wrote inBetweenSteps: false; its page was never picked
+          row('fb-renewed', 'facebook', {}),
+          row('fb-done', 'facebook', { internalId: 'page-1' }),
+          row('yt-flagged', 'youtube', { inBetweenSteps: true }),
+          row('yt-done', 'youtube', {}),
+          row('yt-off', 'youtube', { disabled: true }),
+          row('yt-reconnect', 'youtube', { refreshNeeded: true }),
+        ],
+        needsPageSelection: IntegrationService.prototype.needsPageSelection,
+      },
+      {},
+      {},
+      {},
+      {},
+      { getSocialIntegration: (name: string) => pageProviders[name] },
+      {},
+      {},
+      {},
+      {},
+      {}
+    );
+
+    const list = await controller.listIntegration({ id: 'org-1' });
+
+    assert.deepEqual(
+      list.map((p: any) => [
+        p.id,
+        p.disabled,
+        p.refreshNeeded,
+        p.inBetweenSteps,
+      ]),
+      [
+        ['fb-renewed', false, false, true],
+        ['fb-done', false, false, false],
+        ['yt-flagged', false, false, true],
+        ['yt-done', false, false, false],
+        ['yt-off', true, false, false],
+        ['yt-reconnect', false, true, false],
+      ]
+    );
+  });
+});
+
 describe('GET /public/v1/social/:integration', { skip: !canLoad }, () => {
   const connect = async (
     integration: string,

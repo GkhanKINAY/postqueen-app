@@ -7,9 +7,8 @@ interface VariableContextInterface {
   /** OpenAI key present — CopilotKit and CopilotTextarea are safe to mount. */
   aiEnabled: boolean;
   /**
-   * Video clipping can run on this deployment (`isClippingEnabled`). The plan
-   * cards list clipping minutes only then, so no plan advertises a feature
-   * that cannot be used.
+   * Video clipping can run on this deployment (`isClippingEnabled`). Off, the
+   * plan cards still list the clipping minutes, with a Soon badge.
    */
   clippingEnabled: boolean;
   /**

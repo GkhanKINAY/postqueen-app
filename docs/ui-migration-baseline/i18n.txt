@@ -623,7 +623,6 @@ comment_automations_not_loaded
 comment_automations_open
 comment_automations_supported_channels
 comment_delay_after
-comment_delete_failed
 comments
 comments_cannot_be_published_on
 community
@@ -1574,8 +1573,6 @@ connect_postqueen
 connect_telegram
 connect_this_channel
 connect_your_accounts
-connect_your_repository
-connected
 connected_accounts
 connected_accounts_description
 connections
@@ -2075,7 +2072,6 @@ invite_link_unavailable
 invite_member
 invite_no_team_seats
 invite_your_assistant_or_team_member_to_manage_your_account
-invoices_live_in_portal
 invoices_none_lifetime
 join_10000_entrepreneurs_who_use_postqueen
 just_update_post_details
@@ -2376,7 +2372,6 @@ plan_credits_note
 plan_credits_videos
 plan_credits_x_posts
 plan_design_editor
-plan_lifetime_note
 plan_mcp_agent
 plan_meta_access_until
 plan_meta_current
@@ -2938,7 +2933,6 @@ video_ready
 video_result_expired
 video_vertical
 view_errors
-view_founding_membership
 view_post
 view_receipt
 view_stats

@@ -115,8 +115,9 @@ If validation fails, the result contains output.errors describing what to fix; t
                 .describe('The id of the integration (not internal id)'),
               isPremium: z
                 .boolean()
+                .optional()
                 .describe(
-                  "If the integration is X, return if it's premium or not"
+                  'Ignored, kept so older calls stay valid: whether an X account has Premium comes from the X Verified flag stored when the channel was connected'
                 ),
               date: z.string().describe('The date of the post in UTC time'),
               shortLink: z

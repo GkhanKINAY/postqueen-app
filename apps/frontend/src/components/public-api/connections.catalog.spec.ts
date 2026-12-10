@@ -589,7 +589,27 @@ describe('Connect marketplace catalog', () => {
     assert.match(byId('api').intro || '', /Image generation is MCP only/);
     assert.doesNotMatch(byId('api').intro || '', /\d+ key authenticated operations/);
     assert.match(byId('oauth').intro || '', /pos_/);
-    assert.match(byId('oauth').intro || '', /Bearer token on \/mcp/);
+    assert.match(byId('oauth').intro || '', /on MCP at \/mcp, in the Authorization header with or without Bearer/);
+    // Both the Public API and /mcp take the key with or without Bearer, and
+    // the English catalog overrides the fallbacks
+    const noBearer = /no Bearer|raw key|wants the raw|not prefix Bearer/i;
+    assert.doesNotMatch(JSON.stringify(catalog), noBearer);
+    const english = JSON.parse(
+      readFileSync(
+        fileURLToPath(
+          new URL(
+            '../../../../../libraries/react-shared-libraries/src/translation/locales/en/translation.json',
+            import.meta.url
+          )
+        ),
+        'utf8'
+      )
+    );
+    for (const [key, value] of Object.entries(english)) {
+      if (key.startsWith('conn_')) {
+        assert.doesNotMatch(String(value), noBearer, key);
+      }
+    }
     // A pos_ token is refused nowhere by the URL form; it just must not travel in one.
     for (const text of [byId('oauth').intro || '', stepText(byId('oauth').steps)]) {
       assert.doesNotMatch(text, /only accepts API keys|only looks up API keys|under Developers\./);

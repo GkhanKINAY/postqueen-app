@@ -19,6 +19,7 @@ import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorato
 import { mnemonicToAccount } from 'viem/accounts';
 import { toDataURL } from 'qrcode';
 import { createHash } from 'crypto';
+import { isBillingEnabled } from '@gitroom/helpers/utils/billing.enabled';
 
 const client = new NeynarAPIClient({
   apiKey: process.env.NEYNAR_SECRET_KEY || '00000000-000-0000-000-000000000000',
@@ -162,9 +163,13 @@ export class FarcasterProvider
     approvalUrl: string;
     qrCode: string;
   }> {
+    // As the Telegram tile: on the hosted service the customer cannot set
+    // the app up, so the names of the variables only go to a self-hosted one
     if (!process.env.NEYNAR_APP_FID || !process.env.NEYNAR_APP_MNEMONIC) {
       throw new Error(
-        'Farcaster is not configured: set NEYNAR_APP_FID and NEYNAR_APP_MNEMONIC'
+        isBillingEnabled()
+          ? 'Farcaster cannot be connected right now. Please contact support.'
+          : 'Farcaster is not configured: set NEYNAR_APP_FID and NEYNAR_APP_MNEMONIC'
       );
     }
 
