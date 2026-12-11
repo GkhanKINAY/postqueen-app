@@ -1138,7 +1138,6 @@
   "heygen_voice_failed": "Não foi possível escrever o roteiro",
   "webhooks_admin_only": "Somente um administrador deste espaço de trabalho pode adicionar, alterar ou testar webhooks.",
   "shortlink_admin_only": "Somente um administrador deste espaço de trabalho pode alterar isso.",
-  "team_removed_admin_rotate_key": "Membro removido. Administradores podem ver a chave de API do espaço de trabalho, então considere renová-la em Configurações, Chaves de API.",
   "role_updated_email_failed": "A função foi atualizada, mas não foi possível enviar o e-mail de notificação",
   "invite_for_other_email": "Este convite foi enviado para outro endereço de e-mail. Entre com esse endereço para participar do espaço de trabalho.",
   "invite_expired": "Este convite expirou ou o link não é válido. Peça ao administrador do espaço de trabalho para enviar um novo.",
@@ -1174,5 +1173,9 @@
   "sign_out_all_devices_confirm": "Sair de todos os outros navegadores e dispositivos? Aqui você continua conectado.",
   "sign_out_all_devices_failed": "Não foi possível sair dos outros dispositivos",
   "signed_out_all_devices": "Sessão encerrada em todos os outros navegadores e dispositivos.",
-  "sign_out_all_devices_apps_keep_working": "Os apps que você conectou e as chaves de API continuam funcionando: revogue os apps em Approved Apps e troque a chave em API Keys."
+  "sign_out_all_devices_apps_keep_working": "Os apps que você conectou e as chaves de API continuam funcionando: revogue os apps em Approved Apps e troque a chave em API Keys.",
+  "team_rotate_api_key_title": "Renovar a chave de API do espaço de trabalho?",
+  "team_rotate_api_key_description": "Este membro podia ver a chave de API do espaço de trabalho. Se você a renovar, as conexões de n8n, Zapier, MCP e scripts deste espaço de trabalho que usam a chave vão parar de funcionar até que você as atualize com a nova.",
+  "rotate_now": "Renovar agora",
+  "not_now": "Agora não"
 }

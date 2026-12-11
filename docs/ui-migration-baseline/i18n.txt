@@ -2287,6 +2287,7 @@ not_connected
 not_enough_credits
 not_enough_credits_for_image
 not_enough_credits_for_video
+not_now
 not_scheduled
 nothing_here_yet
 nothing_published_yet
@@ -2597,6 +2598,7 @@ rotate
 rotate_api_key
 rotate_api_key_description
 rotate_key
+rotate_now
 rotate_secret
 rss_valid
 rule_channels_of
@@ -2776,7 +2778,8 @@ team_action_failed
 team_invite_failed
 team_members
 team_members_will_be_disabled
-team_removed_admin_rotate_key
+team_rotate_api_key_description
+team_rotate_api_key_title
 teams
 telegram_bot_added
 telegram_channel_tab

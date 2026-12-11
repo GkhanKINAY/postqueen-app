@@ -1138,7 +1138,6 @@
   "heygen_voice_failed": "无法编写脚本",
   "webhooks_admin_only": "只有此工作区的管理员才能添加、更改或测试 Webhook。",
   "shortlink_admin_only": "只有此工作区的管理员才能更改此项。",
-  "team_removed_admin_rotate_key": "已移除成员。管理员可以查看工作区的 API 密钥，建议在设置、API 密钥中轮换该密钥。",
   "role_updated_email_failed": "角色已更新，但通知邮件未能发送。",
   "invite_for_other_email": "此邀请已发送到另一个电子邮件地址。请使用该地址登录以加入工作区。",
   "invite_expired": "此邀请已过期或链接无效。请让工作区管理员给您发送新的邀请。",
@@ -1174,5 +1173,9 @@
   "sign_out_all_devices_confirm": "要在其他所有浏览器和设备上登出吗？你在此处仍保持登录。",
   "sign_out_all_devices_failed": "无法在其他设备上登出",
   "signed_out_all_devices": "已在其他所有浏览器和设备上登出。",
-  "sign_out_all_devices_apps_keep_working": "你连接的应用和 API 密钥仍然有效：请在 Approved Apps 中撤销应用，在 API Keys 中更换密钥。"
+  "sign_out_all_devices_apps_keep_working": "你连接的应用和 API 密钥仍然有效：请在 Approved Apps 中撤销应用，在 API Keys 中更换密钥。",
+  "team_rotate_api_key_title": "要轮换工作区的 API 密钥吗？",
+  "team_rotate_api_key_description": "该成员此前可以查看工作区的 API 密钥。轮换后，此工作区中使用该密钥的 n8n、Zapier、MCP 和脚本连接将停止工作，直到你用新密钥更新它们。",
+  "rotate_now": "立即轮换",
+  "not_now": "暂不"
 }

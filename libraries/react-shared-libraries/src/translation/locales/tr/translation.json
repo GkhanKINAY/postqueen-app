@@ -1156,7 +1156,6 @@
   "heygen_voice_failed": "Metin yazılamadı",
   "webhooks_admin_only": "Webhook'ları yalnızca bu çalışma alanının bir yöneticisi ekleyebilir, değiştirebilir veya test edebilir.",
   "shortlink_admin_only": "Bunu yalnızca bu çalışma alanının bir yöneticisi değiştirebilir.",
-  "team_removed_admin_rotate_key": "Üye kaldırıldı. Yöneticiler çalışma alanının API anahtarını görebilir, bu nedenle anahtarı Ayarlar, API Anahtarları bölümünden yenilemeyi düşünün.",
   "role_updated_email_failed": "Rol güncellendi, ancak bildirim e-postası gönderilemedi",
   "invite_for_other_email": "Bu davet başka bir e-posta adresine gönderildi. Çalışma alanına katılmak için o adresle giriş yapın.",
   "invite_expired": "Bu davetin süresi doldu veya bağlantı geçerli değil. Çalışma alanı yöneticisinden size yeni bir davet göndermesini isteyin.",
@@ -1192,5 +1191,9 @@
   "sign_out_all_devices_confirm": "Diğer tüm tarayıcılarda ve cihazlarda çıkış yapılsın mı? Bu cihazda oturumunuz açık kalır.",
   "sign_out_all_devices_failed": "Diğer cihazlarda çıkış yapılamadı",
   "signed_out_all_devices": "Diğer tüm tarayıcılarda ve cihazlarda çıkış yapıldı.",
-  "sign_out_all_devices_apps_keep_working": "Bağladığınız uygulamalar ve API anahtarları çalışmaya devam eder: uygulamaları Approved Apps altında iptal edin, anahtarı API Keys altında yenileyin."
+  "sign_out_all_devices_apps_keep_working": "Bağladığınız uygulamalar ve API anahtarları çalışmaya devam eder: uygulamaları Approved Apps altında iptal edin, anahtarı API Keys altında yenileyin.",
+  "team_rotate_api_key_title": "Çalışma alanının API anahtarı yenilensin mi?",
+  "team_rotate_api_key_description": "Bu üye çalışma alanının API anahtarını görebiliyordu. Anahtarı yenilerseniz, bu çalışma alanında anahtarı kullanan n8n, Zapier, MCP ve betik bağlantıları siz onları yeni anahtarla güncelleyene kadar çalışmaz.",
+  "rotate_now": "Şimdi yenile",
+  "not_now": "Şimdi değil"
 }
