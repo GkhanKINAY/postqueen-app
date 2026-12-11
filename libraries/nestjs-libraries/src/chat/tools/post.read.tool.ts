@@ -1,7 +1,7 @@
 import { AgentToolInterface } from '@gitroom/nestjs-libraries/chat/agent.tool.interface';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
 import dayjs from 'dayjs';
@@ -90,8 +90,16 @@ Use it with an id from postsListTool to show or check an existing post, or befor
             },
           };
         } catch (err) {
+          // Only a refusal written for the user goes to the agent: any other
+          // error carries paths, queries and addresses
+          if (!(err instanceof HttpException)) {
+            console.error('postReadTool failed:', err);
+          }
           return {
-            error: err instanceof Error ? err.message : String(err),
+            error:
+              err instanceof HttpException
+                ? err.message
+                : 'Failed to read the post',
           };
         }
       },

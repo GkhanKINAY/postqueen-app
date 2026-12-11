@@ -180,6 +180,7 @@
 /user/invite-preview
 /user/join-org
 /user/logout
+/user/logout-all
 /user/oauth-app
 /user/oauth-app/rotate-secret
 /user/organizations

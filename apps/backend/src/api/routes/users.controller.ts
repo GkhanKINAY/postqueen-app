@@ -361,15 +361,44 @@ export class UsersController {
     @GetUserFromRequest() user: User,
     @Body() body: ChangePasswordDto,
     @Req() req: Request,
-    @ClientIp() ip: string
+    @ClientIp() ip: string,
+    @Res({ passthrough: true }) response: Response
   ) {
     this.assertNotImpersonating(req);
     await this.assertAbuse('password_change', user.email, ip);
-    return this._userService.changePassword(
+    const result = await this._userService.changePassword(
       user.id,
       body,
       this.isStepUp(req, user.id)
     );
+    // A new password ends every session signed until now, this browser's
+    // too. "Other sessions were signed out", the screen says: this one is
+    // handed a new session, as after signing out of all devices.
+    if ('changed' in result) {
+      this.setAuthCookie(response, await this._authService.jwt(user));
+    }
+    return result;
+  }
+
+  // "Sign out of all devices": every session signed until now stops working,
+  // as after a password change, and this browser is handed a new one so it
+  // stays signed in. Workspace API keys and the apps connected with OAuth
+  // (MCP clients among them) are not sessions, and keep working.
+  @Post('/logout-all')
+  @UseGuards(SameOriginGuard)
+  async logoutAll(
+    @GetUserFromRequest() user: User,
+    @Req() req: Request,
+    @ClientIp() ip: string,
+    @Res({ passthrough: true }) response: Response
+  ) {
+    // The session handed out below would be the impersonated account's.
+    this.assertNotImpersonating(req);
+    await this.assertAbuse('sign_out_all', user.email, ip);
+    await this._userService.endSessions(user.id);
+    // Signed after the write, so it is not refused like the ones before it
+    this.setAuthCookie(response, await this._authService.jwt(user));
+    return { signedOut: true };
   }
 
   @Post('/email/request')
@@ -440,7 +469,11 @@ export class UsersController {
   }
 
   private async assertAbuse(
-    action: 'password_change' | 'email_change' | 'identity_link',
+    action:
+      | 'password_change'
+      | 'email_change'
+      | 'identity_link'
+      | 'sign_out_all',
     email: string,
     ip: string
   ) {
@@ -451,6 +484,25 @@ export class UsersController {
     });
     if (!decision.allow) {
       throw new HttpException('Too many requests, please try again later', 429);
+    }
+  }
+
+  // As AuthController hands a session out at sign-in
+  private setAuthCookie(response: Response, jwt: string) {
+    response.cookie('auth', jwt, {
+      domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
+      ...(areCookiesSecured()
+        ? {
+            secure: true,
+            httpOnly: true,
+            sameSite: 'none',
+          }
+        : {}),
+      expires: new Date(Date.now() + 1000 * 60 * 60 * 24 * 365),
+    });
+
+    if (!areCookiesSecured()) {
+      response.header('auth', jwt);
     }
   }
 

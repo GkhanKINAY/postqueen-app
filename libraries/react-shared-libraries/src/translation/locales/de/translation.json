@@ -1167,5 +1167,12 @@
   "image_too_large": "Dieses Bild ist zu groß. Bilder dürfen bis zu {{size}} MB groß sein.",
   "media_size_limits": "Bilder bis 30 MB (GIFs bis 10 MB), Videos bis 1 GB",
   "media_size_limits_no_compression": "Bilder bis 10 MB, Videos bis 1 GB",
-  "upload_images_or_video_or_drag_here": "Lade Bilder oder Videos hoch oder ziehe Dateien direkt auf diese Seite."
+  "upload_images_or_video_or_drag_here": "Lade Bilder oder Videos hoch oder ziehe Dateien direkt auf diese Seite.",
+  "sign_out": "Abmelden",
+  "sign_out_all_devices": "Auf allen Geräten abmelden",
+  "sign_out_all_devices_description": "Meldet Sie in allen anderen Browsern und auf allen anderen Geräten ab. Hier bleiben Sie angemeldet.",
+  "sign_out_all_devices_confirm": "In allen anderen Browsern und auf allen anderen Geräten abmelden? Hier bleiben Sie angemeldet.",
+  "sign_out_all_devices_failed": "Die anderen Geräte konnten nicht abgemeldet werden",
+  "signed_out_all_devices": "In allen anderen Browsern und auf allen anderen Geräten abgemeldet.",
+  "sign_out_all_devices_apps_keep_working": "Verbundene Apps und API-Schlüssel funktionieren weiter: Apps widerrufen Sie unter Approved Apps, den Schlüssel erneuern Sie unter API Keys."
 }

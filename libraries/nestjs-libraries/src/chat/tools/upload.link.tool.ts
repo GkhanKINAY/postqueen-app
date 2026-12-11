@@ -1,7 +1,7 @@
 import { AgentToolInterface } from '@gitroom/nestjs-libraries/chat/agent.tool.interface';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
 import {
@@ -63,7 +63,13 @@ The link takes any number of files for about 10 minutes, within the workspace's 
             sessionId,
           };
         } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
+          // Only a refusal written for the user goes to the agent: any
+          // other error carries paths, queries and addresses
+          const message =
+            err instanceof HttpException ? err.message : 'Something went wrong';
+          if (!(err instanceof HttpException)) {
+            console.error('uploadLinkTool failed:', err);
+          }
           return { error: `Failed to create an upload link: ${message}` };
         }
       },

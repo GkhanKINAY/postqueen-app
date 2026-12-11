@@ -1,7 +1,7 @@
 import { AgentToolInterface } from '@gitroom/nestjs-libraries/chat/agent.tool.interface';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
@@ -75,9 +75,17 @@ If validation fails, the result contains output.errors describing what to fix; t
 
           return { output };
         } catch (err: any) {
+          // Only a refusal written for the user goes to the agent: any other
+          // error carries paths, queries and addresses
+          if (!(err instanceof HttpException)) {
+            console.error('postAttachmentsTool failed:', err);
+          }
           return {
             output: {
-              errors: err?.message || 'Failed to update the post attachments',
+              errors:
+                err instanceof HttpException
+                  ? err.message
+                  : 'Failed to update the post attachments',
             },
           };
         }

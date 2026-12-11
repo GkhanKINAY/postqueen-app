@@ -1,7 +1,7 @@
 import { AgentToolInterface } from '@gitroom/nestjs-libraries/chat/agent.tool.interface';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
 import { AnalyticsData } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
@@ -178,7 +178,19 @@ If the channel is not found or has to be reconnected, the result contains output
             },
           };
         } catch (err: any) {
-          return { output: { errors: err?.message || 'Channel not found' } };
+          // Only a refusal written for the user goes to the agent: any other
+          // error carries paths, queries and addresses
+          if (!(err instanceof HttpException)) {
+            console.error('integrationAnalyticsTool failed:', err);
+          }
+          return {
+            output: {
+              errors:
+                err instanceof HttpException
+                  ? err.message
+                  : 'Failed to load the analytics of this channel',
+            },
+          };
         }
       },
     });

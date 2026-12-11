@@ -1167,5 +1167,12 @@
   "image_too_large": "この画像は大きすぎます。画像は {{size}} MB までです。",
   "media_size_limits": "画像は 30 MB まで（GIF は 10 MB まで）、動画は 1 GB まで",
   "media_size_limits_no_compression": "画像は 10 MB まで、動画は 1 GB まで",
-  "upload_images_or_video_or_drag_here": "画像や動画をアップロードするか、ファイルをこのページに直接ドラッグしてください。"
+  "upload_images_or_video_or_drag_here": "画像や動画をアップロードするか、ファイルをこのページに直接ドラッグしてください。",
+  "sign_out": "ログアウト",
+  "sign_out_all_devices": "すべてのデバイスからログアウト",
+  "sign_out_all_devices_description": "ほかのすべてのブラウザとデバイスからログアウトします。このデバイスではログインしたままです。",
+  "sign_out_all_devices_confirm": "ほかのすべてのブラウザとデバイスからログアウトしますか？このデバイスではログインしたままです。",
+  "sign_out_all_devices_failed": "ほかのデバイスからログアウトできませんでした",
+  "signed_out_all_devices": "ほかのすべてのブラウザとデバイスからログアウトしました。",
+  "sign_out_all_devices_apps_keep_working": "接続したアプリと API キーは引き続き使えます。アプリは Approved Apps で取り消し、キーは API Keys で再発行してください。"
 }

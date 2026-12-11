@@ -1000,3 +1000,10 @@ checksums:
     media_size_limits: f6e637f8ce0ce881a0443f561fa163db
     media_size_limits_no_compression: 1d30e68e31c2121140d120ea3667b8d6
     upload_images_or_video_or_drag_here: 93888acc0d02dcd138300f829bb8399e
+    sign_out: 6d842546a84e919c519bf8cbffdf25a0
+    sign_out_all_devices: 2bfdb6e848fa7e8d2779bfb059df1647
+    sign_out_all_devices_description: e8dd7bf26fdbfc30882aedb18f9fb091
+    sign_out_all_devices_confirm: 48792d280f7caac35a95ad30f9e6220d
+    sign_out_all_devices_failed: 0684a9a5c9034437385187c4b2891735
+    signed_out_all_devices: 0e5f8dc7717fabcdf48a02c728bff893
+    sign_out_all_devices_apps_keep_working: 960b37751d963d75b1ade411c6fb4018

@@ -1167,5 +1167,12 @@
   "image_too_large": "Hình ảnh này quá lớn. Hình ảnh có thể tối đa {{size}} MB.",
   "media_size_limits": "Hình ảnh tối đa 30 MB (GIF tối đa 10 MB), video tối đa 1 GB",
   "media_size_limits_no_compression": "Hình ảnh tối đa 10 MB, video tối đa 1 GB",
-  "upload_images_or_video_or_drag_here": "Tải lên hình ảnh hoặc video, hoặc kéo tệp thẳng vào trang này."
+  "upload_images_or_video_or_drag_here": "Tải lên hình ảnh hoặc video, hoặc kéo tệp thẳng vào trang này.",
+  "sign_out": "Đăng xuất",
+  "sign_out_all_devices": "Đăng xuất khỏi tất cả thiết bị",
+  "sign_out_all_devices_description": "Đăng xuất bạn khỏi mọi trình duyệt và thiết bị khác. Bạn vẫn đăng nhập ở đây.",
+  "sign_out_all_devices_confirm": "Đăng xuất khỏi mọi trình duyệt và thiết bị khác? Bạn vẫn đăng nhập ở đây.",
+  "sign_out_all_devices_failed": "Không thể đăng xuất các thiết bị khác",
+  "signed_out_all_devices": "Đã đăng xuất khỏi mọi trình duyệt và thiết bị khác.",
+  "sign_out_all_devices_apps_keep_working": "Các ứng dụng bạn đã kết nối và khóa API vẫn hoạt động: thu hồi ứng dụng trong Approved Apps, đổi khóa trong API Keys."
 }

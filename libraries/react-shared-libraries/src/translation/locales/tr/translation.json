@@ -1185,5 +1185,12 @@
   "image_too_large": "Bu görsel çok büyük. Görseller en fazla {{size}} MB olabilir.",
   "media_size_limits": "Görseller en fazla 30 MB (GIF’ler en fazla 10 MB), videolar en fazla 1 GB",
   "media_size_limits_no_compression": "Görseller en fazla 10 MB, videolar en fazla 1 GB",
-  "upload_images_or_video_or_drag_here": "Görsel veya video yükleyin ya da dosyaları doğrudan bu sayfaya sürükleyin."
+  "upload_images_or_video_or_drag_here": "Görsel veya video yükleyin ya da dosyaları doğrudan bu sayfaya sürükleyin.",
+  "sign_out": "Çıkış yap",
+  "sign_out_all_devices": "Tüm cihazlardan çıkış yap",
+  "sign_out_all_devices_description": "Diğer tüm tarayıcılarda ve cihazlarda oturumunuzu kapatır. Bu cihazda oturumunuz açık kalır.",
+  "sign_out_all_devices_confirm": "Diğer tüm tarayıcılarda ve cihazlarda çıkış yapılsın mı? Bu cihazda oturumunuz açık kalır.",
+  "sign_out_all_devices_failed": "Diğer cihazlarda çıkış yapılamadı",
+  "signed_out_all_devices": "Diğer tüm tarayıcılarda ve cihazlarda çıkış yapıldı.",
+  "sign_out_all_devices_apps_keep_working": "Bağladığınız uygulamalar ve API anahtarları çalışmaya devam eder: uygulamaları Approved Apps altında iptal edin, anahtarı API Keys altında yenileyin."
 }

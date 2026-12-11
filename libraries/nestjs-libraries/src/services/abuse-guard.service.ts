@@ -12,6 +12,7 @@ export type GuardAction =
   | 'password_change'
   | 'email_change'
   | 'identity_link'
+  | 'sign_out_all'
   | 'preview_comment';
 
 export interface GuardChallengeInput {
@@ -140,6 +141,10 @@ export class AbuseGuardService {
       identity_link: {
         email: int('GUARD_IDENTITY_LINK_EMAIL', 5),
         ip: int('GUARD_IDENTITY_LINK_IP', 20),
+      },
+      sign_out_all: {
+        email: int('GUARD_SIGN_OUT_ALL_EMAIL', 5),
+        ip: int('GUARD_SIGN_OUT_ALL_IP', 20),
       },
       // Anonymous comments on the public preview. The route counts them per
       // address itself (ThrottlerRealIpGuard), so this action is only here for

@@ -1641,5 +1641,12 @@
   "image_too_large": "This image is too large. Images can be up to {{size}} MB.",
   "media_size_limits": "Images up to 30 MB (GIFs up to 10 MB), videos up to 1 GB",
   "media_size_limits_no_compression": "Images up to 10 MB, videos up to 1 GB",
-  "upload_images_or_video_or_drag_here": "Upload images or video, or drag files straight onto this page."
+  "upload_images_or_video_or_drag_here": "Upload images or video, or drag files straight onto this page.",
+  "sign_out": "Sign out",
+  "sign_out_all_devices": "Sign out of all devices",
+  "sign_out_all_devices_description": "Signs you out on every other browser and device. You stay signed in here.",
+  "sign_out_all_devices_confirm": "Sign out on every other browser and device? You stay signed in here.",
+  "sign_out_all_devices_failed": "Could not sign out the other devices",
+  "signed_out_all_devices": "Signed out on every other browser and device.",
+  "sign_out_all_devices_apps_keep_working": "Apps you connected and API keys keep working: revoke apps under Approved Apps, rotate the key under API Keys."
 }

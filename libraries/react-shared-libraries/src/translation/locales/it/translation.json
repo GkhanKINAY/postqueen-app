@@ -1167,5 +1167,12 @@
   "image_too_large": "Questa immagine è troppo grande. Le immagini possono arrivare a {{size}} MB.",
   "media_size_limits": "Immagini fino a 30 MB (GIF fino a 10 MB), video fino a 1 GB",
   "media_size_limits_no_compression": "Immagini fino a 10 MB, video fino a 1 GB",
-  "upload_images_or_video_or_drag_here": "Carica immagini o video, oppure trascina i file direttamente in questa pagina."
+  "upload_images_or_video_or_drag_here": "Carica immagini o video, oppure trascina i file direttamente in questa pagina.",
+  "sign_out": "Esci",
+  "sign_out_all_devices": "Esci da tutti i dispositivi",
+  "sign_out_all_devices_description": "Ti disconnette da tutti gli altri browser e dispositivi. Qui resti connesso.",
+  "sign_out_all_devices_confirm": "Uscire da tutti gli altri browser e dispositivi? Qui resti connesso.",
+  "sign_out_all_devices_failed": "Impossibile disconnettere gli altri dispositivi",
+  "signed_out_all_devices": "Disconnesso da tutti gli altri browser e dispositivi.",
+  "sign_out_all_devices_apps_keep_working": "Le app che hai collegato e le chiavi API continuano a funzionare: revoca le app in Approved Apps e rigenera la chiave in API Keys."
 }
