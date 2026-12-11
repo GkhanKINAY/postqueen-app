@@ -1138,7 +1138,6 @@
   "heygen_voice_failed": "Impossible d'écrire le script",
   "webhooks_admin_only": "Seul un administrateur de cet espace de travail peut ajouter, modifier ou tester des webhooks.",
   "shortlink_admin_only": "Seul un administrateur de cet espace de travail peut modifier ce réglage.",
-  "team_removed_admin_rotate_key": "Membre retiré. Les administrateurs peuvent voir la clé API de l'espace de travail, pensez donc à la renouveler dans Paramètres, Clés API.",
   "role_updated_email_failed": "Le rôle a été mis à jour, mais le courriel de notification n’a pas pu être envoyé",
   "invite_for_other_email": "Cette invitation a été envoyée à une autre adresse e-mail. Connectez-vous avec cette adresse pour rejoindre l'espace de travail.",
   "invite_expired": "Cette invitation a expiré ou le lien n'est pas valide. Demandez à l'administrateur de l'espace de travail de vous en envoyer une nouvelle.",
@@ -1174,5 +1173,9 @@
   "sign_out_all_devices_confirm": "Se déconnecter de tous les autres navigateurs et appareils ? Vous restez connecté ici.",
   "sign_out_all_devices_failed": "Impossible de déconnecter les autres appareils",
   "signed_out_all_devices": "Déconnecté de tous les autres navigateurs et appareils.",
-  "sign_out_all_devices_apps_keep_working": "Les apps que vous avez connectées et les clés API continuent de fonctionner : révoquez les apps dans Approved Apps et renouvelez la clé dans API Keys."
+  "sign_out_all_devices_apps_keep_working": "Les apps que vous avez connectées et les clés API continuent de fonctionner : révoquez les apps dans Approved Apps et renouvelez la clé dans API Keys.",
+  "team_rotate_api_key_title": "Renouveler la clé API de l'espace de travail ?",
+  "team_rotate_api_key_description": "Ce membre pouvait voir la clé API de l'espace de travail. Si vous la renouvelez, les connexions n8n, Zapier, MCP et scripts de cet espace de travail qui utilisent la clé cesseront de fonctionner jusqu'à ce que vous les mettiez à jour avec la nouvelle.",
+  "rotate_now": "Renouveler maintenant",
+  "not_now": "Pas maintenant"
 }

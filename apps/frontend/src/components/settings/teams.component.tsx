@@ -6,7 +6,15 @@ import useSWR from 'swr';
 import React, { FC, useCallback, useMemo, useState } from 'react';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { capitalize } from 'lodash';
-import { ModalFormActions } from '@gitroom/frontend/components/layout/new-modal';
+import {
+  ModalFormActions,
+  useDecisionModal,
+  useModals,
+} from '@gitroom/frontend/components/layout/new-modal';
+import {
+  ApiKeyCard,
+  useRotateApiKey,
+} from '@gitroom/frontend/components/public-api/api-key-card';
 import { Input } from '@gitroom/react/form/input';
 import { useForm, FormProvider, useWatch } from 'react-hook-form';
 import { Select } from '@gitroom/react/form/select';
@@ -185,11 +193,21 @@ type TeamLoadResult =
   | { kind: 'ok'; users: TeamRow[] }
   | { kind: 'upgrade' };
 
+/**
+ * Whether `/user/self` hands this role the workspace API key: an Admin and the
+ * Super Admin get it, a User gets an empty string (users.controller.ts).
+ */
+const canReadApiKey = (role: TeamRow['role']) =>
+  role === 'ADMIN' || role === 'SUPERADMIN';
+
 export const TeamsComponent: FC = () => {
   const fetch = useFetch();
   const user = useUser();
   const t = useT();
   const toast = useToaster();
+  const decision = useDecisionModal();
+  const modals = useModals();
+  const rotateApiKey = useRotateApiKey();
   const [inviting, setInviting] = useState(false);
   const myLevel = user?.role === 'USER' ? 0 : user?.role === 'ADMIN' ? 1 : 2;
   const getLevel = useCallback(
@@ -213,6 +231,35 @@ export const TeamsComponent: FC = () => {
     revalidateOnReconnect: false,
     revalidateIfStale: false,
   });
+
+  // Someone who could read the workspace API key was removed or made a User,
+  // and the key they saw still works. Asked, never rotated on its own: every
+  // connection on the old key stops until it is given the new one.
+  const offerKeyRotation = useCallback(async () => {
+    const rotate = await decision.open({
+      title: t('team_rotate_api_key_title', 'Rotate the workspace API key?'),
+      description: t(
+        'team_rotate_api_key_description',
+        "This member could see the workspace API key. Rotating it stops this workspace's n8n, Zapier, MCP and script connections that use the key until you update them with the new one."
+      ),
+      approveLabel: t('rotate_now', 'Rotate now'),
+      cancelLabel: t('not_now', 'Not now'),
+    });
+    if (!rotate || !(await rotateApiKey())) {
+      return;
+    }
+    // The new key, in the card Settings → API Keys shows it in, under that
+    // page's title, so it can be revealed and copied from here.
+    modals.openModal({
+      compact: 460,
+      title: t('api_keys', 'API Keys'),
+      withCloseButton: true,
+      closeOnEscape: true,
+      closeOnClickOutside: true,
+      askClose: false,
+      children: <ApiKeyCard compact showDocs={false} showWizard={false} />,
+    });
+  }, [decision, modals, rotateApiKey, t]);
 
   const remove = useCallback(
     (toRemove: TeamRow) =>
@@ -247,20 +294,17 @@ export const TeamsComponent: FC = () => {
           );
           return;
         }
+        // The role the server removed them with: the roster can be older than
+        // a role change made in another tab.
+        const { role } = await res
+          .json()
+          .catch(() => ({ role: toRemove.role }));
         await mutate();
-        // An admin could read the workspace API key, and removing them does
-        // not change it.
-        if (!isSelf && toRemove.role !== 'USER') {
-          toast.show(
-            t(
-              'team_removed_admin_rotate_key',
-              'Member removed. Admins can see the workspace API key, so consider rotating it under Settings, API Keys.'
-            ),
-            { kind: 'warning', duration: 10000 }
-          );
+        if (!isSelf && canReadApiKey(role ?? toRemove.role)) {
+          await offerKeyRotation();
         }
       },
-    [t, fetch, mutate, user?.id, toast]
+    [t, fetch, mutate, user?.id, toast, offerKeyRotation]
   );
 
   const changeRole = useCallback(
@@ -295,8 +339,11 @@ export const TeamsComponent: FC = () => {
         );
       }
       await mutate();
+      if (canReadApiKey(member.role) && !canReadApiKey(role)) {
+        await offerKeyRotation();
+      }
     },
-    [fetch, mutate, t, toast]
+    [fetch, mutate, t, toast, offerKeyRotation]
   );
 
   const transfer = useCallback(

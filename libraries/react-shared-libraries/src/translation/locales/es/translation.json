@@ -1138,7 +1138,6 @@
   "heygen_voice_failed": "No se pudo escribir el guion",
   "webhooks_admin_only": "Solo un administrador de este espacio de trabajo puede añadir, cambiar o probar webhooks.",
   "shortlink_admin_only": "Solo un administrador de este espacio de trabajo puede cambiar esto.",
-  "team_removed_admin_rotate_key": "Miembro eliminado. Los administradores pueden ver la clave de API del espacio de trabajo, así que considera rotarla en Configuración, Claves de API.",
   "role_updated_email_failed": "Se actualizó el rol, pero no se pudo enviar el correo electrónico de notificación",
   "invite_for_other_email": "Esta invitación se envió a otra dirección de correo. Inicia sesión con esa dirección para unirte al espacio de trabajo.",
   "invite_expired": "Esta invitación ha caducado o el enlace no es válido. Pide al administrador del espacio de trabajo que te envíe una nueva.",
@@ -1174,5 +1173,9 @@
   "sign_out_all_devices_confirm": "¿Cerrar sesión en todos los demás navegadores y dispositivos? Aquí sigues con la sesión iniciada.",
   "sign_out_all_devices_failed": "No se pudo cerrar la sesión en los otros dispositivos",
   "signed_out_all_devices": "Sesión cerrada en todos los demás navegadores y dispositivos.",
-  "sign_out_all_devices_apps_keep_working": "Las apps que conectaste y las claves API siguen funcionando: revoca las apps en Approved Apps y cambia la clave en API Keys."
+  "sign_out_all_devices_apps_keep_working": "Las apps que conectaste y las claves API siguen funcionando: revoca las apps en Approved Apps y cambia la clave en API Keys.",
+  "team_rotate_api_key_title": "¿Rotar la clave de API del espacio de trabajo?",
+  "team_rotate_api_key_description": "Este miembro podía ver la clave de API del espacio de trabajo. Si la rotas, las conexiones de n8n, Zapier, MCP y scripts de este espacio de trabajo que usan la clave dejarán de funcionar hasta que las actualices con la nueva.",
+  "rotate_now": "Rotar ahora",
+  "not_now": "Ahora no"
 }

@@ -1612,7 +1612,6 @@
   "heygen_voice_failed": "Could not write the script",
   "webhooks_admin_only": "Only an admin of this workspace can add, change or test webhooks.",
   "shortlink_admin_only": "Only an admin of this workspace can change this.",
-  "team_removed_admin_rotate_key": "Member removed. Admins can see the workspace API key, so consider rotating it under Settings, API Keys.",
   "role_updated_email_failed": "Role updated, but the notification email could not be sent",
   "invite_for_other_email": "This invitation was sent to another email address. Sign in with that address to join the workspace.",
   "invite_expired": "This invitation has expired or the link is not valid. Ask the workspace admin to send you a new one.",
@@ -1648,5 +1647,9 @@
   "sign_out_all_devices_confirm": "Sign out on every other browser and device? You stay signed in here.",
   "sign_out_all_devices_failed": "Could not sign out the other devices",
   "signed_out_all_devices": "Signed out on every other browser and device.",
-  "sign_out_all_devices_apps_keep_working": "Apps you connected and API keys keep working: revoke apps under Approved Apps, rotate the key under API Keys."
+  "sign_out_all_devices_apps_keep_working": "Apps you connected and API keys keep working: revoke apps under Approved Apps, rotate the key under API Keys.",
+  "team_rotate_api_key_title": "Rotate the workspace API key?",
+  "team_rotate_api_key_description": "This member could see the workspace API key. Rotating it stops this workspace's n8n, Zapier, MCP and script connections that use the key until you update them with the new one.",
+  "rotate_now": "Rotate now",
+  "not_now": "Not now"
 }

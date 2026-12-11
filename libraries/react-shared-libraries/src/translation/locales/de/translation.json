@@ -1138,7 +1138,6 @@
   "heygen_voice_failed": "Das Skript konnte nicht geschrieben werden",
   "webhooks_admin_only": "Nur ein Admin dieses Arbeitsbereichs kann Webhooks hinzufügen, ändern oder testen.",
   "shortlink_admin_only": "Nur ein Admin dieses Arbeitsbereichs kann das ändern.",
-  "team_removed_admin_rotate_key": "Mitglied entfernt. Admins können den API-Schlüssel des Arbeitsbereichs sehen. Erwägen Sie daher, ihn unter Einstellungen, API-Schlüssel zu erneuern.",
   "role_updated_email_failed": "Die Rolle wurde aktualisiert, aber die Benachrichtigungs-E-Mail konnte nicht gesendet werden",
   "invite_for_other_email": "Diese Einladung wurde an eine andere E-Mail-Adresse gesendet. Melden Sie sich mit dieser Adresse an, um dem Arbeitsbereich beizutreten.",
   "invite_expired": "Diese Einladung ist abgelaufen oder der Link ist ungültig. Bitten Sie den Admin des Arbeitsbereichs, Ihnen eine neue zu senden.",
@@ -1174,5 +1173,9 @@
   "sign_out_all_devices_confirm": "In allen anderen Browsern und auf allen anderen Geräten abmelden? Hier bleiben Sie angemeldet.",
   "sign_out_all_devices_failed": "Die anderen Geräte konnten nicht abgemeldet werden",
   "signed_out_all_devices": "In allen anderen Browsern und auf allen anderen Geräten abgemeldet.",
-  "sign_out_all_devices_apps_keep_working": "Verbundene Apps und API-Schlüssel funktionieren weiter: Apps widerrufen Sie unter Approved Apps, den Schlüssel erneuern Sie unter API Keys."
+  "sign_out_all_devices_apps_keep_working": "Verbundene Apps und API-Schlüssel funktionieren weiter: Apps widerrufen Sie unter Approved Apps, den Schlüssel erneuern Sie unter API Keys.",
+  "team_rotate_api_key_title": "API-Schlüssel des Arbeitsbereichs erneuern?",
+  "team_rotate_api_key_description": "Dieses Mitglied konnte den API-Schlüssel des Arbeitsbereichs sehen. Wenn Sie ihn erneuern, funktionieren die n8n-, Zapier-, MCP- und Skript-Verbindungen dieses Arbeitsbereichs, die den Schlüssel nutzen, erst wieder, wenn Sie sie mit dem neuen Schlüssel aktualisieren.",
+  "rotate_now": "Jetzt erneuern",
+  "not_now": "Nicht jetzt"
 }

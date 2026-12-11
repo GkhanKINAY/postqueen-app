@@ -32,6 +32,38 @@ export const useApiKeyAdminOnly = () => {
 };
 
 /**
+ * Rotate the workspace key, and refresh `/user/self` so every key card shows
+ * the new one.
+ *
+ * The card's Rotate button and the Teams prompt after someone who could read
+ * the key leaves both call this, so a rotation is the same request and the
+ * same toasts wherever it starts. Answers whether the key was rotated.
+ */
+export const useRotateApiKey = () => {
+  const t = useT();
+  const fetch = useFetch();
+  const toaster = useToaster();
+  const { mutate } = useSWRConfig();
+  return useCallback(async () => {
+    const res = await fetch('/user/api-key/rotate', { method: 'POST' });
+    // A refusal (a member, a stale session) used to be reported as a new key
+    if (!res.ok) {
+      toaster.show(
+        t('api_key_rotate_failed', 'Could not rotate the API key'),
+        'warning'
+      );
+      return false;
+    }
+    await mutate('/user/self');
+    toaster.show(
+      t('api_key_rotated', 'API Key rotated successfully'),
+      'success'
+    );
+    return true;
+  }, [fetch, mutate, toaster, t]);
+};
+
+/**
  * How long a key is, for the row that cannot show one.
  *
  * An admin's mask is drawn from the real value, so it is always the right
@@ -82,10 +114,8 @@ export const ApiKeyCard: FC<{
 }) => {
   const user = useUser();
   const { frontEndUrl } = useVariables();
-  const toaster = useToaster();
-  const fetch = useFetch();
   const decision = useDecisionModal();
-  const { mutate } = useSWRConfig();
+  const rotateApiKey = useRotateApiKey();
   const [reveal, setReveal] = useState(false);
   const t = useT();
 
@@ -128,23 +158,10 @@ export const ApiKeyCard: FC<{
       cancelLabel: t('cancel', 'Cancel'),
     });
     if (!approved) return;
-    const res = await fetch('/user/api-key/rotate', { method: 'POST' });
-    // A refusal (a member, a stale session) used to be reported as a new key
-    if (!res.ok) {
-      toaster.show(
-        t('api_key_rotate_failed', 'Could not rotate the API key'),
-        'warning'
-      );
-      return;
-    }
-    await mutate('/user/self');
+    if (!(await rotateApiKey())) return;
     setReveal(false);
     onRevealChange?.(false);
-    toaster.show(
-      t('api_key_rotated', 'API Key rotated successfully'),
-      'success'
-    );
-  }, [decision, fetch, mutate, onRevealChange, toaster, t]);
+  }, [decision, rotateApiKey, onRevealChange, t]);
 
   // No early return on a missing key any more: the card is how a member is told
   // the key exists and is not theirs to see. Only a missing user bails.

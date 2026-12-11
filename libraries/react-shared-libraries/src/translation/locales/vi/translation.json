@@ -1138,7 +1138,6 @@
   "heygen_voice_failed": "Không thể viết kịch bản",
   "webhooks_admin_only": "Chỉ quản trị viên của không gian làm việc này mới có thể thêm, thay đổi hoặc kiểm tra webhook.",
   "shortlink_admin_only": "Chỉ quản trị viên của không gian làm việc này mới có thể thay đổi mục này.",
-  "team_removed_admin_rotate_key": "Đã xóa thành viên. Quản trị viên có thể xem khóa API của không gian làm việc, vì vậy hãy cân nhắc xoay vòng khóa trong Cài đặt, Khóa API.",
   "role_updated_email_failed": "Vai trò đã được cập nhật, nhưng không thể gửi email thông báo.",
   "invite_for_other_email": "Lời mời này đã được gửi đến một địa chỉ email khác. Hãy đăng nhập bằng địa chỉ đó để tham gia không gian làm việc.",
   "invite_expired": "Lời mời này đã hết hạn hoặc liên kết không hợp lệ. Hãy nhờ quản trị viên không gian làm việc gửi cho bạn một lời mời mới.",
@@ -1174,5 +1173,9 @@
   "sign_out_all_devices_confirm": "Đăng xuất khỏi mọi trình duyệt và thiết bị khác? Bạn vẫn đăng nhập ở đây.",
   "sign_out_all_devices_failed": "Không thể đăng xuất các thiết bị khác",
   "signed_out_all_devices": "Đã đăng xuất khỏi mọi trình duyệt và thiết bị khác.",
-  "sign_out_all_devices_apps_keep_working": "Các ứng dụng bạn đã kết nối và khóa API vẫn hoạt động: thu hồi ứng dụng trong Approved Apps, đổi khóa trong API Keys."
+  "sign_out_all_devices_apps_keep_working": "Các ứng dụng bạn đã kết nối và khóa API vẫn hoạt động: thu hồi ứng dụng trong Approved Apps, đổi khóa trong API Keys.",
+  "team_rotate_api_key_title": "Xoay vòng khóa API của không gian làm việc?",
+  "team_rotate_api_key_description": "Thành viên này đã có thể xem khóa API của không gian làm việc. Xoay vòng khóa sẽ khiến các kết nối n8n, Zapier, MCP và script của không gian làm việc này đang dùng khóa ngừng hoạt động cho đến khi bạn cập nhật chúng bằng khóa mới.",
+  "rotate_now": "Xoay vòng ngay",
+  "not_now": "Để sau"
 }
