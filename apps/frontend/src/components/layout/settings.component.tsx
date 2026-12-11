@@ -30,6 +30,7 @@ import { UserAccountComponent } from '@gitroom/frontend/components/settings/user
 import { ApprovedAppsComponent } from '@gitroom/frontend/components/approved-apps/approved-apps.component';
 import { useRouter } from 'next/navigation';
 import {
+  closeRouteOverlay,
   leaveSettingsFor,
   RouteOverlayScrim,
   useRouteOverlayActive,
@@ -864,13 +865,7 @@ export const SettingsPage = ({
   // leaves this overlay stranded over the new page — `default.tsx` only covers
   // hard loads. Nothing else unmounts it.
   const active = useRouteOverlayActive('settings');
-  const back = useCallback(() => {
-    if (window.history.length > 1) {
-      router.back();
-    } else {
-      router.push('/launches');
-    }
-  }, [router]);
+  const back = useCallback(() => closeRouteOverlay(router), [router]);
   useEffect(() => {
     // Hooks still run while the sheet is hidden — an unguarded listener would
     // navigate back from whatever page stranded it.

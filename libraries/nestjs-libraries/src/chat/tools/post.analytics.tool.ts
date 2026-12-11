@@ -1,7 +1,7 @@
 import { AgentToolInterface } from '@gitroom/nestjs-libraries/chat/agent.tool.interface';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
 import { PostMetricsService } from '@gitroom/nestjs-libraries/database/prisma/analytics/post-metrics.service';
 import {
@@ -65,26 +65,42 @@ If the post is published but PostQueen does not know its id on the platform, the
           (context?.requestContext as any)?.get('organization') as string
         ).id;
 
-        const analytics = await this._postMetricsService.postAnalytics(
-          organizationId,
-          inputData.id,
-          inputData.days || 7
-        );
+        try {
+          const analytics = await this._postMetricsService.postAnalytics(
+            organizationId,
+            inputData.id,
+            inputData.days || 7
+          );
 
-        if (!Array.isArray(analytics)) {
+          if (!Array.isArray(analytics)) {
+            return {
+              output: {
+                errors:
+                  'The post is published but it is not linked to its post on the platform. The user can link it with Connect Post in the post Statistics in the PostQueen app.',
+              },
+            };
+          }
+
+          return {
+            output: {
+              analytics: toAgentAnalytics(analytics),
+            },
+          };
+        } catch (err: any) {
+          // Only a refusal written for the user goes to the agent: any other
+          // error carries paths, queries and addresses
+          if (!(err instanceof HttpException)) {
+            console.error('postAnalyticsTool failed:', err);
+          }
           return {
             output: {
               errors:
-                'The post is published but it is not linked to its post on the platform. The user can link it with Connect Post in the post Statistics in the PostQueen app.',
+                err instanceof HttpException
+                  ? err.message
+                  : 'Failed to load the analytics of this post',
             },
           };
         }
-
-        return {
-          output: {
-            analytics: toAgentAnalytics(analytics),
-          },
-        };
       },
     });
   }

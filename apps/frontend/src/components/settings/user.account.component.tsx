@@ -20,7 +20,7 @@ import useSWR from 'swr';
 import { Button } from '@gitroom/react/form/button';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import DeleteAccountComponent from '@gitroom/frontend/components/settings/delete-account.component';
 import { Skeleton } from '@gitroom/react/ui/skeleton';
 import { isLinkOauthState } from '@gitroom/frontend/components/auth/google-login-return';
@@ -131,6 +131,27 @@ const useIdentities = () => {
   });
 };
 
+// Takes the one-time value a link or a sign-in handed this page (setPassword,
+// confirmEmail, code) off the address. Not with router.replace: that is a
+// navigation, and /settings is also the intercepted `@modal/(.)settings`, so
+// it opened a second Settings over this one, without the value. The set
+// password form people could see was that one, and it could not use the
+// link. The state is null on purpose, as when the calendar drops `now`
+// (calendar.context.tsx): Next then moves its search params along, so the
+// value cannot come back. writeSettingsSearch hands Next's own state back,
+// which Next leaves alone. The tab is kept as it is now, since another can
+// be picked while a request is answered, and a request that answers after
+// the person closed Settings leaves the page they went to alone.
+const leaveOneTimeLink = () => {
+  if (window.location.pathname !== '/settings') {
+    return;
+  }
+  const tab = new URLSearchParams(window.location.search).get('tab');
+  const params = new URLSearchParams(tab ? { tab } : {});
+  const q = params.toString();
+  window.history.replaceState(null, '', q ? `/settings?${q}` : '/settings');
+};
+
 /**
  * Personal account: name, email, password, sign out of all devices,
  * connected accounts, timezone, delete. The timezone is
@@ -144,7 +165,6 @@ export const UserAccountComponent = () => {
   const revalidateIdentity = useRevalidateIdentity();
   const { data, mutate, isLoading, error } = useIdentities();
   const { oauthDisplayName, isGeneral, genericOauth } = useVariables();
-  const router = useRouter();
   const search = useSearchParams();
   const detectedTz = useMemo(() => browserTimezone(), []);
   // The zone being saved; the select shows the stored one otherwise.
@@ -168,7 +188,7 @@ export const UserAccountComponent = () => {
   const [savingAuth, setSavingAuth] = useState(false);
   // The email token and the sign-in code each work once. The effects below
   // run again whenever a dependency changes, which can happen before
-  // router.replace takes them off the address, so each value is sent once.
+  // leaveOneTimeLink takes them off the address, so each value is sent once.
   const confirmedFor = useRef<string | null>(null);
   const linkedFor = useRef<string | null>(null);
 
@@ -197,15 +217,15 @@ export const UserAccountComponent = () => {
             'warning'
           );
         }
-        router.replace('/settings?tab=account', { scroll: false });
+        leaveOneTimeLink();
       })();
     }
     if (setPasswordParam) {
       setSetPasswordToken(setPasswordParam);
       setPasswordOpen(true);
-      router.replace('/settings?tab=account', { scroll: false });
+      leaveOneTimeLink();
     }
-  }, [search, fetch, toaster, t, revalidateIdentity, mutate, router]);
+  }, [search, fetch, toaster, t, revalidateIdentity, mutate]);
 
   useEffect(() => {
     const code = search.get('code');
@@ -238,9 +258,9 @@ export const UserAccountComponent = () => {
           'warning'
         );
       }
-      router.replace('/settings?tab=account', { scroll: false });
+      leaveOneTimeLink();
     })();
-  }, [search, fetch, genericOauth, isGeneral, toaster, t, mutate, router]);
+  }, [search, fetch, genericOauth, isGeneral, toaster, t, mutate]);
 
   const saveName = useCallback(async () => {
     const fullname = name.trim();

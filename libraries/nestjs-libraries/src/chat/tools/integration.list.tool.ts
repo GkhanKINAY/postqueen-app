@@ -2,7 +2,7 @@ import {
   AgentToolInterface,
 } from '@gitroom/nestjs-libraries/chat/agent.tool.interface';
 import { createTool } from '@mastra/core/tools';
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import z from 'zod';
@@ -79,12 +79,23 @@ export class IntegrationListTool implements AgentToolInterface {
           (context?.requestContext as any)?.get('organization') as string
         ).id;
 
+        const channels = await this._integrationService
+          .getIntegrationsList(organizationId)
+          // Only a refusal written for the user reaches the agent: any other
+          // error carries paths, queries and addresses. The output has no
+          // field for an error, so a sentence is thrown in its place.
+          .catch((err: unknown) => {
+            if (err instanceof HttpException) {
+              throw err;
+            }
+            console.error('integrationList failed:', err);
+            throw new Error('Failed to list the channels');
+          });
+
         // Every channel, as upstream lists them, with what keeps one from
         // publishing (owner, 2026-12-09)
         return {
-          output: (
-            await this._integrationService.getIntegrationsList(organizationId)
-          )
+          output: channels
             .filter((p) => !inputData.group || p.customer?.id === inputData.group)
             .map((p) => ({
               name: p.customName || p.name,

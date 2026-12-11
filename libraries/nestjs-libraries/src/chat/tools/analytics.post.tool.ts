@@ -1,7 +1,7 @@
 import { AgentToolInterface } from '@gitroom/nestjs-libraries/chat/agent.tool.interface';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
 import {
   ANALYTICS_AGENT_NOTES,
@@ -75,10 +75,18 @@ Null is unknown, not zero. If error is missing_release, tell the user to connect
           (context?.requestContext as any)?.get('organization') as string
         ).id;
 
-        const result = await this._postMetricsService.getPost(
-          organizationId,
-          inputData.postId
-        );
+        const result = await this._postMetricsService
+          .getPost(organizationId, inputData.postId)
+          // Only a refusal written for the user reaches the agent: any other
+          // error carries paths, queries and addresses. The output's error
+          // field takes a code only, so a sentence is thrown in its place.
+          .catch((err: unknown) => {
+            if (err instanceof HttpException) {
+              throw err;
+            }
+            console.error('analyticsPostTool failed:', err);
+            throw new Error('Failed to load the analytics of this post');
+          });
 
         if ('post' in result && result.post) {
           return {

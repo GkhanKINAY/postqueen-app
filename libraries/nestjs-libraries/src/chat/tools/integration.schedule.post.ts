@@ -220,13 +220,28 @@ If a channel fails while the posts are being saved, the other channels are still
         ).id;
         const finalOutput = [];
 
+        // For the checks before anything is saved. A refusal is thrown as it
+        // was written. Any other error is a database or service error, whose
+        // message carries file paths, code and queries: Sentry gets it, and
+        // the agent a sentence (thrown, it reached the agent as it was).
+        const unexpected = (err: unknown): never => {
+          if (err instanceof HttpException) {
+            throw err;
+          }
+          Sentry.captureException(err, {
+            tags: { area: 'mcp_schedule_post' },
+            extra: { organizationId },
+          });
+          throw new Error(
+            'PostQueen could not check these posts, and nothing was created. Try again later.'
+          );
+        };
+
         const integrations = {} as Record<string, Integration>;
         for (const platform of inputData.socialPost) {
-          const integration =
-            await this._integrationService.getIntegrationByIdNotDeleted(
-              organizationId,
-              platform.integrationId
-            );
+          const integration = await this._integrationService
+            .getIntegrationByIdNotDeleted(organizationId, platform.integrationId)
+            .catch(unexpected);
           integrations[platform.integrationId] = integration;
 
           // Wrapped in `output` as every other refusal here: the output
@@ -254,9 +269,8 @@ If a channel fails while the posts are being saved, the other channels are still
             {} as AllProvidersSettings
           );
 
-          const [validation] = await this._postsService.validatePosts(
-            organizationId,
-            [
+          const [validation] = await this._postsService
+            .validatePosts(organizationId, [
               {
                 integration: { id: platform.integrationId },
                 settings,
@@ -268,8 +282,8 @@ If a channel fails while the posts are being saved, the other channels are still
                   image: (p.attachments || []).map(toMedia),
                 })),
               },
-            ]
-          );
+            ])
+            .catch(unexpected);
 
           if (validation.emptyContent) {
             return {
@@ -324,7 +338,7 @@ If a channel fails while the posts are being saved, the other channels are still
               },
             };
           }
-          throw err;
+          unexpected(err);
         }
 
         const requests = inputData.socialPost.map((post) => {
@@ -408,18 +422,16 @@ If a channel fails while the posts are being saved, the other channels are still
               },
             };
           }
-          throw err;
+          unexpected(err);
         }
 
         // Every post counts in the hourly allowance MCP has of its own
         // (MCP_POST_LIMIT), apart from the REST API's. The app's Copilot is
         // not MCP and is not counted.
         if ((context?.requestContext as any)?.get('ui') !== 'true') {
-          const limited = await this._mcpAllowance.take(
-            organizationId,
-            'posts',
-            requests.length
-          );
+          const limited = await this._mcpAllowance
+            .take(organizationId, 'posts', requests.length)
+            .catch(unexpected);
           if (limited) {
             return {
               output: {

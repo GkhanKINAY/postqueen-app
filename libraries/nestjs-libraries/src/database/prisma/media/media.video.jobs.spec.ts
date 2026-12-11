@@ -384,6 +384,33 @@ describe('Media our generators made', { skip: !canLoadService }, () => {
     assert.equal(row.aiGenerated, true);
   });
 
+  it('gives the charge back when the image does not reach the library, and says so by its type', async () => {
+    const instance = service();
+    const refunded: unknown[][] = [];
+    instance._creditsService.refund = async (...args: unknown[]) => {
+      refunded.push(args);
+      return true;
+    };
+    instance.generateImage = async () => 'aGVsbG8=';
+    const failure = new Error('connect ECONNREFUSED storage.internal:443');
+    instance.storage = {
+      uploadSimple: async () => {
+        throw failure;
+      },
+    };
+    const { LibrarySaveError } = await import('./media.service.ts');
+    await assert.rejects(
+      instance.generateImageToLibrary(org, 'a harbour'),
+      (err: any) =>
+        err instanceof LibrarySaveError &&
+        err.cause === failure &&
+        err.message === failure.message
+    );
+    assert.equal(refunded.length, 1);
+    assert.equal(refunded[0][0], 'org-1');
+    assert.match(String(refunded[0][1]), /^image:/);
+  });
+
   it('leaves a file saved any other way unmarked', async () => {
     await service().saveFile('org-1', 'a.png', 'https://cdn.example/a.png');
     assert.equal(saved[0][6], undefined);

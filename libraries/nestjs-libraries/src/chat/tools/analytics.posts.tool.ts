@@ -1,7 +1,7 @@
 import { AgentToolInterface } from '@gitroom/nestjs-libraries/chat/agent.tool.interface';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
 import {
   ANALYTICS_AGENT_NOTES,
@@ -101,16 +101,27 @@ topReactions / topComments are always the five strongest in the window, independ
           (context?.requestContext as any)?.get('organization') as string
         ).id;
 
-        const list = await this._postMetricsService.listPosts(organizationId, {
-          date: inputData.date || 30,
-          sort: inputData.sort || 'reactions',
-          dir: inputData.dir || 'desc',
-          page: inputData.page || 0,
-          limit: inputData.limit || 5,
-          integrationIds: inputData.integrationId,
-          platform: inputData.platform,
-          q: inputData.q,
-        });
+        const list = await this._postMetricsService
+          .listPosts(organizationId, {
+            date: inputData.date || 30,
+            sort: inputData.sort || 'reactions',
+            dir: inputData.dir || 'desc',
+            page: inputData.page || 0,
+            limit: inputData.limit || 5,
+            integrationIds: inputData.integrationId,
+            platform: inputData.platform,
+            q: inputData.q,
+          })
+          // Only a refusal written for the user reaches the agent: any other
+          // error carries paths, queries and addresses. The output has no
+          // field for an error, so a sentence is thrown in its place.
+          .catch((err: unknown) => {
+            if (err instanceof HttpException) {
+              throw err;
+            }
+            console.error('analyticsPostsTool failed:', err);
+            throw new Error('Failed to load the post analytics');
+          });
 
         return {
           output: {

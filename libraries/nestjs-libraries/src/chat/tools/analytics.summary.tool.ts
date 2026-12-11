@@ -1,7 +1,7 @@
 import { AgentToolInterface } from '@gitroom/nestjs-libraries/chat/agent.tool.interface';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
 import {
   ANALYTICS_AGENT_NOTES,
@@ -88,11 +88,22 @@ Use this for questions like "how did we do this month" or "total impressions on 
           (context?.requestContext as any)?.get('organization') as string
         ).id;
 
-        const summary = await this._postMetricsService.summary(organizationId, {
-          date: inputData.date || 30,
-          integrationIds: inputData.integrationId,
-          platform: inputData.platform,
-        });
+        const summary = await this._postMetricsService
+          .summary(organizationId, {
+            date: inputData.date || 30,
+            integrationIds: inputData.integrationId,
+            platform: inputData.platform,
+          })
+          // Only a refusal written for the user reaches the agent: any other
+          // error carries paths, queries and addresses. The output has no
+          // field for an error, so a sentence is thrown in its place.
+          .catch((err: unknown) => {
+            if (err instanceof HttpException) {
+              throw err;
+            }
+            console.error('analyticsSummaryTool failed:', err);
+            throw new Error('Failed to load the analytics summary');
+          });
 
         return {
           output: {

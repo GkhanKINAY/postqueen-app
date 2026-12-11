@@ -1,7 +1,11 @@
 import { AgentToolInterface } from '@gitroom/nestjs-libraries/chat/agent.tool.interface';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpException,
+  Injectable,
+} from '@nestjs/common';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
 import { McpAllowance } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
@@ -61,14 +65,31 @@ A video is converted for the platforms in the background: an mp4 comes back with
             (context?.requestContext as any)?.get('organization') as string
           );
 
+          // Redis and the database fail with their own text (addresses,
+          // queries): the agent gets a sentence, and the error goes to the
+          // log. The catch at the end is for why a URL could not be fetched
+          // or was refused, which the agent needs as it is.
+          const unavailable = (err: unknown, sentence: string) => {
+            if (err instanceof HttpException) {
+              return { error: err.message };
+            }
+            console.error('uploadFromUrlTool failed:', err);
+            return { error: sentence };
+          };
+
           // The server downloads the file, as for the public API's
           // /upload-from-url, so it counts in that route's hourly allowance
           // (UPLOAD_LIMIT); the app's Copilot is not MCP and is not counted
           if ((context?.requestContext as any)?.get('ui') !== 'true') {
-            const limited = await this._mcpAllowance.take(
-              org.id,
-              'uploads'
-            );
+            let limited: string | undefined;
+            try {
+              limited = await this._mcpAllowance.take(org.id, 'uploads');
+            } catch (err) {
+              return unavailable(
+                err,
+                'Failed to upload media from URL: PostQueen could not start the upload. Nothing was uploaded, try again later.'
+              );
+            }
             if (limited) {
               return { error: limited };
             }
@@ -100,7 +121,18 @@ A video is converted for the platforms in the background: an mp4 comes back with
           const deadline = Date.now() + MOV_WAIT_MS;
           while (Date.now() < deadline) {
             await new Promise((resolve) => setTimeout(resolve, 3000));
-            const latest = await this._mediaService.getMediaStatus(org.id, saved.id);
+            let latest: Awaited<ReturnType<MediaService['getMediaStatus']>>;
+            try {
+              latest = await this._mediaService.getMediaStatus(
+                org.id,
+                saved.id
+              );
+            } catch (err) {
+              return unavailable(
+                err,
+                `The video was uploaded, but PostQueen could not check its conversion. Its media id is ${saved.id}: ask mediaStatusTool for its status instead of uploading it again.`
+              );
+            }
             if (latest.status !== 'processing') {
               return latest.status === 'ready'
                 ? { id: latest.id, path: latest.path, status: latest.status }
