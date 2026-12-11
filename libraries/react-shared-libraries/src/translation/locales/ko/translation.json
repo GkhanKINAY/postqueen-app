@@ -1173,5 +1173,6 @@
   "sign_out_all_devices_description": "다른 모든 브라우저와 기기에서 로그아웃합니다. 이 기기에서는 로그인 상태가 유지됩니다.",
   "sign_out_all_devices_confirm": "다른 모든 브라우저와 기기에서 로그아웃하시겠습니까? 이 기기에서는 로그인 상태가 유지됩니다.",
   "sign_out_all_devices_failed": "다른 기기에서 로그아웃하지 못했습니다",
-  "signed_out_all_devices": "다른 모든 브라우저와 기기에서 로그아웃했습니다."
+  "signed_out_all_devices": "다른 모든 브라우저와 기기에서 로그아웃했습니다.",
+  "sign_out_all_devices_apps_keep_working": "연결한 앱과 API 키는 계속 작동합니다. 앱은 Approved Apps에서 취소하고, 키는 API Keys에서 재발급하세요."
 }

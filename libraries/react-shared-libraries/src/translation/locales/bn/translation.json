@@ -1172,5 +1172,6 @@
   "sign_out_all_devices_description": "অন্য সব ব্রাউজার ও ডিভাইস থেকে আপনাকে সাইন আউট করে। এখানে আপনি সাইন ইন থাকবেন।",
   "sign_out_all_devices_confirm": "অন্য সব ব্রাউজার ও ডিভাইস থেকে সাইন আউট করবেন? এখানে আপনি সাইন ইন থাকবেন।",
   "sign_out_all_devices_failed": "অন্য ডিভাইসগুলো থেকে সাইন আউট করা যায়নি",
-  "signed_out_all_devices": "অন্য সব ব্রাউজার ও ডিভাইস থেকে সাইন আউট করা হয়েছে।"
+  "signed_out_all_devices": "অন্য সব ব্রাউজার ও ডিভাইস থেকে সাইন আউট করা হয়েছে।",
+  "sign_out_all_devices_apps_keep_working": "আপনার যুক্ত করা অ্যাপ ও API কী কাজ করতে থাকবে: অ্যাপ বাতিল করুন Approved Apps-এ, কী বদলান API Keys-এ।"
 }

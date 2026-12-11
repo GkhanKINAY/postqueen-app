@@ -2695,6 +2695,7 @@ sign_in_with_github
 sign_in_with_password_instead
 sign_out
 sign_out_all_devices
+sign_out_all_devices_apps_keep_working
 sign_out_all_devices_confirm
 sign_out_all_devices_description
 sign_out_all_devices_failed

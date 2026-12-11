@@ -272,6 +272,12 @@ describe('Signing out of all devices', () => {
     const page = await mount('tab=account');
     assert.match(page.text(), /Sign out of all devices/);
     assert.match(page.text(), /You stay signed in here\./);
+    // what it does not end, and where to end it
+    const card = document.querySelector('[data-pq="account-sign-out-all"]');
+    assert.match(
+      card?.textContent || '',
+      /You stay signed in here\. Apps you connected and API keys keep working: revoke apps under Approved Apps, rotate the key under API Keys\./,
+    );
 
     await page.click('Sign out');
     assert.match(

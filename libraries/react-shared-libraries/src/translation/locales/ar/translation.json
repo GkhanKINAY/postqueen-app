@@ -1173,5 +1173,6 @@
   "sign_out_all_devices_description": "يسجّل خروجك من كل المتصفحات والأجهزة الأخرى. ستبقى مسجّل الدخول هنا.",
   "sign_out_all_devices_confirm": "هل تريد تسجيل الخروج من كل المتصفحات والأجهزة الأخرى؟ ستبقى مسجّل الدخول هنا.",
   "sign_out_all_devices_failed": "تعذّر تسجيل الخروج من الأجهزة الأخرى",
-  "signed_out_all_devices": "تم تسجيل الخروج من كل المتصفحات والأجهزة الأخرى."
+  "signed_out_all_devices": "تم تسجيل الخروج من كل المتصفحات والأجهزة الأخرى.",
+  "sign_out_all_devices_apps_keep_working": "تستمر التطبيقات التي ربطتها ومفاتيح API في العمل: ألغِ التطبيقات من Approved Apps، وغيّر المفتاح من API Keys."
 }

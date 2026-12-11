@@ -1006,3 +1006,4 @@ checksums:
     sign_out_all_devices_confirm: 48792d280f7caac35a95ad30f9e6220d
     sign_out_all_devices_failed: 0684a9a5c9034437385187c4b2891735
     signed_out_all_devices: 0e5f8dc7717fabcdf48a02c728bff893
+    sign_out_all_devices_apps_keep_working: 960b37751d963d75b1ade411c6fb4018

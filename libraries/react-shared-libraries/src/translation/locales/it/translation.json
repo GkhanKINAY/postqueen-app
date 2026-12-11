@@ -1173,5 +1173,6 @@
   "sign_out_all_devices_description": "Ti disconnette da tutti gli altri browser e dispositivi. Qui resti connesso.",
   "sign_out_all_devices_confirm": "Uscire da tutti gli altri browser e dispositivi? Qui resti connesso.",
   "sign_out_all_devices_failed": "Impossibile disconnettere gli altri dispositivi",
-  "signed_out_all_devices": "Disconnesso da tutti gli altri browser e dispositivi."
+  "signed_out_all_devices": "Disconnesso da tutti gli altri browser e dispositivi.",
+  "sign_out_all_devices_apps_keep_working": "Le app che hai collegato e le chiavi API continuano a funzionare: revoca le app in Approved Apps e rigenera la chiave in API Keys."
 }

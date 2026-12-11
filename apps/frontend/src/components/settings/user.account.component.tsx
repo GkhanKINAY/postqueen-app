@@ -779,6 +779,14 @@ export const UserAccountComponent = () => {
               {t(
                 'sign_out_all_devices_description',
                 'Signs you out on every other browser and device. You stay signed in here.'
+              )}{' '}
+              {/* Not sessions, so not ended (UsersController.logoutAll).
+                  Both are rows of this Account group in the sub-nav; the
+                  tabs switch by the settings page's own state, which a pane
+                  cannot reach, so they are named rather than linked. */}
+              {t(
+                'sign_out_all_devices_apps_keep_working',
+                'Apps you connected and API keys keep working: revoke apps under Approved Apps, rotate the key under API Keys.'
               )}
             </div>
           </div>

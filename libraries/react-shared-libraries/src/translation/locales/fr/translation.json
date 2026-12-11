@@ -1173,5 +1173,6 @@
   "sign_out_all_devices_description": "Vous déconnecte de tous les autres navigateurs et appareils. Vous restez connecté ici.",
   "sign_out_all_devices_confirm": "Se déconnecter de tous les autres navigateurs et appareils ? Vous restez connecté ici.",
   "sign_out_all_devices_failed": "Impossible de déconnecter les autres appareils",
-  "signed_out_all_devices": "Déconnecté de tous les autres navigateurs et appareils."
+  "signed_out_all_devices": "Déconnecté de tous les autres navigateurs et appareils.",
+  "sign_out_all_devices_apps_keep_working": "Les apps que vous avez connectées et les clés API continuent de fonctionner : révoquez les apps dans Approved Apps et renouvelez la clé dans API Keys."
 }

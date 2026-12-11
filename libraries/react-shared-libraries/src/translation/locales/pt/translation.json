@@ -1173,5 +1173,6 @@
   "sign_out_all_devices_description": "Encerra a sua sessão em todos os outros navegadores e dispositivos. Aqui você continua conectado.",
   "sign_out_all_devices_confirm": "Sair de todos os outros navegadores e dispositivos? Aqui você continua conectado.",
   "sign_out_all_devices_failed": "Não foi possível sair dos outros dispositivos",
-  "signed_out_all_devices": "Sessão encerrada em todos os outros navegadores e dispositivos."
+  "signed_out_all_devices": "Sessão encerrada em todos os outros navegadores e dispositivos.",
+  "sign_out_all_devices_apps_keep_working": "Os apps que você conectou e as chaves de API continuam funcionando: revogue os apps em Approved Apps e troque a chave em API Keys."
 }

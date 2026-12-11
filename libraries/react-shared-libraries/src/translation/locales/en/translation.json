@@ -1647,5 +1647,6 @@
   "sign_out_all_devices_description": "Signs you out on every other browser and device. You stay signed in here.",
   "sign_out_all_devices_confirm": "Sign out on every other browser and device? You stay signed in here.",
   "sign_out_all_devices_failed": "Could not sign out the other devices",
-  "signed_out_all_devices": "Signed out on every other browser and device."
+  "signed_out_all_devices": "Signed out on every other browser and device.",
+  "sign_out_all_devices_apps_keep_working": "Apps you connected and API keys keep working: revoke apps under Approved Apps, rotate the key under API Keys."
 }

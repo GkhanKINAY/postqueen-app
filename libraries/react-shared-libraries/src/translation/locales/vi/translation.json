@@ -1173,5 +1173,6 @@
   "sign_out_all_devices_description": "Đăng xuất bạn khỏi mọi trình duyệt và thiết bị khác. Bạn vẫn đăng nhập ở đây.",
   "sign_out_all_devices_confirm": "Đăng xuất khỏi mọi trình duyệt và thiết bị khác? Bạn vẫn đăng nhập ở đây.",
   "sign_out_all_devices_failed": "Không thể đăng xuất các thiết bị khác",
-  "signed_out_all_devices": "Đã đăng xuất khỏi mọi trình duyệt và thiết bị khác."
+  "signed_out_all_devices": "Đã đăng xuất khỏi mọi trình duyệt và thiết bị khác.",
+  "sign_out_all_devices_apps_keep_working": "Các ứng dụng bạn đã kết nối và khóa API vẫn hoạt động: thu hồi ứng dụng trong Approved Apps, đổi khóa trong API Keys."
 }

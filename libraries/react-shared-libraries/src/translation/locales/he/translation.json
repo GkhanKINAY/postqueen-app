@@ -1173,5 +1173,6 @@
   "sign_out_all_devices_description": "מנתק אותך מכל הדפדפנים והמכשירים האחרים. כאן החיבור שלך יישאר פעיל.",
   "sign_out_all_devices_confirm": "להתנתק מכל הדפדפנים והמכשירים האחרים? כאן החיבור שלך יישאר פעיל.",
   "sign_out_all_devices_failed": "לא ניתן היה לנתק את המכשירים האחרים",
-  "signed_out_all_devices": "בוצעה התנתקות מכל הדפדפנים והמכשירים האחרים."
+  "signed_out_all_devices": "בוצעה התנתקות מכל הדפדפנים והמכשירים האחרים.",
+  "sign_out_all_devices_apps_keep_working": "אפליקציות שחיברת ומפתחות API ממשיכים לעבוד: בטלו אפליקציות תחת Approved Apps, והחליפו את המפתח תחת API Keys."
 }

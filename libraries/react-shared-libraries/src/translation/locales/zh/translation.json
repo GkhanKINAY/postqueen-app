@@ -1173,5 +1173,6 @@
   "sign_out_all_devices_description": "在其他所有浏览器和设备上登出。你在此处仍保持登录。",
   "sign_out_all_devices_confirm": "要在其他所有浏览器和设备上登出吗？你在此处仍保持登录。",
   "sign_out_all_devices_failed": "无法在其他设备上登出",
-  "signed_out_all_devices": "已在其他所有浏览器和设备上登出。"
+  "signed_out_all_devices": "已在其他所有浏览器和设备上登出。",
+  "sign_out_all_devices_apps_keep_working": "你连接的应用和 API 密钥仍然有效：请在 Approved Apps 中撤销应用，在 API Keys 中更换密钥。"
 }

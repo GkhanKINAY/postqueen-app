@@ -1191,5 +1191,6 @@
   "sign_out_all_devices_description": "Diğer tüm tarayıcılarda ve cihazlarda oturumunuzu kapatır. Bu cihazda oturumunuz açık kalır.",
   "sign_out_all_devices_confirm": "Diğer tüm tarayıcılarda ve cihazlarda çıkış yapılsın mı? Bu cihazda oturumunuz açık kalır.",
   "sign_out_all_devices_failed": "Diğer cihazlarda çıkış yapılamadı",
-  "signed_out_all_devices": "Diğer tüm tarayıcılarda ve cihazlarda çıkış yapıldı."
+  "signed_out_all_devices": "Diğer tüm tarayıcılarda ve cihazlarda çıkış yapıldı.",
+  "sign_out_all_devices_apps_keep_working": "Bağladığınız uygulamalar ve API anahtarları çalışmaya devam eder: uygulamaları Approved Apps altında iptal edin, anahtarı API Keys altında yenileyin."
 }

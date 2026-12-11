@@ -1173,5 +1173,6 @@
   "sign_out_all_devices_description": "ほかのすべてのブラウザとデバイスからログアウトします。このデバイスではログインしたままです。",
   "sign_out_all_devices_confirm": "ほかのすべてのブラウザとデバイスからログアウトしますか？このデバイスではログインしたままです。",
   "sign_out_all_devices_failed": "ほかのデバイスからログアウトできませんでした",
-  "signed_out_all_devices": "ほかのすべてのブラウザとデバイスからログアウトしました。"
+  "signed_out_all_devices": "ほかのすべてのブラウザとデバイスからログアウトしました。",
+  "sign_out_all_devices_apps_keep_working": "接続したアプリと API キーは引き続き使えます。アプリは Approved Apps で取り消し、キーは API Keys で再発行してください。"
 }
