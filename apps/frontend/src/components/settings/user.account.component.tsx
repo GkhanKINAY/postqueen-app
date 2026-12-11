@@ -136,14 +136,20 @@ const useIdentities = () => {
 // navigation, and /settings is also the intercepted `@modal/(.)settings`, so
 // it opened a second Settings over this one, without the value. The set
 // password form people could see was that one, and it could not use the
-// link. Next still moves its search params along, as when the calendar
-// drops `now` (calendar.context.tsx) or hubspot.installed.tsx its params.
-// A request that answers after the person closed Settings leaves the page
-// they went to alone.
+// link. The state is null on purpose, as when the calendar drops `now`
+// (calendar.context.tsx): Next then moves its search params along, so the
+// value cannot come back. writeSettingsSearch hands Next's own state back,
+// which Next leaves alone. The tab is kept as it is now, since another can
+// be picked while a request is answered, and a request that answers after
+// the person closed Settings leaves the page they went to alone.
 const leaveOneTimeLink = () => {
-  if (window.location.pathname === '/settings') {
-    window.history.replaceState(null, '', '/settings?tab=account');
+  if (window.location.pathname !== '/settings') {
+    return;
   }
+  const tab = new URLSearchParams(window.location.search).get('tab');
+  const params = new URLSearchParams(tab ? { tab } : {});
+  const q = params.toString();
+  window.history.replaceState(null, '', q ? `/settings?${q}` : '/settings');
 };
 
 /**

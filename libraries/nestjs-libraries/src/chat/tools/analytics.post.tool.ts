@@ -78,8 +78,8 @@ Null is unknown, not zero. If error is missing_release, tell the user to connect
         const result = await this._postMetricsService
           .getPost(organizationId, inputData.postId)
           // Only a refusal written for the user reaches the agent: any other
-          // error carries paths, queries and addresses. The output has no
-          // field for an error, so a sentence is thrown in its place.
+          // error carries paths, queries and addresses. The output's error
+          // field takes a code only, so a sentence is thrown in its place.
           .catch((err: unknown) => {
             if (err instanceof HttpException) {
               throw err;

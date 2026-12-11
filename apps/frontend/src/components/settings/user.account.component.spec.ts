@@ -293,6 +293,29 @@ describe('Confirming a new email', () => {
     await page.unmount();
   });
 
+  it('keeps the tab picked while the token was being answered', async () => {
+    const answered = g.fetch;
+    let answer: () => void = () => {};
+    g.fetch = (url: string, options: any = {}) =>
+      url === '/user/email/confirm'
+        ? new Promise((resolve) => {
+            answer = () => resolve(answered(url, options));
+          })
+        : answered(url, options);
+    const page = await mount(query);
+    // as Settings writes a tab change: Next's own state handed back
+    window.history.replaceState(
+      window.history.state,
+      '',
+      '/settings?tab=teams&confirmEmail=t1',
+    );
+    answer();
+    await flush();
+    assert.equal(confirmed().length, 1);
+    assert.equal(address(), '/settings?tab=teams');
+    await page.unmount();
+  });
+
   it('leaves the address alone when the answer comes after Settings was closed', async () => {
     const answered = g.fetch;
     let answer: () => void = () => {};
@@ -574,7 +597,7 @@ describe('A link from an email, in the Settings route', () => {
     await route.unmount();
   });
 
-  it('closes back to the page Settings was opened over', async () => {
+  it("goes back when the entry before it is PostQueen's", async () => {
     (window as any).navigation = { canGoBack: true };
     const route = await mountRoute('tab=account');
     await route.click('Close');

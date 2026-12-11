@@ -432,6 +432,20 @@ describe('triggerTool, when the renewal of the sign-in throws', { skip: !canLoad
     assert.equal(logged.length, 1);
   });
 
+  it("passes on the provider's refusal of the renewal, as before", async () => {
+    logged = [];
+    const { Disconnect } = await import('../../integrations/social.abstract.ts');
+    const gone = new Disconnect('discord', '{}', '', 'Channel not found');
+    const thrown = await trigger(
+      async () => {
+        throw gone;
+      },
+      async () => true,
+    );
+    assert.equal(thrown, gone);
+    assert.deepEqual(logged, []);
+  });
+
   it('keeps the sentence it writes for the agent', async () => {
     logged = [];
     const thrown = await trigger(

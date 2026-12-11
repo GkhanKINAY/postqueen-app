@@ -7,7 +7,10 @@ import {
   socialIntegrationList,
 } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
-import { RefreshToken } from '@gitroom/nestjs-libraries/integrations/social.abstract';
+import {
+  Disconnect,
+  RefreshToken,
+} from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
@@ -64,11 +67,16 @@ export class IntegrationTriggerTool implements AgentToolInterface {
         ).id;
 
         // The sentences thrown below are written for the agent, and a
-        // provider's own error is passed on. An error of the database or of
-        // the token renewal carries paths, queries and addresses: the agent
-        // gets a sentence, and the error goes to the log.
+        // provider's own error is passed on, as is a provider's refusal of
+        // the renewal (a channel that is gone). Any other error of the
+        // database or of the renewal carries paths, queries and addresses:
+        // the agent gets a sentence, and the error goes to the log.
         const failed = (err: unknown): never => {
-          if (err instanceof HttpException) {
+          if (
+            err instanceof HttpException ||
+            err instanceof RefreshToken ||
+            err instanceof Disconnect
+          ) {
             throw err;
           }
           console.error('triggerTool failed:', err);

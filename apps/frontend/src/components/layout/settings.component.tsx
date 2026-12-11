@@ -866,10 +866,10 @@ export const SettingsPage = ({
   const active = useRouteOverlayActive('settings');
   const back = useCallback(() => {
     // `history.length` counts the entries of other sites as well: the new
-    // tab page a link was pasted into, or the blank tab a mail app opened.
-    // Going back to one of those left PostQueen for an empty page. The
-    // Navigation API counts only this site's entries; browsers without it
-    // keep the old test.
+    // tab page a link was pasted into, or the provider's consent page an
+    // account link returns from. Going back left PostQueen for one of
+    // those. The Navigation API counts only this site's entries; browsers
+    // without it keep the old test.
     const navigation = (
       window as Window & { navigation?: { canGoBack: boolean } }
     ).navigation;
