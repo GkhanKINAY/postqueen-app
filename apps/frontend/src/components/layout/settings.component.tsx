@@ -30,6 +30,7 @@ import { UserAccountComponent } from '@gitroom/frontend/components/settings/user
 import { ApprovedAppsComponent } from '@gitroom/frontend/components/approved-apps/approved-apps.component';
 import { useRouter } from 'next/navigation';
 import {
+  closeRouteOverlay,
   leaveSettingsFor,
   RouteOverlayScrim,
   useRouteOverlayActive,
@@ -864,21 +865,7 @@ export const SettingsPage = ({
   // leaves this overlay stranded over the new page — `default.tsx` only covers
   // hard loads. Nothing else unmounts it.
   const active = useRouteOverlayActive('settings');
-  const back = useCallback(() => {
-    // `history.length` counts the entries of other sites as well: the new
-    // tab page a link was pasted into, or the provider's consent page an
-    // account link returns from. Going back left PostQueen for one of
-    // those. The Navigation API counts only this site's entries; browsers
-    // without it keep the old test.
-    const navigation = (
-      window as Window & { navigation?: { canGoBack: boolean } }
-    ).navigation;
-    if (navigation ? navigation.canGoBack : window.history.length > 1) {
-      router.back();
-    } else {
-      router.push('/launches');
-    }
-  }, [router]);
+  const back = useCallback(() => closeRouteOverlay(router), [router]);
   useEffect(() => {
     // Hooks still run while the sheet is hidden — an unguarded listener would
     // navigate back from whatever page stranded it.

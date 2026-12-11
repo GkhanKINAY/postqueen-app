@@ -55,6 +55,7 @@ import {
   useCopy,
 } from '@gitroom/frontend/components/public-api/connect-ui';
 import {
+  closeRouteOverlay,
   RouteOverlayScrim,
   useRouteOverlayActive,
   type RouteOverlayMode,
@@ -347,11 +348,7 @@ export const ConnectPanel: FC<{
       onClose();
       return;
     }
-    if (window.history.length > 1) {
-      router.back();
-    } else {
-      router.push('/launches');
-    }
+    closeRouteOverlay(router);
   }, [onClose, router]);
 
   const navLabels = useMemo(
@@ -748,13 +745,7 @@ export const ConnectPage: FC<{ mode?: RouteOverlayMode }> = ({
   const active = useRouteOverlayActive('connect');
   const tourRunning = useTourRunning();
 
-  const back = useCallback(() => {
-    if (window.history.length > 1) {
-      router.back();
-    } else {
-      router.push('/launches');
-    }
-  }, [router]);
+  const back = useCallback(() => closeRouteOverlay(router), [router]);
 
   useEffect(() => {
     // Hooks still run while the overlay is hidden, an unguarded listener would

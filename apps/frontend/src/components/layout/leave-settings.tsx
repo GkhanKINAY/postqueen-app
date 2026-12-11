@@ -47,6 +47,30 @@ export function leaveSettingsFor(
   else router.push(path);
 }
 
+/**
+ * Close the Settings or Connections route overlay: back to the page it was
+ * opened over, or to the calendar when there is none.
+ *
+ * `history.length` counts the entries of other sites as well: the new tab
+ * page a link was pasted into, or the provider's consent page an account
+ * link returns from. Going back left PostQueen for one of those. The
+ * Navigation API counts only this site's entries; browsers without it keep
+ * the old test.
+ */
+export function closeRouteOverlay(router: {
+  back: () => void;
+  push: (href: string) => void;
+}) {
+  const navigation = (
+    window as Window & { navigation?: { canGoBack: boolean } }
+  ).navigation;
+  if (navigation ? navigation.canGoBack : window.history.length > 1) {
+    router.back();
+  } else {
+    router.push('/launches');
+  }
+}
+
 const OVERLAY_ROUTE = {
   settings: '/settings',
   connect: '/connections',
