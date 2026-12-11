@@ -865,7 +865,15 @@ export const SettingsPage = ({
   // hard loads. Nothing else unmounts it.
   const active = useRouteOverlayActive('settings');
   const back = useCallback(() => {
-    if (window.history.length > 1) {
+    // `history.length` counts the entries of other sites as well: the new
+    // tab page a link was pasted into, or the blank tab a mail app opened.
+    // Going back to one of those left PostQueen for an empty page. The
+    // Navigation API counts only this site's entries; browsers without it
+    // keep the old test.
+    const navigation = (
+      window as Window & { navigation?: { canGoBack: boolean } }
+    ).navigation;
+    if (navigation ? navigation.canGoBack : window.history.length > 1) {
       router.back();
     } else {
       router.push('/launches');
