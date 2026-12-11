@@ -114,6 +114,18 @@ export class MediaProcessingError extends Error {
   }
 }
 
+/**
+ * A generated file that was made and paid for but never reached the library
+ * (storage or the database failed); its charge went back. The message is the
+ * failure's own, for the logs, and the failure is its cause.
+ */
+export class LibrarySaveError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = 'LibrarySaveError';
+  }
+}
+
 @Injectable()
 export class MediaService {
   private storage = UploadFactory.createStorage();
@@ -230,9 +242,10 @@ export class MediaService {
       return await this.saveGeneratedFile(org.id, file.split('/').pop()!, file);
     } catch (err) {
       // Made and paid for, but it never reached the library: the charge
-      // goes back.
+      // goes back. Typed, so the agent's tool can tell it from a refusal by
+      // the AI vendor.
       await this._creditsService.refund(org.id, key);
-      throw err;
+      throw new LibrarySaveError(err);
     }
   }
 

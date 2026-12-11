@@ -2,7 +2,10 @@ import { AgentToolInterface } from '@gitroom/nestjs-libraries/chat/agent.tool.in
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { HttpException, Injectable } from '@nestjs/common';
-import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
+import {
+  LibrarySaveError,
+  MediaService,
+} from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
 import { IMAGE_QUALITIES } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 
@@ -86,6 +89,16 @@ ${inputData.style || 'Realistic'}
             thumbnail: media.thumbnail,
           };
         } catch (err) {
+          // Made, but storage or the database failed to save it to the
+          // library (the charge went back): their text carries paths and
+          // queries, so the agent gets a sentence and the log the error.
+          if (err instanceof LibrarySaveError) {
+            console.error('generateImageTool failed:', err);
+            return {
+              error:
+                'The image was made but PostQueen could not save it to the media library. No credits were used, try again later.',
+            };
+          }
           // A short balance is refused before anything is generated, and its
           // message says what the image costs and what is left.
           if (err instanceof HttpException && err.getStatus() === 402) {

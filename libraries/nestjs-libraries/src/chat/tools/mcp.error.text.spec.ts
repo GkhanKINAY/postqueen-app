@@ -555,3 +555,109 @@ describe('integrationSchedulePostTool, when a check before saving throws', { ski
     assert.deepEqual(captured, []);
   });
 });
+
+// uploadFromUrlTool and generateImageTool pass on why a URL could not be
+// fetched and why the AI vendor refused, which the agent needs. Redis, the
+// database and storage under them answer a sentence like the other tools.
+describe('the media tools, when Redis, the database or storage fails', { skip: !canLoad }, () => {
+  const upload = async (
+    services: Record<string, unknown>,
+    allowance: () => Promise<string | undefined>,
+  ) => {
+    const { UploadFromUrlTool } = await import('./upload.from.url.tool.ts');
+    return (new UploadFromUrlTool(services as any, { take: allowance } as any)
+      .run() as any)
+      .execute({ url: 'https://example.com/a.mov' }, context());
+  };
+
+  it('uploadFromUrlTool answers a sentence when the hourly allowance cannot be read, and logs it', async () => {
+    logged = [];
+    const err = new Error(internal);
+    const result = await upload({}, async () => {
+      throw err;
+    });
+    assert.doesNotMatch(result.error, /prisma|\/app\/|main\.js/);
+    assert.match(result.error, /^Failed to upload media from URL: PostQueen could not start the upload\./);
+    // not the hint about which URLs work: the URL had nothing to do with it
+    assert.doesNotMatch(result.error, /Only public http/);
+    assert.equal(logged.length, 1);
+    assert.equal(logged[0][0], 'uploadFromUrlTool failed:');
+    assert.equal(logged[0][1], err);
+  });
+
+  it('uploadFromUrlTool answers a sentence with the media id when a conversion cannot be checked', async () => {
+    logged = [];
+    const err = new Error(internal);
+    const result = await upload(
+      {
+        uploadFromUrl: async () => ({
+          id: 'media-1',
+          name: 'a.mov',
+          path: 'https://cdn.example/a.mov',
+          status: 'processing',
+        }),
+        getMediaStatus: async () => {
+          throw err;
+        },
+      },
+      async () => undefined,
+    );
+    assert.doesNotMatch(result.error, /prisma|\/app\/|main\.js/);
+    assert.match(result.error, /could not check its conversion\. Its media id is media-1/);
+    assert.equal(logged.length, 1);
+    assert.equal(logged[0][1], err);
+  });
+
+  it('uploadFromUrlTool still says why a URL could not be fetched', async () => {
+    logged = [];
+    const { BadRequestException } = await import('@nestjs/common');
+    const { URL_FETCH_FAILED } = await import('../../upload/uploaded.file.ts');
+    const result = await upload(
+      {
+        uploadFromUrl: async () => {
+          throw new BadRequestException(URL_FETCH_FAILED, {
+            cause: new Error('getaddrinfo ENOTFOUND example.invalid'),
+          });
+        },
+      },
+      async () => undefined,
+    );
+    assert.match(result.error, /getaddrinfo ENOTFOUND example\.invalid/);
+    assert.deepEqual(logged, []);
+  });
+
+  const image = async (generate: () => Promise<unknown>) => {
+    const { GenerateImageTool } = await import('./generate.image.tool.ts');
+    return (new GenerateImageTool({ generateImageToLibrary: generate } as any)
+      .run() as any)
+      .execute({ prompt: 'a harbour' }, context());
+  };
+
+  it('generateImageTool answers a sentence when the image cannot be saved to the library, and logs it', async () => {
+    logged = [];
+    const { LibrarySaveError } = await import(
+      '../../database/prisma/media/media.service.ts'
+    );
+    const err = new LibrarySaveError(new Error(internal));
+    const result = await image(async () => {
+      throw err;
+    });
+    assert.doesNotMatch(result.error, /prisma|\/app\/|main\.js/);
+    assert.match(result.error, /could not save it to the media library\. No credits were used/);
+    assert.equal(logged.length, 1);
+    assert.equal(logged[0][0], 'generateImageTool failed:');
+    assert.equal(logged[0][1], err);
+  });
+
+  it("generateImageTool still passes the AI vendor's refusal on", async () => {
+    logged = [];
+    const result = await image(async () => {
+      throw new Error('Your request was rejected by the safety system');
+    });
+    assert.equal(
+      result.error,
+      'Image generation failed: Your request was rejected by the safety system. No credits were used.',
+    );
+    assert.deepEqual(logged, []);
+  });
+});
