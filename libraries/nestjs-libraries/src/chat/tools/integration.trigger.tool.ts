@@ -1,7 +1,7 @@
 import { AgentToolInterface } from '@gitroom/nestjs-libraries/chat/agent.tool.interface';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import {
   IntegrationManager,
   socialIntegrationList,
@@ -63,11 +63,21 @@ export class IntegrationTriggerTool implements AgentToolInterface {
           (context?.requestContext as any)?.get('organization') as string
         ).id;
 
-        const getIntegration =
-          await this._integrationService.getIntegrationByIdNotDeleted(
-            organizationId,
-            inputData.integrationId
-          );
+        // The sentences thrown below are written for the agent, and a
+        // provider's own error is passed on. An error of the database or of
+        // the token renewal carries paths, queries and addresses: the agent
+        // gets a sentence, and the error goes to the log.
+        const failed = (err: unknown): never => {
+          if (err instanceof HttpException) {
+            throw err;
+          }
+          console.error('triggerTool failed:', err);
+          throw new Error('Failed to run this helper function, try again later');
+        };
+
+        const getIntegration = await this._integrationService
+          .getIntegrationByIdNotDeleted(organizationId, inputData.integrationId)
+          .catch(failed);
 
         if (!getIntegration) {
           throw new Error(
@@ -126,9 +136,9 @@ export class IntegrationTriggerTool implements AgentToolInterface {
               !integrationProvider.cannotRefreshToken
             ) {
               refreshed = true;
-              const data = await this._refreshIntegrationService.refresh(
-                getIntegration
-              );
+              const data = await this._refreshIntegrationService
+                .refresh(getIntegration)
+                .catch(failed);
 
               // A failed refresh has already flagged the channel and told
               // its person, once (refreshProcess); disconnectChannel here
@@ -136,10 +146,9 @@ export class IntegrationTriggerTool implements AgentToolInterface {
               // network did not answer flagged nothing.
               if (!data) {
                 if (
-                  !(await this._integrationService.waitsForReconnect(
-                    organizationId,
-                    getIntegration.id
-                  ))
+                  !(await this._integrationService
+                    .waitsForReconnect(organizationId, getIntegration.id)
+                    .catch(failed))
                 ) {
                   throw new Error(
                     'The network did not answer the renewal of the channel\'s sign-in just now. Try again shortly; the channel does not need a reconnect.'

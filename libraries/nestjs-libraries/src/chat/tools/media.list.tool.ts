@@ -1,6 +1,6 @@
 import { AgentToolInterface } from '@gitroom/nestjs-libraries/chat/agent.tool.interface';
 import { createTool } from '@mastra/core/tools';
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import z from 'zod';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
@@ -63,11 +63,18 @@ This is also how to pick up files the user uploaded on the Media page of PostQue
           (context?.requestContext as any)?.get('organization') as string
         ).id;
 
-        const { pages, results } = await this._mediaService.getMedia(
-          organizationId,
-          inputData.page || 1,
-          inputData.search
-        );
+        const { pages, results } = await this._mediaService
+          .getMedia(organizationId, inputData.page || 1, inputData.search)
+          // Only a refusal written for the user reaches the agent: any other
+          // error carries paths, queries and addresses. The output has no
+          // field for an error, so a sentence is thrown in its place.
+          .catch((err: unknown) => {
+            if (err instanceof HttpException) {
+              throw err;
+            }
+            console.error('mediaListTool failed:', err);
+            throw new Error('Failed to list the media');
+          });
 
         return {
           pages,

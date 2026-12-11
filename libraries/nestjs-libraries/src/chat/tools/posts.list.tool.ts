@@ -1,7 +1,7 @@
 import { AgentToolInterface } from '@gitroom/nestjs-libraries/chat/agent.tool.interface';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
 import { postErrorText } from '@gitroom/helpers/utils/post.error.message';
@@ -86,14 +86,22 @@ This tool deletes nothing. Over MCP, deletePostTool deletes a post by its id; in
           (context?.requestContext as any)?.get('organization') as string
         ).id;
 
-        const posts = await this._postsService.getPostsWithReasons(
-          organizationId,
-          {
+        const posts = await this._postsService
+          .getPostsWithReasons(organizationId, {
             startDate: inputData.startDate,
             endDate: inputData.endDate,
             customer: inputData.customer,
-          } as any
-        );
+          } as any)
+          // Only a refusal written for the user reaches the agent: any other
+          // error carries paths, queries and addresses. The output has no
+          // field for an error, so a sentence is thrown in its place.
+          .catch((err: unknown) => {
+            if (err instanceof HttpException) {
+              throw err;
+            }
+            console.error('postsListTool failed:', err);
+            throw new Error('Failed to list the posts');
+          });
 
         return {
           output: {

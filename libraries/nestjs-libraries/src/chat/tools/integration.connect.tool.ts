@@ -107,7 +107,10 @@ If the URL cannot be created, the result contains output.errors explaining why (
           if (err instanceof HttpException) {
             return { output: { errors: err.message } };
           }
-          throw err;
+          // Any other error carries paths, queries and addresses: thrown, it
+          // reached the agent as it was
+          console.error('integrationConnectTool failed:', err);
+          return { output: { errors: 'Failed to create the connection URL' } };
         }
       },
     });

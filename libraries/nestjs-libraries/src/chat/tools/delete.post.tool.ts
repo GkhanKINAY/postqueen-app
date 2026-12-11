@@ -47,28 +47,29 @@ If the post cannot be deleted, the result contains output.errors explaining why.
           (context?.requestContext as any)?.get('organization') as string
         ).id;
 
-        const [post] = await this._postsService.getPostsRecursively(
-          inputData.id,
-          false,
-          organizationId,
-          true
-        );
-
-        if (!post) {
-          return { output: { errors: 'Post not found' } };
-        }
-
-        // deleting goes by group, which a comment shares with its whole thread
-        if (post.parentPostId) {
-          return {
-            output: {
-              errors:
-                'This id belongs to a comment, pass the id of the main post',
-            },
-          };
-        }
-
         try {
+          // The read too: an error it throws reached the agent as it was
+          const [post] = await this._postsService.getPostsRecursively(
+            inputData.id,
+            false,
+            organizationId,
+            true
+          );
+
+          if (!post) {
+            return { output: { errors: 'Post not found' } };
+          }
+
+          // deleting goes by group, which a comment shares with its whole thread
+          if (post.parentPostId) {
+            return {
+              output: {
+                errors:
+                  'This id belongs to a comment, pass the id of the main post',
+              },
+            };
+          }
+
           const deleted = await this._postsService.deletePost(
             organizationId,
             post.group
@@ -76,6 +77,7 @@ If the post cannot be deleted, the result contains output.errors explaining why.
           if ('error' in deleted) {
             return { output: { errors: 'Post not found' } };
           }
+          return { output: { postId: post.id } };
         } catch (err: any) {
           // Only a refusal written for the user goes to the agent: any other
           // error carries paths, queries and addresses
@@ -91,8 +93,6 @@ If the post cannot be deleted, the result contains output.errors explaining why.
             },
           };
         }
-
-        return { output: { postId: post.id } };
       },
     });
   }

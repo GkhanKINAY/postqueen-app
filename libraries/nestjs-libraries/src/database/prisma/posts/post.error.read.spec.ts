@@ -123,7 +123,7 @@ describe('A failed post as the lists read it', { skip: !canLoadService }, () => 
     );
     assert.match(
       read('../../../chat/tools/posts.list.tool.ts'),
-      /await this\._postsService\.getPostsWithReasons\(\s*organizationId,/
+      /await this\._postsService\s*\.getPostsWithReasons\(\s*organizationId,/
     );
   });
 
