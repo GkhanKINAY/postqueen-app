@@ -1177,5 +1177,6 @@
   "team_rotate_api_key_title": "API-Schlüssel des Arbeitsbereichs erneuern?",
   "team_rotate_api_key_description": "Dieses Mitglied konnte den API-Schlüssel des Arbeitsbereichs sehen. Wenn Sie ihn erneuern, funktionieren die n8n-, Zapier-, MCP- und Skript-Verbindungen dieses Arbeitsbereichs, die den Schlüssel nutzen, erst wieder, wenn Sie sie mit dem neuen Schlüssel aktualisieren.",
   "rotate_now": "Jetzt erneuern",
-  "not_now": "Nicht jetzt"
+  "not_now": "Nicht jetzt",
+  "media_imported_processing": "Medien importiert. Videos erscheinen in der Bibliothek, sobald sie bereit sind."
 }

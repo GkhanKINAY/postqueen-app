@@ -1651,5 +1651,6 @@
   "team_rotate_api_key_title": "Rotate the workspace API key?",
   "team_rotate_api_key_description": "This member could see the workspace API key. Rotating it stops this workspace's n8n, Zapier, MCP and script connections that use the key until you update them with the new one.",
   "rotate_now": "Rotate now",
-  "not_now": "Not now"
+  "not_now": "Not now",
+  "media_imported_processing": "Media imported. Videos appear in the library once they are ready."
 }

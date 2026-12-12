@@ -1177,5 +1177,6 @@
   "team_rotate_api_key_title": "Renovar a chave de API do espaço de trabalho?",
   "team_rotate_api_key_description": "Este membro podia ver a chave de API do espaço de trabalho. Se você a renovar, as conexões de n8n, Zapier, MCP e scripts deste espaço de trabalho que usam a chave vão parar de funcionar até que você as atualize com a nova.",
   "rotate_now": "Renovar agora",
-  "not_now": "Agora não"
+  "not_now": "Agora não",
+  "media_imported_processing": "Mídia importada. Os vídeos aparecem na biblioteca assim que estiverem prontos."
 }

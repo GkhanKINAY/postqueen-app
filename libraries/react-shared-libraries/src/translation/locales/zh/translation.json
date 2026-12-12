@@ -1177,5 +1177,6 @@
   "team_rotate_api_key_title": "要轮换工作区的 API 密钥吗？",
   "team_rotate_api_key_description": "该成员此前可以查看工作区的 API 密钥。轮换后，此工作区中使用该密钥的 n8n、Zapier、MCP 和脚本连接将停止工作，直到你用新密钥更新它们。",
   "rotate_now": "立即轮换",
-  "not_now": "暂不"
+  "not_now": "暂不",
+  "media_imported_processing": "媒体已导入。视频准备就绪后会显示在媒体库中。"
 }
