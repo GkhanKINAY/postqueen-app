@@ -29,7 +29,7 @@ export class PostReadTool implements AgentToolInterface {
       description: `
 One existing post in full: its thread (the post, then its comments or thread items, each with its own id, content, media and delay in minutes), its channel, state, publish date (UTC) and provider settings.
 Use it with an id from postsListTool to show or check an existing post, or before changing one. Over MCP only a post's settings (postSettingsTool) and media (postAttachmentsTool) can be changed; its text, thread and publish date are changed in the PostQueen app. In the PostQueen app, pass it to manualPosting with existing set to its id; the ids of the thread items are what that update needs.
-Each attachment comes with its alt text, cover (thumbnail) and cover frame (thumbnailTimestamp) when it has them. The main post's attachments can be passed back to postAttachmentsTool as they are, and passing them back keeps them.
+Each attachment comes with its alt text, cover (thumbnail) and cover frame (thumbnailTimestamp) when it has them. The main post's attachments can be passed back to postAttachmentsTool as they are or as their paths alone: a file that stays keeps its alt text and cover unless new values are passed.
 `,
       inputSchema: z.object({
         id: z.string().describe('The post id from postsListTool (the first item of a thread)'),
@@ -91,7 +91,7 @@ Each attachment comes with its alt text, cover (thumbnail) and cover frame (thum
                 content: p.content || '',
                 delay: p.delay || 0,
                 // The same fields postAttachmentsTool takes, so the list can
-                // go back to it as it is without losing a cover or alt text
+                // go back to it as it is
                 attachments: (Array.isArray(p.image) ? p.image : [])
                   .filter((m: any) => m?.path)
                   .map((m: any) => ({
