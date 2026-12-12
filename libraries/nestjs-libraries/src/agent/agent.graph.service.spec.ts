@@ -233,12 +233,42 @@ describe('The AI post generator and credits', { skip: !canLoadService }, () => {
     const { content } = await generator.uploadPictures({
       orgId: 'org-1',
       creditKey: 'generator:abc',
-      content: [{ content: 'One', image: 'https://cdn.example/one.png' }],
+      content: [
+        { content: 'One', image: 'https://cdn.example/one.png', imageSize: 2048 },
+      ],
     });
     assert.deepEqual(saved, [
-      ['org-1', 'one.png', 'https://cdn.example/one.png'],
+      ['org-1', 'one.png', 'https://cdn.example/one.png', 2048],
     ]);
     assert.equal(content[0].image.aiGenerated, true);
+  });
+
+  // The library shows each file's size; a picture is stored as the model's
+  // bytes, so their count is known before it is stored.
+  it('carries the size of each picture it stores to its library row', async () => {
+    const picture = Buffer.alloc(3000, 0x41);
+    const generator = new AgentGraphService(
+      {},
+      {},
+      { ...credits, withCredits: async (_org: string, _spend: unknown, work: () => unknown) => work() },
+      { generateImage: async () => picture.toString('base64') },
+      alerts
+    );
+    generator.storage = { uploadSimple: async () => 'https://cdn.example/one.png' };
+    const { content } = await generator.generatePictures({
+      orgId: 'org-1',
+      creditKey: 'generator:abc',
+      isPicture: true,
+      content: [{ content: 'One', prompt: 'a' }],
+    });
+    assert.deepEqual(content, [
+      {
+        content: 'One',
+        prompt: 'a',
+        image: 'https://cdn.example/one.png',
+        imageSize: picture.length,
+      },
+    ]);
   });
 
   it('finishes without pictures when the balance cannot pay for them all', async () => {

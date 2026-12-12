@@ -273,7 +273,13 @@ export class MediaService {
       const file = await this.storage.uploadSimple(
         'data:image/png;base64,' + image
       );
-      return await this.saveGeneratedFile(org.id, file.split('/').pop()!, file);
+      // Stored as the model's bytes, so their count is the file's size.
+      return await this.saveGeneratedFile(
+        org.id,
+        file.split('/').pop()!,
+        file,
+        Buffer.byteLength(image, 'base64')
+      );
     } catch (err) {
       // Made and paid for, but it never reached the library: the charge
       // goes back. Typed, so the agent's tool can tell it from a refusal by
@@ -633,14 +639,20 @@ export class MediaService {
       const sourcePath = join(dir, `source${ext}`);
       onProgress?.('download');
       await pipeline(await this.storage.readFile(media.path), createWriteStream(sourcePath));
-      await this.assertScratchSpace(dir, (await fsp.stat(sourcePath)).size);
+      const sourceSize = (await fsp.stat(sourcePath)).size;
+      await this.assertScratchSpace(dir, sourceSize);
 
       const result = await this.normalizeLocalFile(dir, sourcePath, ext, onProgress);
       onProgress?.('upload');
       const thumbnail = await this.uploadPoster(result.posterPath);
       if (result.action === 'none') {
         this.logger.log(`Media ${mediaId}: action=none, poster only`);
-        return this._mediaRepository.finishProcessing(org, mediaId, { thumbnail });
+        // The file stays as it came, so its size is the one just read: a
+        // video imported or generated from an address was saved without one.
+        return this._mediaRepository.finishProcessing(org, mediaId, {
+          thumbnail,
+          fileSize: sourceSize,
+        });
       }
 
       const rendered = spooledFile(result.outputPath, 'video/mp4', 'video.mp4');

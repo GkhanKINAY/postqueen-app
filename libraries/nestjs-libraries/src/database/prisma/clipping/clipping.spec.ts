@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as nodeModule from 'node:module';
 import { after, before, describe, it } from 'node:test';
+import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { UnconfiguredClippingProcessor } from '../../../upload/unconfigured.clipping.processor.ts';
 import { ClippingNotConfiguredError } from '../../../upload/clipping.processor.interface.ts';
@@ -280,5 +281,65 @@ describe('A clipping that never finished', { skip: !canLoadService }, () => {
   // A live clipping that uses up every timeout and retry runs about 13 hours
   it('leaves one alone that can still be running', async () => {
     assert.deepEqual(await reap(13, async () => {}), []);
+  });
+});
+
+// A rendered clip goes into the media library with the size the processor
+// reports for the file it wrote, so the library can show it.
+describe('A rendered clip', { skip: !canLoadService }, () => {
+  it('is saved to the library with its size', async () => {
+    const { ClippingService } = await import('./clipping.service.ts');
+    const saved: unknown[][] = [];
+    const service = Object.create(ClippingService.prototype);
+    service.storage = {
+      signDownloadUrl: async () => 'https://storage.example/source',
+      signUploadUrl: async () => 'https://storage.example/upload',
+      publicUrl: (key: string) => `https://cdn.example/${key}`,
+      readFile: async () => Readable.from(['[]']),
+      removeFile: async () => undefined,
+    };
+    service._clippingRepository = {
+      getClipById: async () => ({
+        id: 'clip-1',
+        status: 'pending',
+        title: 'Launch day',
+        start: 0,
+        end: 30,
+        clipping: { organizationId: 'org-1', fit: 'blur' },
+      }),
+      updateClip: async () => undefined,
+    };
+    service.processor = {
+      clip: async () => ({
+        version: 1,
+        reference: 'clip-1',
+        status: 'completed',
+        clips: [
+          {
+            reference: 'clip-1',
+            status: 'completed',
+            output: { bytes: 7340032, duration_seconds: 30 },
+          },
+        ],
+      }),
+    };
+    service._mediaService = {
+      saveFile: async (...args: unknown[]) => {
+        saved.push(args);
+        return { id: 'media-1' };
+      },
+    };
+    assert.deepEqual(await service.renderClip('clip-1', () => undefined), {
+      state: 'done',
+    });
+    assert.deepEqual(saved, [
+      [
+        'org-1',
+        'clip-clip-1.mp4',
+        'https://cdn.example/clip-clip-1.mp4',
+        'Launch day.mp4',
+        7340032,
+      ],
+    ]);
   });
 });

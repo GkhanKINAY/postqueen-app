@@ -81,9 +81,10 @@ describe('Uploaded video normalization', () => {
   it('normalizes idempotently, to a new key, and removes the original afterwards', () => {
     assert.match(service, /if \(media\.status !== 'processing'\) \{\n\s+return media;\n\s+\}/);
     assert.match(service, /await this\.sweepScratch\(mediaId\);/);
-    assert.match(service, /await this\.assertScratchSpace\(dir, \(await fsp\.stat\(sourcePath\)\)\.size\);/);
+    assert.match(service, /const sourceSize = \(await fsp\.stat\(sourcePath\)\)\.size;\n\s+await this\.assertScratchSpace\(dir, sourceSize\);/);
     assert.match(service, /pipeline\(await this\.storage\.readFile\(media\.path\), createWriteStream\(sourcePath\)\)/);
-    assert.match(service, /if \(result\.action === 'none'\) \{[\s\S]*?finishProcessing\(org, mediaId, \{ thumbnail \}\);/);
+    // Nothing done: the file is the one downloaded, and so is its size.
+    assert.match(service, /if \(result\.action === 'none'\) \{[\s\S]*?finishProcessing\(org, mediaId, \{\n\s+thumbnail,\n\s+fileSize: sourceSize,\n\s+\}\);/);
     assert.match(service, /await this\.storage\.removeFile\(media\.path\)\.catch/);
     assert.match(service, /const action = decideAction\(probe, ext, VIDEO_RULES\);/);
     assert.match(service, /await this\._ffmpeg\.poster\(outputPath, posterPath, Math\.min\(0\.5, probe\.duration \* 0\.1\)\);/);

@@ -381,6 +381,46 @@ describe('Normalizing a file that is no video', { skip: !canLoadService }, () =>
   });
 });
 
+// A video that needed nothing done keeps the file it came as, so the size
+// read off the download is its size. A video imported or generated from an
+// address was saved without one, and the library showed no size for it.
+describe('A video that needed no conversion', { skip: !canLoadService }, () => {
+  it('gets the size of the file it was read from', async () => {
+    const bytes = Buffer.alloc(4321, 0x41);
+    const finished: unknown[][] = [];
+    const instance = Object.create(Object.getPrototypeOf(service));
+    instance.logger = { log: () => undefined };
+    instance._mediaRepository = {
+      getMediaById: async () => ({
+        id: 'media-1',
+        organizationId: 'org-1',
+        name: 'a.mp4',
+        path: 'https://cdn.example/a.mp4',
+        status: 'processing',
+      }),
+      finishProcessing: async (...args: unknown[]) => {
+        finished.push(args);
+        return { id: 'media-1', status: 'ready' };
+      },
+    };
+    instance.storage = { readFile: async () => Readable.from([bytes]) };
+    instance.normalizeLocalFile = async (dir: string, sourcePath: string) => ({
+      action: 'none',
+      outputPath: sourcePath,
+      posterPath: join(dir, 'poster.jpg'),
+    });
+    instance.uploadPoster = async () => 'https://cdn.example/poster.jpg';
+    await instance.normalizeMedia('media-1');
+    assert.deepEqual(finished, [
+      [
+        'org-1',
+        'media-1',
+        { thumbnail: 'https://cdn.example/poster.jpg', fileSize: bytes.length },
+      ],
+    ]);
+  });
+});
+
 describe('Saving media settings', { skip: !canLoadService }, () => {
   const withRows = (owned: string[]) => {
     const saved: string[] = [];

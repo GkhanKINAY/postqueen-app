@@ -515,7 +515,7 @@ export class AutopostService {
       return { ...state, image: undefined };
     }
     try {
-      const image = await this._creditsService.withCredits(
+      const { image, fileSize } = await this._creditsService.withCredits(
         state.body.organizationId,
         {
           key: `${state.creditKey}:picture`,
@@ -554,14 +554,20 @@ export class AutopostService {
           // Bounded well inside the activity's ten minutes: an attempt given
           // up on must not still be running, and claiming the item, when its
           // retry gets there, or the item goes out twice.
-          const image = await this._openaiService.generateImage(
+          const generated = await this._openaiService.generateImage(
             generatedTextToBeSentToDallE,
             'square',
             isBillingEnabled() ? 'medium' : undefined,
             { timeout: 3 * 60 * 1000, maxRetries: 0 },
             state.body.organizationId
           );
-          return this.storage.uploadSimple('data:image/png;base64,' + image);
+          return {
+            image: await this.storage.uploadSimple(
+              'data:image/png;base64,' + generated
+            ),
+            // Stored as the model's bytes, so their count is the file's size.
+            fileSize: Buffer.byteLength(generated, 'base64'),
+          };
         }
       );
 
@@ -574,7 +580,8 @@ export class AutopostService {
         .saveGeneratedFile(
           state.body.organizationId,
           image.split('/').pop()!,
-          image
+          image,
+          fileSize
         )
         .catch((err) =>
           console.error(
