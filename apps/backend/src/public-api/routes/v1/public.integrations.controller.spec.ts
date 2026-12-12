@@ -1,8 +1,9 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import * as nodeModule from 'node:module';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -505,6 +506,167 @@ describe('GET /public/v1/media/:id/status', { skip: !canLoad }, () => {
     assert.equal(rest.status, 'failed');
     assert.equal(ready, true);
     assert.match(warning, /original file was kept/);
+  });
+});
+
+// The route saved only the stored name, a random one: the CLI's and the SDK's
+// uploads read "size unknown" in the library, and a search for the file's own
+// name did not find it.
+describe('POST /public/v1/upload', { skip: !canLoad }, () => {
+  // A stand-in for the media table: create as Prisma does, and count and
+  // findMany as PostgreSQL answers the operators the media list sends (ILIKE
+  // for `mode: 'insensitive'`), as in media.list.spec.ts.
+  const test = (value: any, cond: any): boolean => {
+    if (cond === null || typeof cond !== 'object') return value === cond;
+    const text = String(value ?? '').toLowerCase();
+    return Object.entries(cond).every(([op, v]: [string, any]) =>
+      op === 'mode'
+        ? true
+        : op === 'not'
+        ? value !== v
+        : op === 'contains'
+        ? text.includes(String(v).toLowerCase())
+        : op === 'id'
+        ? value?.id === v
+        : false
+    );
+  };
+  const matches = (row: any, where: any): boolean =>
+    Object.entries(where).every(([field, cond]: [string, any]) =>
+      field === 'OR'
+        ? cond.some((c: any) => matches(row, c))
+        : field === 'AND'
+        ? cond.every((c: any) => matches(row, c))
+        : test(row[field], cond)
+    );
+  const table = (rows: any[]) => ({
+    model: {
+      media: {
+        create: async ({ data, select }: any) => {
+          const { organization, ...fields } = data;
+          const row: Record<string, any> = {
+            id: `media-${rows.length + 1}`,
+            organizationId: organization.connect.id,
+            organization: { id: organization.connect.id },
+            originalName: null,
+            fileSize: 0,
+            deletedAt: null,
+            status: 'ready',
+            aiGenerated: false,
+            createdAt: new Date(),
+            ...fields,
+          };
+          rows.push(row);
+          return Object.fromEntries(
+            Object.keys(select).map((key) => [key, row[key]])
+          );
+        },
+        count: async ({ where }: any) =>
+          rows.filter((row) => matches(row, where)).length,
+        findMany: async ({ where }: any) =>
+          rows.filter((row) => matches(row, where)),
+      },
+    },
+  });
+
+  it('saves the file’s own name and size, and the library finds it by that name', async () => {
+    const { MediaService } = await import(
+      `${libraries}database/prisma/media/media.service.ts`
+    );
+    const { MediaRepository } = await import(
+      `${libraries}database/prisma/media/media.repository.ts`
+    );
+    const { CustomFileValidationPipe } = await import(
+      `${libraries}upload/custom.upload.validation.ts`
+    );
+    const { spooledFile } = await import(`${libraries}upload/uploaded.file.ts`);
+
+    const rows: any[] = [
+      {
+        id: 'older',
+        organizationId: 'org-1',
+        organization: { id: 'org-1' },
+        name: 'Qx81LmZp.png',
+        originalName: 'logo.png',
+        deletedAt: null,
+        status: 'ready',
+        createdAt: new Date(2026, 11, 1),
+      },
+    ];
+    const mediaService = Object.create(MediaService.prototype);
+    mediaService._mediaRepository = new MediaRepository(table(rows) as any);
+
+    const spool = mkdtempSync(join(tmpdir(), 'public-upload-spool-'));
+    const stored = mkdtempSync(join(tmpdir(), 'public-upload-stored-'));
+    const env = {
+      UPLOAD_DIRECTORY: process.env.UPLOAD_DIRECTORY,
+      FRONTEND_URL: process.env.FRONTEND_URL,
+    };
+    // the controller builds its storage when constructed
+    process.env.UPLOAD_DIRECTORY = stored;
+    process.env.FRONTEND_URL = 'https://app.example.com';
+    try {
+      const controller = new PublicIntegrationsController(
+        {},
+        {},
+        {},
+        mediaService,
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      );
+      // a PNG, spooled the way the interceptor leaves a multipart file
+      const bytes = Buffer.concat([
+        Buffer.from(
+          '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489',
+          'hex'
+        ),
+        Buffer.alloc(100, 0x41),
+      ]);
+      writeFileSync(join(spool, 'upload'), bytes);
+      const file = await new CustomFileValidationPipe().transform(
+        spooledFile(join(spool, 'upload'), 'image/png', 'Launch photo.png')
+      );
+
+      const saved = await controller.uploadSimple({ id: 'org-1' }, file);
+
+      // stored under a random name, as before
+      const served = 'https://app.example.com/uploads/';
+      assert.match(saved.name, /^[A-Za-z0-9]{32}\.png$/);
+      assert.ok(saved.path.startsWith(served));
+      assert.ok(saved.path.endsWith(`/${saved.name}`));
+      assert.deepEqual(
+        readFileSync(join(stored, saved.path.slice(served.length))),
+        bytes
+      );
+      assert.equal(saved.originalName, 'Launch photo.png');
+      const row = rows.find((r) => r.id === saved.id);
+      assert.equal(row.originalName, 'Launch photo.png');
+      assert.equal(row.fileSize, bytes.length);
+
+      const { results } = await controller.getMedia(
+        { id: 'org-1' },
+        { page: 1, search: 'launch PHOTO' }
+      );
+      assert.deepEqual(
+        results.map((r: any) => [r.id, r.originalName]),
+        [[saved.id, 'Launch photo.png']]
+      );
+    } finally {
+      for (const [key, value] of Object.entries(env)) {
+        if (value === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = value;
+        }
+      }
+      rmSync(spool, { recursive: true, force: true });
+      rmSync(stored, { recursive: true, force: true });
+    }
   });
 });
 

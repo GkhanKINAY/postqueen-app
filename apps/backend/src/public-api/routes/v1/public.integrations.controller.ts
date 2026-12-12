@@ -100,11 +100,17 @@ export class PublicIntegrationsController {
     }
 
     try {
+      // The file's own name and size, as the app's upload routes save them.
+      // Without them a file sent by the CLI or the SDK showed "size unknown"
+      // and a search of the library by its name did not find it.
+      const originalName = file.originalname;
       const getFile = await this.storage.uploadFile(file);
       return await this._mediaService.saveUploadedFile(
         org.id,
         getFile.originalname,
-        getFile.path
+        getFile.path,
+        originalName,
+        file.size
       );
     } finally {
       await discardTempFile(file);
