@@ -47,6 +47,12 @@ export const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024;
 /**
  * Accepts an upload onto disk instead of into memory. Use this wherever the
  * file is posted to us rather than to storage directly.
+ *
+ * `defParamCharset`: browsers, curl and Node's FormData send a file name as
+ * raw UTF-8 bytes in `filename="…"`, and multer 2 reads those as latin1 unless
+ * told otherwise, so "çiçek.png" was saved as "Ã§iÃ§ek.png". A name sent
+ * with an explicit charset (`filename*=UTF-8''…`) is read by that charset
+ * either way.
  */
 export function spooledFileInterceptor(field = 'file') {
   return FileInterceptor(field, {
@@ -62,6 +68,7 @@ export function spooledFileInterceptor(field = 'file') {
       },
     }),
     limits: { fileSize: MAX_UPLOAD_BYTES },
+    defParamCharset: 'utf8',
   });
 }
 
