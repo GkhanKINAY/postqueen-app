@@ -78,6 +78,18 @@ const mediaRow = (fields: Record<string, unknown> = {}) => ({
   ...fields,
 });
 
+// A post's media as it is stored, with what the app's media settings keep
+const storedMedia = [
+  {
+    id: 'media-1',
+    path: `https://${domain}/v.mp4`,
+    alt: 'A harbour at dawn',
+    thumbnail: `https://${domain}/cover.jpg`,
+    thumbnailTimestamp: 1500,
+  },
+  { id: 'media-2', path: `https://${domain}/a.png`, alt: '', thumbnail: null },
+];
+
 // Static imports are hoisted above the hook, so the tools load in before()
 const buildTools = async () => {
   const { IntegrationListTool } = await import('./integration.list.tool.ts');
@@ -85,6 +97,7 @@ const buildTools = async () => {
     await import('./integration.schedule.post.ts');
   const { UploadFromUrlTool } = await import('./upload.from.url.tool.ts');
   const { GenerateImageTool } = await import('./generate.image.tool.ts');
+  const { PostReadTool } = await import('./post.read.tool.ts');
   return {
     integrationList: new IntegrationListTool(
       {
@@ -124,6 +137,24 @@ const buildTools = async () => {
       { uploadFromUrl: async () => uploaded } as any,
       { take: async () => undefined } as any,
     ).run(),
+    postReadTool: new PostReadTool({
+      getPost: async () => ({
+        group: 'group-1',
+        settings: {},
+        posts: [
+          {
+            id: 'post-1',
+            integrationId: 'int-1',
+            integration: { providerIdentifier: 'bluesky', name: 'Channel int-1' },
+            state: 'QUEUE',
+            publishDate: new Date('2026-12-11T10:00:00Z'),
+            content: '<p>Hi</p>',
+            delay: 0,
+            image: storedMedia,
+          },
+        ],
+      }),
+    } as any).run(),
     generateImageTool: new GenerateImageTool({
       generateImageToLibrary: async () =>
         mediaRow({
@@ -362,6 +393,29 @@ describe(
             error: 'Video processing is not available on this server',
           },
         );
+      });
+    });
+
+    // What postAttachmentsTool takes: passed back as it is, the list keeps
+    // each file's alt text and cover. Only { id, path } reached the agent.
+    describe('postReadTool', () => {
+      it('answers each attachment with its alt text and cover, in the shape postAttachmentsTool takes', async () => {
+        const { output } = await call('postReadTool', { id: 'post-1' });
+        const [{ attachments }] = output.posts;
+        assert.deepEqual(attachments, [
+          {
+            id: 'media-1',
+            path: `https://${domain}/v.mp4`,
+            alt: 'A harbour at dawn',
+            thumbnail: `https://${domain}/cover.jpg`,
+            thumbnailTimestamp: 1500,
+          },
+          { id: 'media-2', path: `https://${domain}/a.png` },
+        ]);
+        const { attachment } = await import('./integration.schedule.post.ts');
+        for (const item of attachments) {
+          assert.ok(attachment.safeParse(item).success, item.path);
+        }
       });
     });
 

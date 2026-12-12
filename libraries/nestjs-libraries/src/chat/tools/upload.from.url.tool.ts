@@ -64,6 +64,14 @@ A video is converted for the platforms in the background: an mp4 comes back with
           const org = JSON.parse(
             (context?.requestContext as any)?.get('organization') as string
           );
+          // The app's Copilot is not MCP and has no mediaStatusTool (uiTools
+          // in load.tools.service.ts): a video still being converted is
+          // found in the media library there once it is an mp4.
+          const ui = (context?.requestContext as any)?.get('ui') === 'true';
+          const checkLater = (id: string) =>
+            ui
+              ? `Its media id is ${id}, and it shows in the media library once it is an mp4, in a few minutes: do not upload it again, it can be added from the media library then.`
+              : `Its media id is ${id}: ask mediaStatusTool for its status instead of uploading it again.`;
 
           // Redis and the database fail with their own text (addresses,
           // queries): the agent gets a sentence, and the error goes to the
@@ -80,7 +88,7 @@ A video is converted for the platforms in the background: an mp4 comes back with
           // The server downloads the file, as for the public API's
           // /upload-from-url, so it counts in that route's hourly allowance
           // (UPLOAD_LIMIT); the app's Copilot is not MCP and is not counted
-          if ((context?.requestContext as any)?.get('ui') !== 'true') {
+          if (!ui) {
             let limited: string | undefined;
             try {
               limited = await this._mcpAllowance.take(org.id, 'uploads');
@@ -130,7 +138,7 @@ A video is converted for the platforms in the background: an mp4 comes back with
             } catch (err) {
               return unavailable(
                 err,
-                `The video was uploaded, but PostQueen could not check its conversion. Its media id is ${saved.id}: ask mediaStatusTool for its status instead of uploading it again.`
+                `The video was uploaded, but PostQueen could not check its conversion. ${checkLater(saved.id)}`
               );
             }
             if (latest.status !== 'processing') {
@@ -139,8 +147,10 @@ A video is converted for the platforms in the background: an mp4 comes back with
                 : { error: latest.processingError || 'The video could not be converted.' };
             }
           }
+          // The conversion goes on: the same URL again would upload it twice
+          // and start a second conversion.
           return {
-            error: 'The video is still being converted; ask again in a minute with the same URL, or use an mp4.',
+            error: `The video is still being converted. ${checkLater(saved.id)} Until then a post takes no .mov. An mp4 uploaded instead can be attached at once.`,
           };
         } catch (err) {
           // undici's fetch rejects with a generic TypeError('fetch failed')

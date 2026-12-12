@@ -109,7 +109,9 @@ topReactions / topComments are always the five strongest in the window, independ
             page: inputData.page || 0,
             limit: inputData.limit || 5,
             integrationIds: inputData.integrationId,
-            platform: inputData.platform,
+            // As GetAnalyticsPostsDto reads it for the API: provider
+            // identifiers are lower case, and "X" or " instagram" matched none
+            platform: inputData.platform?.trim().toLowerCase(),
             q: inputData.q,
           })
           // Only a refusal written for the user reaches the agent: any other

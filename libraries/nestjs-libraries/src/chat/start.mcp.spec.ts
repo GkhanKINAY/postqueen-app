@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as oauthTypes from './oauth-types.ts';
@@ -143,6 +143,35 @@ describe('MCP tool lists', () => {
       startMcp,
       /const claudeOauthServer = new MCPServer\(\{[^}]*tools: claudeTools,\s*appResources: claudeAppResources,\s*\}\);/,
     );
+  });
+});
+
+// The prompt and the tool texts name tools the way MCP and the Copilot list
+// them. "schedulePostTool", the createTool id of integrationSchedulePostTool,
+// was named in the prompt and in integrationSchema's output, and no client
+// lists a tool by that name.
+describe('tool names in the texts agents read', () => {
+  const sources = (dir: string) =>
+    readdirSync(fileURLToPath(new URL(dir, import.meta.url)))
+      .filter((file) => file.endsWith('.ts') && !file.endsWith('.spec.ts'))
+      .map((file) => `${dir}/${file}`);
+
+  it('names only tools that are registered', () => {
+    const registered = new Set(listedTools().map((t) => t.name));
+    for (const file of [
+      './load.tools.service.ts',
+      ...sources('./tools'),
+      ...sources('./ui'),
+    ]) {
+      // A createTool id is not the name a client lists
+      const source = read(file).replace(/\bid: '\w+'/g, '');
+      for (const [word] of source.matchAll(/\b[a-z]\w*Tool\b/g)) {
+        if (word === 'createTool') {
+          continue;
+        }
+        assert.ok(registered.has(word), `${file} names ${word}`);
+      }
+    }
   });
 });
 

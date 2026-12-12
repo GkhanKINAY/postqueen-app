@@ -616,3 +616,47 @@ describe('one post statistics for the public API and the agent', () => {
     );
   });
 });
+
+// The agent's analyticsPostTool. A post that has not gone out has no
+// release id either, and was told to connect its published copy.
+describe('one post snapshot for the agent', () => {
+  const snapshot = (fields: Record<string, unknown>) => {
+    const instance = service();
+    instance._repository.getPostForAnalytics = async () => ({
+      id: 'post-1',
+      group: 'group-1',
+      content: '<p>Hi</p>',
+      image: '[]',
+      publishDate: new Date('2026-11-01T10:00:00Z'),
+      releaseURL: null,
+      integrationId: 'int-li',
+      integration: {
+        id: 'int-li',
+        name: 'Brand',
+        customName: null,
+        picture: null,
+        providerIdentifier: 'linkedin',
+      },
+      postMetricSnapshots: [],
+      ...fields,
+    });
+    return instance.getPost('org-1', 'post-1');
+  };
+
+  it('says a post that has not gone out is not published', async () => {
+    for (const state of ['QUEUE', 'DRAFT', 'ERROR']) {
+      for (const releaseId of [null, 'missing']) {
+        const answer = await snapshot({ state, releaseId });
+        assert.equal(answer.error, 'not_published', `${state} ${releaseId}`);
+        assert.equal(answer.state, state);
+      }
+    }
+  });
+
+  it('asks for the published copy only of a published post', async () => {
+    for (const releaseId of [null, 'missing']) {
+      const answer = await snapshot({ state: 'PUBLISHED', releaseId });
+      assert.equal(answer.error, 'missing_release', `${releaseId}`);
+    }
+  });
+});

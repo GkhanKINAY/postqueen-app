@@ -246,6 +246,111 @@ describe('MCP scheduling to a channel that cannot publish', { skip: !canLoadServ
   });
 });
 
+// What CreatePostDto refuses (@IsDateString on the date, ArrayMinSize(1) on
+// the posts and on the items of each) is refused before anything is
+// checked or counted. A date createPost could not read failed as "could not
+// save" after the hourly allowance was taken, and an empty list was
+// answered as a success with nothing created.
+describe('MCP schedule input that the public API refuses', () => {
+  const schedule = async (edit: (input: any) => void) => {
+    const calls: string[] = [];
+    const tool = new IntegrationSchedulePostTool(
+      {
+        validatePosts: async () => {
+          calls.push('validate');
+          return [{ valid: true, errors: true }];
+        },
+        assertPostsQuota: async () => {
+          calls.push('quota');
+        },
+        assertPublishCredits: async () => {
+          calls.push('credits');
+        },
+        repeatedTextChannels: () => new Map(),
+        createPost: async () => {
+          calls.push('create');
+          return [{ postId: 'post-1', integration: 'int-1' }];
+        },
+      } as any,
+      {
+        getIntegrationByIdNotDeleted: async () => ({
+          id: 'int-1',
+          name: 'Channel',
+          providerIdentifier: 'bluesky',
+        }),
+      } as any,
+      {
+        take: async () => {
+          calls.push('allowance');
+          return undefined;
+        },
+      } as any
+    );
+    const input: any = withAttachment(video);
+    input.socialPost[0].type = 'schedule';
+    edit(input);
+    const result = await (tool.run() as any).execute(
+      input,
+      contextFor('org-1')
+    );
+    return { result, calls };
+  };
+
+  it('refuses a date that is not ISO 8601, and says so', async () => {
+    for (const date of ['next Friday 10am', '11/01/2026 10:00', '']) {
+      const { result, calls } = await schedule((input) => {
+        input.socialPost[0].date = date;
+      });
+      assert.equal(result.error, true, date);
+      assert.match(
+        result.message,
+        /socialPost\.0\.date: The date must be an ISO 8601 date and time in UTC, such as 2026-11-01T10:00:00/
+      );
+      assert.deepEqual(calls, []);
+    }
+  });
+
+  it('takes the dates the API takes, and any date on a post that goes out now', async () => {
+    for (const date of [
+      '2026-11-01T10:00:00',
+      '2026-11-01T10:00:00Z',
+      '2026-11-01T10:00:00.000+02:00',
+    ]) {
+      const { result, calls } = await schedule((input) => {
+        input.socialPost[0].date = date;
+      });
+      assert.equal(result.output[0].postId, 'post-1', date);
+      assert.ok(calls.includes('create'));
+    }
+    // createPost publishes it at the current time, so older calls that
+    // passed anything there keep working
+    const { result } = await schedule((input) => {
+      input.socialPost[0].type = 'now';
+      input.socialPost[0].date = 'now';
+    });
+    assert.equal(result.output[0].postId, 'post-1');
+  });
+
+  it('refuses an empty list of posts, and a post without items', async () => {
+    const none = await schedule((input) => {
+      input.socialPost = [];
+    });
+    assert.equal(none.result.error, true);
+    assert.match(none.result.message, /socialPost: socialPost needs at least one post/);
+    assert.deepEqual(none.calls, []);
+
+    const empty = await schedule((input) => {
+      input.socialPost[0].postsAndComments = [];
+    });
+    assert.equal(empty.result.error, true);
+    assert.match(
+      empty.result.message,
+      /socialPost\.0\.postsAndComments: postsAndComments needs at least one item: the post/
+    );
+    assert.deepEqual(empty.calls, []);
+  });
+});
+
 // The posts count in the hourly allowance MCP has of its own
 // (MCP_POST_LIMIT), one for each post.
 describe('MCP scheduling and its hourly allowance', () => {
