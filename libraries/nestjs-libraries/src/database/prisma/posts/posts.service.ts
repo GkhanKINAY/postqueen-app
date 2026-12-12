@@ -890,16 +890,14 @@ export class PostsService {
 
               // Only a video: an image's path can differ on purpose (the
               // JPEG a provider converted it to was written back here).
+              // Only its file: the row's poster is for display, and on the
+              // post it would be sent as the video's custom thumbnail (see
+              // withPosters in new.uploader). A cover chosen for the post
+              // is on the entry already.
               const live = p.id ? liveRows.find((row) => row.id === p.id) : undefined;
               if (live && hasExtension(live.path, 'mp4') && live.path !== p.path) {
                 imageUpdateNeeded = true;
-                return {
-                  ...p,
-                  path: live.path,
-                  ...(this.takesRowPoster(p, live)
-                    ? { thumbnail: live.thumbnail }
-                    : {}),
-                };
+                return { ...p, path: live.path };
               }
 
               return p;
@@ -1020,22 +1018,6 @@ export class PostsService {
     } catch (err: any) {
       return (imagesList || []).filter((m) => this.isAllowedMediaPath(m?.path));
     }
-  }
-
-  // A video pointed at the file its row has now (updateMedia, the
-  // uploadedPath lookup in createPost) takes the row's poster only when it
-  // has no cover of its own. A thumbnail or a frame (thumbnailTimestamp) the
-  // caller or the composer chose is kept: a thumbnail beats the frame on
-  // every network that takes both. Otherwise the poster still comes along,
-  // since the row cannot tell its automatic poster from a cover picked in
-  // the composer's media settings, which writes to the row as well.
-  private takesRowPoster(
-    media: { thumbnail?: string | null; thumbnailTimestamp?: number | null },
-    row: { thumbnail?: string | null }
-  ) {
-    return (
-      !!row.thumbnail && !media?.thumbnail && media?.thumbnailTimestamp == null
-    );
   }
 
   // A media path that is not a remote URL is read straight from the worker's
@@ -2185,17 +2167,9 @@ export class PostsService {
             if (!row) {
               return image;
             }
-            if (row.path === image.path) {
-              return { ...image, id: row.id };
-            }
-            return {
-              ...image,
-              id: row.id,
-              path: row.path,
-              ...(this.takesRowPoster(image, row)
-                ? { thumbnail: row.thumbnail }
-                : {}),
-            };
+            // The id and the file only, as updateMedia swaps them: the
+            // row's poster is for display, not the post's custom thumbnail.
+            return { ...image, id: row.id, path: row.path };
           }),
         }));
 

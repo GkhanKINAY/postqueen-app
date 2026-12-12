@@ -137,7 +137,6 @@ describe('a video converted after it was attached', { skip: !canLoadService }, (
     self._postRepository.updateImages = async (_id: string, images: string) => {
       written.push(images);
     };
-    self.takesRowPoster = PostsService.prototype.takesRowPoster;
     return { self, written };
   };
 
@@ -157,15 +156,15 @@ describe('a video converted after it was attached', { skip: !canLoadService }, (
     assert.equal(written.length, 1);
   });
 
-  // The row cannot tell its automatic poster from a cover picked in the
-  // composer's media settings, which writes the row too
-  it('still takes the row poster when the post chose no cover', async () => {
+  // The row's poster is for display: on the post it would be sent as the
+  // video's custom thumbnail. A cover chosen for the post is on its entry.
+  it('adds no thumbnail when the post chose no cover', async () => {
     const { self } = converted();
     const [media] = await PostsService.prototype.updateMedia.call(self, 'p1', [
       { id: 'video-1', path: ORIGINAL },
     ]);
     assert.equal(media.path, CONVERTED);
-    assert.equal(media.thumbnail, POSTER);
+    assert.equal('thumbnail' in media, false);
   });
 
   it('shows the converted file on the share page, without writing to the post', async () => {

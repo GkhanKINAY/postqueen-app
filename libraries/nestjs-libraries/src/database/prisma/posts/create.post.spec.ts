@@ -442,7 +442,10 @@ describe(
       return body;
     };
 
-    it('points a path handed out before the conversion at the converted file', async () => {
+    // The row's poster is for display: on the post it would be sent as the
+    // video's custom thumbnail (YouTube's thumbnails.set, Instagram's
+    // cover_url), which upstream never does
+    it("points a path handed out before the conversion at the converted file, without the row's poster", async () => {
       ownedMedia = [
         { id: 'row-1', path: CONVERTED, uploadedPath: UPLOADED, thumbnail: POSTER },
       ];
@@ -454,7 +457,7 @@ describe(
       );
 
       assert.deepEqual(writes[0].value[0].image, [
-        { id: 'row-1', path: CONVERTED, thumbnail: POSTER },
+        { id: 'row-1', path: CONVERTED },
       ]);
     });
 
