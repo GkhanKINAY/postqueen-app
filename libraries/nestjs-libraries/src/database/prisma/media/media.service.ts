@@ -34,6 +34,7 @@ import {
 } from '@gitroom/nestjs-libraries/upload/custom.upload.validation';
 import {
   decideAction,
+  FfmpegError,
   FfmpegService,
   NormalizeAction,
   VIDEO_RULES,
@@ -113,6 +114,39 @@ export class MediaProcessingError extends Error {
     this.name = 'MediaProcessingError';
   }
 }
+
+/**
+ * A file that is no video at all: ffprobe refused it (a truncated mp4, "moov
+ * atom not found") or found no picture in it (an audio-only mp4). Unlike a
+ * conversion that failed, the file could not be published as it is either,
+ * so an mp4 of this kind is not kept (see `failProcessing`). `stderrTail` is
+ * ffprobe's, for the reason the uploader shows.
+ */
+export class UnreadableMediaError extends MediaProcessingError {
+  constructor(message: string, public readonly stderrTail = '') {
+    super(message);
+    this.name = 'UnreadableMediaError';
+  }
+}
+
+/**
+ * Why the normalizer gave up on a file, as the uploader shows it: the error,
+ * then the last lines of ffmpeg's stderr, which say what was wrong with the
+ * file. The scratch paths in them are nobody's business.
+ */
+export const processingFailureReason = (
+  err: Error & { stderrTail?: string }
+) => {
+  const tail = err.stderrTail
+    ? err.stderrTail
+        .trim()
+        .split('\n')
+        .slice(-3)
+        .map((line) => line.replace(/\/[^\s:]+\//g, ''))
+        .join('\n')
+    : '';
+  return tail ? `${err.message}\n${tail}` : err.message;
+};
 
 /**
  * A generated file that was made and paid for but never reached the library
@@ -516,7 +550,9 @@ export class MediaService {
   /**
    * What MCP callers see. A failed conversion of a file the platforms take
    * as it is (an mp4) is not a failed upload: the original stays in place
-   * and is what gets published. Anything else that failed was removed.
+   * and is what gets published. Anything else that failed was removed, an
+   * mp4 that is no readable video included (`failProcessing`), and its row
+   * says so in `deletedAt`.
    */
   toUploadStatus(media: {
     id: string;
@@ -524,12 +560,14 @@ export class MediaService {
     path: string;
     status: string;
     processingError?: string | null;
+    deletedAt?: Date | null;
   }) {
     if (media.status !== 'failed') {
       return { id: media.id, path: media.path, status: media.status };
     }
 
-    return USABLE_AS_IS.has(extname(media.name).toLowerCase())
+    return USABLE_AS_IS.has(extname(media.name).toLowerCase()) &&
+      !media.deletedAt
       ? {
           id: media.id,
           path: media.path,
@@ -557,10 +595,11 @@ export class MediaService {
    * are told added beside it. `ready` says whether the file can go on a post
    * now: an mp4 whose conversion failed keeps `status: "failed"` but is
    * ready, with the warning, since the original is kept and published.
+   * `deletedAt` is read for that and is not part of the row it answers.
    */
   async getPublicMediaStatus(org: string, id: string) {
-    const media = await this.getMediaStatus(org, id);
-    const upload = this.toUploadStatus(media);
+    const { deletedAt, ...media } = await this.getMediaStatus(org, id);
+    const upload = this.toUploadStatus({ ...media, deletedAt });
     return {
       ...media,
       ready: upload.status === 'ready',
@@ -623,6 +662,20 @@ export class MediaService {
         this.logger.warn(`Media ${mediaId}: could not remove the original ${media.path}`, err);
       });
       return row;
+    } catch (err) {
+      // No video in it at all: an mp4 of that kind cannot be published as it
+      // is either, so it is failed here as unusable and removed as a .mov is.
+      // The workflow's failMediaProcessing, which comes next, then finds the
+      // row final. Should this write fail, that call still fails the row the
+      // way it fails any other.
+      if (err instanceof UnreadableMediaError) {
+        await this.failProcessing(mediaId, processingFailureReason(err), true).catch(
+          (writeErr) => {
+            this.logger.error(`Media ${mediaId}: could not fail it as unusable`, writeErr);
+          }
+        );
+      }
+      throw err;
     } finally {
       await fsp.rm(dir, { recursive: true, force: true });
     }
@@ -639,9 +692,23 @@ export class MediaService {
     ext: string,
     onProgress?: (stage: string) => void
   ): Promise<{ action: NormalizeAction; outputPath: string; posterPath: string }> {
-    const probe = await this._ffmpeg.probe(sourcePath);
+    const probe = await this._ffmpeg.probe(sourcePath).catch((err) => {
+      // ffprobe read the file and refused it: it exits 1 on input it cannot
+      // parse. Any other end (stopped, timed out, killed, never started, a
+      // binary that does not run) says nothing about the file.
+      if (err instanceof FfmpegError && err.exitCode === 1) {
+        throw new UnreadableMediaError(err.message, err.stderrTail);
+      }
+      throw err;
+    });
     if (!probe.vcodec || !probe.width || !probe.height) {
-      throw new MediaProcessingError('The file has no video stream');
+      // Sound only, with no video stream at all, is no video. A stream it
+      // could not fully read is a conversion that failed, which an mp4
+      // survives, as it always did.
+      const noStream = !probe.vcodec && !probe.width && !probe.height;
+      throw noStream
+        ? new UnreadableMediaError('The file has no video stream')
+        : new MediaProcessingError('The file has no video stream');
     }
     const action = decideAction(probe, ext, VIDEO_RULES);
     let outputPath = sourcePath;
@@ -662,8 +729,13 @@ export class MediaService {
     return { action, outputPath, posterPath };
   }
 
-  /** The normalizer gave up: the row says why, and a file no platform can use is dropped. */
-  async failProcessing(mediaId: string, error: string) {
+  /**
+   * The normalizer gave up: the row says why, and a file no platform can use
+   * is dropped. That is a .mov, or any file that is no readable video
+   * (`unusable`, an UnreadableMediaError); an mp4 that only failed to convert
+   * is kept and published as it is.
+   */
+  async failProcessing(mediaId: string, error: string, unusable = false) {
     const media = await this._mediaRepository.getMediaById(mediaId);
     if (!media) {
       return null;
@@ -674,9 +746,15 @@ export class MediaService {
       return media;
     }
     const org = media.organizationId;
-    const row = await this._mediaRepository.finishProcessing(org, mediaId, { error });
-    if (!USABLE_AS_IS.has(extname(media.name).toLowerCase())) {
+    const drop = unusable || !USABLE_AS_IS.has(extname(media.name).toLowerCase());
+    // Removed before it is marked failed: a status read between the two
+    // writes then finds it still processing, never a failed mp4 that looks
+    // kept.
+    if (drop) {
       await this._mediaRepository.deleteMedia(org, mediaId);
+    }
+    const row = await this._mediaRepository.finishProcessing(org, mediaId, { error });
+    if (drop) {
       await this.storage.removeFile(media.path).catch((err) => {
         this.logger.warn(`Media ${mediaId}: could not remove ${media.path}`, err);
       });

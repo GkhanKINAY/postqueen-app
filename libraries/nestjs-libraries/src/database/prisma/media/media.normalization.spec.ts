@@ -88,9 +88,12 @@ describe('Uploaded video normalization', () => {
     assert.match(service, /const action = decideAction\(probe, ext, VIDEO_RULES\);/);
     assert.match(service, /await this\._ffmpeg\.poster\(outputPath, posterPath, Math\.min\(0\.5, probe\.duration \* 0\.1\)\);/);
     // A late attempt on another worker cannot fail a row that is already final.
-    assert.match(service, /async failProcessing\(mediaId: string, error: string\) \{[\s\S]*?if \(media\.status !== 'processing'\) \{\n\s+return media;/);
-    // Failing keeps a usable mp4 on its row and drops anything else.
-    assert.match(service, /if \(!USABLE_AS_IS\.has\(extname\(media\.name\)\.toLowerCase\(\)\)\) \{\n\s+await this\._mediaRepository\.deleteMedia\(org, mediaId\);/);
+    assert.match(service, /async failProcessing\(mediaId: string, error: string, unusable = false\) \{[\s\S]*?if \(media\.status !== 'processing'\) \{\n\s+return media;/);
+    // Failing keeps a usable mp4 on its row and drops anything else,
+    // including an mp4 that is no readable video.
+    assert.match(service, /const drop = unusable \|\| !USABLE_AS_IS\.has\(extname\(media\.name\)\.toLowerCase\(\)\);[\s\S]*?if \(drop\) \{\n\s+await this\._mediaRepository\.deleteMedia\(org, mediaId\);/);
+    // The status read says when a row was removed that way.
+    assert.match(repository, /getMediaStatus\(org: string, id: string\) \{[\s\S]*?processingError: true,\n\s+deletedAt: true,\n/);
     assert.match(service, /export class MediaProcessingError extends Error/);
   });
 

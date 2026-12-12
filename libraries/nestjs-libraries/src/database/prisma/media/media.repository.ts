@@ -122,6 +122,9 @@ export class MediaRepository {
   /**
    * No `deletedAt` filter: a .mov that could not be converted is soft-deleted
    * as it fails, and the uploader polling it still has to read the reason.
+   * `deletedAt` is read instead: an mp4 that is no readable video is removed
+   * the same way, and that is what tells it from one kept after a failed
+   * conversion.
    */
   getMediaStatus(org: string, id: string) {
     return this._media.model.media.findFirst({
@@ -135,6 +138,7 @@ export class MediaRepository {
         alt: true,
         status: true,
         processingError: true,
+        deletedAt: true,
       },
     });
   }
