@@ -9,6 +9,12 @@ const read = (rel: string) =>
 const actions = read('./agent.draft.actions.tsx');
 const composer = read('../new-launch/manage.modal.tsx');
 const editor = read('../new-launch/add.edit.modal.tsx');
+const postsService = read(
+  '../../../../../libraries/nestjs-libraries/src/database/prisma/posts/posts.service.ts'
+);
+const postsRepository = read(
+  '../../../../../libraries/nestjs-libraries/src/database/prisma/posts/posts.repository.ts'
+);
 
 // Save changes on an Update post card goes through POST /posts like the
 // composer's Update. The server writes the post's tags, its repeat and its
@@ -19,11 +25,12 @@ describe('Saving an existing post from the Copilot card', () => {
     // Read with the post's rows at the moment of the action, from the same
     // GET /posts/:id, as the composer reads them for an edit.
     assert.match(editor, /label: p\.tag\.name,\s*value: p\.tag\.name/);
-    assert.match(
-      actions,
-      /tags: tagsToPostPayload\(\s*\(Array\.isArray\(first\.tags\) \? first\.tags : \[\]\)\.map\(\s*\(p: \{ tag\?: \{ name\?: string \} \}\) => p\?\.tag \|\| \{\}\s*\)\s*\)/
-    );
+    assert.match(actions, /tags: tagsToPostPayload\([\s\S]{0,120}?first\.tags[\s\S]{0,120}?p\?\.tag \|\| \{\}/);
     assert.match(actions, /inter: first\.intervalInDays \|\| undefined/);
+    // That read is GET /posts/:id, which carries the root row's tags.
+    assert.match(actions, /fetch\(`\/posts\/\$\{id\}`\)/);
+    assert.match(postsService, /getPostsRecursively\(id, true,/);
+    assert.match(postsRepository, /\.\.\.\(includeIntegration\s*\?\s*\{[\s\S]{0,400}?tags: \{/);
     // Sent the way the composer sends them; a new post has neither.
     assert.match(composer, /\.\.\.\(repeater \? \{ inter: repeater \} : \{\}\),\s*tags,/);
     assert.match(

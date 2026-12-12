@@ -53,8 +53,8 @@ type StoredMedia = { id: string; path: string; [key: string]: unknown };
  * the ones it gets, and the model is asked only for required and defaulted
  * keys, so an internal plug, the publish notice or a YouTube thumbnail would
  * be lost. The comment automation is not a setting: GET /posts/:id adds it
- * for the editor and the composer takes it out again. Left out of the
- * request, the post keeps the one it has.
+ * for the editor and the composer takes it out again. With no automationId
+ * in the request, the post keeps the automation it has.
  */
 const existingSettings = (
   stored: Record<string, any>,
@@ -102,9 +102,11 @@ type ExistingThread = {
   publishDate?: string;
   integrationId?: string;
   settings: Record<string, any>;
-  /** The card shows neither, but every save writes both, as the composer does. */
+  /**
+   * The tags and the repeat (in days): the card shows neither, but every save
+   * writes both, so they are sent back as the composer sends them.
+   */
   tags: PostTagPayload[];
-  /** The repeat, in days. */
   inter?: number;
   posts: { id: string; content: string; delay: number }[];
 };
