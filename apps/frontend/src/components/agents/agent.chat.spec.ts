@@ -110,8 +110,8 @@ describe('AI Copilot draft preview card', () => {
     // The prompt's UI workflow follows the card.
     assert.match(tools, /always call manualPosting/);
     assert.match(tools, /call publishFromCard/);
-    assert.match(tools, /Never call schedulePostTool for a brand-new post in the app/);
-    assert.match(tools, /if it says the user opened the composer, do NOT call schedulePostTool/);
+    assert.match(tools, /Never call integrationSchedulePostTool for a brand-new post in the app/);
+    assert.match(tools, /if it says the user opened the composer, do NOT call integrationSchedulePostTool/);
     assert.match(tools, /requestContext\.get\('ui' as never\) === 'true'/);
     assert.doesNotMatch(tools, /!!ui/);
   });

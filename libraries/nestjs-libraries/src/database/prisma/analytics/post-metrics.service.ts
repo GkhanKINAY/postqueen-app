@@ -744,9 +744,11 @@ export class PostMetricsService {
 
     const { syncing } = await this.maybeEnqueueStaleSync(organizationId);
 
-    if (!post.releaseId || post.releaseId === 'missing') {
+    // The state first: a post that has not gone out has no release id
+    // either, and was told to be connected to its published copy.
+    if (post.state !== State.PUBLISHED) {
       return {
-        error: 'missing_release' as const,
+        error: 'not_published' as const,
         syncing,
         notes: ANALYTICS_AGENT_NOTES,
         id: post.id,
@@ -758,9 +760,9 @@ export class PostMetricsService {
       };
     }
 
-    if (post.state !== State.PUBLISHED) {
+    if (!post.releaseId || post.releaseId === 'missing') {
       return {
-        error: 'not_published' as const,
+        error: 'missing_release' as const,
         syncing,
         notes: ANALYTICS_AGENT_NOTES,
         id: post.id,

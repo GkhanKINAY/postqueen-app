@@ -18,6 +18,7 @@ import {
   ValidUrlPath,
 } from '@gitroom/helpers/utils/valid.url.path';
 import * as Sentry from '@sentry/nestjs';
+import { isDateString } from 'class-validator';
 
 const validUrlExtension = new ValidUrlExtension();
 const validUrlPath = new ValidUrlPath();
@@ -164,6 +165,9 @@ If a channel fails while the posts are being saved, the other channels are still
                       ),
                   })
                 )
+                // ArrayMinSize(1), as Post.value in CreatePostDto: an empty
+                // list was answered as a success with nothing created.
+                .min(1, 'postsAndComments needs at least one item: the post')
                 .describe(
                   'first item is the post, every other item is the comments'
                 ),
@@ -184,7 +188,19 @@ If a channel fails while the posts are being saved, the other channels are still
                   'This relies on the integrationSchema tool to get the settings [input:settings]'
                 ),
             })
+              // CreatePostDto's @IsDateString, checked before the posts
+              // allowance is taken: a date createPost cannot read failed as
+              // "could not save" once the call had been counted. Not for
+              // `now`, which createPost publishes at the current time
+              // whatever the date says, so such calls keep working.
+              .refine((post) => post.type === 'now' || isDateString(post.date), {
+                message:
+                  'The date must be an ISO 8601 date and time in UTC, such as 2026-11-01T10:00:00',
+                path: ['date'],
+              })
           )
+          // ArrayMinSize(1), as CreatePostDto.posts
+          .min(1, 'socialPost needs at least one post')
           .describe('Individual post'),
       }),
       outputSchema: z.object({

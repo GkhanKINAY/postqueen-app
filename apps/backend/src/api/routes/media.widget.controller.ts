@@ -58,8 +58,22 @@ export class MediaWidgetController {
   }
 
   @Get('/status')
-  status(@GetOrgFromRequest() org: Organization, @Req() req: Request) {
-    // @ts-ignore
-    return this._mediaService.getUploadSession(org.id, req.uploadSession);
+  async status(@GetOrgFromRequest() org: Organization, @Req() req: Request) {
+    const media = await this._mediaService.getUploadSession(
+      org.id,
+      // @ts-ignore
+      req.uploadSession
+    );
+    // Each row as it was, with `ready` and `warning` beside it as the public
+    // API's media status has them: an mp4 whose conversion failed stays
+    // `failed` but is used as it came, as uploadWidgetStatusTool says.
+    return media.map((row) => {
+      const upload = this._mediaService.toUploadStatus(row);
+      return {
+        ...row,
+        ready: upload.status === 'ready',
+        ...('warning' in upload ? { warning: upload.warning } : {}),
+      };
+    });
   }
 }

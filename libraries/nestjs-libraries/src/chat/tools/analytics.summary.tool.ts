@@ -92,7 +92,9 @@ Use this for questions like "how did we do this month" or "total impressions on 
           .summary(organizationId, {
             date: inputData.date || 30,
             integrationIds: inputData.integrationId,
-            platform: inputData.platform,
+            // As GetAnalyticsPostsDto reads it for the API: provider
+            // identifiers are lower case, and "X" or " instagram" matched none
+            platform: inputData.platform?.trim().toLowerCase(),
           })
           // Only a refusal written for the user reaches the agent: any other
           // error carries paths, queries and addresses. The output has no

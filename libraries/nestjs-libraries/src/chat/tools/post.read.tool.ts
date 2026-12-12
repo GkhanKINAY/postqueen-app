@@ -29,6 +29,7 @@ export class PostReadTool implements AgentToolInterface {
       description: `
 One existing post in full: its thread (the post, then its comments or thread items, each with its own id, content, media and delay in minutes), its channel, state, publish date (UTC) and provider settings.
 Use it with an id from postsListTool to show or check an existing post, or before changing one. Over MCP only a post's settings (postSettingsTool) and media (postAttachmentsTool) can be changed; its text, thread and publish date are changed in the PostQueen app. In the PostQueen app, pass it to manualPosting with existing set to its id; the ids of the thread items are what that update needs.
+Each attachment comes with its alt text, cover (thumbnail) and cover frame (thumbnailTimestamp) when it has them. The main post's attachments can be passed back to postAttachmentsTool as they are, and passing them back keeps them.
 `,
       inputSchema: z.object({
         id: z.string().describe('The post id from postsListTool (the first item of a thread)'),
@@ -50,7 +51,13 @@ Use it with an id from postsListTool to show or check an existing post, or befor
                 content: z.string(),
                 delay: z.number().describe('Minutes after the previous item'),
                 attachments: z.array(
-                  z.object({ id: z.string(), path: z.string() })
+                  z.object({
+                    id: z.string(),
+                    path: z.string(),
+                    alt: z.string().optional(),
+                    thumbnail: z.string().optional(),
+                    thumbnailTimestamp: z.number().optional(),
+                  })
                 ),
               })
             ),
@@ -83,9 +90,19 @@ Use it with an id from postsListTool to show or check an existing post, or befor
                 id: p.id,
                 content: p.content || '',
                 delay: p.delay || 0,
+                // The same fields postAttachmentsTool takes, so the list can
+                // go back to it as it is without losing a cover or alt text
                 attachments: (Array.isArray(p.image) ? p.image : [])
                   .filter((m: any) => m?.path)
-                  .map((m: any) => ({ id: String(m.id || ''), path: String(m.path) })),
+                  .map((m: any) => ({
+                    id: String(m.id || ''),
+                    path: String(m.path),
+                    ...(m.alt ? { alt: String(m.alt) } : {}),
+                    ...(m.thumbnail ? { thumbnail: String(m.thumbnail) } : {}),
+                    ...(typeof m.thumbnailTimestamp === 'number'
+                      ? { thumbnailTimestamp: m.thumbnailTimestamp }
+                      : {}),
+                  })),
               })),
             },
           };

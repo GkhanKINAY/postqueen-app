@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import * as nodeModule from 'node:module';
-import { before, describe, it } from 'node:test';
+import { before, describe, it, mock } from 'node:test';
 import { BadRequestException } from '@nestjs/common';
 
 // Same loader hook as images.slides.spec.ts: the tool reads
@@ -142,5 +142,91 @@ describe('MCP uploads from a URL that fail', { skip: !canLoadTool }, () => {
       error,
       /^Failed to upload media from URL: Failed to fetch URL \(Blocked IP\)\. Only public http\(s\) URLs work/
     );
+  });
+});
+
+// A .mov is waited on for four minutes. One still being converted then goes
+// on converting: the same URL again uploaded a second file and queued a
+// second conversion, so the answer names the file to ask about instead.
+describe('MCP uploads of a .mov still being converted', { skip: !canLoadTool }, () => {
+  const upload = async (
+    getMediaStatus: () => Promise<unknown>,
+    ui?: string
+  ) => {
+    const fetched: string[] = [];
+    const tool = new UploadFromUrlTool(
+      {
+        uploadFromUrl: async (_org: string, url: string) => {
+          fetched.push(url);
+          return {
+            id: 'media-1',
+            name: 'a.mov',
+            path: 'https://uploads.example/a.mov',
+            status: 'processing',
+          };
+        },
+        getMediaStatus,
+      } as any,
+      { take: async () => undefined } as any
+    );
+    // The four minutes it waits, three seconds at a time, on a clock the
+    // spec moves
+    mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    try {
+      let result: any;
+      const pending = (tool.run() as any)
+        .execute({ url: 'https://example.com/a.mov' }, contextFor('org-1', ui))
+        .then((answer: unknown) => (result = answer));
+      while (!result) {
+        await new Promise((resolve) => setImmediate(resolve));
+        mock.timers.tick(3000);
+      }
+      await pending;
+      return { result, fetched };
+    } finally {
+      mock.timers.reset();
+    }
+  };
+  const converting = async () => ({
+    id: 'media-1',
+    path: 'https://uploads.example/a.mov',
+    status: 'processing',
+  });
+
+  it('gives the media id and mediaStatusTool, not the same URL again', async () => {
+    const { result, fetched } = await upload(converting);
+    assert.match(
+      result.error,
+      /^The video is still being converted\. Its media id is media-1: ask mediaStatusTool for its status instead of uploading it again\./
+    );
+    assert.doesNotMatch(result.error, /same URL/);
+    assert.deepEqual(fetched, ['https://example.com/a.mov']);
+  });
+
+  // The app's Copilot has no mediaStatusTool (uiTools)
+  it("sends the app's Copilot to the media library instead", async () => {
+    const { result } = await upload(converting, 'true');
+    assert.match(
+      result.error,
+      /^The video is still being converted\. Its media id is media-1, and it shows in the media library once it is an mp4/
+    );
+    assert.doesNotMatch(result.error, /mediaStatusTool|same URL/);
+  });
+
+  it('does the same when the conversion cannot be checked', async (t) => {
+    t.mock.method(console, 'error', () => undefined);
+    const failing = async () => {
+      throw new Error('Redis is down');
+    };
+    assert.match(
+      (await upload(failing)).result.error,
+      /could not check its conversion\. Its media id is media-1: ask mediaStatusTool/
+    );
+    const { result } = await upload(failing, 'true');
+    assert.match(
+      result.error,
+      /could not check its conversion\. Its media id is media-1, and it shows in the media library/
+    );
+    assert.doesNotMatch(result.error, /mediaStatusTool/);
   });
 });

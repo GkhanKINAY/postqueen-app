@@ -33,7 +33,7 @@ export class AnalyticsPostTool implements AgentToolInterface {
       description: `
 Current lifetime totals for one published post (the same snapshot as Analytics → Performance per post).
 Use this when the user names a post you already have an id for, from analyticsPostsTool or postsListTool.
-Null is unknown, not zero. If error is missing_release, tell the user to connect the published content in the app (Connect Post) — do not invent numbers.
+Null is unknown, not zero. If error is not_published, the post has not gone out yet (it is scheduled, a draft or failed), so it has no numbers. If error is missing_release, the post is published but PostQueen does not know its id on the network: tell the user to connect the published content in the app (Connect Post), and do not invent numbers.
 `,
       inputSchema: z.object({
         postId: z.string().describe('Post id from analyticsPostsTool or postsListTool'),

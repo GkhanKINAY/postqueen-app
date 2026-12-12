@@ -42,6 +42,7 @@ export const uploadWidgetHtml = (backendUrl: string) => `<!DOCTYPE html>
   @media (hover: none) { .tile.ok .copy { display: block; top: auto; bottom: 0; height: auto; padding: 3px 4px; font-size: 11px; font-weight: 400; } .tile.ok .state { bottom: auto; top: 6px; } }
   .name { margin-top: 4px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .note { font-size: 11px; color: var(--bad); }
+  .tile.ok .note { color: var(--muted); }
   .note:empty { display: none; }
   #error { color: var(--bad); margin-top: 12px; }
   #error:empty { display: none; }
@@ -205,7 +206,7 @@ export const uploadWidgetHtml = (backendUrl: string) => `<!DOCTYPE html>
     tile.appendChild(note);
     list.appendChild(tile);
     preview(file, box, label);
-    return function (kind, text, path) {
+    return function (kind, text, path, warning) {
       if (path) {
         var copy = document.createElement('button');
         copy.type = 'button';
@@ -222,7 +223,7 @@ export const uploadWidgetHtml = (backendUrl: string) => `<!DOCTYPE html>
       tile.className = 'tile ' + kind;
       state.textContent = kind === 'ok' ? '✓' : kind === 'bad' ? '✕' : text;
       state.title = text;
-      note.textContent = kind === 'bad' ? text : '';
+      note.textContent = kind === 'bad' ? text : warning || '';
       resize();
     };
   }
@@ -271,11 +272,16 @@ export const uploadWidgetHtml = (backendUrl: string) => `<!DOCTYPE html>
               });
             })
             .then(function (media) {
-              if (media.status === 'failed') throw new Error(media.processingError || 'Processing failed');
+              // A failed conversion of a file the platforms take as it is (an
+              // mp4) is not a failed upload: the status answer says ready, and
+              // the original is kept and published, as the app's uploader says
+              if (media.status === 'failed' && !media.ready) throw new Error(media.processingError || 'Processing failed');
+              var kept = media.status === 'failed';
               var item = { id: media.id, path: media.path, name: media.originalName || file.name };
+              if (kept && media.warning) item.warning = media.warning;
               uploaded.push(item);
               done.push(item);
-              set('ok', 'Uploaded', media.path);
+              set('ok', 'Uploaded', media.path, kept ? 'Kept as it came: it could not be optimized.' : '');
             })
             .catch(function (err) { set('bad', err.message || 'Upload failed'); });
         });
