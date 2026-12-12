@@ -43,6 +43,7 @@ before(async () => {
 // publishing workflows it starts are recorded instead.
 let writes: {
   integration: string;
+  group?: string;
   value: any[];
   settings?: any;
   date: string;
@@ -91,6 +92,7 @@ const service = () =>
         }
         writes.push({
           integration: post.integration.id,
+          group: post.group,
           value: post.value,
           settings: post.settings,
           date,
@@ -440,7 +442,10 @@ describe(
       return body;
     };
 
-    it('points a path handed out before the conversion at the converted file', async () => {
+    // The row's poster is for display: on the post it would be sent as the
+    // video's custom thumbnail (YouTube's thumbnails.set, Instagram's
+    // cover_url), which upstream never does
+    it("points a path handed out before the conversion at the converted file, without the row's poster", async () => {
       ownedMedia = [
         { id: 'row-1', path: CONVERTED, uploadedPath: UPLOADED, thumbnail: POSTER },
       ];
@@ -452,7 +457,7 @@ describe(
       );
 
       assert.deepEqual(writes[0].value[0].image, [
-        { id: 'row-1', path: CONVERTED, thumbnail: POSTER },
+        { id: 'row-1', path: CONVERTED },
       ]);
     });
 
@@ -472,6 +477,34 @@ describe(
       ]);
     });
 
+    // a thumbnail beats the frame on every network that takes both, so the
+    // poster must not be added over a frame either
+    it("keeps a cover the caller chose, never the row's poster over it", async () => {
+      const COVER = 'https://app.example/api/uploads/OwnCover01.jpg';
+      ownedMedia = [
+        { id: 'row-1', path: CONVERTED, uploadedPath: UPLOADED, thumbnail: POSTER },
+      ];
+
+      await service().createPost(
+        'org-1',
+        withImage({ id: 'made-up-id', path: UPLOADED, thumbnail: COVER }),
+        'API'
+      );
+      await service().createPost(
+        'org-1',
+        withImage({ id: 'made-up-id', path: UPLOADED, thumbnailTimestamp: 2000 }),
+        'MCP'
+      );
+
+      assert.deepEqual(
+        writes.map((write) => write.value[0].image),
+        [
+          [{ id: 'row-1', path: CONVERTED, thumbnail: COVER }],
+          [{ id: 'row-1', path: CONVERTED, thumbnailTimestamp: 2000 }],
+        ]
+      );
+    });
+
     it('leaves a path no row has as it was', async () => {
       await service().createPost(
         'org-1',
@@ -482,6 +515,69 @@ describe(
       assert.deepEqual(writes[0].value[0].image, [
         { id: 'made-up-id', path: UPLOADED },
       ]);
+    });
+  }
+);
+
+// The public API may save over a post it names without posts[].group. The
+// rows moved to a new group, and the comments the request left out stayed
+// chained to them and went out with the post. With the stored group, the
+// repository sweeps them, as it does for the composer's edit. Upstream keeps
+// the old behaviour.
+describe(
+  'saving over a post named without its group',
+  {
+    skip: !canLoadService,
+  },
+  () => {
+    const stored = () => {
+      const instance = service();
+      instance._postRepository.getPostById = async (id: string, org: string) =>
+        org !== 'org-1'
+          ? null
+          : {
+              id,
+              state: 'QUEUE',
+              group: id === 'gone' ? 'gone-group' : 'stored-group',
+              publishDate: new Date('2026-10-01T10:00:00Z'),
+              deletedAt: id === 'gone' ? new Date() : null,
+              parentPostId: id === 'comment-1' ? 'post-1' : null,
+              integration: { providerIdentifier: 'bluesky' },
+            };
+      return instance;
+    };
+    const naming = (type: string, id: string, group?: string) =>
+      request({
+        type,
+        posts: [
+          {
+            integration: { id: 'first' },
+            ...(group ? { group } : {}),
+            settings: { __type: 'bluesky' },
+            value: [{ id, content: '<p>first</p>', image: [] }],
+          },
+        ],
+      });
+
+    it('keeps the group the post has, so the comments it leaves out are swept', async () => {
+      for (const type of ['schedule', 'draft', 'update']) {
+        await stored().createPost('org-1', naming(type, 'post-1'), 'API');
+      }
+      assert.deepEqual(
+        writes.map((write) => write.group),
+        ['stored-group', 'stored-group', 'stored-group']
+      );
+    });
+
+    it('leaves a group the caller sends, a comment, a deleted post and a new one alone', async () => {
+      await stored().createPost('org-1', naming('schedule', 'post-1', 'sent'), 'API');
+      await stored().createPost('org-1', naming('schedule', 'comment-1'), 'API');
+      await stored().createPost('org-1', naming('schedule', 'gone'), 'API');
+      await service().createPost('org-1', naming('schedule', 'new-post'), 'API');
+      assert.deepEqual(
+        writes.map((write) => write.group),
+        ['sent', undefined, undefined, undefined]
+      );
     });
   }
 );
@@ -763,6 +859,7 @@ describe(
       const queued: string[] = [];
       const drafted: string[] = [];
       const kept: string[] = [];
+      const restarted: string[] = [];
       const svc = new PostsService(
         {
           getPostById: async (id: string) => ({
@@ -810,16 +907,19 @@ describe(
       // the draft's own checks pass, and no workflow is reachable here
       svc.getPost = async () => ({ integration: 'int-1', posts: [], settings: {} });
       svc.validatePosts = async () => [{ name: 'Channel', ...check }];
-      svc.startWorkflow = async () => undefined;
+      svc.startWorkflow = async (_provider: string, postId: string) => {
+        restarted.push(postId);
+      };
       try {
         return {
           result: await svc.changePostStatus('org-1', 'post-1', status),
           queued,
           drafted,
           kept,
+          restarted,
         };
       } catch (err: any) {
-        return { error: err, queued, drafted, kept };
+        return { error: err, queued, drafted, kept, restarted };
       }
     };
 
@@ -978,6 +1078,49 @@ describe(
         assert.ok(error instanceof BadRequestException);
         assert.deepEqual([...queued, ...drafted], []);
       }
+    });
+
+    // A comment goes out with its main post: as a draft it was published
+    // anyway, and a run of its own failed with "No Post"
+    it('refuses a comment, as an attachments or settings update does', async () => {
+      for (const status of ['draft', 'schedule'] as const) {
+        for (const state of ['QUEUE', 'DRAFT', 'ERROR']) {
+          const { error, queued, drafted, kept, restarted } = await change(
+            status,
+            { state, parentPostId: 'post-0' }
+          );
+          assert.ok(error instanceof BadRequestException);
+          assert.equal(
+            error.message,
+            'This id belongs to a comment, pass the id of the main post'
+          );
+          assert.deepEqual([...queued, ...drafted, ...kept, ...restarted], []);
+        }
+      }
+    });
+
+    // Restarting the run would end it mid-send, and the claim it holds would
+    // leave the post "could not confirm"
+    it('leaves a queued post alone while its run is publishing it', async () => {
+      const claimed = { state: 'QUEUE', publishClaim: 'post_post-1/run-1' };
+      const ok = { valid: true, errors: true };
+      // its run is going, or Temporal cannot say
+      for (const runs of [[['post_post-1', 'post-1']], 'down'] as Parameters<
+        typeof listRuns
+      >[0][]) {
+        const publishing = await change('schedule', claimed, {}, ok, runs);
+        assert.deepEqual(publishing.result, { id: 'post-1', state: 'QUEUE' });
+        assert.deepEqual([...publishing.queued, ...publishing.restarted], []);
+      }
+
+      // a claim no run holds any more: restarted, and the new run reports it
+      const orphaned = await change('schedule', claimed, {}, ok, []);
+      assert.deepEqual(orphaned.restarted, ['post-1']);
+
+      // waiting for its time, it is still queued again as it was
+      const waiting = await change('schedule', { state: 'QUEUE' });
+      assert.deepEqual(waiting.queued, ['post-1']);
+      assert.deepEqual(waiting.restarted, ['post-1']);
     });
   }
 );

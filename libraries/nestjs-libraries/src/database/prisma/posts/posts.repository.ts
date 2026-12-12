@@ -1185,15 +1185,17 @@ export class PostsRepository {
       // organization's post id moves that post into the caller's organization
       // and overwrites its content. An id that matches nothing is fine: it
       // falls through to create, inside the caller's own organization.
+      let wasPublished = false;
       if (value.id) {
         const existing = await this._post.model.post.findUnique({
           where: { id: value.id },
-          select: { organizationId: true },
+          select: { organizationId: true, state: true },
         });
 
         if (existing && existing.organizationId !== orgId) {
           throw new Error('Post not found');
         }
+        wasPublished = existing?.state === 'PUBLISHED';
       }
 
       // Only the first post of the thread is commented on, so only it
@@ -1237,12 +1239,21 @@ export class PostsRepository {
         ...(type === 'create' ? { creationMethod } : {}),
         // Queued, a post leaves its last failure behind: the person chose to
         // post it again, and an old "could not confirm" must not hold it back
-        // later. A draft keeps it (PostsService.guardMayBeLive).
+        // later. A draft keeps it (PostsService.guardMayBeLive). A published
+        // post queued again (republish: true) leaves its last release behind
+        // too, as a calendar reschedule does (changeDate): should this publish
+        // fail, the old link would say it may be live and refuse a retry.
         ...(state === 'update'
           ? {}
           : state === 'draft'
           ? { state: 'DRAFT' as const }
-          : { state: 'QUEUE' as const, error: null }),
+          : {
+              state: 'QUEUE' as const,
+              error: null,
+              ...(wasPublished
+                ? { releaseId: null, releaseURL: null, publishedAt: null }
+                : {}),
+            }),
         image: JSON.stringify(value.image),
         settings: JSON.stringify(body.settings),
         ...automation,
