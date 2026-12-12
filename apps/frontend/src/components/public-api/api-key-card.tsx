@@ -235,7 +235,10 @@ export const ApiKeyCard: FC<{
         )}
       </div>
       <div className="flex h-[38px] items-center gap-[8px] rounded-pqSm bg-pqBg px-[12px] font-mono text-[12.5px] shadow-[inset_0_0_0_1px_var(--border)]">
-        <code className="min-w-0 flex-1 truncate">
+        {/* w-0: the key is one unbroken line, and without a width of its own
+            it sizes a window that takes its width from its content (the
+            phone-width modal Teams opens after a rotation) past the screen. */}
+        <code className="w-0 min-w-0 flex-1 truncate">
           {reveal
             ? user.publicApi
             : canReveal
