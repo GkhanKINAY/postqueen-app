@@ -159,7 +159,7 @@ describe('the upload widget', { skip: !canLoad }, () => {
     const path = 'https://uploads.postqueen.test/clip.mp4';
 
     assert.equal(tile, 'tile ok');
-    assert.equal(note, 'Kept as it came: it could not be optimized.');
+    assert.equal(note, 'The video could not be optimized and was kept as it came.');
     assert.deepEqual(context.structuredContent.media, [
       { id: 'media-1', path, name: 'clip.mp4', warning },
     ]);

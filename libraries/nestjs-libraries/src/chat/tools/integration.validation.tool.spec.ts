@@ -118,7 +118,7 @@ describe('integrationSchema and the character limit', { skip: !canLoad }, () => 
   it('says a channel it cannot find is not found', async () => {
     await assert.rejects(
       schema({ platform: 'x', integrationId: 'int-gone' }, null),
-      /^Error: Integration not found, use integrationList to get a valid integration id$/
+      /^Error: Channel not found, use integrationList to get a valid integrationId$/
     );
   });
 });

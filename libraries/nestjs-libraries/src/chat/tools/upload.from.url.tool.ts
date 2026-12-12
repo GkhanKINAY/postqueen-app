@@ -70,7 +70,7 @@ A video is converted for the platforms in the background: an mp4 comes back with
           const ui = (context?.requestContext as any)?.get('ui') === 'true';
           const checkLater = (id: string) =>
             ui
-              ? `Its media id is ${id}, and it shows in the media library once it is an mp4, in a few minutes: do not upload it again, add it from the media library then.`
+              ? `Its media id is ${id}, and it shows in the media library once it is an mp4, in a few minutes: do not upload it again, it can be added from the media library then.`
               : `Its media id is ${id}: ask mediaStatusTool for its status instead of uploading it again.`;
 
           // Redis and the database fail with their own text (addresses,
@@ -150,7 +150,7 @@ A video is converted for the platforms in the background: an mp4 comes back with
           // The conversion goes on: the same URL again would upload it twice
           // and start a second conversion.
           return {
-            error: `The video is still being converted. ${checkLater(saved.id)} An mp4 can be attached while it is being converted.`,
+            error: `The video is still being converted. ${checkLater(saved.id)} Until then a post takes no .mov. An mp4 uploaded instead can be attached at once.`,
           };
         } catch (err) {
           // undici's fetch rejects with a generic TypeError('fetch failed')

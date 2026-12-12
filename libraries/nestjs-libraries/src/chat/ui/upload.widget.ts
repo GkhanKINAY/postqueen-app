@@ -281,7 +281,7 @@ export const uploadWidgetHtml = (backendUrl: string) => `<!DOCTYPE html>
               if (kept && media.warning) item.warning = media.warning;
               uploaded.push(item);
               done.push(item);
-              set('ok', 'Uploaded', media.path, kept ? 'Kept as it came: it could not be optimized.' : '');
+              set('ok', 'Uploaded', media.path, kept ? 'The video could not be optimized and was kept as it came.' : '');
             })
             .catch(function (err) { set('bad', err.message || 'Upload failed'); });
         });

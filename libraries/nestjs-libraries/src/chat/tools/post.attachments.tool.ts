@@ -33,7 +33,7 @@ Only the attachments change - the content, the settings and the publish date sta
 Find the post first with postsListTool, then read it with postReadTool: its first item's attachments are the post's current ones. Pass the post's "id" here.
 The attachments you pass REPLACE all the existing ones: pass the full list the post should have, anything you don't pass is removed, and an empty list removes all the attachments.
 Only the attachments of the main post are changed, the attachments of its comments stay as they are.
-New media must be in this workspace's media library: upload it with uploadFromUrlTool, or find it with mediaListTool, and pass its path. The post's current attachments can be passed back as postReadTool returns them, and passing them back keeps them with their alt text and cover.
+New media must be in this workspace's media library: upload it with uploadFromUrlTool, or find it with mediaListTool, and pass its path. The post's current attachments can be passed back as postReadTool returns them, and passing them back keeps them with their alt text and cover. A cover set through the API that is not an uploaded jpeg or png is refused here: leave that thumbnail out.
 If validation fails, the result contains output.errors describing what to fix; the call can be retried with corrected parameters.
 `,
       inputSchema: z.object({

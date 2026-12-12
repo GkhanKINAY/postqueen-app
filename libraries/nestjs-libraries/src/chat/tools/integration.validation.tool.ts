@@ -26,7 +26,7 @@ export class IntegrationValidationTool implements AgentToolInterface {
          Sometimes we might get a schema back the requires some id, for that, you can get information from 'tools'
          And use the triggerTool function.
          'tools' can also include a mention lookup, use it to tag people or pages in the post content.
-         Pass the channel's integrationId (from integrationList) to get that channel's own maxLength, the limit integrationSchedulePostTool holds its posts to: on X it is longer when the account has Premium, which PostQueen knows from the channel.
+         Pass the channel's integrationId (from integrationList) to get that channel's own maxLength, the limit integrationSchedulePostTool holds its posts to: on X it is longer when the account has Premium, which PostQueen knows from the channel (an X article has a longer limit of its own).
         `,
       mcp: {
         annotations: {
@@ -49,7 +49,7 @@ export class IntegrationValidationTool implements AgentToolInterface {
           .describe(
             `platform identifier (${socialIntegrationList
               .map((p) => p.identifier)
-              .join(', ')})`
+              .join(', ')}). With integrationId, the channel's own network is used`
           ),
         integrationId: z
           .string()
@@ -123,7 +123,7 @@ export class IntegrationValidationTool implements AgentToolInterface {
             });
           if (!channel) {
             throw new Error(
-              'Integration not found, use integrationList to get a valid integration id'
+              'Channel not found, use integrationList to get a valid integrationId'
             );
           }
           identifier = channel.providerIdentifier;

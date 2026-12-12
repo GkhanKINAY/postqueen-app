@@ -130,7 +130,11 @@ If a channel fails while the posts are being saved, the other channels are still
                 .describe(
                   'Ignored, kept so older calls stay valid: whether an X account has Premium comes from the X Verified flag stored when the channel was connected'
                 ),
-              date: z.string().describe('The date of the post in UTC time'),
+              date: z
+                .string()
+                .describe(
+                  'The date of the post in UTC time, ISO 8601, such as 2026-11-01T10:00:00'
+                ),
               shortLink: z
                 .boolean()
                 .describe(
