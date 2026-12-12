@@ -1177,5 +1177,6 @@
   "team_rotate_api_key_title": "Xoay vòng khóa API của không gian làm việc?",
   "team_rotate_api_key_description": "Thành viên này đã có thể xem khóa API của không gian làm việc. Xoay vòng khóa sẽ khiến các kết nối n8n, Zapier, MCP và script của không gian làm việc này đang dùng khóa ngừng hoạt động cho đến khi bạn cập nhật chúng bằng khóa mới.",
   "rotate_now": "Xoay vòng ngay",
-  "not_now": "Để sau"
+  "not_now": "Để sau",
+  "media_imported_processing": "Đã nhập phương tiện. Video sẽ xuất hiện trong thư viện khi sẵn sàng."
 }

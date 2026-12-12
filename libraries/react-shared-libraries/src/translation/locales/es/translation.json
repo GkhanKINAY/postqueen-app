@@ -1177,5 +1177,6 @@
   "team_rotate_api_key_title": "¿Rotar la clave de API del espacio de trabajo?",
   "team_rotate_api_key_description": "Este miembro podía ver la clave de API del espacio de trabajo. Si la rotas, las conexiones de n8n, Zapier, MCP y scripts de este espacio de trabajo que usan la clave dejarán de funcionar hasta que las actualices con la nueva.",
   "rotate_now": "Rotar ahora",
-  "not_now": "Ahora no"
+  "not_now": "Ahora no",
+  "media_imported_processing": "Medios importados. Los videos aparecen en la biblioteca cuando están listos."
 }

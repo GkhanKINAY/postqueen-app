@@ -1195,5 +1195,6 @@
   "team_rotate_api_key_title": "Çalışma alanının API anahtarı yenilensin mi?",
   "team_rotate_api_key_description": "Bu üye çalışma alanının API anahtarını görebiliyordu. Anahtarı yenilerseniz, bu çalışma alanında anahtarı kullanan n8n, Zapier, MCP ve betik bağlantıları siz onları yeni anahtarla güncelleyene kadar çalışmaz.",
   "rotate_now": "Şimdi yenile",
-  "not_now": "Şimdi değil"
+  "not_now": "Şimdi değil",
+  "media_imported_processing": "Medya içe aktarıldı. Videolar hazır olduğunda kütüphanede görünür."
 }

@@ -245,9 +245,13 @@ export class WaitForMediaProcessing extends BasePlugin<
     }
     if (final?.status === 'ready') {
       // Nothing else to do.
-    } else if (/\.mp4$/i.test(savedRow(this.uppy.getFile(fileID)?.response?.body)?.name || '')) {
+    } else if (
+      /\.mp4$/i.test(savedRow(this.uppy.getFile(fileID)?.response?.body)?.name || '') &&
+      !final?.deletedAt
+    ) {
       // Usable as it came: the platforms take an mp4, it just was not
-      // brought to the rules (or the server never said).
+      // brought to the rules (or the server never said). One the server
+      // removed is no video at all, and fails below as a .mov does.
       this.opts.notify?.(this.opts.fallbackMessage);
     } else {
       this.uppy.setFileState(fileID, {

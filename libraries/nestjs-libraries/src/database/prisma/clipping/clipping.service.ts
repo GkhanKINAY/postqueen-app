@@ -918,7 +918,9 @@ export class ClippingService {
           org,
           keys.output,
           path,
-          `${clip.title}.mp4`
+          `${clip.title}.mp4`,
+          // The size the processor reports for the file it wrote.
+          rendered.output?.bytes
         )
       ).id;
     if (!clip.mediaId) {

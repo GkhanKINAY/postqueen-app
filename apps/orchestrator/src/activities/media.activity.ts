@@ -4,6 +4,7 @@ import { ApplicationFailure } from '@temporalio/common';
 import {
   MediaProcessingError,
   MediaService,
+  processingFailureReason,
 } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { FfmpegError } from '@gitroom/nestjs-libraries/media/ffmpeg.service';
 import {
@@ -40,21 +41,12 @@ export class MediaActivity {
           (err instanceof FfmpegError && !err.interrupted) ||
           err instanceof MediaProcessingError
         ) {
-          // The last lines of ffmpeg's stderr say what was wrong with the
-          // file; the scratch paths in them are nobody's business.
-          const tail =
-            err instanceof FfmpegError && err.stderrTail
-              ? err.stderrTail
-                  .trim()
-                  .split('\n')
-                  .slice(-3)
-                  .map((line) => line.replace(/\/[^\s:]+\//g, ''))
-                  .join('\n')
-              : '';
+          // The reason with the last lines of ffmpeg's stderr. A file that
+          // is no video at all was already failed as unusable by the service.
           throw ApplicationFailure.create({
             type: MEDIA_PROCESSING_ERROR,
             nonRetryable: true,
-            message: tail ? `${err.message}\n${tail}` : err.message,
+            message: processingFailureReason(err),
           });
         }
         throw err;

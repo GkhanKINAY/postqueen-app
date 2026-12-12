@@ -67,6 +67,8 @@ interface WorkflowChannelsState {
     website?: string | null;
     prompt?: string;
     image?: string;
+    /** The stored picture's size, for its library row. */
+    imageSize?: number;
   }[];
   isPicture?: boolean;
   popularPosts?: { content: string; hook: string }[];
@@ -395,6 +397,8 @@ export class AgentGraphService {
                 image: await this.storage.uploadSimple(
                   'data:image/png;base64,' + image
                 ),
+                // Stored as the model's bytes, so their count is its size.
+                imageSize: Buffer.byteLength(image, 'base64'),
               };
             })
           )
@@ -436,7 +440,8 @@ export class AgentGraphService {
           const uploadWithId = await this._mediaService.saveGeneratedFile(
             state.orgId,
             name,
-            p.image
+            p.image,
+            p.imageSize
           );
 
           return {

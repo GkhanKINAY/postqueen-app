@@ -208,9 +208,11 @@ const service = (autopost = rule) =>
         }
         spends.push({ key: spend.key, amount: spend.amount });
         balance -= spend.amount;
+        // The picture's work answers where it stored the image and how
+        // many bytes the model made.
         return spend.key.endsWith(':text')
           ? 'Written by AI'
-          : 'https://img/1.png';
+          : { image: 'https://img/1.png', fileSize: 2048 };
       },
       // Hands back the open charge under the key, the way the ledger does.
       async refund(_org: string, key: string) {
@@ -387,9 +389,9 @@ describe('Autopost and credits', { skip: !canLoadService }, () => {
 
   // As the generator's pictures are: the post names a media row, and the
   // label logic (createPost) applies to it like to any generated media.
-  it('saves its AI picture to the media library as made with AI, and posts it as before', async () => {
+  it('saves its AI picture to the media library as made with AI, with its size, and posts it as before', async () => {
     await run();
-    assert.deepEqual(library, [['org-1', '1.png', 'https://img/1.png']]);
+    assert.deepEqual(library, [['org-1', '1.png', 'https://img/1.png', 2048]]);
     assert.deepEqual(
       sentImages.map((image: any) => image.path),
       ['https://img/1.png']

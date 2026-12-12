@@ -81,16 +81,22 @@ describe('Uploaded video normalization', () => {
   it('normalizes idempotently, to a new key, and removes the original afterwards', () => {
     assert.match(service, /if \(media\.status !== 'processing'\) \{\n\s+return media;\n\s+\}/);
     assert.match(service, /await this\.sweepScratch\(mediaId\);/);
-    assert.match(service, /await this\.assertScratchSpace\(dir, \(await fsp\.stat\(sourcePath\)\)\.size\);/);
+    assert.match(service, /const sourceSize = \(await fsp\.stat\(sourcePath\)\)\.size;\n\s+await this\.assertScratchSpace\(dir, sourceSize\);/);
     assert.match(service, /pipeline\(await this\.storage\.readFile\(media\.path\), createWriteStream\(sourcePath\)\)/);
-    assert.match(service, /if \(result\.action === 'none'\) \{[\s\S]*?finishProcessing\(org, mediaId, \{ thumbnail \}\);/);
+    // Nothing done: the file is the one downloaded, and so is its size.
+    assert.match(service, /if \(result\.action === 'none'\) \{[\s\S]*?finishProcessing\(org, mediaId, \{\n\s+thumbnail,\n\s+fileSize: sourceSize,\n\s+\}\);/);
     assert.match(service, /await this\.storage\.removeFile\(media\.path\)\.catch/);
     assert.match(service, /const action = decideAction\(probe, ext, VIDEO_RULES\);/);
     assert.match(service, /await this\._ffmpeg\.poster\(outputPath, posterPath, Math\.min\(0\.5, probe\.duration \* 0\.1\)\);/);
     // A late attempt on another worker cannot fail a row that is already final.
-    assert.match(service, /async failProcessing\(mediaId: string, error: string\) \{[\s\S]*?if \(media\.status !== 'processing'\) \{\n\s+return media;/);
-    // Failing keeps a usable mp4 on its row and drops anything else.
-    assert.match(service, /if \(!USABLE_AS_IS\.has\(extname\(media\.name\)\.toLowerCase\(\)\)\) \{\n\s+await this\._mediaRepository\.deleteMedia\(org, mediaId\);/);
+    assert.match(service, /async failProcessing\(mediaId: string, error: string, unusable = false\) \{[\s\S]*?if \(media\.status !== 'processing'\) \{\n\s+return media;/);
+    // Failing keeps a usable mp4 on its row and drops anything else,
+    // including an mp4 that is no readable video.
+    assert.match(service, /const usableAsIs = USABLE_AS_IS\.has\(extname\(media\.name\)\.toLowerCase\(\)\);[\s\S]*?if \(unusable \|\| !usableAsIs\) \{\n\s+await this\._mediaRepository\.deleteMedia\(org, mediaId\);/);
+    // Only a .mov's stored file is removed.
+    assert.match(service, /if \(!usableAsIs\) \{\n\s+await this\.storage\.removeFile\(media\.path\)/);
+    // The status read says when a row was removed that way.
+    assert.match(repository, /getMediaStatus\(org: string, id: string\) \{[\s\S]*?processingError: true,\n\s+deletedAt: true,\n/);
     assert.match(service, /export class MediaProcessingError extends Error/);
   });
 

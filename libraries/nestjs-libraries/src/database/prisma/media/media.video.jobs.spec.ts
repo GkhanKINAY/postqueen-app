@@ -363,7 +363,9 @@ describe('Video jobs and the Idempotency-Key', { skip: !canLoadService }, () => 
 });
 
 describe('Media our generators made', { skip: !canLoadService }, () => {
-  it('is saved as made with AI', async () => {
+  // With its size: the picture is stored as the model's bytes ("hello"
+  // here), so the library row can say how large it is.
+  it('is saved as made with AI, with its size', async () => {
     const instance = service();
     instance.generateImage = async () => 'aGVsbG8=';
     instance.storage = {
@@ -376,7 +378,7 @@ describe('Media our generators made', { skip: !canLoadService }, () => {
         'abc.png',
         'https://cdn.example/uploads/abc.png',
         undefined,
-        undefined,
+        5,
         undefined,
         true,
       ],

@@ -1177,5 +1177,6 @@
   "team_rotate_api_key_title": "Rigenerare la chiave API dello spazio di lavoro?",
   "team_rotate_api_key_description": "Questo membro poteva vedere la chiave API dello spazio di lavoro. Se la rigeneri, le connessioni n8n, Zapier, MCP e gli script di questo spazio di lavoro che usano la chiave smetteranno di funzionare finché non li aggiorni con quella nuova.",
   "rotate_now": "Rigenera ora",
-  "not_now": "Non ora"
+  "not_now": "Non ora",
+  "media_imported_processing": "Media importati. I video compaiono nella libreria non appena sono pronti."
 }

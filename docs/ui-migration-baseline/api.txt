@@ -90,6 +90,7 @@
 /integrations/telegram/updates
 /media
 /media/${id}
+/media/${id}/status
 /media/${media.id}
 /media/generate-image
 /media/generate-image-with-prompt

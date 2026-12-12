@@ -2175,6 +2175,7 @@ media_delete_partial
 media_deleted
 media_editor
 media_import_failed
+media_imported_processing
 media_imported_successfully
 media_library
 media_n_deleted

@@ -16,6 +16,51 @@ import { LoadingComponent } from '@gitroom/frontend/components/layout/loading';
 import { ThirdPartyProviderCard } from '@gitroom/frontend/components/third-parties/third-party.card';
 import { useOpenGuard } from '@gitroom/frontend/components/layout/use.open.guard';
 import { Spinner } from '@gitroom/react/ui/spinner';
+import { timer } from '@gitroom/helpers/utils/timer';
+
+/**
+ * An imported video is converted in the background, and the library leaves
+ * it out until it is ready. This asks after each one the way the uploader
+ * does (`/media/:id/status`, uppy.upload.ts) and refreshes the library as
+ * each one is done. One the server removed instead (a file that is no video
+ * at all) never shows up, so `failed` says why, as the uploader does. It
+ * goes on after the modal has closed, and gives up where the uploader does:
+ * after 25 minutes, or five rounds in a row that got no answer.
+ */
+export const refreshWhenProcessed = async (
+  fetch: ReturnType<typeof useFetch>,
+  ids: string[],
+  refresh: () => void,
+  failed: (reason?: string) => void
+) => {
+  const deadline = Date.now() + 25 * 60 * 1000;
+  let pending = ids;
+  let misses = 0;
+  while (pending.length && misses < 5 && Date.now() < deadline) {
+    await timer(5000);
+    const rows = await Promise.all(
+      pending.map(async (id) => {
+        try {
+          const response = await fetch(`/media/${id}/status`);
+          return response.ok ? await response.json() : null;
+        } catch {
+          return null;
+        }
+      })
+    );
+    misses = rows.some(Boolean) ? 0 : misses + 1;
+    const done = pending.filter(
+      (_, i) => rows[i]?.status && rows[i].status !== 'processing'
+    );
+    rows
+      .filter((row) => row?.status === 'failed' && row.deletedAt)
+      .forEach((row) => failed(row.processingError || undefined));
+    if (done.length) {
+      refresh();
+      pending = pending.filter((id) => !done.includes(id));
+    }
+  }
+};
 
 const ThirdPartyMediaLibraryBrowser: FC<{
   integration: any;
@@ -90,12 +135,36 @@ const ThirdPartyMediaLibraryBrowser: FC<{
         return;
       }
 
+      // The saved rows. A video comes back `processing` and stays out of the
+      // library until it has been converted, so "imported" alone would
+      // promise a file that is not there yet.
+      const saved = await response.json().catch((): null => null);
+      const processing: string[] = Array.isArray(saved)
+        ? saved
+            .filter((row: any) => row?.status === 'processing')
+            .map((row: any) => row.id)
+        : [];
       toaster.show(
-        t('media_imported_successfully', 'Media imported successfully'),
+        processing.length
+          ? t(
+              'media_imported_processing',
+              'Media imported. Videos appear in the library once they are ready.'
+            )
+          : t('media_imported_successfully', 'Media imported successfully'),
         'success'
       );
       onImported();
       modals.closeCurrent();
+      if (processing.length) {
+        refreshWhenProcessed(fetch, processing, onImported, (reason) =>
+          toaster.show(
+            `${t('could_not_convert_file', 'The video could not be converted.')}${
+              reason ? ` (${reason})` : ''
+            }`,
+            'warning'
+          )
+        ).catch((): undefined => undefined);
+      }
     } catch {
       toaster.show(
         t('media_import_failed', 'Failed to import media'),

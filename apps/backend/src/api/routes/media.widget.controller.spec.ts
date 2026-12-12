@@ -64,16 +64,23 @@ describe('the upload widget status route', { skip: !canLoad }, () => {
         processingError: 'The video could not be converted.',
       }),
       row({ id: 'media-4', status: 'processing' }),
+      // An mp4 that is no video at all: failed, and out of the library
+      row({
+        id: 'media-5',
+        status: 'failed',
+        processingError: 'The file has no video stream',
+        deletedAt: new Date('2026-12-12T10:00:00Z'),
+      }),
     ];
-    // The controller as Nest builds it, without the storage it uploads with
-    const controller = Object.create(MediaWidgetController.prototype);
-    controller._mediaService = {
-      getUploadSession: async (org: string, session: string) => {
-        assert.deepEqual([org, session], ['org-1', 'session-1']);
-        return rows;
-      },
-      toUploadStatus: MediaService.prototype.toUploadStatus,
+    // The controller as Nest builds it, without the storage it uploads with,
+    // and the service with the session's rows (Redis) given
+    const mediaService = Object.create(MediaService.prototype);
+    mediaService.getUploadSession = async (org: string, session: string) => {
+      assert.deepEqual([org, session], ['org-1', 'session-1']);
+      return rows;
     };
+    const controller = Object.create(MediaWidgetController.prototype);
+    controller._mediaService = mediaService;
 
     const answer = await controller.status({ id: 'org-1' }, {
       uploadSession: 'session-1',
@@ -86,13 +93,19 @@ describe('the upload widget status route', { skip: !canLoad }, () => {
         ['media-2', 'failed', true],
         ['media-3', 'failed', false],
         ['media-4', 'processing', false],
+        ['media-5', 'failed', false],
       ]
     );
     assert.match(answer[1].warning, /the original file was kept/);
     assert.equal('warning' in answer[0], false);
-    // the rows otherwise as they were
-    const { ready, ...rest } = answer[2];
+    // the rows otherwise as they were, with the reason beside a failed one
+    const { ready, error, ...rest } = answer[2];
     assert.equal(ready, false);
+    assert.equal(error, 'The video could not be converted.');
     assert.deepEqual(rest, rows[2]);
+    // the unusable mp4 says why, and `deletedAt` stays on the server
+    assert.equal(answer[4].error, 'The file has no video stream');
+    assert.equal('warning' in answer[4], false);
+    assert.equal('deletedAt' in answer[4], false);
   });
 });
