@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.10] - 2026-12-12
+
+### Added
+
+- `upload()` takes the file's name as an optional third argument: `upload(file, 'png', 'launch.png')`. PostQueen keeps it as the file's name in the media library, where search finds it. Only the last part of a path is sent. Without a name the file is sent as `upload.<extension>`, as before.
+- `integrations()` takes an optional `{ group }` and then lists only that customer's channels, as `GET /public/v1/integrations?group=` does. The type is exported as `IntegrationListInput`.
+
+### Fixed
+
+- A picture in `post()` can carry `alt`, `thumbnail` and `thumbnailTimestamp`. The API takes them, but the type allowed only `id` and `path`, so `{ path, alt }` did not compile.
+- A base URL that ends in `/`, passed to the constructor or set in `POSTQUEEN_API_URL`, sent every request to `//public/v1/...`. The trailing slashes are removed once, when the client is created.
+- `deletePost()` encodes the id it puts in the URL. It still returns the raw `Response`.
+
 ## [1.0.9] - 2026-12-10
 
 1.0.9 was not published on 2026-12-08 (npm's latest is 1.0.8), so this release carries those changes and the fixes after them.

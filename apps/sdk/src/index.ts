@@ -1,6 +1,7 @@
 import { CreatePostDto } from '@gitroom/nestjs-libraries/dtos/posts/create.post.dto';
 import { GetPostsDto } from '@gitroom/nestjs-libraries/dtos/posts/get.posts.dto';
 import fetch, { FormData } from 'node-fetch';
+import { basename } from 'path';
 
 function toQueryString(obj: Record<string, any>): string {
   const params = new URLSearchParams();
@@ -19,10 +20,21 @@ function toQueryString(obj: Record<string, any>): string {
  * network without required settings), so typing the argument as the class
  * made the smallest valid body fail to compile. `shortLink`, `tags`, each
  * part's `image` and each picture's `id` are filled in below when left out.
+ *
+ * A picture takes `alt` and `thumbnail` as the API's `MediaDto` declares
+ * them. `thumbnailTimestamp`, the video frame to use as the cover in
+ * milliseconds, is not declared there, but the API keeps it as sent and the
+ * networks that take a cover frame read it, as they do from the app.
  */
 export type PostPartInput = {
   content: string;
-  image?: Array<{ id?: string; path: string }>;
+  image?: Array<{
+    id?: string;
+    path: string;
+    alt?: string;
+    thumbnail?: string;
+    thumbnailTimestamp?: number;
+  }>;
   id?: string;
   delay?: number;
 };
@@ -38,6 +50,12 @@ export type PostInput = {
 // plain field on the class, so a call without it did not compile.
 export type PostListInput = Omit<GetPostsDto, 'customer'> & {
   customer?: string;
+};
+
+// `group` is a customer's id, from GET /public/v1/groups: only that
+// customer's channels come back.
+export type IntegrationListInput = {
+  group?: string;
 };
 
 export type CreatePostInput = Omit<
@@ -66,7 +84,10 @@ export default class PostQueen {
     private _apiKey: string,
     // Override for self-hosted installs: new PostQueen(key, 'https://your-host/api')
     private _path = process.env.POSTQUEEN_API_URL || 'https://api.postqueen.ai'
-  ) {}
+  ) {
+    // A base URL that ends in `/` made every request go to //public/v1/...
+    this._path = this._path.replace(/\/+$/, '');
+  }
 
   async post(posts: CreatePostInput) {
     return (
@@ -112,7 +133,7 @@ export default class PostQueen {
     ).json();
   }
 
-  async upload(file: Buffer, extension: string) {
+  async upload(file: Buffer, extension: string, fileName?: string) {
     const formData = new FormData();
     const ext = extension.replace(/^\./, '').toLowerCase();
     const type = CONTENT_TYPES[ext] || 'image/jpeg';
@@ -123,7 +144,9 @@ export default class PostQueen {
       [new Uint8Array(file.buffer as ArrayBuffer, file.byteOffset, file.byteLength)],
       { type }
     );
-    formData.append('file', blob, `upload.${ext}`);
+    // The name the media library shows and finds the file by, as the CLI
+    // sends it. Without one the file goes as upload.<ext>, as before.
+    formData.append('file', blob, basename(fileName || '') || `upload.${ext}`);
 
     return (
       await fetch(`${this._path}/public/v1/upload`, {
@@ -137,9 +160,9 @@ export default class PostQueen {
     ).json();
   }
 
-  async integrations() {
+  async integrations(filters: IntegrationListInput = {}) {
     return (
-      await fetch(`${this._path}/public/v1/integrations`, {
+      await fetch(`${this._path}/public/v1/integrations?${toQueryString(filters)}`, {
         method: 'GET',
         headers: {
           'Content-Type': 'application/json',
@@ -150,7 +173,7 @@ export default class PostQueen {
   }
 
   deletePost(id: string) {
-    return fetch(`${this._path}/public/v1/posts/${id}`, {
+    return fetch(`${this._path}/public/v1/posts/${encodeURIComponent(id)}`, {
       method: 'DELETE',
       headers: {
         'Content-Type': 'application/json',
