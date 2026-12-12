@@ -13,6 +13,10 @@ import { AddEditModal } from '@gitroom/frontend/components/new-launch/add.edit.m
 import { PropertiesContext } from '@gitroom/frontend/components/agents/agent';
 import { Integrations } from '@gitroom/frontend/components/launches/calendar.context';
 import {
+  PostTagPayload,
+  tagsToPostPayload,
+} from '@gitroom/frontend/components/launches/tags.payload';
+import {
   AgentDraftAction,
   AgentDraftGroup,
   AgentDraftOutcome,
@@ -44,6 +48,23 @@ const wrapExisting = (existing: any, modal: ReactElement) =>
 type StoredMedia = { id: string; path: string; [key: string]: unknown };
 
 /**
+ * An existing post's settings as the composer saves them: what the post
+ * holds, under the card's keys. The server replaces the stored settings with
+ * the ones it gets, and the model is asked only for required and defaulted
+ * keys, so an internal plug, the publish notice or a YouTube thumbnail would
+ * be lost. The comment automation is not a setting: GET /posts/:id adds it
+ * for the editor and the composer takes it out again. With no automationId
+ * in the request, the post keeps the automation it has.
+ */
+const existingSettings = (
+  stored: Record<string, any>,
+  card: Record<string, any> = {}
+) => {
+  const { automationId, ...settings } = { ...stored, ...card };
+  return settings;
+};
+
+/**
  * The `posts` array `/posts/valid` and `/posts` take, built like the
  * composer's. For an existing post, `current` holds the server's rows by
  * thread index: an item with a row id is updated in place, an item without
@@ -55,7 +76,9 @@ const postsPayload = (group: AgentDraftGroup, postGroup: string, current?: Exist
   group.integrationIds.map((id) => ({
     integration: { id },
     group: postGroup,
-    settings: group.settingsById[id] || {},
+    settings: current
+      ? existingSettings(current.settings, group.settingsById[id])
+      : group.settingsById[id] || {},
     value: group.posts.map((post, index) => ({
       ...(current?.ids[index] ? { id: current.ids[index] } : {}),
       content: post.content,
@@ -79,6 +102,12 @@ type ExistingThread = {
   publishDate?: string;
   integrationId?: string;
   settings: Record<string, any>;
+  /**
+   * The tags and the repeat (in days): the card shows neither, but every save
+   * writes both, so they are sent back as the composer sends them.
+   */
+  tags: PostTagPayload[];
+  inter?: number;
   posts: { id: string; content: string; delay: number }[];
 };
 
@@ -221,6 +250,13 @@ export const useDraftActions = () => {
           : undefined,
         integrationId: first.integrationId,
         settings: body.settings || {},
+        // Read the way the composer reads them for an edit (add.edit.modal).
+        tags: tagsToPostPayload(
+          (Array.isArray(first.tags) ? first.tags : []).map(
+            (p: { tag?: { name?: string } }) => p?.tag || {}
+          )
+        ),
+        inter: first.intervalInDays || undefined,
         posts: body.posts.map((post: { id: string; content?: string; delay?: number }) => ({
           id: post.id,
           content: post.content || '',
@@ -326,7 +362,10 @@ export const useDraftActions = () => {
         method: 'POST',
         body: JSON.stringify({
           type: action,
-          tags: [],
+          // An existing post keeps its repeat and its tags: the server takes
+          // both off a post saved without them.
+          ...(current?.inter ? { inter: current.inter } : {}),
+          tags: current?.tags || [],
           shortLink: false,
           date: publishAt,
           ...(republish ? { republish: true } : {}),
