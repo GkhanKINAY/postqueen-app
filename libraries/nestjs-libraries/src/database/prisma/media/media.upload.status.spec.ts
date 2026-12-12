@@ -212,16 +212,28 @@ describe('An mp4 that is no readable video', { skip: !canLoadService }, () => {
     return { instance, calls };
   };
 
-  // Removed first: a status read between the two writes finds it still
-  // processing, never failed and not yet removed, which reads as kept.
-  it('is removed when it fails as unusable, as a .mov is', async () => {
+  // Out of the library first: a status read between the two writes finds it
+  // still processing, never failed and not yet removed, which reads as kept.
+  // Its stored file stays: the verdict rests on one read of it.
+  it('is taken out of the library when it fails as unusable, and keeps its stored file', async () => {
     const { instance, calls } = failing('a.mp4');
     await instance.failProcessing('media-1', 'The file has no video stream', true);
     assert.deepEqual(calls, [
       ['deleteMedia', 'org-1', 'media-1'],
       ['finishProcessing', 'org-1', 'media-1', { error: 'The file has no video stream' }],
-      ['removeFile', 'https://cdn.example/a.mp4'],
     ]);
+  });
+
+  it('leaves a .mov as it was: out of the library, and its stored file removed', async () => {
+    for (const unusable of [false, true]) {
+      const { instance, calls } = failing('a.mov');
+      await instance.failProcessing('media-1', 'ffmpeg exited with 1', unusable);
+      assert.deepEqual(calls, [
+        ['deleteMedia', 'org-1', 'media-1'],
+        ['finishProcessing', 'org-1', 'media-1', { error: 'ffmpeg exited with 1' }],
+        ['removeFile', 'https://cdn.example/a.mov'],
+      ]);
+    }
   });
 
   it('is kept when only its conversion failed', async () => {
@@ -332,7 +344,8 @@ describe('An mp4 that is no readable video', { skip: !canLoadService }, () => {
 // the workflow's failMediaProcessing (whose arguments cannot change) gets to
 // it, and that call then finds the row final.
 describe('Normalizing a file that is no video', { skip: !canLoadService }, () => {
-  const normalizing = (failWrite = false) => {
+  // The copy read back is 64 bytes; `fileSize` is what the row was saved with.
+  const normalizing = (failWrite = false, fileSize = 64) => {
     const failed: unknown[][] = [];
     const instance = Object.create(Object.getPrototypeOf(service));
     instance.logger = { error: () => undefined };
@@ -343,6 +356,7 @@ describe('Normalizing a file that is no video', { skip: !canLoadService }, () =>
         name: 'a.mp4',
         path: 'https://cdn.example/a.mp4',
         status: 'processing',
+        fileSize,
       }),
     };
     instance.storage = { readFile: async () => Readable.from([Buffer.alloc(64)]) };
@@ -378,6 +392,27 @@ describe('Normalizing a file that is no video', { skip: !canLoadService }, () =>
     const { run, failed, failure } = normalizing(true);
     await assert.rejects(run, (err) => err === failure);
     assert.equal(failed.length, 1);
+  });
+
+  // Rows saved before sizes were recorded say 0: the verdict stands.
+  it('gives the verdict on a row with no size recorded', async () => {
+    const { run, failed, failure } = normalizing(false, 0);
+    await assert.rejects(run, (err) => err === failure);
+    assert.equal(failed.length, 1);
+  });
+
+  // A copy of another size than the saved file is a read that went wrong:
+  // an ordinary error the activity retries, and no unusable verdict.
+  it('gives no verdict on a copy whose size is not the saved file’s', async () => {
+    const { run, failed } = normalizing(false, 4096);
+    await assert.rejects(
+      run,
+      (err: any) =>
+        !(err instanceof MediaProcessingError) &&
+        err.message ===
+          'The file read back from storage was 64 bytes, not the 4096 it was saved with'
+    );
+    assert.deepEqual(failed, []);
   });
 });
 
