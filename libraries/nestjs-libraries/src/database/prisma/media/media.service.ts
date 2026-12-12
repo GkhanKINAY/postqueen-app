@@ -596,22 +596,36 @@ export class MediaService {
   }
 
   /**
-   * What the public API answers: the row exactly as it always was (n8n flows,
-   * the SDK and callers' scripts branch on `status`), with what MCP callers
-   * are told added beside it. `ready` says whether the file can go on a post
-   * now: an mp4 whose conversion failed keeps `status: "failed"` but is
-   * ready, with the warning, since the original is kept and published.
-   * `deletedAt` is read for that and is not part of the row it answers.
+   * A status row as the public API and the upload widget answer it: the row
+   * exactly as it always was (n8n flows, the SDK and callers' scripts branch
+   * on `status`), with what MCP callers are told added beside it. `ready`
+   * says whether the file can go on a post now: an mp4 whose conversion
+   * failed keeps `status: "failed"` but is ready, with the warning, since the
+   * original is kept and published. `deletedAt` is read for that and is not
+   * part of the row it answers.
    */
-  async getPublicMediaStatus(org: string, id: string) {
-    const { deletedAt, ...media } = await this.getMediaStatus(org, id);
-    const upload = this.toUploadStatus({ ...media, deletedAt });
+  withUploadStatus(
+    row: Awaited<ReturnType<MediaRepository['getMediaStatus']>> & {}
+  ) {
+    const { deletedAt, ...media } = row;
+    const upload = this.toUploadStatus(row);
     return {
       ...media,
       ready: upload.status === 'ready',
       ...('warning' in upload ? { warning: upload.warning } : {}),
       ...('error' in upload ? { error: upload.error } : {}),
     };
+  }
+
+  async getPublicMediaStatus(org: string, id: string) {
+    return this.withUploadStatus(await this.getMediaStatus(org, id));
+  }
+
+  /** The upload widget's files, each answered as `withUploadStatus` does. */
+  async getUploadSessionStatus(org: string, sessionId: string) {
+    return (await this.getUploadSession(org, sessionId)).map((row) =>
+      this.withUploadStatus(row)
+    );
   }
 
   /**
