@@ -29,7 +29,7 @@ import {
 import { GetPostsDto } from '@gitroom/nestjs-libraries/dtos/posts/get.posts.dto';
 import { GetPostsListDto } from '@gitroom/nestjs-libraries/dtos/posts/get.posts.list.dto';
 import { SearchPostsDto } from '@gitroom/nestjs-libraries/dtos/posts/search.posts.dto';
-import { groupBy, shuffle, uniqBy } from 'lodash';
+import { groupBy, pick, shuffle, uniqBy } from 'lodash';
 import { v4 as uuidv4 } from 'uuid';
 import { CreateGeneratedPostsDto } from '@gitroom/nestjs-libraries/dtos/generator/create.generated.posts.dto';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
@@ -738,11 +738,46 @@ export class PostsService {
         .getSocialIntegration(first.integration.providerIdentifier)
         ?.inlineImages?.(settings);
 
-    return posts.map((p, index) =>
-      index === 0 && keepFirst
-        ? p
-        : { ...p, content: (p.content || '').replace(/<img\b[^>]*>/gi, '') }
-    );
+    // A video attached while it was being normalized names the original,
+    // which is removed once the converted file is saved. The page shows the
+    // file its row has now, with the check updateMedia makes, but only reads:
+    // the post is left as it is, and takes no poster from the row. A lookup
+    // that fails shows the stored list, as before.
+    const images: any[][] = posts.map((p) => {
+      try {
+        const image = JSON.parse(p.image || '[]');
+        return Array.isArray(image) ? image : [];
+      } catch (err) {
+        return [];
+      }
+    });
+    const liveRows = await this._mediaService
+      .getMediaByIds([
+        ...new Set(
+          images
+            .flat()
+            .map((media) => media?.id)
+            .filter((id): id is string => typeof id === 'string' && !!id)
+        ),
+      ])
+      .catch((): { id: string; path: string }[] => []);
+
+    return posts.map((p, index) => {
+      const image = images[index].map((media) => {
+        const live = media?.id
+          ? liveRows.find((row) => row.id === media.id)
+          : undefined;
+        return live && hasExtension(live.path, 'mp4') && live.path !== media.path
+          ? { ...media, path: live.path }
+          : media;
+      });
+      const shown = image.some((media, i) => media !== images[index][i])
+        ? { ...p, image: JSON.stringify(image) }
+        : p;
+      return index === 0 && keepFirst
+        ? shown
+        : { ...shown, content: (p.content || '').replace(/<img\b[^>]*>/gi, '') };
+    });
   }
 
   // A failed post's error, as the calendar, the composer, the public API and
@@ -861,7 +896,9 @@ export class PostsService {
                 return {
                   ...p,
                   path: live.path,
-                  ...(live.thumbnail ? { thumbnail: live.thumbnail } : {}),
+                  ...(this.takesRowPoster(p, live)
+                    ? { thumbnail: live.thumbnail }
+                    : {}),
                 };
               }
 
@@ -983,6 +1020,22 @@ export class PostsService {
     } catch (err: any) {
       return (imagesList || []).filter((m) => this.isAllowedMediaPath(m?.path));
     }
+  }
+
+  // A video pointed at the file its row has now (updateMedia, the
+  // uploadedPath lookup in createPost) takes the row's poster only when it
+  // has no cover of its own. A thumbnail or a frame (thumbnailTimestamp) the
+  // caller or the composer chose is kept: a thumbnail beats the frame on
+  // every network that takes both. Otherwise the poster still comes along,
+  // since the row cannot tell its automatic poster from a cover picked in
+  // the composer's media settings, which writes to the row as well.
+  private takesRowPoster(
+    media: { thumbnail?: string | null; thumbnailTimestamp?: number | null },
+    row: { thumbnail?: string | null }
+  ) {
+    return (
+      !!row.thumbnail && !media?.thumbnail && media?.thumbnailTimestamp == null
+    );
   }
 
   // A media path that is not a remote URL is read straight from the worker's
@@ -2045,6 +2098,20 @@ export class PostsService {
       if (existing) {
         await this.guardStillSending(existing);
       }
+      // The public API may save over a post it names without its group. The
+      // rows then moved to a new group, and the comments the request left out
+      // stayed chained to them and went out with the post. With the stored
+      // group, the sweep removes them, as it does for the composer's edit,
+      // which always sends the group. (Upstream keeps the old behaviour.)
+      if (!post.group && post.value?.[0]?.id) {
+        const stored =
+          queues || body.type === 'draft'
+            ? existing
+            : await this._postRepository.getPostById(post.value[0].id, orgId);
+        if (stored && !stored.deletedAt && !stored.parentPostId) {
+          post.group = stored.group;
+        }
+      }
       if (queues && existing && !body.republish) {
         this.guardAgainstRepublish(existing, 'createPost');
         // A failed post itself is the composer's to decide, with its banner;
@@ -2125,7 +2192,9 @@ export class PostsService {
               ...image,
               id: row.id,
               path: row.path,
-              ...(row.thumbnail ? { thumbnail: row.thumbnail } : {}),
+              ...(this.takesRowPoster(image, row)
+                ? { thumbnail: row.thumbnail }
+                : {}),
             };
           }),
         }));
@@ -2405,8 +2474,14 @@ export class PostsService {
     // so new media has to come from this organization's library. What the
     // post already carries may stay. createPost then swaps each path for the
     // id of its media row, as it does for every caller naming media by path.
+    let mainImage = changes.image;
     if (changes.image) {
-      let current: { path?: string }[] = [];
+      let current: {
+        path?: string;
+        alt?: string;
+        thumbnail?: string;
+        thumbnailTimestamp?: number;
+      }[] = [];
       try {
         current = JSON.parse(root.image || '[]');
       } catch (err) {}
@@ -2430,6 +2505,40 @@ export class PostsService {
           `Media not found: ${foreign.join(', ')}. Upload it to the media library first.`
         );
       }
+
+      // A file the post keeps keeps its alt text and cover: the CLI passes
+      // the paths alone, and so may an agent. What the caller passes wins, an
+      // empty alt text included. The cover is one choice, a thumbnail or a
+      // frame (a thumbnail beats the frame on every network that takes both),
+      // so a caller passing either gets neither of the old ones back. A video
+      // converted since one side was handed its path is the same file,
+      // related through its row the way createPost relates it.
+      mainImage = changes.image.map(
+        (media: MediaDto & { thumbnailTimestamp?: number }) => {
+          const row = owned.find(
+            (r) => r.path === media.path || r.uploadedPath === media.path
+          );
+          const was =
+            current.find((c) => c?.path === media.path) ||
+            (row &&
+              current.find(
+                (c) =>
+                  !!c?.path &&
+                  (c.path === row.path || c.path === row.uploadedPath)
+              ));
+          if (!was) {
+            return media;
+          }
+          const left = [
+            ...(media.alt === undefined ? (['alt'] as const) : []),
+            ...(media.thumbnail === undefined &&
+            media.thumbnailTimestamp === undefined
+              ? (['thumbnail', 'thumbnailTimestamp'] as const)
+              : []),
+          ].filter((key) => was[key] != null);
+          return { ...media, ...pick(was, left) };
+        }
+      );
     }
 
     const integration = (root as any).integration;
@@ -2459,7 +2568,7 @@ export class PostsService {
         id: p.id,
         content: p.content,
         delay: p.delay || 0,
-        image: p.id === root.id && changes.image ? changes.image : image,
+        image: p.id === root.id && mainImage ? mainImage : image,
       };
     });
 
@@ -3048,6 +3157,14 @@ export class PostsService {
       throw new BadRequestException('Post not found');
     }
 
+    // A comment goes out with its main post: as a draft it would still be
+    // published, and a run of its own fails and keeps what it set aside.
+    if (getPostById.parentPostId) {
+      throw new BadRequestException(
+        'This id belongs to a comment, pass the id of the main post'
+      );
+    }
+
     if (getPostById.state === 'PUBLISHED') {
       throw new BadRequestException('Cannot change status of a published post');
     }
@@ -3099,6 +3216,19 @@ export class PostsService {
 
     // Idempotent: already a draft — skip Temporal churn.
     if (status === 'draft' && getPostById.state === 'DRAFT') {
+      return { id, state };
+    }
+
+    // Already queued, and its run has claimed it: it is being published right
+    // now. A restart would end that run mid-send, and the claim it leaves
+    // behind turns the post into "could not confirm". A claim with no run
+    // left behind it is restarted as before, and the new run reports it.
+    if (
+      status === 'schedule' &&
+      getPostById.state === 'QUEUE' &&
+      getPostById.publishClaim &&
+      (await this.isPublishRunning(id)) !== false
+    ) {
       return { id, state };
     }
 

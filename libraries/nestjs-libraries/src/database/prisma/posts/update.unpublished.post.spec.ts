@@ -187,6 +187,81 @@ describe(
       assert.deepEqual(body.posts[0].settings, { __type: 'bluesky' });
     });
 
+    // The CLI passes the paths alone, and an agent may too
+    it('keeps the alt text and cover of a file the post keeps, unless the caller passes its own', async () => {
+      const COVER = 'https://uploads.example.com/org-1/cover.jpg';
+      const VIDEO_COVER = 'https://uploads.example.com/org-1/video-cover.jpg';
+      const target = post({
+        image: JSON.stringify([
+          {
+            id: 'media-old',
+            path: ON_POST,
+            alt: 'Old alt',
+            thumbnail: COVER,
+            thumbnailTimestamp: 1500,
+          },
+          // converted since the caller was handed its path
+          { id: 'media-video', path: CONVERTED, alt: 'Video alt', thumbnail: VIDEO_COVER },
+        ]),
+      });
+
+      await service(target).updatePostAttachments(
+        'org-1',
+        'post-1',
+        [
+          { id: 'a', path: ON_POST },
+          { id: 'b', path: UPLOADED_AS },
+          { id: 'c', path: OWN },
+        ],
+        'API'
+      );
+      assert.deepEqual(saved[0].body.posts[0].value[0].image, [
+        { id: 'a', path: ON_POST, alt: 'Old alt', thumbnail: COVER, thumbnailTimestamp: 1500 },
+        { id: 'b', path: UPLOADED_AS, alt: 'Video alt', thumbnail: VIDEO_COVER },
+        { id: 'c', path: OWN },
+      ]);
+
+      // what the caller passes wins, an empty alt text included, and a cover
+      // is one choice: a new thumbnail or a new frame drops both old ones,
+      // since the old thumbnail would beat a new frame
+      saved = [];
+      await service(target).updatePostAttachments(
+        'org-1',
+        'post-1',
+        [{ id: 'a', path: ON_POST, alt: '', thumbnail: VIDEO_COVER }],
+        'MCP'
+      );
+      await service(target).updatePostAttachments(
+        'org-1',
+        'post-1',
+        [{ id: 'a', path: ON_POST, thumbnailTimestamp: 4000 } as any],
+        'MCP'
+      );
+      assert.deepEqual(
+        saved.map((s) => s.body.posts[0].value[0].image),
+        [
+          [{ id: 'a', path: ON_POST, alt: '', thumbnail: VIDEO_COVER }],
+          [{ id: 'a', path: ON_POST, thumbnailTimestamp: 4000, alt: 'Old alt' }],
+        ]
+      );
+    });
+
+    it('relates a post saved before the conversion to the converted path the caller passes', async () => {
+      const target = post({
+        image: JSON.stringify([{ id: 'media-video', path: UPLOADED_AS, alt: 'Video alt' }]),
+      });
+
+      await service(target).updatePostAttachments(
+        'org-1',
+        'post-1',
+        [{ id: 'a', path: CONVERTED }],
+        'MCP'
+      );
+      assert.deepEqual(saved[0].body.posts[0].value[0].image, [
+        { id: 'a', path: CONVERTED, alt: 'Video alt' },
+      ]);
+    });
+
     it('removes every attachment for an empty list', async () => {
       await service(post()).updatePostAttachments('org-1', 'post-1', [], 'API');
       assert.deepEqual(saved[0].body.posts[0].value[0].image, []);
@@ -296,14 +371,19 @@ describe(
 );
 
 // What createOrUpdatePost writes over an existing row, recorded
-const upserts = async (inPlace: boolean, inter?: number) => {
+const upserts = async (
+  inPlace: boolean,
+  inter?: number,
+  type: 'update' | 'schedule' | 'now' | 'draft' = 'update',
+  stored: Record<string, unknown> = {}
+) => {
   const written: any[] = [];
   const repository = new PostsRepository(
     {
       model: {
         post: {
           findFirst: async () => null,
-          findUnique: async () => ({ organizationId: 'org-1' }),
+          findUnique: async () => ({ organizationId: 'org-1', ...stored }),
           upsert: async (args: any) => {
             written.push(args);
             return { id: args.where.id };
@@ -319,7 +399,7 @@ const upserts = async (inPlace: boolean, inter?: number) => {
     {} as any
   );
   await repository.createOrUpdatePost(
-    'update',
+    type,
     'org-1',
     '2026-12-01T10:00:00Z',
     {
@@ -354,5 +434,30 @@ describe('saving over an existing post', () => {
     assert.deepEqual(update.lastMessage, { disconnect: true });
     assert.deepEqual(update.submittedForOrder, { disconnect: true });
     assert.notEqual(update.group, 'group-1');
+  });
+
+  // as a calendar reschedule does: a republish that fails must not keep the
+  // old link, which says the post may be live and refuses the retry
+  it('leaves the last release of a published post behind when it is queued again', async () => {
+    for (const type of ['schedule', 'now'] as const) {
+      const update = await upserts(false, undefined, type, { state: 'PUBLISHED' });
+      assert.equal(update.state, 'QUEUE');
+      assert.equal(update.releaseId, null);
+      assert.equal(update.releaseURL, null);
+      assert.equal(update.publishedAt, null);
+    }
+  });
+
+  it('keeps the release of a post it does not queue again, and of one that was not published', async () => {
+    for (const update of [
+      await upserts(false, undefined, 'update', { state: 'PUBLISHED' }),
+      await upserts(true, undefined, 'update', { state: 'PUBLISHED' }),
+      await upserts(false, undefined, 'schedule', { state: 'ERROR' }),
+      await upserts(false, undefined, 'schedule', { state: 'QUEUE' }),
+    ]) {
+      for (const key of ['releaseId', 'releaseURL', 'publishedAt']) {
+        assert.equal(key in update, false, key);
+      }
+    }
   });
 });
