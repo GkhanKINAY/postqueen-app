@@ -42,10 +42,12 @@ async function main() {
   // comes, so say what you expect from it.
   const channels = (await postqueen.integrations()) as Array<{ id: string }>;
 
-  // Upload media first: TikTok, Instagram and YouTube only accept trusted URLs
+  // Upload media first: TikTok, Instagram and YouTube only accept trusted URLs.
+  // The file name is optional: the media library shows it, and search finds it.
   const media = (await postqueen.upload(
     fs.readFileSync('./launch.png'),
-    'png'
+    'png',
+    'launch.png'
   )) as { id: string; path: string };
 
   // Schedule the post
@@ -71,7 +73,10 @@ main();
 
 `type` is one of `draft`, `schedule`, `now` or `update`. `date` (ISO 8601) and at least one entry in
 `posts` are required. `shortLink` defaults to `false`, `tags` to `[]`, each part's `image` to
-`[]` and each picture's `id` to a generated one, so `{ path }` alone is enough for a picture. Per-network options go into each post's `settings` object; the
+`[]` and each picture's `id` to a generated one, so `{ path }` alone is enough for a picture. A
+picture can also carry `alt`, its alt text of up to 1000 characters, and for a video `thumbnail`,
+the URL of a cover picture, or `thumbnailTimestamp`, the frame to use as the cover in milliseconds.
+Per-network options go into each post's `settings` object; the
 [posting settings](https://docs.postqueen.ai/public-api/providers/overview) list them for every
 network. A network without required settings needs none.
 
@@ -81,17 +86,22 @@ network. A network without required settings needs none.
 | --- | --- |
 | `post(posts: CreatePostInput)` | Schedule a post; returns parsed JSON |
 | `postList(filters: PostListInput)` | List posts between `startDate` and `endDate`, optionally for one `customer`; returns parsed JSON |
-| `upload(file: Buffer, extension: string)` | Upload an image or video; returns parsed JSON with the hosted `path` |
-| `integrations()` | List connected channels; returns parsed JSON |
+| `upload(file: Buffer, extension: string, fileName?: string)` | Upload an image or video; returns parsed JSON with the hosted `path` |
+| `integrations(filters?: IntegrationListInput)` | List connected channels, or one customer's with `{ group }`; returns parsed JSON |
 | `deletePost(id: string)` | Delete a post; returns the raw `Response`, so call `.json()` yourself if you need the body |
 
 `upload()` maps the extension to a content type: `png`, `jpg`, `jpeg`, `gif`, `webp`, `mp4` and `mov` are recognized. A video comes back with `status: "processing"` while PostQueen prepares it; an MP4 can go into a post right away.
+
+Give `upload()` the file's name as its third argument and the media library shows that name and finds the file when you search for it. A path is fine: only its last part is sent. Without a name the file is called `upload.<extension>`.
+
+`integrations({ group })` lists only the channels of one customer. Take the customer's id from [List groups](https://docs.postqueen.ai/public-api/integrations/groups), `GET /public/v1/groups`.
 
 The methods return the API's JSON as it comes, error answers included, so check it before you use it.
 
 ## Self-hosted instances
 
-Pass your own API base URL as the second constructor argument, or set `POSTQUEEN_API_URL`:
+Pass your own API base URL as the second constructor argument, or set `POSTQUEEN_API_URL`. A
+trailing slash is fine:
 
 ```typescript
 const postqueen = new PostQueen(apiKey, 'https://yourdomain.com/api');
