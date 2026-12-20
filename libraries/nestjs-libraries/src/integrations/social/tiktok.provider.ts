@@ -17,6 +17,7 @@ import {
   mediaStoreBusy,
   platformMessage,
   RefreshToken,
+  REQUEST_NOT_COMPLETED,
   SocialAbstract,
   ValidityMedia,
   rangeReadFailure,
@@ -51,6 +52,17 @@ export function classifyTikTokPostId(
   }
   return 'skip';
 }
+
+type TiktokPendingData = {
+  publishId: string;
+  // Set only when sending the video bytes stopped on an error that was not
+  // TikTok's refusal (a dropped connection, say): TikTok may have all, part
+  // or none of the file, and its uploaded_bytes tells which.
+  uploadStopped?: boolean;
+  videoSize?: number;
+  // Checks since then that found TikTok holding less than the whole video.
+  uploadShortChecks?: number;
+};
 
 @Rules(
   [
@@ -611,9 +623,14 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
   // a `pending` PostResponse right after the upload, and the post workflow polls
   // this method with durable timers, so a stuck/retried check can never re-run
   // the publish and duplicate the post.
+  // Status checks, about 20 seconds apart, that may find TikTok short of the
+  // whole video after sending it stopped, before the post fails. Generous on
+  // purpose: failing a post TikTok then publishes invites a second copy.
+  private static readonly UPLOAD_SHORT_CHECKS = 15;
+
   override async checkPostStatus(
     accessToken: string,
-    pendingData: { publishId: string },
+    pendingData: TiktokPendingData,
     integration: Integration
   ): Promise<PendingCheckResponse> {
     let post: any;
@@ -692,6 +709,32 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
             post?.data?.fail_reason || 'no reason given'
           })`
       );
+    }
+
+    // Sending the video stopped and TikTok holds less than all of it. Nothing
+    // sends the rest, and TikTok does not fail such a publish (it stays
+    // PROCESSING_UPLOAD), so without this the run would use up every check and
+    // call the post unconfirmed although nothing can go live. The first checks
+    // leave TikTok time to count bytes that were already on their way.
+    if (
+      status === 'PROCESSING_UPLOAD' &&
+      pendingData.uploadStopped &&
+      typeof post?.data?.uploaded_bytes === 'number' &&
+      post.data.uploaded_bytes < (pendingData.videoSize || 0)
+    ) {
+      const uploadShortChecks = (pendingData.uploadShortChecks || 0) + 1;
+      if (uploadShortChecks > TiktokProvider.UPLOAD_SHORT_CHECKS) {
+        throw new BadBody(
+          'tiktok-error-upload',
+          JSON.stringify(post),
+          Buffer.from(JSON.stringify(post)),
+          REQUEST_NOT_COMPLETED
+        );
+      }
+      return {
+        status: 'pending',
+        pendingData: { ...pendingData, uploadShortChecks },
+      };
     }
 
     return { status: 'pending', pendingData };
@@ -1241,6 +1284,7 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
     ).json();
 
     // Videos: stream the bytes to the upload_url returned by the init call.
+    const pendingData: TiktokPendingData = { publishId: publish_id };
     if (!isPhoto && upload_url && videoSize) {
       try {
         await this.uploadTikTokVideoBytes(
@@ -1249,7 +1293,7 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
           videoSize,
           'video/mp4'
         );
-      } catch (err) {
+      } catch (err: any) {
         // An explicit rejection from TikTok: the post won't publish, fail it
         if (err instanceof BadBody) {
           throw err;
@@ -1258,7 +1302,14 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
         // A network error here is ambiguous - TikTok may have received all
         // the bytes and still publish. Return pending and let checkPostStatus
         // deliver TikTok's own verdict instead of letting the caller retry
-        // the publish.
+        // the publish. The error is logged because nothing else keeps it.
+        console.warn(
+          `[tiktok] sending video ${publish_id} stopped before TikTok answered:`,
+          err?.cause?.code || err?.code || '',
+          err?.cause?.message || err?.message || err
+        );
+        pendingData.uploadStopped = true;
+        pendingData.videoSize = videoSize;
       }
     }
 
@@ -1271,7 +1322,7 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
         releaseURL: '',
         postId: '',
         status: 'pending',
-        pendingData: { publishId: publish_id },
+        pendingData,
       },
     ];
   }
