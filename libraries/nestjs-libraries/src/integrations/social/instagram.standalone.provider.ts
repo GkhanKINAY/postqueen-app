@@ -203,10 +203,12 @@ export class InstagramStandaloneProvider
   async generateAuthUrl() {
     const state = makeId(6);
     return {
-      // The slash after authorize keeps the page in the browser on a phone.
-      // The Instagram app claims every www.instagram.com link except
-      // /oauth/authorize/*, and without the slash it reads the link as a
-      // profile named "oauth" and says the profile doesn't exist.
+      // The slash and the #weblink keep the sign-in in the browser on a
+      // phone. The Instagram app claims every www.instagram.com link except
+      // /oauth/authorize/* and links ending in #weblink, and reads a claimed
+      // link as a profile that doesn't exist. The slash covers the first
+      // page. Someone signed in is then sent on to /consent/, which the app
+      // claims; the browser keeps #weblink on each of those redirects.
       url:
         `https://www.instagram.com/oauth/authorize/?enable_fb_login=0&client_id=${
           process.env.INSTAGRAM_APP_ID
@@ -218,7 +220,9 @@ export class InstagramStandaloneProvider
           }/integrations/social/instagram-standalone`
         )}&response_type=code&scope=${encodeURIComponent(
           requestedScopes(this).join(',')
-        )}` + `&state=${state}`,
+        )}` +
+        `&state=${state}` +
+        '#weblink',
       codeVerifier: makeId(10),
       state,
     };
