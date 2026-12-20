@@ -203,8 +203,12 @@ export class InstagramStandaloneProvider
   async generateAuthUrl() {
     const state = makeId(6);
     return {
+      // The slash after authorize keeps the page in the browser on a phone.
+      // The Instagram app claims every www.instagram.com link except
+      // /oauth/authorize/*, and without the slash it reads the link as a
+      // profile named "oauth" and says the profile doesn't exist.
       url:
-        `https://www.instagram.com/oauth/authorize?enable_fb_login=0&client_id=${
+        `https://www.instagram.com/oauth/authorize/?enable_fb_login=0&client_id=${
           process.env.INSTAGRAM_APP_ID
         }&redirect_uri=${encodeURIComponent(
           `${

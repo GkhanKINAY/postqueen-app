@@ -258,8 +258,11 @@ export class ThreadsProvider extends SocialAbstract implements SocialProvider {
   async generateAuthUrl() {
     const state = makeId(6);
     return {
+      // The slash after authorize keeps the page in the browser on a phone:
+      // the Threads app claims every www.threads.net link except
+      // /oauth/authorize/*, the same rule as Instagram's.
       url:
-        'https://www.threads.net/oauth/authorize' +
+        'https://www.threads.net/oauth/authorize/' +
         `?client_id=${process.env.THREADS_APP_ID}` +
         `&redirect_uri=${encodeURIComponent(
           `${
