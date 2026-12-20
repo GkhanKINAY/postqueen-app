@@ -122,14 +122,18 @@ describe('Instagram (Standalone) scope check log', () => {
 
 describe('Instagram (Standalone) sign-in link', () => {
   it('stays in the browser on a phone that has the Instagram app', async () => {
-    // The app claims every www.instagram.com link except /oauth/authorize/*,
-    // so the link without the slash opened the app on a missing profile.
-    const { url } = await new InstagramStandaloneProvider().generateAuthUrl();
+    // The app claims every www.instagram.com link except /oauth/authorize/*
+    // and links ending in #weblink. Without the slash the first page opened
+    // the app on a missing profile; without #weblink someone signed in to
+    // Instagram was redirected on to /consent/, which the app also claims.
+    const { url, state } =
+      await new InstagramStandaloneProvider().generateAuthUrl();
     const link = new URL(url);
     assert.equal(link.origin + link.pathname, 'https://www.instagram.com/oauth/authorize/');
+    assert.equal(link.hash, '#weblink');
     assert.equal(link.searchParams.get('enable_fb_login'), '0');
     assert.equal(link.searchParams.get('response_type'), 'code');
-    assert.ok(link.searchParams.get('state'));
+    assert.equal(link.searchParams.get('state'), state);
     assert.match(
       link.searchParams.get('redirect_uri') || '',
       /\/integrations\/social\/instagram-standalone$/

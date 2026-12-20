@@ -336,13 +336,17 @@ describe('Threads auto plug text', () => {
 
 describe('Threads sign-in link', () => {
   it('stays in the browser on a phone that has the Threads app', async () => {
-    // The app claims every www.threads.net link except /oauth/authorize/*,
-    // so the link without the slash opened the app instead of the consent.
-    const { url } = await provider.generateAuthUrl();
+    // The app claims every www.threads.net and www.threads.com link except
+    // /oauth/authorize/* and links ending in #weblink. Without the slash the
+    // first page opened the app; without #weblink someone not signed in to
+    // Threads in the browser was redirected on to www.threads.com/, which
+    // the app claims.
+    const { url, state } = await provider.generateAuthUrl();
     const link = new URL(url);
     assert.equal(link.origin + link.pathname, 'https://www.threads.net/oauth/authorize/');
+    assert.equal(link.hash, '#weblink');
     assert.equal(link.searchParams.get('scope'), provider.scopes.join(','));
-    assert.ok(link.searchParams.get('state'));
+    assert.equal(link.searchParams.get('state'), state);
     assert.match(
       link.searchParams.get('redirect_uri') || '',
       /\/integrations\/social\/threads$/

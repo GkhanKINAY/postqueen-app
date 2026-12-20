@@ -258,9 +258,12 @@ export class ThreadsProvider extends SocialAbstract implements SocialProvider {
   async generateAuthUrl() {
     const state = makeId(6);
     return {
-      // The slash after authorize keeps the page in the browser on a phone:
-      // the Threads app claims every www.threads.net link except
-      // /oauth/authorize/*, the same rule as Instagram's.
+      // The slash and the #weblink keep the sign-in in the browser on a
+      // phone: the Threads app claims every www.threads.net and
+      // www.threads.com link except /oauth/authorize/* and links ending in
+      // #weblink, the same rules as Instagram's. Someone not signed in to
+      // Threads in the browser is sent on to www.threads.com/, which the app
+      // claims; the browser keeps #weblink on that redirect.
       url:
         'https://www.threads.net/oauth/authorize/' +
         `?client_id=${process.env.THREADS_APP_ID}` +
@@ -272,7 +275,8 @@ export class ThreadsProvider extends SocialAbstract implements SocialProvider {
           }/integrations/social/threads`
         )}` +
         `&state=${state}` +
-        `&scope=${encodeURIComponent(this.scopes.join(','))}`,
+        `&scope=${encodeURIComponent(this.scopes.join(','))}` +
+        '#weblink',
       codeVerifier: makeId(10),
       state,
     };
