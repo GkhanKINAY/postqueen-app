@@ -6,7 +6,12 @@ import {
   classifyTikTokPostId,
 } from './tiktok.provider.ts';
 import { TiktokBusinessProvider } from './tiktok.business.provider.ts';
-import { BadBody, Disconnect, RefreshToken } from '../social.abstract.ts';
+import {
+  BadBody,
+  Disconnect,
+  RefreshToken,
+  REQUEST_NOT_COMPLETED,
+} from '../social.abstract.ts';
 
 const pictures = (count: number, ext = 'jpg') =>
   Array.from({ length: count }, (_, i) => ({ path: `https://cdn.test/${i}.${ext}` }));
@@ -1213,6 +1218,181 @@ describe('TikTok video chunk upload', () => {
     await assert.rejects(run([400]), BadBody);
     assert.deepEqual(puts, [400]);
     assert.equal(reads[0].aborted, true);
+  });
+});
+
+// A dropped connection while sending the video says nothing about what TikTok
+// kept: the post stays pending, and the status check is told sending stopped.
+describe('TikTok video whose sending stopped', () => {
+  const video = [
+    {
+      id: 'v',
+      message: 'Caption',
+      media: [{ path: 'https://cdn.test/a.mp4' }],
+      settings: {
+        content_posting_method: 'DIRECT_POST',
+        privacy_level: 'SELF_ONLY',
+        comment: false,
+      },
+    },
+  ];
+  const publish = async (t: TestContext, put: () => Promise<Response>) => {
+    const provider = new MeasuredTiktokProvider(undefined, 5);
+    (provider as any).fetch = async (url: string) =>
+      new Response(
+        JSON.stringify(
+          url.includes('/creator_info/')
+            ? {
+                data: { privacy_level_options: ['SELF_ONLY'] },
+                error: { code: 'ok' },
+              }
+            : {
+                data: {
+                  publish_id: 'v_pub_file~v2-1.111',
+                  upload_url: 'https://open-upload.tiktokapis.test/upload',
+                },
+              }
+        )
+      );
+    const warned: unknown[][] = [];
+    t.mock.method(console, 'warn', (...args: unknown[]) => {
+      warned.push(args);
+    });
+    t.mock.method(globalThis, 'fetch', async (_url: string, init: any) =>
+      init?.method === 'PUT' ? put() : new Response('chunk', { status: 206 })
+    );
+    const result = await provider
+      .postPending('me', 'token', video as any, {} as any)
+      .catch((err: Error) => err);
+    return { result, warned };
+  };
+
+  it('stays pending, logs the error, and tells the status check', async (t) => {
+    const { result, warned } = await publish(t, async () => {
+      throw Object.assign(new TypeError('fetch failed'), {
+        cause: { code: 'UND_ERR_SOCKET' },
+      });
+    });
+    assert.equal((result as any)[0].status, 'pending');
+    assert.deepEqual((result as any)[0].pendingData, {
+      publishId: 'v_pub_file~v2-1.111',
+      uploadStopped: true,
+      videoSize: 5,
+    });
+    assert.equal(warned.length, 1);
+    assert.match(String(warned[0][0]), /v_pub_file~v2-1\.111/);
+    assert.ok(warned[0].includes('UND_ERR_SOCKET'));
+  });
+
+  it('hands on only the publish id once TikTok took the whole video', async (t) => {
+    const { result, warned } = await publish(
+      t,
+      async () => new Response(null, { status: 201 })
+    );
+    assert.deepEqual((result as any)[0].pendingData, {
+      publishId: 'v_pub_file~v2-1.111',
+    });
+    assert.equal(warned.length, 0);
+  });
+
+  it('still fails a video TikTok refused', async (t) => {
+    const { result } = await publish(
+      t,
+      async () => new Response('{"error":{}}', { status: 400 })
+    );
+    assert.ok(result instanceof BadBody);
+  });
+});
+
+class UploadingTiktokProvider extends TiktokProvider {
+  constructor(private readonly uploaded?: number) {
+    super();
+  }
+
+  override async fetch() {
+    return new Response(
+      JSON.stringify({
+        data: {
+          status: 'PROCESSING_UPLOAD',
+          ...(this.uploaded === undefined
+            ? {}
+            : { uploaded_bytes: this.uploaded }),
+        },
+        error: { code: 'ok', message: '' },
+      })
+    );
+  }
+}
+
+// TikTok keeps a publish whose video never fully arrived in PROCESSING_UPLOAD
+// rather than failing it, so the check fails it once sending is known to have
+// stopped, instead of using up every check and calling it unconfirmed.
+describe('TikTok status check after sending the video stopped', () => {
+  const stopped = {
+    publishId: 'v_pub_file~v2-1.111',
+    uploadStopped: true,
+    videoSize: 1000,
+  };
+  const check = (uploaded: number | undefined, pendingData: any) =>
+    new UploadingTiktokProvider(uploaded).checkPostStatus(
+      'token',
+      pendingData,
+      { profile: 'creator' } as any
+    );
+
+  it('fails the post, saying it was not published, once TikTok stays short of the video', async () => {
+    for (const uploaded of [0, 999]) {
+      let pendingData: any = stopped;
+      for (let i = 1; i <= 15; i++) {
+        const result: any = await check(uploaded, pendingData);
+        assert.equal(result.status, 'pending');
+        pendingData = result.pendingData;
+        assert.equal(pendingData.uploadShortChecks, i);
+      }
+      await assert.rejects(
+        check(uploaded, pendingData),
+        (err: any) =>
+          err instanceof BadBody && err.message === REQUEST_NOT_COMPLETED
+      );
+    }
+  });
+
+  it('keeps waiting once TikTok holds the whole video, even after short checks', async () => {
+    assert.deepEqual(await check(1000, stopped), {
+      status: 'pending',
+      pendingData: stopped,
+    });
+    const counted = { ...stopped, uploadShortChecks: 15 };
+    assert.deepEqual(await check(1000, counted), {
+      status: 'pending',
+      pendingData: counted,
+    });
+  });
+
+  it('keeps the count through a status read that failed', async () => {
+    const provider = new TiktokProvider();
+    (provider as any).fetch = async () => {
+      throw new TypeError('fetch failed');
+    };
+    const counted = { ...stopped, uploadShortChecks: 4 };
+    assert.deepEqual(
+      await provider.checkPostStatus('token', counted, {
+        profile: 'creator',
+      } as any),
+      { status: 'pending', pendingData: counted }
+    );
+  });
+
+  it('keeps waiting as before when sending did not stop, or TikTok gives no count', async () => {
+    const plain = { publishId: 'v_pub_file~v2-1.111' };
+    assert.deepEqual(await check(0, plain), {
+      status: 'pending',
+      pendingData: plain,
+    });
+    assert.deepEqual(await check(undefined, stopped), {
+      status: 'pending',
+      pendingData: stopped,
+    });
   });
 });
 
