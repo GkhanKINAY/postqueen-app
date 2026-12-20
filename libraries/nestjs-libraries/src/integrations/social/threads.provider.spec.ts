@@ -333,3 +333,19 @@ describe('Threads auto plug text', () => {
     );
   });
 });
+
+describe('Threads sign-in link', () => {
+  it('stays in the browser on a phone that has the Threads app', async () => {
+    // The app claims every www.threads.net link except /oauth/authorize/*,
+    // so the link without the slash opened the app instead of the consent.
+    const { url } = await provider.generateAuthUrl();
+    const link = new URL(url);
+    assert.equal(link.origin + link.pathname, 'https://www.threads.net/oauth/authorize/');
+    assert.equal(link.searchParams.get('scope'), provider.scopes.join(','));
+    assert.ok(link.searchParams.get('state'));
+    assert.match(
+      link.searchParams.get('redirect_uri') || '',
+      /\/integrations\/social\/threads$/
+    );
+  });
+});

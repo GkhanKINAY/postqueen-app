@@ -119,3 +119,20 @@ describe('Instagram (Standalone) scope check log', () => {
     assert.doesNotMatch(line, /"me"/);
   });
 });
+
+describe('Instagram (Standalone) sign-in link', () => {
+  it('stays in the browser on a phone that has the Instagram app', async () => {
+    // The app claims every www.instagram.com link except /oauth/authorize/*,
+    // so the link without the slash opened the app on a missing profile.
+    const { url } = await new InstagramStandaloneProvider().generateAuthUrl();
+    const link = new URL(url);
+    assert.equal(link.origin + link.pathname, 'https://www.instagram.com/oauth/authorize/');
+    assert.equal(link.searchParams.get('enable_fb_login'), '0');
+    assert.equal(link.searchParams.get('response_type'), 'code');
+    assert.ok(link.searchParams.get('state'));
+    assert.match(
+      link.searchParams.get('redirect_uri') || '',
+      /\/integrations\/social\/instagram-standalone$/
+    );
+  });
+});
