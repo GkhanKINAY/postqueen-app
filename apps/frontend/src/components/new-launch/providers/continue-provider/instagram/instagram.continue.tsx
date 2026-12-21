@@ -10,7 +10,7 @@ import { withContinueProvider } from '../with-continue-provider';
 interface InstagramItem {
   id: string;
   pageId: string;
-  username: string;
+  username?: string;
   name: string;
   disabledReason?: 'not_granted';
   picture: {

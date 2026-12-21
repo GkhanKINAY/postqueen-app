@@ -21,6 +21,9 @@ export function joinContinuePickerMeta(
   return tokens.length ? tokens.join(' · ') : undefined;
 }
 
-export function continuePickerInitial(name: string): string {
-  return name.trim().charAt(0).toUpperCase() || '?';
+// The pickers render whatever the provider's pages() returned, and a name is
+// not always there, so a missing one falls back like an empty one instead of
+// breaking the whole page.
+export function continuePickerInitial(name?: string | null): string {
+  return (name || '').trim().charAt(0).toUpperCase() || '?';
 }
