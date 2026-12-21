@@ -1263,6 +1263,7 @@ describe('Instagram account picker', () => {
         pageId: '1001',
         id: 'ig-1',
         name: 'Brand IG',
+        username: undefined,
         picture: { data: { url: 'https://ig.test/p.png' } },
         disabledReason: undefined,
       },
@@ -1318,6 +1319,75 @@ describe('Instagram account picker', () => {
       }),
       /no permission to manage this page/
     );
+  });
+
+  it('labels every account, even one with no profile name or whose Page was not granted', async () => {
+    globalThis.fetch = (async (url: string) => {
+      const href = String(url);
+      if (href.includes('/me/accounts')) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: '3003',
+                name: 'Shop Page',
+                access_token: 'page-token',
+                instagram_business_account: { id: 'ig-3' },
+              },
+              {
+                id: '4004',
+                name: 'Studio Page',
+                instagram_business_account: { id: 'ig-4' },
+              },
+            ],
+          })
+        );
+      }
+      if (href.includes('/ig-3?')) {
+        // no profile name: Meta leaves the field out
+        return new Response(
+          JSON.stringify({ id: 'ig-3', username: 'shop.handle' })
+        );
+      }
+      if (href.includes('/ig-4?')) {
+        return new Response(
+          JSON.stringify({
+            error: { message: 'Unsupported get request.', code: 100 },
+          }),
+          { status: 400 }
+        );
+      }
+      return new Response(JSON.stringify({ data: [] }));
+    }) as typeof fetch;
+
+    const accounts = await new InstagramProvider().pages('user-token');
+
+    assert.deepEqual(
+      accounts.map((a: any) => [a.id, a.name, a.username, a.disabledReason]),
+      [
+        ['ig-3', 'Shop Page', 'shop.handle', undefined],
+        ['ig-4', 'Studio Page', undefined, 'not_granted'],
+      ]
+    );
+  });
+
+  it('saves an account with no profile name under its Page, as listed', async () => {
+    globalThis.fetch = (async (url: string) =>
+      new Response(
+        JSON.stringify(
+          String(url).includes('/3003?')
+            ? { name: 'Shop Page', access_token: 'page-token' }
+            : { id: 'ig-3', username: 'shop.handle' }
+        )
+      )) as typeof fetch;
+
+    const information = await new InstagramProvider().fetchPageInformation(
+      'user-token',
+      { pageId: '3003', id: 'ig-3' }
+    );
+
+    assert.equal(information.name, 'Shop Page');
+    assert.equal(information.username, 'shop.handle');
   });
 });
 

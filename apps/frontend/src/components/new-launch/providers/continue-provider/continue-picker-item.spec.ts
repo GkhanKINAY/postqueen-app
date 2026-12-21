@@ -63,6 +63,11 @@ describe('continuePickerInitial', () => {
   it('falls back when the name is empty', () => {
     assert.equal(continuePickerInitial('   '), '?');
   });
+
+  it('falls back when the name is missing, instead of throwing', () => {
+    assert.equal(continuePickerInitial(undefined), '?');
+    assert.equal(continuePickerInitial(null), '?');
+  });
 });
 
 describe('ContinuePickerItem contract', () => {

@@ -1000,12 +1000,13 @@ export class InstagramProvider
         .map(async (p: any) => {
           return {
             pageId: p.id,
+            pageName: p.name,
             // never granted to the app in the Facebook dialog: no page
             // token can be issued for it, and none goes to the browser
             disabledReason: !p.access_token ? 'not_granted' : undefined,
             ...(await (
               await fetch(
-                `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${p.instagram_business_account.id}?fields=name,profile_picture_url&access_token=${accessToken}`
+                `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${p.instagram_business_account.id}?fields=name,username,profile_picture_url&access_token=${accessToken}`
               )
             ).json()),
             id: p.instagram_business_account.id,
@@ -1016,7 +1017,12 @@ export class InstagramProvider
     return onlyConnectedAccounts.map((p: any) => ({
       pageId: p.pageId,
       id: p.id,
-      name: p.name,
+      // Meta leaves out the name of an account that has no profile name, and
+      // answers an error instead of any details when it refuses the account,
+      // so the picker shows the Page it is linked to instead, as
+      // fetchPageInformation saves it.
+      name: p.name || p.pageName,
+      username: p.username,
       picture: { data: { url: p.profile_picture_url } },
       disabledReason: p.disabledReason,
     }));
@@ -1047,7 +1053,10 @@ export class InstagramProvider
 
     return {
       id,
-      name,
+      // A channel needs a name, and Meta leaves it out for an account with no
+      // profile name: such an account is saved under the Page it is linked
+      // to, as the picker showed it.
+      name: name || all.name || username,
       picture: profile_picture_url,
       access_token: access_token + '___' + accessToken,
       username,
